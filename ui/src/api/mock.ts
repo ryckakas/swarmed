@@ -650,14 +650,15 @@ import type {
 //   Settings is opened again. `off` turns on as `paired`.
 // - The link of such a window to its Mac (`mockLink.ts`): `?remote&link=silent` has the Mac go
 //   silent three seconds after the page was opened, and `?remote&link=offline` the phone go
-//   offline, each for good. Under `?remote`, `drop link` in any session has it lost for ten
-//   seconds, once its turn ended. After `lose answer` the next thing pressed reaches the Mac, its
-//   answer does not come, and the link is lost with it: the page says that it finds out what came
-//   of it, and knows once the link is back. After `lose press` it never got there, and the Mac says
-//   so. After `lose answer gone` the Mac did it and no longer has the answer. `lose answer unsaid`
-//   and `lose press unsaid` are the first two with an older Mac, which cannot say. For a new task
-//   the next thing pressed is its start, not the naming before it, and for a message with pictures
-//   the message, not the pictures.
+//   offline, each for good; what else the phone app knows of its link is `?remote&app` with
+//   `&link=connecting`, `no-relay`, `app-too-old` or `stopped`. Under `?remote`, `drop link` in any
+//   session has it lost for ten seconds, once its turn ended. After `lose answer` the next thing
+//   pressed reaches the Mac, its answer does not come, and the link is lost with it: the page says
+//   that it finds out what came of it, and knows once the link is back. After `lose press` it never
+//   got there, and the Mac says so. After `lose answer gone` the Mac did it and no longer has the
+//   answer. `lose answer unsaid` and `lose press unsaid` are the first two with an older Mac, which
+//   cannot say. For a new task the next thing pressed is its start, not the naming before it, and
+//   for a message with pictures the message, not the pictures.
 // - Never asking (`mockDeviceRule.ts`): storefront's "Review the export while the dev server runs"
 //   was set to it on the Mac, and bonsai-lint's "Sketch a Rust language spec", on OpenCode, to Auto, in
 //   which that agent asks nothing either. Under `?remote` their pickers say that it is set only
@@ -683,7 +684,7 @@ import type {
 //   brings no photos and no views. `?remote&app=slow` holds the listing back for six seconds, to look
 //   at the screens without it, after one with nothing drawn, until the app has said its first word.
 //   `?remote&app&look` has the app give the screens a look it kept, until the host says the sample's.
-//   `pressBack()` in the console is the phone's Back.
+//   `pressBack()` in the console is the phone's Back, and says so where Phone app was pressed.
 
 /** How long the sample takes to write an export, so that Save… shows it is busy. */
 const EXPORT_WRITES_IN = 600;

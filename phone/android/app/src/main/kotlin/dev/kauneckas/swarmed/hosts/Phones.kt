@@ -11,7 +11,7 @@ import dev.kauneckas.swarmed.rust.Rust
  * one that was made is used again, and one by another key is closed first. It is for one at a time.
  */
 internal class Phones(
-    private val rust: Rust,
+    val rust: Rust,
     private val safe: KeySafe,
     private val appVersion: String,
 ) {
@@ -66,13 +66,19 @@ internal class Phones(
             }
         }
 
-    /** Gives back what the host's phone uses, until it pairs or keeps a link again. */
-    suspend fun rest(id: HostId) {
-        made[id]?.phone?.close()
+    /**
+     * Gives back what the phone of the host [id] uses, until it pairs or keeps a link again. If there
+     * is no key of it in the host's [entry] any more, or no entry, the phone goes with its key.
+     */
+    suspend fun rest(
+        id: HostId,
+        entry: Entry?,
+    ) {
+        val key = entry?.key ?: entry?.askedKey
+        if (key == null) letGo(id) else made[id]?.phone?.close()
     }
 
-    /** Lets go of the host's phone, whose key is gone. */
-    suspend fun forget(id: HostId) {
+    private suspend fun letGo(id: HostId) {
         made.remove(id)?.phone?.close()
     }
 
@@ -81,7 +87,7 @@ internal class Phones(
         sealed: ByteArray,
         key: PhoneKey,
     ): PhoneFor.One {
-        forget(id)
+        letGo(id)
         return PhoneFor.One(rust.phone(key, appVersion), sealed).also { made[id] = it }
     }
 }

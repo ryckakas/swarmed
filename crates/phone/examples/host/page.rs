@@ -26,10 +26,11 @@ use tokio::time::interval;
 
 use crate::life::{Life, seconds};
 use crate::made_up::MadeUp;
+use crate::moods::Mood;
 use crate::presses::{self, Presses};
 use crate::reply::{Reply, head_of_events};
 use crate::talk::Talk;
-use crate::ui::Ui;
+use crate::ui::{Ui, name_of};
 use crate::{Key, VERSION, Went, say};
 
 const USAGE: &str = "it takes no argument, or --ui FOLDER --calls FOLDER, and then --next-ui FOLDER \
@@ -107,6 +108,8 @@ pub(crate) struct Visit {
     /// The UI that the phone was told of as it came, which stays the same for all of the link.
     ui: Arc<Ui>,
     links: watch::Receiver<Links>,
+    /// Whether calls and a file are answered with as much as a phone just has room for.
+    huge: bool,
     /// Dropped to end the events that the phone follows, of which a link has one stream.
     follows: Mutex<Option<oneshot::Sender<()>>>,
 }
@@ -231,8 +234,8 @@ impl Page {
         self.life.goes_on().await;
     }
 
-    /// Begins a link of `phone`.
-    pub(crate) fn visited_by(self: &Arc<Self>, phone: Key) -> Visit {
+    /// Begins a link of `phone`, while the stand-in is in this `mood`.
+    pub(crate) fn visited_by(self: &Arc<Self>, phone: Key, mood: Mood) -> Visit {
         let mut links = self.links.subscribe();
         // Seen at the same moment as the UI is, so that no update in between is missed.
         let ui = links.borrow_and_update().ui;
@@ -241,6 +244,7 @@ impl Page {
             phone,
             ui: Arc::clone(&self.uis[ui]),
             links,
+            huge: mood == Mood::Huge,
             follows: Mutex::default(),
         }
     }
@@ -325,8 +329,9 @@ impl Visit {
         }
         match (head.door, head.method) {
             (Door::File, Method::Get) => {
-                let file = self.ui.file(&head.path);
-                file.map(Given::Whole).ok_or_else(Reply::nothing_here)
+                let file = self.ui.file(&head.path).ok_or_else(Reply::nothing_here)?;
+                let is_huge = self.huge && self.ui.first_script() == Some(name_of(&head.path));
+                Ok(Given::Whole(file.huge_if(is_huge)))
             }
             (Door::File | Door::View, Method::Post | Method::Unknown) => Err(other_way("GET")),
             (Door::Call, _) => self.called(head, talk).await,
@@ -339,7 +344,9 @@ impl Visit {
         let command = head.path.strip_prefix("/api/call/");
         let reply = match (head.method, head.path.as_str(), command) {
             (Method::Post, _, Some(command)) => {
-                self.runs(command, (head.length, head.press), talk).await?
+                let reply = self.runs(command, (head.length, head.press), talk).await?;
+                // Not the listing, by which a phone looks whether its link still works.
+                reply.huge_if(self.huge)
             }
             (Method::Get, "/api", _) => self.listing(),
             (Method::Get, "/api/events", _) => return Ok(Given::Events),

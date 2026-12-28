@@ -1,5 +1,6 @@
 package dev.kauneckas.swarmed.page
 
+import dev.kauneckas.swarmed.Network
 import dev.kauneckas.swarmed.hosts.HostId
 import dev.kauneckas.swarmed.hosts.Shown
 import dev.kauneckas.swarmed.rust.Broke
@@ -30,6 +31,8 @@ import org.robolectric.annotation.Config
 @Config(application = android.app.Application::class)
 class PageCallsTest : StartsPages() {
     private val hello = """{"type":"hello","speaks":[1]}"""
+    private val ownScreen = """{"type":"own-screen"}"""
+    private val tryAgain = """{"type":"try"}"""
 
     @Test
     fun `a hello is answered at once, without a link, and how that stands follows`() =
@@ -42,7 +45,8 @@ class PageCallsTest : StartsPages() {
             assertEquals(listOf("hello", "standing"), page.log.map { it["type"] })
             val expected =
                 """{"type":"hello","picked":1,"version":"0.1.0","ui":"${one.fingerprint}",""" +
-                    """"offers":["look"],"host":{"name":"Studio","colour":"blue"}}"""
+                    """"offers":["look","own-screen"],""" +
+                    """"host":{"name":"Studio","colour":"blue"}}"""
             assertEquals(JSONObject(expected).plain(), page.log.first().plain())
             assertFalse(page.log.last().getBoolean("up"))
             assertEquals(Talks.Together, page.calls.talks.value)
@@ -99,16 +103,20 @@ class PageCallsTest : StartsPages() {
                     failed(Unreached.NoAnswer) to "silent",
                     failed(Unreached.Silent) to null,
                     failed(Unreached.Refused) to "down",
+                    failed(Unreached.NoRelay) to "no-relay",
+                    failed(Unreached.RelayRefuses) to "app-too-old",
                     failed(Unreached.Silent) to "silent",
                     Standing.Reaching(ReachFailed.TryAgain) to "down",
                     UP to "up",
-                    Standing.Over(ReachFailed.NotPaired) to "down",
+                    Standing.Over(ReachFailed.NotPaired) to "stopped",
                     UP to "up",
-                    Standing.Over(ReachFailed.VersionsDoNotFit(Side.App, "9.9.9")) to "down",
+                    Standing.Over(ReachFailed.VersionsDoNotFit(Side.App, "9.9.9")) to "stopped",
                     UP to "up",
                     Standing.Stopped to "down",
                     UP to "up",
-                    Broke("kept.rs") to "down",
+                    Broke("kept.rs") to "stopped",
+                    Standing.Over(ReachFailed.TryAgain) to null,
+                    Standing.Reaching(null) to "down",
                     UP to "up",
                     null to "down",
                 )
@@ -122,6 +130,70 @@ class PageCallsTest : StartsPages() {
                     }
                 assertEquals("$stands", listOfNotNull(expected), told)
             }
+        }
+
+    @Test
+    fun `offline is told as Android says so, whatever the link still says`() =
+        bridged { app ->
+            val page = app.opens()
+
+            fun causes() =
+                page.told("standing").map { "${it["up"]} ${it.optString("cause")}" }.also {
+                    page.log.clear()
+                }
+            app.network.value = Network.None
+            runCurrent()
+            assertEquals("before any try failed", listOf("false offline"), causes())
+            for (stands in listOf(Standing.Reaching(null), Standing.Stopped, UP)) {
+                app.stands.value = stands
+                runCurrent()
+                assertEquals("$stands", emptyList<String>(), causes())
+            }
+            app.stands.value = Standing.Reaching(null)
+            app.network.value = Network.There(2)
+            runCurrent()
+            assertEquals("a link that is only made has no cause", listOf("false "), causes())
+        }
+
+    @Test
+    fun `a page that opens offline hears it with the answer to its hello`() =
+        bridged { app ->
+            app.stands.value = Standing.Reaching(null)
+            app.network.value = Network.None
+            val page = app.loads()
+            page.says(hello)
+            assertEquals("offline", page.told("standing").single()["cause"])
+        }
+
+    @Test
+    fun `a page gets the app's own screen after its hello, each time that it asks`() =
+        bridged { app ->
+            val page = app.loads()
+            page.says(ownScreen)
+            assertEquals(0, app.left)
+            page.says(hello)
+            page.log.clear()
+            for (times in 1..2) {
+                page.says(ownScreen)
+                assertEquals(times, app.left)
+            }
+            assertEquals("it is no ask, so it has no answer", emptyList<Any>(), page.log)
+        }
+
+    @Test
+    fun `a press on Try again on a page is the app's to make, after its hello, and no ask`() =
+        bridged { app ->
+            val page = app.loads()
+            page.says(tryAgain)
+            assertEquals(0, app.tried)
+            page.says(hello)
+            page.log.clear()
+            for (times in 1..2) {
+                page.says(tryAgain)
+                assertEquals(times, app.tried)
+            }
+            assertEquals(emptyList<Any>(), page.log)
+            assertEquals(emptyList<Any>(), app.link.asked)
         }
 
     @Test

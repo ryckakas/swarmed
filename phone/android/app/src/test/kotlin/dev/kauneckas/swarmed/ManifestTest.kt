@@ -33,8 +33,8 @@ class ManifestTest {
         val expected =
             setOf(
                 Manifest.permission.INTERNET,
-                // Google's code scanner brings it, to send its usage figures only when there is a
-                // network. The app itself has no use for it before it watches the network.
+                // The app says when the phone is offline, and tries at once when a network comes.
+                // Google's code scanner asks for it too, for when it sends its usage figures.
                 Manifest.permission.ACCESS_NETWORK_STATE,
                 // androidx's, by which only the app itself reaches a receiver that it registers.
                 "${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",

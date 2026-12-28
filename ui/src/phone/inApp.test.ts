@@ -14,6 +14,7 @@ import { UpdatedNotice } from "../components/UpdatedNotice";
 import { useStore } from "../store";
 import { findSession } from "../tree";
 import { Conversation } from "./Conversation";
+import { LinkLine } from "./LinkLine";
 import { MessageBox } from "./MessageBox";
 import { PhoneScreens } from "./PhoneScreens";
 import { TABS } from "./tabs";
@@ -204,6 +205,39 @@ describe("a newer version that waits for what is unsent", () => {
             "<p>Swarmed was updated. This page loads again by itself once what you typed is sent or cleared. Reloading now loses it.</p>",
         );
         expect(said()).toContain(">Reload</button>");
+    });
+});
+
+describe("the line about the link", () => {
+    const line = (says: "away" | "back" = "away") => {
+        initial.link = says === "away" ? DOWN : LINK_UP;
+        const last = { up: false, kind: "connecting", since: 1000, trying: false } as const;
+        return renderToStaticMarkup(createElement(LinkLine, { line: { says, last, screen: "a" } }));
+    };
+    const LEADS = ">Phone app</button>";
+
+    it("leads to the app's own screen, from the start and in the same place", () => {
+        expect(line()).toContain(LEADS);
+        // It stays there, unseen, as the Mac answers again.
+        expect(line("back")).toContain(LEADS);
+        const none = createElement(LinkLine, { line: { says: "nothing", last: null, screen: "" } });
+        expect(renderToStaticMarkup(none)).not.toContain("<button");
+    });
+
+    it("does not where the app is an older one, and never in a browser", () => {
+        inAppWith({ offers: () => false });
+        expect(line()).not.toContain(LEADS);
+        const { app: _, ...browser } = remote as RemoteLink;
+        api.remote = browser;
+        expect(line()).not.toContain(LEADS);
+        expect(line()).toContain("Try again");
+    });
+
+    it("keeps room for no answer while the link is only being made, and does not say it", () => {
+        expect(line()).toContain('<p class="phone-link-away">Connecting to the Mac.</p>');
+        expect(line()).toMatch(
+            /<p class="phone-link-room" aria-hidden="true">No answer from the Mac since [^<]*<\/p>/,
+        );
     });
 });
 

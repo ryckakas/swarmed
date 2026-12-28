@@ -60,6 +60,8 @@ fn a_case_without_more_to_say_keeps_its_name() {
     alike::<_, Way>(&[phone::Way::Direct, phone::Way::Relay]);
     alike::<_, Unreached>(&[
         phone::Unreached::Phone,
+        phone::Unreached::NoRelay,
+        phone::Unreached::RelayRefuses,
         phone::Unreached::NoAnswer,
         phone::Unreached::Refused,
         phone::Unreached::Silent,
@@ -210,21 +212,23 @@ fn a_request_is_the_one_that_was_meant() {
         Request::File { path: path() },
         Request::View { path: path() },
     );
-    assert_eq!(file.with(None), phone::Request::file("/a/b.js"));
-    assert_eq!(view.with(None), phone::Request::view("/a/b.js"));
-    assert_eq!(Request::Listing.with(None), phone::Request::listing());
+    assert_eq!(file.with(None, None), phone::Request::file("/a/b.js"));
+    assert_eq!(view.with(None, None), phone::Request::view("/a/b.js"));
+    assert_eq!(Request::Listing.with(None, None), phone::Request::listing());
+    let short = phone::Request::listing().at_most(1000);
+    assert_eq!(Request::Listing.with(None, Some(1000)), short);
 
     let call = Request::Call {
         command: "session_send".into(),
         arguments: b"{}".to_vec(),
     };
     let meant = phone::Request::call("session_send", "{}");
-    assert_eq!(call.clone().with(None), meant);
+    assert_eq!(call.clone().with(None, None), meant);
     let named = phone::Press {
         key: press.key.clone(),
         run: press.run.clone(),
     };
-    assert_eq!(call.with(Some(press)), meant.with_press(named));
+    assert_eq!(call.with(Some(press), None), meant.with_press(named));
 }
 
 /// The link says why it is over. Of its relays there is only more to say if a bug ended it.

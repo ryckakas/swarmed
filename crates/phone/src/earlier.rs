@@ -35,6 +35,11 @@ impl Earlier {
         }
     }
 
+    pub(crate) fn is_open(&self) -> bool {
+        let connection = self.connection.upgrade();
+        connection.is_some_and(|connection| connection.close_reason().is_none())
+    }
+
     /// Ends the connection if it is still open, and waits until iroh has let go of it.
     ///
     /// That takes no word from the host, so a dead network does not hold it up. The time limit is

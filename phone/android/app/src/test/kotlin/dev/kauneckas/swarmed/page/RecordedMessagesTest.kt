@@ -46,9 +46,11 @@ class RecordedMessagesTest {
                 "layers" to "layers 2",
                 "look" to "look #1a1420 $look",
                 "newer" to "newer $newer",
+                "own-screen" to "own-screen",
                 "piece" to "piece 2 true $message",
                 "stop" to "stop 3",
                 "took" to "took 1 1",
+                "try" to "try",
             ),
             read.toSortedMap().toMap(),
         )
@@ -99,11 +101,9 @@ class RecordedMessagesTest {
         val headers =
             mapOf("Cache-Control" to "no-store", "Content-Type" to "application/json")
         val texts = messages("app-").mapValues { (_, text) -> JSONObject(text).optString("text") }
-        val studio = Bridged.host("Studio")
         // The first app of all, which the first messages are of.
-        val first = AppSays.ThisApp("0.1.0", offers = emptyList())
-        val said = readPage(messages("page-").getValue("look")) as PageSays.Look
-        val look = said.look
+        val first = only()
+        val look = (readPage(messages("page-").getValue("look")) as PageSays.Look).look
         val pieces =
             mapOf(
                 "piece" to (1L to true),
@@ -121,19 +121,29 @@ class RecordedMessagesTest {
                 "answer-refused" to AppSays.answer(2, 409, headers),
                 "back" to AppSays.BACK,
                 "failed" to AppSays.failed(2),
-                "hello" to AppSays.hello(1, first, ITS_UI, studio, null),
-                "hello-without-a-number" to
-                    AppSays.hello(null, first, ITS_UI, studio, null),
-                "hello-with-a-look" to
-                    AppSays.hello(1, AppSays.ThisApp("0.1.0"), ITS_UI, studio, look),
+                "hello" to first.hello(),
+                "hello-with-a-look" to only("look").hello(look = look),
+                "hello-with-own-screen" to only("own-screen").hello(),
+                "hello-with-all-offers" to AppSays.ThisApp("0.1.0").hello(look = look),
+                "hello-without-a-number" to first.hello(picked = null),
                 "standing-up" to AppSays.UP,
                 "standing-down" to AppSays.DOWN,
                 "standing-silent" to AppSays.SILENT,
-                // The app does not say this one yet: it cannot tell a phone without a network.
-                "standing-offline" to """{"type":"standing","up":false,"cause":"offline"}""",
+                "standing-offline" to AppSays.OFFLINE,
+                "standing-no-relay" to AppSays.NO_RELAY,
+                "standing-app-too-old" to AppSays.APP_TOO_OLD,
+                "standing-stopped" to AppSays.STOPPED,
                 "ui" to AppSays.ui(NEWER_UI),
             )
     }
+
+    /** An app that offers these, whatever the one of today does. */
+    private fun only(vararg offers: String) = AppSays.ThisApp("0.1.0", offers.toList())
+
+    private fun AppSays.ThisApp.hello(
+        picked: Long? = 1,
+        look: PageLook? = null,
+    ) = AppSays.hello(picked, this, ITS_UI, Bridged.host("Studio"), look)
 
     private fun PageSays.told(): String =
         when (this) {
@@ -141,6 +151,8 @@ class RecordedMessagesTest {
             is PageSays.Layers -> "layers $open"
             is PageSays.Look -> "look ${look.background} ${look.text}"
             is PageSays.Newer -> "newer $text"
+            is PageSays.OwnScreen -> "own-screen"
+            is PageSays.Try -> "try"
             is PageSays.Ask -> "ask $id $method $path $pieces ${headers.told()}"
             is PageSays.Piece -> "piece $id $last $text"
             is PageSays.Took -> "took $id $pieces"

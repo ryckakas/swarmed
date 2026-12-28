@@ -126,6 +126,8 @@ class ToldTest {
         val unreached =
             mapOf(
                 RustUnreached.PHONE to Unreached.Phone,
+                RustUnreached.NO_RELAY to Unreached.NoRelay,
+                RustUnreached.RELAY_REFUSES to Unreached.RelayRefuses,
                 RustUnreached.NO_ANSWER to Unreached.NoAnswer,
                 RustUnreached.REFUSED to Unreached.Refused,
                 RustUnreached.SILENT to Unreached.Silent,

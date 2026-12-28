@@ -327,10 +327,11 @@ The app has no screens of its own for sessions. It shows the host's page, the `u
 browser gets too, in an Android WebView. So the phone screens come with the Swarmed on the host, and
 a newer one there brings newer screens without a new app.
 
-- **It shows from the first time that the link is up,** and then for as long as the phone tries to
-  reach the host (`HostPages`). A screen of the app's own is there until then, and lies over the
-  page until that says that its screens are drawn. Where the page does not come, it says why
-  (`PageOnScreen`).
+- **At a start the page that is kept shows at once,** and connects. Without a network, or after ten
+  seconds without a link, a screen of the app's own takes its place and says what is the case, until
+  a link is up. From then on the page stays, also when the link is lost (`Sight`). The app's own
+  screen lies over the page until that says that its screens are drawn. Where the page does not come,
+  it says why (`PageOnScreen`).
 - **It starts in the user's own look,** before it has heard anything of the host. The page hands the
   app the look that the host said (`ui/src/keptLook.ts`), which keeps it beside the files of that
   host (`KeptLook`) and gives it to the next page with its first word. What the host says since then

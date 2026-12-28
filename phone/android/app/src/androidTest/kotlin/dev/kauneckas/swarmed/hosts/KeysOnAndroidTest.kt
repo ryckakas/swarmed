@@ -4,6 +4,7 @@ import android.security.keystore.KeyInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.kauneckas.swarmed.SwarmedApp
+import dev.kauneckas.swarmed.Wanted
 import dev.kauneckas.swarmed.rust.Code
 import dev.kauneckas.swarmed.rust.HostRead
 import dev.kauneckas.swarmed.rust.KeyRead
@@ -12,6 +13,7 @@ import dev.kauneckas.swarmed.rust.Rust
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -109,7 +111,13 @@ class KeysOnAndroidTest {
     }
 
     private fun hosts(rust: Rust): Hosts =
-        KeptHosts(folder, AndroidKeySafe(), rust, "0.1.0", System::currentTimeMillis, scope)
+        KeptHosts(
+            directory = folder,
+            phones = Phones(rust, AndroidKeySafe(), "0.1.0"),
+            clock = System::currentTimeMillis,
+            scope = scope,
+            wanted = MutableStateFlow(Wanted(isUp = true)),
+        )
 
     /** Every file of the app's that has [secret] in it, in one form or another. */
     private fun holding(secret: ByteArray): List<File> {

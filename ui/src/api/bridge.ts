@@ -7,7 +7,7 @@ import {
     type Unread,
     written,
 } from "./bridgeMessages";
-import type { AppLook, AppOffer, LinkCause, PhoneApp, Unsubscribe } from "./client";
+import type { AppLook, AppOffer, LinkCause, LinkDown, PhoneApp, Unsubscribe } from "./client";
 import type { Transport } from "./http";
 import { PRESS_HEADER } from "./presses";
 
@@ -35,6 +35,9 @@ import { PRESS_HEADER } from "./presses";
 //   be an older one that it kept, and says `ui` once it has all of a newer one. That is kept for who
 //   listens later, and needs no timer: those of a page in the background stand still.
 // - `newer` goes out once: what this page could do with a newer app, for the app to tell its user.
+// - `try` goes out with each press on Try again while the link is down, also where the page leaves a
+//   try of its own alone (`LinkKeeper.retry`), and never by itself. The app may wait half a minute
+//   for its next try, and asks for the events, which the page makes by itself, do not cut that short.
 // - `look` goes out only where it is another than the app has, so that a page which draws the look it
 //   was given says nothing.
 
@@ -57,6 +60,7 @@ export interface PageAround {
 /**
  * What each offer of the app brings the user, for an app that does not have it yet: a few words. Not
  * the look, which is no thing to do with the app: only the page's first moments are another without.
+ * Nor its own screen, which every app shows when it has to: only the way there from the page is new.
  */
 const BRINGS: Partial<Record<AppOffer, string>> = {
     views: "Agents' views and MCP apps",
@@ -314,6 +318,11 @@ class Bridge implements Carrier {
             this.sayLayers();
         },
         onBack: (listener) => added(this.backListeners, listener),
+        showOwnScreen: () => {
+            if (this.app.offers("own-screen")) {
+                this.say({ type: "own-screen" });
+            }
+        },
     };
 
     /** Says it to an app that goes by a number the page speaks, and to no other. */
@@ -434,9 +443,12 @@ class Bridge implements Carrier {
         }
     }
 
-    cause(): LinkCause | null {
-        // Any other cause is what the link says by itself of a host that does not answer.
-        return causeOf(this.standing) === "offline" ? "offline" : null;
+    /**
+     * What the page's link is while it is down. With the app's own link up it is only being made
+     * too, over that one: where the host does not answer on it, the app gives it up and says so.
+     */
+    cause(): LinkDown {
+        return causeOf(this.standing) ?? "connecting";
     }
 
     /** The first the app says of its link is how it stands, and no change. */
@@ -484,6 +496,7 @@ export function bridgeTransport(port: AppPort, page: PageAround): Transport {
         hostname: page.hostname,
         open: (url) => page.open(url),
         cause: () => bridge.cause(),
+        tryNow: () => bridge.say({ type: "try" }),
         onDoubt: (listener) => {
             const unheard = bridge.onStanding(listener);
             const unseen = page.onShown(listener);
@@ -493,6 +506,7 @@ export function bridgeTransport(port: AppPort, page: PageAround): Transport {
             };
         },
         onUiChanged: (listener) => bridge.onUiChanged(listener),
+        holdsLink: true,
         findsOut: true,
         app: bridge.app,
     };

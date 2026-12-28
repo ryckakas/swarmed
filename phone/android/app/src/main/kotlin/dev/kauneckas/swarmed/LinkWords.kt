@@ -1,145 +1,127 @@
 package dev.kauneckas.swarmed
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.res.stringResource
+import dev.kauneckas.swarmed.hosts.Shown
+import dev.kauneckas.swarmed.page.PageStands
 import dev.kauneckas.swarmed.rust.Broke
-import dev.kauneckas.swarmed.rust.ReachFailed
-import dev.kauneckas.swarmed.rust.Side
 import dev.kauneckas.swarmed.rust.Standing
-import dev.kauneckas.swarmed.rust.Unreached
 import dev.kauneckas.swarmed.rust.Way
-import dev.kauneckas.swarmed.rust.Welcome
 
-/** What is said of a link. */
+/** What the app's own screen says of a host. */
 internal class LinkWords(
+    /** What is the case. */
     val state: String,
-    val more: String = "",
+    /** Where that may come from, and then what to do about it, each a paragraph. */
+    val more: List<String> = emptyList(),
     /** Whether the phone is at it. */
     val works: Boolean = false,
     val helps: Helps = Helps.Nothing,
 )
 
-/** What the user can do about a link that is not up. */
+/** What the user can do here about a host whose page they do not see. */
 internal enum class Helps {
-    /** The phone is at it, or has the link. */
+    /** There is a link, or the phone is at its first try, or there is no network to try over. */
     Nothing,
 
-    /** What was in the way may be gone by now, and nothing else has the phone try again. */
+    /** What was in the way may be gone by now, and the next try by itself may take a while. */
     Trying,
 
     PairingAgain,
 }
 
+/**
+ * What is said of a host by what is known of the link to it, of the phone's [network] and of the
+ * host's [page].
+ *
+ * - **First what the host itself has said,** which nothing else changes: that the phone is not paired
+ *   any more, or that the versions do not fit.
+ * - **Then why its page cannot be seen,** since a link would not mend that.
+ * - **Then that the phone is offline,** which Android knows before any try has failed.
+ * - **Why a try failed only after a while,** as the next one often does not.
+ *
+ * Never more is said than is known: where no relay was reached, nothing is said of the host.
+ */
 @Composable
-internal fun Standing?.words(): LinkWords =
+internal fun Shown.OnHost.words(
+    network: Network,
+    page: PageBehind,
+): LinkWords {
+    val now by link.collectAsState()
+    val answered by answered.collectAsState()
+    val over = (now as? Standing.Over)?.why
+    val why = (now as? Standing.Reaching)?.why?.takeIf { page.sight.saysWhy }
+    val missing = page.stands.missing(now)
+    return when {
+        over != null -> over.atTheEnd(host.stands)
+        missing != null -> missing
+        network == Network.None -> offline()
+        network.wantsSignIn() && page.sight.saysWhy && now.maySignIn() -> signIn()
+        why != null -> why.words(answered)
+        else -> now.words(comes = page.stands == PageStands.Comes)
+    }
+}
+
+@Composable
+private fun Standing?.words(comes: Boolean): LinkWords =
     when (this) {
+        is Standing.Up -> up(comes)
+
+        is Broke -> broke()
+
         // Stopped lasts a moment: a pairing with the same host has taken the phone, and once that is
         // over the link is made anew.
-        null, is Standing.Stopped -> {
-            connecting("")
-        }
-
-        is Standing.Reaching -> {
-            connecting(why?.words().orEmpty())
-        }
-
-        is Standing.Up -> {
-            LinkWords(way.words(), welcome.words())
-        }
-
-        is Standing.Over -> {
-            over(why)
-        }
-
-        is Broke -> {
-            LinkWords(
-                stringResource(R.string.broke_heading),
-                stringResource(R.string.link_broke_body, place),
-                helps = Helps.Trying,
-            )
-        }
+        null, is Standing.Reaching, is Standing.Stopped, is Standing.Over -> connecting()
     }
 
 @Composable
-private fun connecting(more: String) =
-    LinkWords(stringResource(R.string.link_connecting), more, works = true)
+private fun connecting() = LinkWords(stringResource(R.string.link_connecting), works = true)
 
+/** The link is still the first thing to be said while the page [comes]. */
 @Composable
-private fun Way.words(): String =
-    when (this) {
-        Way.Direct -> stringResource(R.string.link_direct)
-        Way.Relay -> stringResource(R.string.link_relay)
-    }
-
-@Composable
-private fun Welcome.words(): String =
-    hostVersion(version)?.let { stringResource(R.string.link_version, it) }.orEmpty()
-
-/** Why the last try failed, while the phone tries on. */
-@Composable
-private fun ReachFailed.words(): String =
-    when (this) {
-        is ReachFailed.NotPaired -> stringResource(R.string.link_not_paired_body)
-        is ReachFailed.TryAgain -> stringResource(R.string.link_try_again)
-        is ReachFailed.VersionsDoNotFit -> words()
-        is ReachFailed.NotReached -> how.words()
-    }
-
-@Composable
-private fun ReachFailed.VersionsDoNotFit.words(): String =
-    when (older) {
-        Side.App -> {
-            withHostVersion(
-                hostVersion,
-                with = R.string.link_app_too_old,
-                without = R.string.link_app_too_old_no_version,
-            )
+private fun Standing.Up.up(comes: Boolean): LinkWords {
+    val runs = hostVersion(welcome.version)?.let { stringResource(R.string.link_version, it) }
+    val loads = stringResource(R.string.page_comes).takeIf { comes }
+    val state =
+        when (way) {
+            Way.Direct -> R.string.link_direct
+            Way.Relay -> R.string.link_relay
         }
-
-        Side.Host -> {
-            withHostVersion(
-                hostVersion,
-                with = R.string.link_host_too_old,
-                without = R.string.link_host_too_old_no_version,
-            )
-        }
-    }
+    return LinkWords(stringResource(state), listOfNotNull(runs, loads), works = comes)
+}
 
 @Composable
-private fun Unreached.words(): String =
-    when (this) {
-        Unreached.Phone -> stringResource(R.string.link_no_connection)
-        Unreached.NoAnswer -> stringResource(R.string.link_no_answer)
-        Unreached.Refused -> stringResource(R.string.link_not_taken)
-        Unreached.Silent -> stringResource(R.string.link_silent)
-    }
+private fun Broke.broke() =
+    LinkWords(
+        state = stringResource(R.string.broke_heading),
+        more =
+            listOf(
+                stringResource(R.string.link_broke_why, place),
+                stringResource(R.string.link_broke_do),
+            ),
+        helps = Helps.Trying,
+    )
 
-/** The phone tries no more. */
+/** Nothing runs until there is a network again, and pressing something here would not help. */
 @Composable
-private fun over(why: ReachFailed): LinkWords =
-    when (why) {
-        is ReachFailed.NotPaired -> {
-            LinkWords(
-                stringResource(R.string.link_not_paired),
-                why.words(),
-                helps = Helps.PairingAgain,
-            )
-        }
+private fun offline() =
+    LinkWords(
+        state = stringResource(R.string.link_offline),
+        more = paragraphs(R.string.link_offline_why, R.string.link_offline_do),
+    )
 
-        is ReachFailed.VersionsDoNotFit -> {
-            val update =
-                when (why.older) {
-                    Side.App -> R.string.app_too_old_heading
-                    Side.Host -> R.string.host_too_old_heading
-                }
-            LinkWords(stringResource(update), why.words(), helps = Helps.Trying)
-        }
+@Composable
+private fun signIn() =
+    LinkWords(
+        state = stringResource(R.string.link_sign_in),
+        more = paragraphs(R.string.link_sign_in_why, R.string.link_sign_in_do),
+        works = true,
+        helps = Helps.Trying,
+    )
 
-        is ReachFailed.TryAgain, is ReachFailed.NotReached -> {
-            LinkWords(
-                stringResource(R.string.link_given_up),
-                stringResource(R.string.link_given_up_body),
-                helps = Helps.PairingAgain,
-            )
-        }
-    }
+private fun Network.wantsSignIn(): Boolean = this is Network.There && wantsSignIn
+
+@Composable
+internal fun paragraphs(vararg each: Int): List<String> = each.map { stringResource(it) }

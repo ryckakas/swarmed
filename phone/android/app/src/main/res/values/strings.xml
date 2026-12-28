@@ -73,6 +73,10 @@
     <string name="not_known_body">It may be busy for a moment, or not know this code any more. Try the same code first. If it stays like this, make a new one on the host.</string>
     <string name="no_connection_heading">This phone has no connection</string>
     <string name="no_connection_body">It could not reach any network. Check its Wi-Fi or mobile data, then try the same code again.</string>
+    <string name="no_relay_heading">This phone reaches no relay</string>
+    <string name="no_relay_why">A relay is a server on the internet where every connection begins. This network may not lead to the internet, as with Wi-Fi that wants a sign-in, or it keeps relays out, or the relays are down.</string>
+    <string name="pair_no_relay_do">Try another network, then the same code again.</string>
+    <string name="relay_refuses_why">The relay does not take this app any more: version %1$s is too old for it. If the relay is your own, it may be the older one: then update the relay.</string>
     <string name="no_answer_heading">The host did not answer</string>
     <string name="no_answer_body">No relay led to it, or nothing answered there. Check first that this phone is online, then that Swarmed is open on the host and that the host is online. Then try the same code again.</string>
     <string name="not_taken_heading">The host does not take this phone now</string>
@@ -83,11 +87,15 @@
     <string name="try_again_body">Try the same code again in a moment.</string>
     <string name="yes_found_out">If you said yes on the host meanwhile, trying again finds that out.</string>
     <string name="app_too_old_heading">Update this app</string>
-    <string name="app_too_old_body">The host runs Swarmed %1$s, and this app is too old for it. After the update the same code works, if its time is not over.</string>
-    <string name="app_too_old_no_version_body">This app is too old for the Swarmed on the host. After the update the same code works, if its time is not over.</string>
+    <!-- %1$s is the version of the host and %2$s that of the app. Where the host said none, %1$s is that
+         of the app. Also said of a host that the phone is paired with. -->
+    <string name="app_too_old">The host runs Swarmed %1$s. This app is version %2$s, which is too old for it.</string>
+    <string name="app_too_old_no_version">This app is version %1$s, which is too old for the Swarmed on the host.</string>
+    <string name="pair_app_too_old_do">Nothing was deleted. After the update the same code works, if its time is not over.</string>
     <string name="host_too_old_heading">Update Swarmed on the host</string>
-    <string name="host_too_old_body">The host runs Swarmed %1$s, which is too old for this app. After the update try the same code again, if its time is not over.</string>
-    <string name="host_too_old_no_version_body">The Swarmed on the host is too old for this app. After the update try the same code again, if its time is not over.</string>
+    <string name="host_too_old">The host runs Swarmed %1$s, which is too old for this app, version %2$s.</string>
+    <string name="host_too_old_no_version">The Swarmed on the host is too old for this app, version %1$s.</string>
+    <string name="pair_host_too_old_do">Nothing was deleted. After the update try the same code again, if its time is not over.</string>
     <string name="stopped_heading">You stopped the pairing</string>
     <string name="stopped_body">The same code still works, if its time is not over.</string>
     <string name="stopped_after_number_body">If you do not want to pair, say no on the host, which may still ask. If your host showed no number, this code was not its own: make a new one there. To pair after all, try the same code again, if its time is not over.</string>
@@ -121,25 +129,51 @@
     <string name="scan_failed_heading">Google\'s scanner broke off</string>
     <string name="scan_failed_body">Its number for that is %1$d. Try again, or paste the code\'s text.</string>
 
-    <!-- The host that the phone is paired with. The two ways are said as the host says them. -->
+    <!-- The host that the phone is paired with. First what is the case, then in "why" what it may come
+         from, and in "do" what to do. The two ways are said as the host says them. -->
     <string name="link_connecting">Connecting to the host</string>
     <string name="link_direct">Connected directly</string>
     <string name="link_relay">Connected through a relay</string>
     <string name="link_version">The host runs Swarmed %1$s.</string>
-    <string name="link_no_connection">This phone has no connection. It tries again by itself.</string>
-    <string name="link_no_answer">The host does not answer. Check first that this phone is online, then that Swarmed is open on the host and that the host is online. The phone tries again by itself.</string>
-    <string name="link_not_taken">The host is there and does not take this phone now. The phone tries again by itself. If it stays like this, pair again.</string>
-    <string name="link_silent">The host took the call and then said nothing. The phone tries again by itself.</string>
-    <string name="link_try_again">The host cannot answer now. The phone tries again by itself.</string>
-    <string name="link_app_too_old">The host runs Swarmed %1$s, and this app is too old for it.</string>
-    <string name="link_app_too_old_no_version">This app is too old for the Swarmed on the host.</string>
-    <string name="link_host_too_old">The host runs Swarmed %1$s, which is too old for this app.</string>
-    <string name="link_host_too_old_no_version">The Swarmed on the host is too old for this app.</string>
+    <string name="link_offline">This phone is offline</string>
+    <string name="link_offline_why">Android says that there is no network.</string>
+    <string name="link_offline_do">Turn on Wi-Fi or mobile data, or turn off flight mode. If that is set right, there is no signal here, and you can only wait for one. The app connects by itself as soon as there is a network.</string>
+    <string name="link_sign_in">This network wants a sign-in</string>
+    <string name="link_sign_in_why">Android says so. The Wi-Fi in many hotels and trains is like that: it may lead nowhere until you sign in there.</string>
+    <string name="link_sign_in_do">Sign in by Android\'s notification, or in the phone\'s Wi-Fi settings. The app connects by itself after that.</string>
+    <string name="link_no_connection_why">The app could not open a connection of any kind.</string>
+    <string name="link_no_connection_do">Check the phone\'s Wi-Fi or mobile data. The app tries again by itself.</string>
+    <string name="link_no_relay_do">Another network may help. The app tries again by itself.</string>
+    <string name="link_no_answer">The host does not answer</string>
+    <!-- The time as the phone writes it, such as 14:02. In the second one the day too. About, since
+         the link to a host that fell silent ends up to half a minute after its last answer. -->
+    <string name="link_answered_at">It last answered at about %1$s.</string>
+    <string name="link_answered_on">It last answered on %1$s.</string>
+    <string name="link_no_answer_why">It may be asleep, turned off or offline. Or Swarmed is closed there, or remote access or the phone app is turned off in its settings.</string>
+    <string name="link_no_answer_do">The app tries again by itself. If the host is on and this stays, update this app and the Swarmed there.</string>
+    <string name="link_not_taken_why">The call was turned away. That may pass.</string>
+    <string name="link_not_taken_do">The app tries again by itself. If it stays like this, pair again with a new code.</string>
+    <string name="link_silent_why">It took the call and then said nothing.</string>
+    <string name="link_silent_do">The app tries again by itself. If it stays like this, start Swarmed on the host again.</string>
+    <string name="link_try_again_do">The app tries again by itself.</string>
+    <string name="link_relay_refuses_do">Nothing was deleted. The app tries again by itself.</string>
+    <string name="link_app_too_old_do">Nothing was deleted. After the update the app connects by itself.</string>
+    <string name="link_host_too_old_do">Nothing was deleted. After the update the app connects as soon as you come back to it, or when you press “Try again”.</string>
     <string name="link_not_paired">This phone is not paired any more</string>
-    <string name="link_not_paired_body">The host says so: somebody revoked this phone there. If that was a mistake, pair again with a new code. Nothing was deleted on this phone.</string>
+    <string name="link_not_paired_why">The host says so: somebody revoked this phone there. The app has deleted its key for the host and the host\'s screens. Only its name is still shown.</string>
+    <string name="link_not_paired_but_asked_why">The host says so: somebody revoked this phone there. The app has deleted the host\'s screens. It keeps its key for the host until it knows what became of the code that you used last. Only its name is still shown.</string>
+    <string name="link_not_paired_do">If that was a mistake, pair again with a new code.</string>
+    <!-- For a moment, or while the phone's disk is full. -->
+    <string name="link_not_paired_yet_why">The host says so: somebody revoked this phone there. The app deletes its key for the host and the host\'s screens as soon as this phone lets it.</string>
+    <string name="link_not_paired_yet_do">If this stays here, check that the phone has free storage.</string>
     <string name="link_given_up">The host cannot be reached</string>
     <string name="link_given_up_body">The phone does not try any more. Pair again with a new code.</string>
-    <string name="link_broke_body">That is a mistake in the app, at %1$s. Try again. If it stays like this, close the app in the list of recent apps and open it again.</string>
+    <string name="link_broke_why">That is a mistake in the app, at %1$s. Nothing was deleted.</string>
+    <string name="link_broke_do">The app tries again by itself after a while. If it stays like this, close the app in the list of recent apps and open it again.</string>
+    <!-- The way back, for whoever came here from the host's screens. -->
+    <string name="to_the_page">To the host\'s screens</string>
+    <!-- Above a few lines of the host's own words. -->
+    <string name="newer_adds">A newer app adds</string>
 
     <!-- The host's own screens, which the app shows once the link is up. Until they are there, how the
          link stands is above the first of these; the others stand in its place. -->
@@ -171,6 +205,8 @@
     <string name="key_unreadable">This phone cannot read its key for this host</string>
     <string name="key_unreadable_body">It may work again later, for example after a restart of the phone. Nothing was deleted. If it stays like this, pair again with a new code.</string>
     <string name="try_again">Try again</string>
+    <!-- Said by TalkBack of that button, and seen as a ring that turns in it. -->
+    <string name="trying">Trying</string>
     <string name="pair_again">Pair again</string>
     <string name="another_code">Scan or paste a code</string>
 </resources>

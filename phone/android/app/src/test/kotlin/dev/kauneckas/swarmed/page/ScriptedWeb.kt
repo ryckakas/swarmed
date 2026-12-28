@@ -2,16 +2,25 @@ package dev.kauneckas.swarmed.page
 
 import android.content.Context
 import android.view.View
-import dev.kauneckas.swarmed.hosts.HostId
 import kotlinx.coroutines.flow.MutableStateFlow
 
-/** Android's WebView as a test has it: it loads nothing by itself and draws when the test says so. */
-class ScriptedWeb : Web {
+/**
+ * Android's WebView as a test has it: it loads nothing by itself and draws when the test says so. There
+ * is one for each start of the app.
+ */
+class ScriptedWeb(
+    /** Each profile that there is on the phone, by its name, with what pages have kept in it. */
+    val profiles: MutableMap<String, String> = mutableMapOf(),
+) : Web {
     var misfit: Misfit? = null
     var shutsOff = true
 
     /** Every WebView there was, in order. */
     val opened = mutableListOf<ScriptedView>()
+
+    /** Whether it was needed for the profiles of forgotten hosts, for which alone it takes a while. */
+    var isAskedToDelete = false
+        private set
 
     override fun misfit(): Misfit? = misfit
 
@@ -19,14 +28,31 @@ class ScriptedWeb : Web {
 
     override fun open(
         screen: Context,
-        host: HostId,
+        profile: String,
         loads: PageLoads,
-    ): HostView = ScriptedView(screen, host, loads).also { opened += it }
+    ): HostView {
+        profiles.putIfAbsent(profile, "")
+        return ScriptedView(screen, profile, loads).also { opened += it }
+    }
+
+    override fun empty(profile: String) {
+        check(
+            opened.none { it.profile == profile && !it.isClosed },
+        ) { "a page keeps something again" }
+        profiles.computeIfPresent(profile) { _, _ -> "" }
+    }
+
+    /** As Android's own, it deletes none that was used since the start. */
+    override fun delete(profiles: Set<String>): Set<String> {
+        isAskedToDelete = true
+        this.profiles -= profiles - opened.map { it.profile }.toSet()
+        return profiles - this.profiles.keys
+    }
 }
 
 class ScriptedView(
     screen: Context,
-    val host: HostId,
+    val profile: String,
     val loads: PageLoads,
 ) : HostView {
     override val view = View(screen)

@@ -48,6 +48,8 @@ internal fun RustSide.told(): Side =
 internal fun RustUnreached.told(): Unreached =
     when (this) {
         RustUnreached.PHONE -> Unreached.Phone
+        RustUnreached.NO_RELAY -> Unreached.NoRelay
+        RustUnreached.RELAY_REFUSES -> Unreached.RelayRefuses
         RustUnreached.NO_ANSWER -> Unreached.NoAnswer
         RustUnreached.REFUSED -> Unreached.Refused
         RustUnreached.SILENT -> Unreached.Silent

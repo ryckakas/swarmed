@@ -57,7 +57,7 @@ async fn is_stopped(kept: &Kept) {
     let standing = stands(&standings, |standing| *standing == Standing::Stopped).await;
     assert_eq!(standing, Standing::Stopped);
     assert_eq!(soon(standings.next()).await, None);
-    let asked = soon(kept.ask(LISTING, None)).await;
+    let asked = soon(kept.ask(LISTING, None, None)).await;
     assert_eq!(asked, Err(AskError::NotSent));
 }
 
@@ -161,7 +161,8 @@ async fn the_host_is_asked_and_answers_and_tells_its_events() {
         assert_eq!(asked.body, br#"{"text":"Go on."}"#);
         asked.answers(409, Some(4), "null").await;
     };
-    let (answer, ()) = soon(async { tokio::join!(kept.ask(call(), Some(press())), answers) }).await;
+    let (answer, ()) =
+        soon(async { tokio::join!(kept.ask(call(), Some(press()), None), answers) }).await;
     let answer = answer.expect("a refusal is an answer");
     assert_eq!((answer.status, answer.body.as_slice()), (409, &b"null"[..]));
     assert_eq!(answer.headers["Content-Type"], "application/json");
@@ -302,7 +303,7 @@ async fn a_question_that_is_given_up_ends_and_the_link_goes_on() {
     let first = soon(standings.next()).await;
     assert_eq!(first, Some(Standing::Reaching { why: None }));
 
-    let mut asks = Box::pin(kept.ask(LISTING, None));
+    let mut asks = Box::pin(kept.ask(LISTING, None, None));
     tokio::select! {
         biased;
         answer = &mut asks => panic!("there is no link: {answer:?}"),
@@ -311,7 +312,7 @@ async fn a_question_that_is_given_up_ends_and_the_link_goes_on() {
     drop(asks);
     until("it is given up", || engine.open_calls() == 0).await;
 
-    let sent = soon(kept.ask(call(), None)).await;
+    let sent = soon(kept.ask(call(), None, None)).await;
     assert_eq!(sent, Err(AskError::NotSent));
     assert_eq!(kept.try_now(), Ok(()));
     assert_eq!(kept.end(), Ok(()));

@@ -3,6 +3,8 @@
 //! relay in this build. The real host is tried in `crates/serve`, whose tests dial with this crate.
 
 mod asking;
+mod coming_back;
+mod gate;
 mod kept;
 mod names;
 mod pairing;
@@ -33,6 +35,8 @@ use crate::{BadHost, Ended, Host, Link, Phone, PhoneKey, ReachError, Side, Unrea
 
 /// The version the app says it has.
 const APP: &str = "0.4.41 (tests)";
+/// What a host reads of it.
+const APP_READ: &str = "0.4.41";
 
 /// Longer than anything here takes, so that a test that hangs fails.
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -277,7 +281,7 @@ async fn a_welcomed_phone_has_a_link_and_the_host_its_key_and_answer() {
 
     assert_eq!(*seen.connection.remote_id().as_bytes(), key.public());
     let answer = seen.answer.expect("the phone's answer");
-    assert_eq!(answer.version, APP);
+    assert_eq!(answer.version, APP_READ);
     assert_eq!(answer.agreed(), Some(1));
 }
 
@@ -385,7 +389,7 @@ async fn versions_that_do_not_fit_say_which_side_is_older() {
 
     // The host hears of it too, with the app's version for its list of devices.
     let answer = newer.seen.answer.expect("the phone still answers");
-    assert_eq!((answer.version.as_str(), answer.agreed()), (APP, None));
+    assert_eq!((answer.version.as_str(), answer.agreed()), (APP_READ, None));
     assert_eq!(
         closed_with(newer.seen.ending).await,
         CloseCode::VersionsDoNotFit.number()

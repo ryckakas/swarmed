@@ -36,7 +36,11 @@ class HostFilesTest {
     private val relays = listOf("https://one.example", "https://two.example")
 
     private val paired =
-        Entry.of(id).described("Studio", HostColour.Violet).paired(key, relays, shown = 3)
+        Entry
+            .of(id)
+            .described("Studio", HostColour.Violet)
+            .paired(key, relays, shown = 3, fresh = "a-profile")
+    private val forgotten = paired.forgotten(tried = null, at = 0)
 
     @Before
     fun setUp() {
@@ -62,6 +66,7 @@ class HostFilesTest {
         assertArrayEquals(key, read.key)
         assertArrayEquals(other, read.askedKey)
         assertEquals(5, read.askedAt)
+        assertEquals("a-profile", read.profile)
         assertTrue(files.delete(id))
         assertEquals(emptyList<Entry>(), files.read())
     }
@@ -92,7 +97,7 @@ class HostFilesTest {
         files.write(paired)
         val old = file().readText()
         val beside = File(folder, file().name + ".new")
-        val new = paired.unpaired().written()
+        val new = forgotten.written()
         for (length in 0..new.length) {
             beside.writeText(new.take(length))
             assertEquals(old, read().written())
@@ -106,7 +111,7 @@ class HostFilesTest {
         val old = file().readText()
         // Nothing can be written where a folder is.
         val inTheWay = File(folder, file().name + ".new/x").apply { mkdirs() }
-        assertFalse(files.write(paired.unpaired()))
+        assertFalse(files.write(forgotten))
         inTheWay.parentFile?.deleteRecursively()
         assertEquals(old, file().readText())
     }
@@ -118,7 +123,7 @@ class HostFilesTest {
         assertEquals(emptyList<String>(), ShadowLog.getLogsForTag("Swarmed").map { it.msg })
         // Files can still be put in it then, but it cannot be opened.
         folder.setReadable(false)
-        val written = files.write(paired.unpaired())
+        val written = files.write(forgotten)
         folder.setReadable(true)
         assertTrue(written)
         assertEquals(EntryStands.Unpaired, read().stands)
@@ -135,9 +140,9 @@ class HostFilesTest {
                 { it.asked(other, relays, at = 1) },
                 { it.withoutTry() },
                 { it.described("Mac", HostColour.Green) },
-                { it.unpaired() },
                 { it.foundAt(relays) },
-                { it.paired(other, relays, shown = 9) },
+                { it.without(setOf("another-profile")) },
+                { it.paired(other, relays, shown = 9, fresh = "fresh") },
             )
         for (change in changes) {
             files.write(checkNotNull(change(read())))
@@ -171,6 +176,61 @@ class HostFilesTest {
             assertTrue(said.msg, said.msg.startsWith("A host's file cannot be read and is left"))
             assertFalse(said.msg, "secret" in said.msg || "example" in said.msg)
         }
+    }
+
+    private fun Entry.fields(): Map<String, Any> =
+        JSONObject(written()).run { keys().asSequence().associateWith { "${get(it)}" } }
+
+    @Test
+    fun `of a forgotten host stays what the user knows it by, and what is still to be deleted`() {
+        val later = JSONObject(paired.written()).put("later", "words").put("answered_at", 9)
+        val left =
+            mapOf(
+                "format" to "1",
+                "id" to Base64.getEncoder().encodeToString(id.bytes()),
+                "relays" to "[]",
+                "name" to "Studio",
+                "colour" to "violet",
+                "stands" to "unpaired",
+                "shown" to "3",
+                "left" to """["a-profile"]""",
+            )
+        val read = Entry.read(Entry.read("$later").forgotten(tried = null, at = 7).written())
+        assertEquals(left, read.fields())
+        assertTrue(read.isForgotten)
+        assertNull(read.profile)
+        assertEquals(setOf("a-profile"), read.left)
+        assertEquals("twice is as good as once", left, read.forgotten(null, at = 8).fields())
+        assertEquals(left - "left", read.without(setOf("a-profile")).fields())
+    }
+
+    @Test
+    fun `the key of a try stays as that of a try, with when it began`() {
+        val tried = paired.forgotten(tried = key, at = 7)
+        assertArrayEquals(key, tried.askedKey)
+        assertEquals(7, tried.askedAt)
+        assertNull(tried.key)
+        assertTrue(tried.isForgotten)
+        val unheard = paired.asked(other, relays, at = 5).forgotten(tried = null, at = 7)
+        assertArrayEquals(other, unheard.askedKey)
+        assertEquals(5, unheard.askedAt)
+        assertNull(checkNotNull(unheard.withoutTry()).askedKey)
+    }
+
+    @Test
+    fun `each pairing has a profile of its own, and pairing again with the same host has none`() {
+        assertEquals("a-profile", paired.paired(other, relays, shown = 4, fresh = "b").profile)
+        val again = forgotten.paired(other, relays, shown = 4, fresh = "b")
+        assertEquals("b", again.profile)
+        assertEquals("the old one is still to be deleted", setOf("a-profile"), again.left)
+        assertNull(Entry.of(id).asked(key, relays, at = 5).profile)
+
+        // From before there was such a field.
+        val old = Entry.read(JSONObject(paired.written()).apply { remove("profile") }.toString())
+        assertEquals(id.hashed(), old.profile)
+        assertEquals(id.hashed(), old.known().profile)
+        assertEquals(id.hashed(), old.paired(other, relays, shown = 4, fresh = "b").profile)
+        assertEquals(setOf(id.hashed()), old.forgotten(tried = null, at = 0).left)
     }
 
     /** What there may be in the place of a host that is only asked, and what the app cannot read. */
@@ -228,7 +288,7 @@ class HostFilesTest {
         for (text in strange()) {
             File(folder, name).writeText(text)
             files.write(Entry.of(id).asked(key, relays, at = 5))
-            assertTrue(files.write(read().paired(key, relays, shown = 1)))
+            assertTrue(files.write(read().paired(key, relays, shown = 1, fresh = "fresh")))
             assertEquals(name, file().name)
             assertEquals(EntryStands.Paired, read().stands)
         }
@@ -264,7 +324,7 @@ class HostFilesTest {
     @Test
     fun `neither a path nor a text says which host it is`() {
         val some = HostId(ByteArray(32) { it.toByte() })
-        files.write(Entry.of(some).paired(key, relays, shown = 1))
+        files.write(Entry.of(some).paired(key, relays, shown = 1, fresh = "fresh"))
         val hex = some.bytes().joinToString("") { "%02x".format(it) }
         val text = Base64.getEncoder().encodeToString(some.bytes())
         assertFalse(file().path.contains(hex, ignoreCase = true))
@@ -279,7 +339,7 @@ class HostFilesTest {
         files.write(paired)
         file().writeText(JSONObject(file().readText()).put("colour", "teal").toString())
         assertEquals(HostColour.Grey, read().known().colour)
-        files.write(read().unpaired())
+        files.write(read().forgotten(tried = null, at = 0))
         assertEquals("teal", JSONObject(file().readText()).getString("colour"))
     }
 }

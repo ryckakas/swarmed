@@ -1,11 +1,16 @@
 //! What a host answers, whole and unpacked.
 //!
 //! **What an answer may hold is counted while it comes and while it is unpacked,** never after: a
-//! few packed bytes can unpack to more than a phone has room for.
+//! few packed bytes can unpack to more than a phone has room for. So can several answers together of
+//! which each alone would fit, and the page asks for many things at once. So all answers of one phone
+//! that are on their way share one [`Room`], and one that finds it full is given up. Its bytes are
+//! given back as it is handed over, or given up: from then on they are the app's.
 
 use std::collections::BTreeMap;
 use std::fmt;
 use std::io::{self, Write};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use flate2::write::GzDecoder;
 use swarmed_protocol::Coding;
@@ -46,38 +51,103 @@ impl fmt::Debug for Answer {
     }
 }
 
+/// The room that all answers of one phone have together while they come.
+pub(crate) struct Room {
+    most: usize,
+    taken: AtomicUsize,
+    /// The most that was ever taken at one moment. A test that only looks at `taken` now and then
+    /// misses what comes and is handed over within one turn of another task.
+    #[cfg(test)]
+    peak: AtomicUsize,
+}
+
+impl Room {
+    pub(crate) const fn of(most: usize) -> Self {
+        Self {
+            most,
+            taken: AtomicUsize::new(0),
+            #[cfg(test)]
+            peak: AtomicUsize::new(0),
+        }
+    }
+
+    /// Takes room for `bytes` more, or says that there is none.
+    fn takes(&self, bytes: usize) -> bool {
+        let fits = |taken: usize| {
+            let taken = taken.checked_add(bytes)?;
+            (taken <= self.most).then_some(taken)
+        };
+        let before = self
+            .taken
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, fits);
+        #[cfg(test)]
+        if let Ok(before) = before {
+            self.peak.fetch_max(before + bytes, Ordering::Relaxed);
+        }
+        before.is_ok()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn taken(&self) -> usize {
+        self.taken.load(Ordering::Relaxed)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn peak(&self) -> usize {
+        self.peak.load(Ordering::Relaxed)
+    }
+
+    fn gives_back(&self, bytes: usize) {
+        self.taken.fetch_sub(bytes, Ordering::Relaxed);
+    }
+}
+
 /// A body as it comes in.
 pub(crate) enum Body {
-    Plain(Room),
-    Packed(Box<GzDecoder<Room>>),
+    Plain(Held),
+    Packed(Box<GzDecoder<Held>>),
 }
 
 /// Where the bytes of a body go, as long as there is room.
-pub(crate) struct Room {
-    held: Vec<u8>,
+pub(crate) struct Held {
+    bytes: Vec<u8>,
+    /// How many this body may have.
     most: usize,
+    /// What it shares with the others, and how much of that it has taken.
+    room: Arc<Room>,
+    taken: usize,
     /// Whether there was more than fits.
     over: bool,
 }
 
+/// However the body ended: it is handed over, or nobody wants it.
+impl Drop for Held {
+    fn drop(&mut self) {
+        self.room.gives_back(self.taken);
+    }
+}
+
 impl Body {
-    /// An empty body, packed as `coding` says, which takes at most `most` bytes unpacked.
-    pub(crate) fn new(coding: Option<Coding>, most: usize) -> Self {
-        let room = Room {
-            held: Vec::new(),
+    /// An empty body, packed as `coding` says, which takes at most `most` bytes unpacked, and no
+    /// more than there is `room`.
+    pub(crate) fn new(coding: Option<Coding>, most: usize, room: Arc<Room>) -> Self {
+        let held = Held {
+            bytes: Vec::new(),
             most,
+            room,
+            taken: 0,
             over: false,
         };
         match coding {
-            None => Self::Plain(room),
-            Some(Coding::Gzip) => Self::Packed(Box::new(GzDecoder::new(room))),
+            None => Self::Plain(held),
+            Some(Coding::Gzip) => Self::Packed(Box::new(GzDecoder::new(held))),
         }
     }
 
     /// Takes the next bytes as they crossed.
     pub(crate) fn takes(&mut self, bytes: &[u8]) -> Result<(), Broken> {
         let taken = match self {
-            Self::Plain(room) => room.write_all(bytes),
+            Self::Plain(held) => held.write_all(bytes),
             Self::Packed(packed) => packed.write_all(bytes),
         };
         taken.map_err(|_| self.wrong())
@@ -90,20 +160,20 @@ impl Body {
         {
             return Err(self.wrong());
         }
-        let room = match &mut self {
-            Self::Plain(room) => room,
+        let held = match &mut self {
+            Self::Plain(held) => held,
             Self::Packed(packed) => packed.get_mut(),
         };
-        Ok(std::mem::take(&mut room.held))
+        Ok(std::mem::take(&mut held.bytes))
     }
 
     /// What was wrong with bytes that were not taken.
     fn wrong(&self) -> Broken {
-        let room = match self {
-            Self::Plain(room) => room,
+        let held = match self {
+            Self::Plain(held) => held,
             Self::Packed(packed) => packed.get_ref(),
         };
-        if room.over {
+        if held.over {
             Broken::TooLarge
         } else {
             Broken::NotUnderstood
@@ -111,13 +181,14 @@ impl Body {
     }
 }
 
-impl Write for Room {
+impl Write for Held {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        if bytes.len() > self.most - self.held.len() {
+        if bytes.len() > self.most - self.bytes.len() || !self.room.takes(bytes.len()) {
             self.over = true;
             return Err(io::ErrorKind::FileTooLarge.into());
         }
-        self.held.extend_from_slice(bytes);
+        self.taken += bytes.len();
+        self.bytes.extend_from_slice(bytes);
         Ok(bytes.len())
     }
 
@@ -129,12 +200,13 @@ impl Write for Room {
 #[cfg(test)]
 mod tests {
     use std::io::Write;
+    use std::sync::Arc;
 
     use flate2::Compression;
     use flate2::write::GzEncoder;
     use swarmed_protocol::Coding;
 
-    use super::Body;
+    use super::{Body, Room};
     use crate::asking::Broken;
 
     fn packed(bytes: &[u8]) -> Vec<u8> {
@@ -143,9 +215,14 @@ mod tests {
         gzip.finish().expect("room in memory")
     }
 
+    /// Room for whatever a test has come.
+    fn room() -> Arc<Room> {
+        Arc::new(Room::of(usize::MAX))
+    }
+
     /// What `bytes` unpack to when they come `at_once` by `at_once`.
     fn unpacked(bytes: &[u8], at_once: usize, most: usize) -> Result<Vec<u8>, Broken> {
-        let mut body = Body::new(Some(Coding::Gzip), most);
+        let mut body = Body::new(Some(Coding::Gzip), most, room());
         for piece in bytes.chunks(at_once) {
             body.takes(piece)?;
         }
@@ -173,9 +250,34 @@ mod tests {
         assert!(small.len() < most, "{} bytes", small.len());
         assert_eq!(unpacked(&small, 64, most), Err(Broken::TooLarge));
 
-        let mut plain = Body::new(None, 4);
+        let mut plain = Body::new(None, 4, room());
         assert_eq!(plain.takes(b"four"), Ok(()));
         assert_eq!(plain.takes(b"!"), Err(Broken::TooLarge));
+    }
+
+    #[test]
+    fn bodies_that_come_together_share_one_room_and_give_it_back_as_they_end() {
+        const MOST: usize = 1_000_000;
+        let (most, less) = (vec![b' '; MOST], vec![b' '; MOST / 10 * 6]);
+        let room = Arc::new(Room::of(MOST));
+        let body = |coding| Body::new(coding, MOST, Arc::clone(&room));
+        let (mut plain, mut packs) = (body(None), body(Some(Coding::Gzip)));
+        assert_eq!(plain.takes(&less), Ok(()));
+        // It would fit alone. It holds what it has until it is given up.
+        assert_eq!(packs.takes(&packed(&less)), Err(Broken::TooLarge));
+        let both = room.taken();
+        assert!((less.len() + 1..=MOST).contains(&both));
+        drop(packs);
+        assert_eq!((room.taken(), room.peak()), (less.len(), both));
+
+        let mut fits = body(Some(Coding::Gzip));
+        let rest = &most[less.len()..];
+        assert_eq!(fits.takes(&packed(rest)), Ok(()));
+        assert_eq!(fits.whole().as_deref(), Ok(rest));
+        assert_eq!(room.taken(), less.len(), "what is handed over is the app's");
+        assert_eq!(plain.takes(rest), Ok(()));
+        assert_eq!(plain.whole(), Ok(most));
+        assert_eq!((room.taken(), room.peak()), (0, MOST));
     }
 
     #[test]

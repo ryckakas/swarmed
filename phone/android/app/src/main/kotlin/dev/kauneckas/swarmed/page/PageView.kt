@@ -23,7 +23,6 @@ import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import androidx.webkit.WebViewMediaIntegrityApiStatusConfig
-import dev.kauneckas.swarmed.hosts.HostId
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -46,7 +45,7 @@ import kotlin.math.roundToInt
  */
 internal class PageView(
     screen: Context,
-    host: HostId,
+    profile: String,
     private val loads: PageLoads,
 ) : HostView {
     private val main = screen.mainExecutor
@@ -62,7 +61,7 @@ internal class PageView(
     init {
         // No page is in the default one. Should one ever be, it finds the same there.
         refuse(CookieManager.getInstance(), ServiceWorkerController.getInstance())
-        web.movesTo(host)
+        web.movesTo(profile)
         // Without these a page finds that the window has no height.
         web.layoutParams = ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT)
         web.shutIn()
@@ -143,24 +142,24 @@ internal class PageView(
 }
 
 /**
- * Puts the WebView into the profile of [host], which has a web storage of its own, so that no host's
+ * Puts the WebView into the [profile] of a host, which has a web storage of its own, so that no host's
  * page finds what another's has kept. This has to come before anything else is done with the WebView.
  * [AndroidWeb.misfit] names a WebView without profiles.
  *
  * - **A profile begins with WebView's own settings,** whatever the default one has, so [refuse] is
  *   for each.
- * - **Its name does not say which host it is for** ([PageFiles.nameOf]). WebView takes any name, and
- *   counts its folders by itself.
- * - **Nothing deletes one yet,** since no host leaves the app yet once it was paired. What will has to
- *   know that `ProfileStore.deleteProfile` throws in a process that has used the profile, also after
- *   its last WebView is gone. So it is for the next start, before any page is shown.
+ * - **Its name does not say which host it is for.** WebView takes any name, and counts its folders by
+ *   itself.
+ * - **Each pairing has a new one,** so that nothing of a host that was forgotten is found again when
+ *   it is paired anew. The old one is emptied at once ([Web.empty]). It is deleted at the next start,
+ *   before any page is shown: `ProfileStore.deleteProfile` throws in a process that has used the
+ *   profile, also after its last WebView is gone.
  */
-private fun WebView.movesTo(host: HostId) {
+private fun WebView.movesTo(profile: String) {
     if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
-        val name = PageFiles.nameOf(host)
-        val profile = ProfileStore.getInstance().getOrCreateProfile(name)
-        WebViewCompat.setProfile(this, name)
-        refuse(profile.cookieManager, profile.serviceWorkerController)
+        val its = ProfileStore.getInstance().getOrCreateProfile(profile)
+        WebViewCompat.setProfile(this, profile)
+        refuse(its.cookieManager, its.serviceWorkerController)
     } else {
         error("a page would share what it keeps with other hosts' pages")
     }

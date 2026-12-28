@@ -1,0 +1,80 @@
+//! What the stand-in can be told to be like, to see what the app makes of a host that is so.
+
+use swarmed_protocol::{Hello, Numbers, SPOKEN, Welcome};
+
+use crate::VERSION;
+
+/// How it treats every phone from now on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum Mood {
+    #[default]
+    Usual,
+    /// It speaks no number that the app does, as a Swarmed from long ago.
+    Older,
+    /// The same, as a Swarmed that has left this app behind.
+    Newer,
+    /// It turns every call away, as a real host does that of a phone it never knew.
+    Refuses,
+    /// It says "try again" to whoever calls.
+    Later,
+    /// Its calls are answered with as much as a phone just has room for, and so is one of the files
+    /// of its UI.
+    Huge,
+}
+
+impl Mood {
+    /// The one that `word` stands for, if it does for any.
+    pub(crate) fn of(word: &str) -> Option<Self> {
+        match word {
+            "usual" => Some(Self::Usual),
+            "older" => Some(Self::Older),
+            "newer" => Some(Self::Newer),
+            "refuse" => Some(Self::Refuses),
+            "later" => Some(Self::Later),
+            "huge" => Some(Self::Huge),
+            _ => None,
+        }
+    }
+
+    /// What there is to say of it as it begins. Every link has ended then.
+    pub(crate) const fn said(self) -> &'static str {
+        match self {
+            Self::Usual => "All is as usual again.",
+            Self::Older => "This host is too old for the app from now on.",
+            Self::Newer => "This host is too new for the app from now on.",
+            Self::Refuses => "Every call is refused from now on.",
+            Self::Later => "Every phone is told to try again later from now on.",
+            Self::Huge => {
+                "Every call is answered with 64 MB from now on, and so is the first script of the \
+                 UI, which a phone asks for only if it does not have this UI yet."
+            }
+        }
+    }
+
+    /// What a phone hears that is in.
+    pub(crate) fn welcomes(self, ui: Option<String>) -> Hello {
+        let Numbers { version, speaks } = self.numbers();
+        Hello::Welcome(Welcome {
+            version,
+            speaks,
+            ui,
+        })
+    }
+
+    /// What a phone hears that pairs.
+    pub(crate) fn pairs(self) -> Hello {
+        Hello::Pair(self.numbers())
+    }
+
+    fn numbers(self) -> Numbers {
+        let (version, speaks) = match self {
+            Self::Older => ("0.0.1", vec![0]),
+            Self::Newer => ("99.0.0", vec![u32::MAX]),
+            Self::Usual | Self::Refuses | Self::Later | Self::Huge => (VERSION, SPOKEN.to_vec()),
+        };
+        Numbers {
+            version: version.to_owned(),
+            speaks,
+        }
+    }
+}

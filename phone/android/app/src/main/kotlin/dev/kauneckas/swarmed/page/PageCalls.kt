@@ -1,5 +1,6 @@
 package dev.kauneckas.swarmed.page
 
+import dev.kauneckas.swarmed.Network
 import dev.kauneckas.swarmed.hosts.Shown
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart.UNDISPATCHED
@@ -26,7 +27,7 @@ import java.util.concurrent.atomic.AtomicLong
  *   presses, which go on to their end.
  */
 class PageCalls internal constructor(
-    private val appVersion: String,
+    private val around: Around,
     private val page: ItsUi,
     private val host: StateFlow<Shown.OnHost>,
     private val room: Room,
@@ -70,7 +71,7 @@ class PageCalls internal constructor(
     /** The page says [text]. It is only taken here, and read later. */
     fun hears(text: String) {
         val weight = weight(text)
-        val fits = waiting.addAndGet(weight) <= MOST_WAITING
+        val fits = waiting.addAndGet(weight) <= around.mostWaiting
         if (fits) unread.trySend(text) else waiting.addAndGet(-weight)
     }
 
@@ -102,6 +103,10 @@ class PageCalls internal constructor(
 
             says is PageSays.Newer -> adds.value = plainLines(says.text)
 
+            says is PageSays.OwnScreen -> page.wishes.leaves()
+
+            says is PageSays.Try -> page.wishes.tries()
+
             says is PageSays.OfAnAsk -> now.asks.takes(says)
         }
     }
@@ -110,7 +115,7 @@ class PageCalls internal constructor(
     private fun begins(hello: PageSays.Hello) {
         end()
         val picked = picked(hello.speaks)
-        val (app, look) = AppSays.ThisApp(appVersion) to page.look.now.value
+        val (app, look) = AppSays.ThisApp(around.appVersion) to page.look.now.value
         post(AppSays.hello(picked, app, page.fingerprint, host.value.host, look))
         if (picked != null) life = Life()
         far.value = if (picked == null) Talks.Apart(older(hello.speaks)) else Talks.Together
@@ -127,7 +132,7 @@ class PageCalls internal constructor(
     private inner class Life {
         private val scope =
             CoroutineScope(app.coroutineContext + SupervisorJob(app.coroutineContext.job))
-        private val standing = TellsStanding(host, post)
+        private val standing = TellsStanding(host, around.network, post)
         val asks = Asks({ host.value.asks }, room, scope, app, standing, post)
 
         init {
@@ -144,6 +149,14 @@ class PageCalls internal constructor(
         }
     }
 
+    /** What each page has from the app and from the phone. */
+    internal class Around(
+        val appVersion: String,
+        val network: StateFlow<Network>,
+        /** How much of what a page said may wait to be read: see [PageCalls.mostWaiting]. */
+        val mostWaiting: Long,
+    )
+
     /**
      * What a page is told of the files that it was loaded from, [OpenPage.ui] and [OpenPage.newer], and
      * the look that lies beside them.
@@ -152,15 +165,32 @@ class PageCalls internal constructor(
         val fingerprint: String,
         val newer: StateFlow<String?>,
         val look: KeptLook,
+        val wishes: Wishes = Wishes(),
+    )
+
+    /** What the user may ask of the app itself on the page. Each is called on a thread of the app's. */
+    internal class Wishes(
+        /** For the app's own screen. */
+        val leaves: () -> Unit = {},
+        /** To have the link tried at once. */
+        val tries: () -> Unit = {},
     )
 
     internal companion object {
+        /** Twice what the largest body has at most, as a page writes it. */
+        private const val MOST_WAITING = 32L * 1024 * 1024
+        private const val OF_THE_HEAP = 8
+
         /**
-         * How much of what a page said may wait to be read, in UTF-16 units. The largest body a page
-         * can send is half of that at most, as it is written. A page that is this far ahead is broken,
-         * and what it says beyond is passed over.
+         * How much of what a page said may wait to be read, in UTF-16 units, in an app that Android
+         * gives a [heap] of so many bytes. A page that is this far ahead is broken, and what it says
+         * beyond is passed over.
+         *
+         * Android keeps a text of ASCII alone in one byte for each unit, and any other in two. A page
+         * sends all pieces of a body at once, so the largest one has to fit. With 128 MB it does,
+         * unless nearly every letter of it has to be written as two.
          */
-        const val MOST_WAITING = 32L * 1024 * 1024
+        fun mostWaiting(heap: Long): Long = minOf(heap / OF_THE_HEAP, MOST_WAITING)
 
         /** What even the shortest message takes. */
         private const val BESIDE_ITS_LETTERS = 64L

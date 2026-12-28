@@ -121,11 +121,16 @@ none needs a host:
   renderer ended, and nothing that it showed is on the disk or in the log;
 - a page does not get what it has no use for;
 - what a page keeps on the phone is there for its own host's next page and for no other host's, and
-  it can keep no cookie and no service worker.
+  it can keep no cookie and no service worker. What the page of a forgotten host kept is gone at the
+  app's next start.
 
 What a page may do depends on the device's WebView, so the tests of the page print its version.
 Each way out is first tried in a WebView without the app's rules, where it has to reach the test's
 own listener on the device: a test that sends nothing at all would pass otherwise.
+
+WebView deletes what a forgotten host's page kept only in a process that has not used it. So the
+command runs `KeptApartTest` a second time, in a new process, which fails if it finds nothing to
+delete. In the first run that test prints that this is not checked there, as it should.
 
 On a test image (a `userdebug` build of Android, as Google's emulator images without the Play Store
 are) the command sets two flags for the WebView, with which an older one goes by the app's list too,
@@ -305,19 +310,28 @@ It prints a code as text, to paste into the app, and takes these words, each wit
 | `yes`, `no` | answers for the phone that asks, after you compared the number |
 | `unpair` | tells every paired phone that it is not paired any more |
 | `code` | shows another code, in place of the one before |
+| `older`, `newer` | is a host too old, or too new, for the app from then on |
+| `refuse` | refuses every call from then on, as a real host does that of a phone it never knew |
+| `later` | tells every phone from then on to try again later |
+| `usual` | ends each of these four, and `huge` |
 | `ask` | has a made-up session ask for permission |
 | `drop` | ends every link, so that the phones come again |
 | `early` | does the same as a phone next asks for the overview, which is among the first it reads |
 | `large` | gives the first conversation a past of several megabytes, and ends every link, so that it is read anew |
 | `many` | has a thousand texts come to the first conversation at once |
 | `update` | goes over to the UI of `--next-ui`, as when a host is updated, and back the next time |
+| `huge` | answers every call from then on with just under 64 MB, and sends the first script of the UI as large |
 
 It says of each phone whether it is connected directly or through a relay, and when it is gone. It
 also says which commands were pressed in the app, and which came again and were not done twice.
 Ctrl-Z pauses it, so that the app loses its host, and `fg` brings it back with the same key. Ctrl-C
 ends it for good: what was paired with it stays without a host.
 
-The last six need a page. What to know of that:
+`older` to `usual`, and `huge`, end every link too, so that the phones come again and find it so.
+After `older` and `newer` the app tries again only as its user presses **Try again** or comes back
+to it.
+
+The last seven need a page. What to know of that:
 
 - **The folders are read once, as it starts, into memory.** A link in one of them is refused, and no
   request leads to the disk. Give it only what any phone paired with it may see.
@@ -327,6 +341,8 @@ The last six need a page. What to know of that:
 - **Some things happen,** in memory alone: a permission request goes once it is answered, a message
   that is sent is in the conversation, and the session at work goes on writing by itself.
 - **`--next-ui` names a second build,** which needs another fingerprint than the first.
+- **An app asks for the files of a UI only if it does not have that one yet.** So for the huge
+  script type `huge`, and then `update`.
 
 **The code gets onto an emulator** without anybody's hand in two ways:
 

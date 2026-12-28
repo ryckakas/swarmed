@@ -49,6 +49,7 @@ const LOOK = lookText({
     custom_layout: null,
     stylesheet: ".phone { letter-spacing: 0.01em; }\n",
 });
+const KEPT = { text: LOOK, background: "#1a1420" };
 
 const BY_PAGE: Record<string, PageSays> = {
     "page-hello": { type: "hello", speaks: SPOKEN },
@@ -89,7 +90,9 @@ const BY_PAGE: Record<string, PageSays> = {
     "page-stop": { type: "stop", id: 3 },
     "page-layers": { type: "layers", open: 2 },
     "page-newer": { type: "newer", text: "Agents' views and MCP apps\nPhotos in a message" },
-    "page-look": { type: "look", text: LOOK, background: "#1a1420" },
+    "page-look": { type: "look", ...KEPT },
+    "page-own-screen": { type: "own-screen" },
+    "page-try": { type: "try" },
 };
 
 const HISTORY = { events: [{ type: "text", text: "All 27 tests pass. 🌹" }], upto: 3481 };
@@ -137,11 +140,9 @@ const HELLO = {
 const BY_APP: Record<string, AppSays> = {
     "app-hello": HELLO,
     "app-hello-without-a-number": { ...HELLO, picked: null },
-    "app-hello-with-a-look": {
-        ...HELLO,
-        offers: ["look"],
-        look: { text: LOOK, background: "#1a1420" },
-    },
+    "app-hello-with-a-look": { ...HELLO, offers: ["look"], look: KEPT },
+    "app-hello-with-own-screen": { ...HELLO, offers: ["own-screen"] },
+    "app-hello-with-all-offers": { ...HELLO, offers: ["look", "own-screen"], look: KEPT },
     "app-answer": { type: "answer", id: 1, status: 200, headers: JSON_HEADERS },
     "app-answer-refused": { type: "answer", id: 2, status: 409, headers: JSON_HEADERS },
     "app-piece": answered(1, HISTORY),
@@ -170,6 +171,9 @@ const BY_APP: Record<string, AppSays> = {
     "app-standing-down": { type: "standing", up: false, cause: null },
     "app-standing-offline": { type: "standing", up: false, cause: "offline" },
     "app-standing-silent": { type: "standing", up: false, cause: "silent" },
+    "app-standing-no-relay": { type: "standing", up: false, cause: "no-relay" },
+    "app-standing-app-too-old": { type: "standing", up: false, cause: "app-too-old" },
+    "app-standing-stopped": { type: "standing", up: false, cause: "stopped" },
     "app-back": { type: "back" },
     "app-ui": { type: "ui", fingerprint: "a4c09e6b17d2538ff1e06b94cd72385a".repeat(2) },
 };
@@ -302,10 +306,13 @@ describe("readApp", () => {
         }
     });
 
-    it("takes a cause nobody knows for none", () => {
-        for (const cause of ["asleep", "constructor", 3, null, undefined]) {
-            const said = { type: "standing", up: false, cause };
-            expect(read(said)).toEqual({ type: "standing", up: false, cause: null });
+    it("takes a cause nobody knows for a host that does not answer, and only none for none", () => {
+        const taken = (cause: unknown) => read({ type: "standing", up: false, cause });
+        for (const cause of ["asleep", "constructor", "", 3]) {
+            expect(taken(cause)).toEqual({ type: "standing", up: false, cause: "silent" });
+        }
+        for (const cause of [null, undefined]) {
+            expect(taken(cause)).toEqual({ type: "standing", up: false, cause: null });
         }
     });
 });

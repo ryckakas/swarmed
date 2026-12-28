@@ -80,8 +80,9 @@ figures. But ML Kit, which the scanner belongs to, has
 [terms](https://developers.google.com/ml-kit/terms) that take in the
 [terms of Google's APIs](https://developers.google.com/terms). Their section 3a says that Google may
 monitor the use of its APIs, and: "You will not interfere with this monitoring." So the uploader
-stays, with the permission it brings, `ACCESS_NETWORK_STATE`. What the app does leave out is the
-part that would start Google's library each time the app starts: it is started when you first scan.
+stays, with the permission it brings, `ACCESS_NETWORK_STATE`, which the app also uses itself, to
+notice when the phone gets a network. What the app does leave out is the part that would start
+Google's library each time the app starts: it is started when you first scan.
 
 ## Before this project gives it to anyone
 

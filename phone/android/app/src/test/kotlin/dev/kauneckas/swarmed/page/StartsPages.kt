@@ -1,12 +1,16 @@
 package dev.kauneckas.swarmed.page
 
+import dev.kauneckas.swarmed.LARGE_HEAP
+import dev.kauneckas.swarmed.Network
 import dev.kauneckas.swarmed.hosts.HostColour
 import dev.kauneckas.swarmed.hosts.HostId
 import dev.kauneckas.swarmed.hosts.KnownHost
 import dev.kauneckas.swarmed.hosts.MayAsk
 import dev.kauneckas.swarmed.hosts.Shown
 import dev.kauneckas.swarmed.hosts.Stands
+import dev.kauneckas.swarmed.madeUpBridge
 import dev.kauneckas.swarmed.rust.Answer
+import dev.kauneckas.swarmed.rust.AskFailed
 import dev.kauneckas.swarmed.rust.Asked
 import dev.kauneckas.swarmed.rust.CameOf
 import dev.kauneckas.swarmed.rust.Heard
@@ -15,6 +19,7 @@ import dev.kauneckas.swarmed.rust.Request
 import dev.kauneckas.swarmed.rust.Standing
 import dev.kauneckas.swarmed.rust.Way
 import dev.kauneckas.swarmed.rust.Welcome
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -51,9 +56,12 @@ class ScriptedLink : MayAsk {
     var comesOf: suspend (Press) -> CameOf = { CameOf.NotDone }
     var tells: Flow<Heard> = emptyFlow()
 
+    /** Of an answer that is larger than was asked for the app gets nothing, as Rust has it. */
     override suspend fun ask(request: Request): Asked {
         asked += request
-        return answers(request)
+        val came = answers(request)
+        val size = (came as? Asked.Answered)?.answer?.body?.size ?: 0
+        return if (size > (request.atMost ?: Long.MAX_VALUE)) AskFailed.TooLarge else came
     }
 
     override val events: Flow<Heard> get() = tells
@@ -72,15 +80,28 @@ class Bridged(
     private val test: TestScope,
     val ui: OpenPage,
     private val files: HostUi,
+    heap: Long = LARGE_HEAP,
+    copies: CoroutineDispatcher = StandardTestDispatcher(test.testScheduler),
 ) {
     val link = ScriptedLink()
     val stands = MutableStateFlow<Standing?>(UP)
     val shown = MutableStateFlow(Shown.OnHost(host("Studio"), stands, link))
-    private val bridge = Bridge("0.1.0", StandardTestDispatcher(test.testScheduler))
+    val network = MutableStateFlow<Network>(Network.There(1))
+    private val bridge =
+        madeUpBridge(StandardTestDispatcher(test.testScheduler), network, heap, copies)
+
+    /** How often a page asked for the app's own screen. */
+    var left = 0
+        private set
+
+    /** How often the user pressed "Try again" on a page. */
+    var tried = 0
+        private set
+    private val wishes = PageCalls.Wishes(leaves = { left++ }, tries = { tried++ })
 
     /** A page that has said nothing yet. */
     fun loads(): ScriptedPage =
-        ScriptedPage(test) { post -> bridge.page(shown, ui, files.look, post) }
+        ScriptedPage(test) { post -> bridge.page(shown, ui, files.look, wishes, post) }
 
     /** A page after its hello, which was answered. */
     fun opens(): ScriptedPage =
@@ -220,12 +241,16 @@ fun Any?.plain(): Any? =
 /** Tests over the bridge, with a UI that is really on the disk. */
 @OptIn(ExperimentalCoroutinesApi::class)
 open class StartsPages : StartsUi() {
-    fun bridged(does: suspend TestScope.(Bridged) -> Unit) =
-        started { app ->
-            val host = ScriptedUiHost(one)
-            app.follows(host)
-            host.comes()
-            runCurrent()
-            does(Bridged(this, app.opens(), app.ui))
-        }
+    fun bridged(
+        heap: Long = LARGE_HEAP,
+        copies: CoroutineDispatcher? = null,
+        does: suspend TestScope.(Bridged) -> Unit,
+    ) = started { app ->
+        val host = ScriptedUiHost(one)
+        app.follows(host)
+        host.comes()
+        runCurrent()
+        val copying = copies ?: StandardTestDispatcher(testScheduler)
+        does(Bridged(this, app.opens(), app.ui, heap, copying))
+    }
 }

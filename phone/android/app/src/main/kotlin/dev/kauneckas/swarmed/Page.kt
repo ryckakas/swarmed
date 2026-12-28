@@ -1,5 +1,6 @@
 package dev.kauneckas.swarmed
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -14,13 +15,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.DividerDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
@@ -45,7 +45,7 @@ private const val LINE_WITH_ROOM = 1.25f
  *   the words below stay where they are. Only a [decoration] has none in a short window.
  * - **The words begin at the top, and what can be pressed stands at the bottom,** in sight. The words
  *   scroll when large text leaves too little room. With the phone on its side the buttons are beside
- *   them.
+ *   them, at the bottom too: so the last one has one place, however many come and go above it.
  * - **Buttons that would take more than half of the page follow the words instead,** and all of it
  *   scrolls. With large text and the keyboard open they would leave no line of the words.
  * - **TalkBack says the [heading]** when one of these takes the place of another.
@@ -115,11 +115,18 @@ private fun Upright(
     }
 }
 
-/** A line that says that there is more below it. Its room is there even when it is not. */
+/**
+ * A line that says that there is more below it. Its room is there even when it is not.
+ *
+ * Whether there is more is known once the words are measured, and until then [scroll] says yes. So
+ * this asks only as it draws, which is after that and in the same frame.
+ */
 @Composable
 private fun GoesOn(scroll: ScrollState) {
     val more = MaterialTheme.colorScheme.onSurfaceVariant
-    HorizontalDivider(color = if (scroll.canScrollForward) more else Color.Transparent)
+    Canvas(Modifier.fillMaxWidth().height(DividerDefaults.Thickness)) {
+        if (scroll.canScrollForward) drawRect(more)
+    }
 }
 
 /** A [picture] that says no more than the words do: in a short window it leaves its room to them. */
@@ -178,7 +185,8 @@ private fun Actions(
     modifier: Modifier,
     actions: @Composable ColumnScope.() -> Unit,
 ) {
-    Column(modifier, Arrangement.spacedBy(8.dp), content = actions)
+    // At the bottom also where they have the whole height, so that one more comes above the others.
+    Column(modifier, Arrangement.spacedBy(8.dp, Alignment.Bottom), content = actions)
 }
 
 /** High enough for a line of the largest text there is, since the number is one. */
