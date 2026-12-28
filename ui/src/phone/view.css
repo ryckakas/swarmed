@@ -9,6 +9,11 @@
     height: var(--view-height);
 }
 
+.html-view-room .after-press,
+.html-view-room .mcp-app-consent[data-room] {
+    min-height: var(--view-height);
+}
+
 /* A view that is cut fades out at its end. The finger there is still on the view. */
 .html-view[data-full="false"][data-more="true"]::after {
     content: "";

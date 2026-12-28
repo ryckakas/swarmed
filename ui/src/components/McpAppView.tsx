@@ -1,7 +1,7 @@
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { sendOrQueue } from "../actions";
 import { api } from "../api";
-import type { AppShown } from "../api/types";
+import type { AppShown, ViewRule } from "../api/types";
 import { type FrameSize, INITIAL_FRAME, nextFrameSize } from "../htmlview";
 import { appearanceOf } from "../look";
 import {
@@ -31,6 +31,8 @@ import {
 import { useOffered } from "../phoneApp";
 import { useStore } from "../store";
 import type { AppItem } from "../transcript";
+import { useViewRule } from "../viewRule";
+import { AfterPress } from "./AfterPress";
 import { useFullView } from "./fullView";
 import { NeedsHost } from "./NeedsHost";
 import { OnTheMac, onMacOnly } from "./OnTheMac";
@@ -472,11 +474,45 @@ function AppNotes({ item, shown }: { item: AppItem; shown: AppShown | null }) {
     );
 }
 
-/** Asks before an app that reaches the network is loaded, and names where it reaches. */
-function Consent({ server, reaches }: { server: string; reaches: string[] }) {
+/** What Consent says of an app that this page keeps to the addresses it names. */
+const KEPT_TO_THEM =
+    "Showing it lets it reach these addresses, and nothing else. Your yes holds for this server's apps that reach the same addresses until Swarmed quits.";
+
+/** What it says where this page cannot. */
+const NOT_KEPT_TO_THEM =
+    "This browser cannot keep an app to the addresses it names: one that wants to can send out what is in it to others too. Your yes holds for this server's apps that name the same addresses, until this page is loaded again.";
+
+/** How far a yes to an app that names no address goes. */
+const HOLDS_FOR =
+    "Your yes holds for this server's apps that name no address they load from or connect to, until this page is loaded again.";
+
+/**
+ * Asks before an app is loaded that reaches the network, and names where it reaches; and before any
+ * app where this page cannot keep one off it (`held`), in the room the app starts with, `height`
+ * pixels high.
+ */
+function Consent(props: {
+    server: string;
+    reaches: string[];
+    held: boolean;
+    height: number | null;
+}) {
+    const { server, reaches, held, height } = props;
     const allowApps = useStore((state) => state.allowApps);
+    const show = () => allowApps(consentKey(server, reaches));
+    if (reaches.length === 0) {
+        return (
+            <AfterPress what="an app" height={height} onShow={show}>
+                <p className="mcp-app-consent-note">{HOLDS_FOR}</p>
+            </AfterPress>
+        );
+    }
+    // The room the app starts with, so that nothing moves as it is shown.
+    const room = held
+        ? undefined
+        : { "data-room": true, style: { minHeight: height ?? undefined } };
     return (
-        <div className="mcp-app-consent">
+        <div className="mcp-app-consent" {...room}>
             <p>
                 This app from the <strong>{server}</strong> server loads files from or connects to:
             </p>
@@ -487,15 +523,8 @@ function Consent({ server, reaches }: { server: string; reaches: string[] }) {
                     </li>
                 ))}
             </ul>
-            <p className="mcp-app-consent-note">
-                Showing it lets it reach these addresses, and nothing else. Your yes holds for this
-                server's apps that reach the same addresses until Swarmed quits.
-            </p>
-            <button
-                type="button"
-                className="changes-refresh"
-                onClick={() => allowApps(consentKey(server, reaches))}
-            >
+            <p className="mcp-app-consent-note">{held ? KEPT_TO_THEM : NOT_KEPT_TO_THEM}</p>
+            <button type="button" className="changes-refresh" onClick={show}>
                 Show
             </button>
         </div>
@@ -506,15 +535,17 @@ function Consent({ server, reaches }: { server: string; reaches: string[] }) {
  * The app an MCP server attached to a tool call, drawn under the call. Its HTML is a third
  * party's: it is served from an address of its own, sandboxed, under a policy built from what
  * its server declared, and speaks to Swarmed only through the messages `mcpApps.ts` decides on.
- * One that reaches the network loads only once the user says so. In a window elsewhere it loads
- * from the Mac's port for agents' documents, an origin of its own there too (`http.ts`); one
- * whose Mac does not serve apps only says it shows on the Mac, and so does one inside a phone app
- * that does not bring them yet. On the phone screens it stands at one height, in which it scrolls by
- * itself, and can fill the screen (`fullView.ts`).
+ * One that reaches the network loads only once the user says so, and so does every one where this
+ * page cannot keep an app off it (`viewRule.ts`). In a window elsewhere it loads from the Mac's port
+ * for agents' documents, an origin of its own there too (`http.ts`); one whose Mac does not serve
+ * apps only says it shows on the Mac, and so does one inside a phone app that does not bring them
+ * yet. On the phone screens it stands at one height, in which it scrolls by itself, and can fill the
+ * screen (`fullView.ts`).
  */
 export function McpAppView({ item, sessionId }: { item: AppItem; sessionId: number }) {
     const offered = useOffered("views");
-    if (onMacOnly("app_put")) {
+    const rule = useViewRule();
+    if (onMacOnly("app_put") || (offered && rule === "not_shown")) {
         return <AppOnTheMac item={item} said="This app shows in Swarmed on the Mac." />;
     }
     if (!offered) {
@@ -525,7 +556,7 @@ export function McpAppView({ item, sessionId }: { item: AppItem; sessionId: numb
             />
         );
     }
-    return <AppHere item={item} sessionId={sessionId} />;
+    return <AppHere item={item} sessionId={sessionId} rule={rule} />;
 }
 
 /** An MCP app in a window elsewhere that cannot show it: its head, and where it shows (`said`). */
@@ -541,7 +572,8 @@ function AppOnTheMac({ item, said }: { item: AppItem; said: string }) {
 }
 
 /** An MCP app drawn in its frame: in the Mac's own window, or one elsewhere served apps. */
-function AppHere({ item, sessionId }: { item: AppItem; sessionId: number }) {
+function AppHere(props: { item: AppItem; sessionId: number; rule: ViewRule | null }) {
+    const { item, sessionId, rule } = props;
     const view = useFullView();
     const holder = useRef<HTMLDivElement>(null);
     const [folded, setFolded] = useState(false);
@@ -564,12 +596,15 @@ function AppHere({ item, sessionId }: { item: AppItem; sessionId: number }) {
         };
     }, [sessionId, toolUseId, document, declared]);
 
+    const held = rule === "held";
     const allowed = useStore(
         (state) =>
             shown !== null &&
-            (shown.reaches.length === 0 ||
+            rule !== null &&
+            ((held && shown.reaches.length === 0) ||
                 state.appsAllowed.includes(consentKey(server, shown.reaches))),
     );
+    const height = view === null ? FIRST_APP_HEIGHT : null;
 
     const name = `App from the ${server} server, sandboxed`;
     const fill = () => {
@@ -594,10 +629,12 @@ function AppHere({ item, sessionId }: { item: AppItem; sessionId: number }) {
                 {view && allowed && <FullScreen onPress={fill} />}
             </div>
             {!folded && <AppNotes item={item} shown={shown} />}
-            {!folded && shown !== null && !allowed && (
-                <Consent server={server} reaches={shown.reaches} />
+            {!folded && shown !== null && rule !== null && !allowed && (
+                <Consent server={server} reaches={shown.reaches} held={held} height={height} />
             )}
-            {view && !folded && document !== null && shown === null && <FrameAwaited />}
+            {!folded && document !== null && (shown === null ? view !== null : rule === null) && (
+                <FrameAwaited height={height} />
+            )}
             {/* Kept while folded, so an app the user has worked in is as they left it. */}
             {shown !== null && allowed && (
                 <AppFrame

@@ -7,7 +7,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use serde_json::{Value, json};
-use swarmed_core::{AppCsp, VIEW_POLICY};
+use swarmed_core::{AppCsp, VIEW_CHECK, VIEW_POLICY};
 
 use super::client::{Answer, Asked};
 use super::{Files, Served, served};
@@ -83,6 +83,7 @@ fn a_view_is_served_on_its_own_port_under_a_random_id_in_an_origin_of_its_own() 
         assert_eq!(answer.header("Referrer-Policy"), Some("no-referrer"));
         assert_eq!(answer.header("Cache-Control"), Some("no-store"));
         assert_eq!(answer.header("X-DNS-Prefetch-Control"), Some("off"));
+        assert_eq!(answer.header("Connection-Allowlist"), Some("()"));
         assert_eq!(answer.header("Access-Control-Allow-Origin"), None);
     }
     // At another of its names, framed by the UI's page at that name.
@@ -125,6 +126,7 @@ fn the_token_never_reaches_the_views_port_nor_does_it_reach_the_api_or_the_ui() 
             let answer = served.view(&asked);
             assert_eq!(answer.status, 404, "{path}: {answer:?}");
             assert_eq!(answer.error(), "Nothing is here.");
+            assert_eq!(answer.header("Connection-Allowlist"), Some("()"));
         }
     }
     for path in ["/api/call/overview", "/api/pair"] {
@@ -177,6 +179,7 @@ fn another_name_a_page_elsewhere_or_anything_but_an_id_is_refused_on_the_views_p
     for asked in &refusals {
         let answer = served.view(asked);
         assert_eq!(answer.status, 403, "{:?}: {answer:?}", asked.headers);
+        assert_eq!(answer.header("Connection-Allowlist"), Some("()"));
     }
     for method in ["POST", "PUT", "DELETE"] {
         let asked = Asked {
@@ -216,6 +219,70 @@ fn a_revoked_device_is_no_longer_served_the_views_it_was_handed() {
     assert_eq!(served.view(&framed(&theirs)).status, 200);
 }
 
+/// What the device with `token` is told that found `found` out about its page.
+fn rule_for(served: &Served, token: &str, found: &Value) -> Value {
+    served.ok(token, "view_rule", json!({ "found": found }))
+}
+
+#[test]
+fn a_page_is_told_its_rule_by_what_the_check_said_there() {
+    let served = served();
+    let token = served.paired();
+    let told = |found: Value| rule_for(&served, &token, &found);
+    assert_eq!(told(json!("nowhere")), json!({ "rule": "not_shown" }));
+    for (said, rule) in [
+        (json!({ "swarmedViewListHeld": true }), "held"),
+        (json!({ "swarmedViewListHeld": false }), "after_press"),
+        (Value::Null, "after_press"),
+    ] {
+        assert_eq!(told(json!({ "checked": said })), json!({ "rule": rule }));
+    }
+    // No page elsewhere is taken for the window.
+    let claimed = json!({ "found": "window" });
+    let refused = served.call(&token, "view_rule", &claimed);
+    assert_eq!(refused.status, 400, "{refused:?}");
+}
+
+#[test]
+fn the_check_is_served_as_a_view_is_and_may_ask_its_own_server_alone() {
+    let served = served();
+    let token = served.paired();
+    let other = served.paired();
+    let checks = [&token, &other].map(|token| {
+        let told = rule_for(&served, token, &json!("somewhere"));
+        let id = told["check"].as_str().expect("an id").to_owned();
+        assert!(is_id(&id), "{told}");
+        format!("/{id}")
+    });
+    assert_ne!(checks[0], checks[1]);
+
+    let (ui, views) = (served.address.port(), served.views.port());
+    for name in ["127.0.0.1", "localhost"] {
+        let host = format!("{name}:{views}");
+        let answer = served.view(&Asked {
+            host: Some(&host),
+            ..framed(&checks[0])
+        });
+        assert_eq!(answer.status, 200, "{answer:?}");
+        assert_eq!(answer.body, VIEW_CHECK.as_bytes());
+        let own = format!("{VIEW_POLICY}; connect-src http://{host}");
+        assert_sandboxed(&answer, &own, &format!("http://{name}:{ui}"));
+        assert_eq!(answer.header("Connection-Allowlist"), Some("()"));
+        assert_eq!(answer.header("Cache-Control"), Some("no-store"));
+    }
+    // Its own fetch is refused as any is that is not for a frame, which is an answer all the same.
+    let asks = Asked::new("GET", &checks[0])
+        .header("Sec-Fetch-Dest", "empty")
+        .header("Sec-Fetch-Site", "cross-site");
+    assert_eq!(served.view(&asks).status, 403);
+
+    let device = served.core.paired_device(&token).expect("paired").id;
+    served.core.pairing_revoke(device).expect("revokes");
+    let answer = served.view(&framed(&checks[0]));
+    assert_eq!(answer.status, 404, "{answer:?}");
+    assert_eq!(served.view(&framed(&checks[1])).status, 200);
+}
+
 #[test]
 fn an_mcp_app_is_served_under_its_own_policy_and_only_from_the_sessions_folder() {
     let served = served();
@@ -228,7 +295,8 @@ fn an_mcp_app_is_served_under_its_own_policy_and_only_from_the_sessions_folder()
     );
     let app = served.wait_for_event(&token, &session, "app");
     let document = app["document"].as_str().expect("the app's file");
-    let csp = json!({ "connect": ["https://api.example.com"], "resources": [], "frames": [],
+    let csp = json!({ "connect": ["https://api.example.com", "wss://live.example.com:8443"],
+                      "resources": ["https://*.files.example.com"], "frames": [],
                       "base_uris": [] });
     let put = |document: &Value| {
         json!({ "id": session, "toolUseId": "tool-app",
@@ -237,7 +305,12 @@ fn an_mcp_app_is_served_under_its_own_policy_and_only_from_the_sessions_folder()
     let shown = served.ok(&token, "app_put", put(&app["document"]));
     let id = shown["id"].as_str().expect("an id");
     assert!(is_id(id), "{id}");
-    assert_eq!(shown["reaches"], json!(["https://api.example.com"]));
+    let reaches = json!([
+        "https://api.example.com",
+        "wss://live.example.com:8443",
+        "https://*.files.example.com"
+    ]);
+    assert_eq!(shown["reaches"], reaches);
     let declared: AppCsp = serde_json::from_value(csp.clone()).expect("a declaration");
     let number = session.as_i64().expect("an id");
     let core = served
@@ -251,12 +324,24 @@ fn an_mcp_app_is_served_under_its_own_policy_and_only_from_the_sessions_folder()
     assert_eq!(answer.body, html);
     let own = shown["policy"].as_str().expect("its policy");
     assert!(
-        own.contains("connect-src https://api.example.com;"),
+        own.contains("connect-src https://api.example.com wss://live.example.com:8443;"),
         "{own}"
     );
     assert_ne!(own, VIEW_POLICY);
     let ui = served.address.port();
     assert_sandboxed(&answer, own, &format!("http://127.0.0.1:{ui}"));
+    // What its policy lets it reach, by the names that the list takes.
+    let list = r#"("https://api.example.com" "https://live.example.com:8443" "https://*.files.example.com")"#;
+    assert_eq!(answer.header("Connection-Allowlist"), Some(list));
+
+    // One that declared nothing connects to nothing.
+    let mut quiet = put(&app["document"]);
+    quiet["csp"] = json!({ "connect": [], "resources": [], "frames": [], "base_uris": [] });
+    let quiet = served.ok(&token, "app_put", quiet);
+    let path = format!("/{}", quiet["id"].as_str().expect("an id"));
+    let answer = served.view(&framed(&path));
+    assert_eq!(answer.status, 200, "{answer:?}");
+    assert_eq!(answer.header("Connection-Allowlist"), Some("()"));
 
     // Only a file kept as an app right in the session's own folder is handed out.
     let named_as_one = served.repo.join("app-0000000000000000.html");

@@ -27,13 +27,13 @@ use std::sync::{Arc, Weak};
 
 use swarmed_core::agent::{Auth, FakeBackend};
 use swarmed_core::{
-    BrowserEvent, Core, DeviceEvent, Paths, SessionEvent, TOOL_SERVER_ARG, TerminalOutput,
-    VIEW_POLICY, follow_browsers, follow_devices, follow_others, follow_pulls, follow_put_away,
-    follow_resets, follow_schedules, follow_watches, serve_tools,
+    BrowserEvent, Core, DeviceEvent, DocumentPolicy, NO_CONNECTIONS, Paths, SessionEvent,
+    TOOL_SERVER_ARG, TerminalOutput, VIEW_POLICY, follow_browsers, follow_devices, follow_others,
+    follow_pulls, follow_put_away, follow_resets, follow_schedules, follow_watches, serve_tools,
 };
 use swarmed_serve::{Assets, follow_remote};
 use tauri::http::header::{CONTENT_SECURITY_POLICY, CONTENT_TYPE, X_CONTENT_TYPE_OPTIONS};
-use tauri::http::{HeaderValue, Response, StatusCode};
+use tauri::http::{HeaderName, HeaderValue, Response, StatusCode};
 use tauri::webview::{PermissionKind, PermissionResponse};
 use tauri::{AppHandle, AssetResolver, Builder, Emitter, Manager, Runtime};
 use tokio::sync::broadcast::Receiver;
@@ -238,12 +238,22 @@ impl<R: Runtime> Assets for UiFiles<R> {
 /// served from a host of its own, so that no app shares an origin with another or a view.
 const APP_HOST: &str = "app-";
 
+/// The header that says what anything in a document may connect to.
+const CONNECTION_ALLOWLIST: HeaderName = HeaderName::from_static("connection-allowlist");
+
+/// `connections` as that header. One that cannot be sent lets nothing through, rather than have
+/// the document go out without a list, or not at all.
+fn allowlist(connections: &str) -> HeaderValue {
+    HeaderValue::from_str(connections).unwrap_or_else(|_| HeaderValue::from_static(NO_CONNECTIONS))
+}
+
 /// Answers a frame asking for a document: an app an MCP server attached to a tool call, by
 /// the id in `host` (`app-<id>`), else an agent's view, by the id in `path`.
 ///
 /// The document comes from an agent or a server. It is served from this scheme's own origin,
 /// under a policy of its own instead of the app's: a view under [`VIEW_POLICY`], an app under
-/// the one the core built from what its server declared.
+/// the one the core built from what its server declared. With it goes the list of what it may
+/// connect to, as from every door for such documents, whether or not this web view heeds that.
 ///
 /// Tauri counts this scheme as the app's own and checks Swarmed's commands against no
 /// capability for it. A frame cannot call one only because the window's invoke key is given to
@@ -253,19 +263,23 @@ fn view_response(core: &Core, host: &str, path: &str) -> Response<Cow<'static, [
         // An app is one document at its root: nothing else is served from its host.
         Some(app) => (path.trim_start_matches('/').is_empty())
             .then(|| core.app_document(app))
-            .flatten()
-            .map(|(document, policy)| (document, HeaderValue::from_str(&policy).ok())),
+            .flatten(),
         None => core
             .view(path.trim_start_matches('/'))
-            .map(|document| (document, Some(HeaderValue::from_static(VIEW_POLICY)))),
+            .map(|document| (document, DocumentPolicy::of_view())),
     };
     // A policy that cannot be sent as a header serves nothing.
-    let (status, body, policy) = match found {
-        Some((document, Some(policy))) => (StatusCode::OK, document, policy),
-        _ => (
+    let sent = found.and_then(|(document, sent)| {
+        let policy = HeaderValue::from_str(&sent).ok()?;
+        Some((document, policy, allowlist(sent.connections())))
+    });
+    let (status, body, policy, connections) = match sent {
+        Some((document, policy, connections)) => (StatusCode::OK, document, policy, connections),
+        None => (
             StatusCode::NOT_FOUND,
             String::new(),
             HeaderValue::from_static(VIEW_POLICY),
+            allowlist(NO_CONNECTIONS),
         ),
     };
     let mut response = Response::new(Cow::Owned(body.into_bytes()));
@@ -274,6 +288,7 @@ fn view_response(core: &Core, host: &str, path: &str) -> Response<Cow<'static, [
     let html = HeaderValue::from_static("text/html; charset=utf-8");
     headers.insert(CONTENT_TYPE, html);
     headers.insert(CONTENT_SECURITY_POLICY, policy);
+    headers.insert(CONNECTION_ALLOWLIST, connections);
     headers.insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     response
 }
@@ -376,7 +391,7 @@ fn with_core<R: Runtime>(builder: Builder<R>, core: Arc<Core>) -> Builder<R> {
         commands::session_stop_background, commands::session_send_to_background,
         commands::task_background, commands::session_background_output,
         commands::session_configure, commands::slash_commands,
-        commands::view_put, commands::view_open, commands::app_put, commands::session_app_call,
+        commands::view_put, commands::view_rule, commands::view_open, commands::app_put, commands::session_app_call,
         commands::terminal_open,
         commands::terminal_write, commands::terminal_resize, commands::claude_terminal_open,
         commands::claude_terminal_write, commands::claude_terminal_resize,

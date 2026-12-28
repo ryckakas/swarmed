@@ -1,10 +1,11 @@
-import { type FormEvent, Fragment, type ReactNode, useEffect, useState } from "react";
+import { type FormEvent, type ReactNode, useEffect, useState } from "react";
 import { api } from "../api";
 import type { RemoteLink } from "../api/client";
 import icon from "../assets/icon.jpg";
 import { followNewerUi } from "../newerUi";
 import { useAppSaid } from "../phoneApp";
 import { deviceNameGuess, pairCodeIn, typedCode } from "../remoteAccess";
+import { learnViewRule } from "../viewRule";
 
 /** How the window elsewhere stands with the Mac. */
 type Standing = "reaching" | "paired" | "unpaired" | { problem: string };
@@ -24,7 +25,7 @@ type Standing = "reaching" | "paired" | "unpaired" | { problem: string };
 export function RemoteGate({ children }: { children: ReactNode }) {
     const link = api.remote;
     if (link === undefined) {
-        return children;
+        return <Ruled>{children}</Ruled>;
     }
     if (link.app !== undefined) {
         return <InApp link={link}>{children}</InApp>;
@@ -47,7 +48,17 @@ function InApp({ link, children }: { link: RemoteLink; children: ReactNode }) {
     if (!useAppSaid()) {
         return <div className="screens-waiting" />;
     }
-    return <Fragment key={offers}>{children}</Fragment>;
+    return <Ruled key={offers}>{children}</Ruled>;
+}
+
+/**
+ * What a page shows once there is anybody to ask, drawn anew by its key with each change of what
+ * the Mac serves. From then on the page finds out by which rule it shows views (`viewRule.ts`), so
+ * that it is known by the time one is there.
+ */
+function Ruled({ children }: { children: ReactNode }) {
+    useEffect(() => void learnViewRule(), []);
+    return children;
 }
 
 function Linked({ link, children }: { link: RemoteLink; children: ReactNode }) {
@@ -79,7 +90,7 @@ function Linked({ link, children }: { link: RemoteLink; children: ReactNode }) {
     const offers = useOffersVersion(link);
     if (standing === "paired") {
         // What shows on the Mac alone, and what is inert, is read as the window is drawn.
-        return <Fragment key={offers}>{children}</Fragment>;
+        return <Ruled key={offers}>{children}</Ruled>;
     }
     if (standing === "unpaired") {
         return <PairScreen link={link} />;

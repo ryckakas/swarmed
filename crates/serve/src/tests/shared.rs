@@ -4,13 +4,13 @@
 use std::sync::Arc;
 
 use serde_json::json;
-use swarmed_core::VIEW_POLICY;
+use swarmed_core::{DocumentPolicy, PageFound, VIEW_CHECK, VIEW_POLICY};
 use swarmed_phone::{PhoneKey, Request};
-use swarmed_protocol::PAGE_ADDRESS;
+use swarmed_protocol::{PAGE_ADDRESS, VIEWS_ADDRESS};
 
 use super::served;
 use super::views::{DOCUMENT, framed};
-use crate::views::{Kind, MAX_SHOWN};
+use crate::views::{Kind, MAX_SHOWN, Place};
 
 #[test]
 fn what_a_browser_was_handed_is_there_still_once_the_server_listens_anew() {
@@ -52,6 +52,11 @@ fn a_device_that_is_handed_many_documents_drops_its_own_oldest_and_no_others() {
     assert_eq!(of_phone(&newest), 200);
 }
 
+/// What the policy of every document ends with that a phone's page frames.
+fn in_the_page() -> String {
+    format!("sandbox allow-scripts; frame-ancestors {PAGE_ADDRESS}")
+}
+
 #[test]
 fn a_document_handed_to_a_phone_is_that_phones_alone() {
     let served = served();
@@ -67,12 +72,17 @@ fn a_document_handed_to_a_phone_is_that_phones_alone() {
     let read_by = |device: i64| {
         let found = documents.found(&id).expect("is kept");
         let core = Arc::clone(&served.core);
-        let reading = found.read(core, move |paired| paired.id == device, PAGE_ADDRESS);
+        let place = Place {
+            documents: VIEWS_ADDRESS,
+            page: PAGE_ADDRESS,
+        };
+        let reading = found.read(core, move |paired| paired.id == device, place);
         served.runtime.block_on(reading)
     };
 
-    let policy = format!("{VIEW_POLICY}; sandbox allow-scripts; frame-ancestors {PAGE_ADDRESS}");
-    assert_eq!(read_by(phone), Some((DOCUMENT.to_owned(), policy)));
+    let sent = DocumentPolicy::of_view().and(&in_the_page());
+    assert_eq!(&*sent, format!("{VIEW_POLICY}; {}", in_the_page()));
+    assert_eq!(read_by(phone), Some((DOCUMENT.to_owned(), sent)));
     assert_eq!(read_by(other), None);
     // Whoever reaches the port for browsers may know the id and is still not given it.
     let answer = served.view(&framed(&format!("/{id}")));
@@ -80,4 +90,28 @@ fn a_document_handed_to_a_phone_is_that_phones_alone() {
 
     served.core.pairing_revoke(phone).expect("revokes");
     assert_eq!(read_by(phone), None);
+}
+
+/// A phone is told its rule by the check too, which comes through its own door. It may ask the
+/// address that its documents come from, and no other.
+#[test]
+fn the_check_comes_through_a_phones_door_as_its_views_do() {
+    let served = served();
+    let key = PhoneKey::generate().public();
+    let phone = served.core.phone_app_add("Phone", &key).expect("pairs").id;
+    let documents = served.desk.documents();
+    let told = served.core.view_rule_elsewhere(&PageFound::Somewhere);
+    let told = serde_json::to_value(told).expect("an answer");
+    let handed = documents.handed(phone, Kind::Check, told);
+    let handed = handed.expect("handed out");
+    let id = handed["check"].as_str().expect("an id");
+    let read = || {
+        let own = documents.of(phone, Arc::clone(&served.core));
+        served.runtime.block_on(own.read(id, PAGE_ADDRESS))
+    };
+    let sent = DocumentPolicy::of_check(VIEWS_ADDRESS).and(&in_the_page());
+    assert_eq!(read(), Some((VIEW_CHECK.to_owned(), sent)));
+
+    served.core.pairing_revoke(phone).expect("revokes");
+    assert_eq!(read(), None);
 }

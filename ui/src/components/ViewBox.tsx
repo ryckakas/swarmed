@@ -50,9 +50,13 @@ export function FullScreen({ off = false, onPress }: { off?: boolean; onPress: (
     );
 }
 
-/** In the place of a frame whose address is not known yet, as high as that will be. */
-export function FrameAwaited() {
-    return <div className="html-view-frame" aria-hidden="true" />;
+/**
+ * In the place of a frame that cannot load yet, as high as that will be: `height` pixels, or `null`
+ * where the stylesheet says it, on the phone screens.
+ */
+export function FrameAwaited({ height }: { height: number | null }) {
+    const style = height === null ? undefined : { height };
+    return <div className="html-view-frame" style={style} aria-hidden="true" />;
 }
 
 /**

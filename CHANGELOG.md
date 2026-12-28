@@ -161,9 +161,19 @@ notice adds its line under Unreleased.
   reach it from any network. The app is not released and cannot pair yet, and this code is off: it
   connects to nothing and listens on nothing until you turn it on yourself to pair a phone.
   [SECURITY.md](SECURITY.md#the-phone-app-not-released) says what it does then.
+- **In Firefox and Safari, agents' views and MCP servers' apps wait for a press.** Neither browser
+  can keep one off the network whole, so one that wants to can send out what is in it. When you pair
+  such a browser, it now says so in the view's place and loads it once you press **Show**, which
+  holds until you load the page again. In Chrome, and in Swarmed on the Mac, they show by themselves
+  as before; a Chrome too old to keep them in asks as well. See
+  [What a paired device can do](docs/configuration.md#what-a-paired-device-can-do).
 
 ### Fixed
 
+- **In a paired Chrome, agents' views and MCP servers' apps are kept off the network whole.** The
+  limits they had there did not cover every way a browser has to reach it. A view now reaches nothing
+  at all, and an app only what its server declared. Swarmed checks that your Chrome keeps to this
+  each time the page is loaded. See [SECURITY.md](SECURITY.md#remote-access).
 - **A view you open in the browser stays in its frame.** **Open in browser** now shows an agent's view
   in a sandboxed frame on a page of Swarmed's own, so it can no longer send the page elsewhere. As in
   the window, it keeps nothing in the browser, saves no file and puts up no dialog, and when it is

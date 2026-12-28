@@ -37,7 +37,7 @@ use swarmed_core::{
     SiblingLink, SideAnswer, SideTurn, SignInStart, SiteChoice, Skill, SlashCommand, Snapshot,
     Start, Stylesheet, Task, TaskChoice, TaskFile, TaskNaming, TaskStarted, Template,
     TerminalConfig, TerminalOpened, Tracker, TrackerSignIn, Turn, TurnChanges, TurnStats,
-    Unpublished, Usage, UsageAsk, UsageOfAccount, VersionSide, Viewport, Watch, hooks,
+    Unpublished, Usage, UsageAsk, UsageOfAccount, VersionSide, ViewAnswer, Viewport, Watch, hooks,
 };
 use tauri::{AppHandle, Emitter, EventTarget, Manager, Runtime, State, WebviewWindow};
 
@@ -2419,6 +2419,12 @@ pub(crate) fn session_windows<R: Runtime>(app: AppHandle<R>) -> Vec<i64> {
 #[tauri::command]
 pub(crate) fn view_put(core: CoreState<'_>, document: String) -> String {
     core.view_put(document)
+}
+
+/// Which rule the app's own windows show agents' views and MCP apps by.
+#[tauri::command]
+pub(crate) fn view_rule(core: CoreState<'_>) -> ViewAnswer {
+    core.view_rule_in_window()
 }
 
 /// Opens an HTML document an agent wrote in the user's browser.

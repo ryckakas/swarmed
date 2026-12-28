@@ -59,7 +59,9 @@ import type { BrowserEvent, DeviceEvent, HookOutput, SessionEvent, TerminalOutpu
 //   loads `http://<this page's host>:<views>/<id>`: sandboxed into an origin of its own by the
 //   Mac's headers, as in the app, so it never reaches this origin's storage, where the token is.
 //   The address carries no token, and nothing here fetches from that port. A Mac that names no
-//   such port keeps views and apps to itself, as what it does not serve.
+//   such port keeps views and apps to itself, as what it does not serve. So does the check come
+//   from there that finds out whether this browser keeps them off the network (`view_rule`,
+//   `viewRule.ts`).
 // - `POST /api/call/<command>` runs a command with its arguments as `tauri.ts` sends them
 //   (`commandsOver`), and answers with its result, or `{error}` whose words a call rejects
 //   with, as Tauri does. A command the Mac does not serve is refused here, asking nothing, and

@@ -154,6 +154,7 @@ import {
     standaloneShown,
 } from "./mockUsage";
 import { taskVersionsApi, VERSION_DIFFS, VERSIONED_CHANGES } from "./mockVersions";
+import { sampleRule } from "./mockViews";
 import {
     MockWatches,
     SAMPLE_WATCH_PROMPT,
@@ -636,6 +637,9 @@ import type {
 //   `?remote=pair` starts it unpaired, on the pairing screen, which takes `K7PQ3MWX`
 //   (`#pair=K7PQ3MWX` fills it in) and refuses any other code in the Mac's words. `update ui` in
 //   any of them updates the Mac under the open page.
+// - Agents' views and MCP apps show by themselves, as in a page that keeps them off the network.
+//   `?views=press` has each wait for a press, `?views=wait` leaves that unknown for good, and
+//   `?remote&views=none` leaves them to the Mac (`mockViews.ts`).
 // - The phone app (`mockPhone.ts`), of which the sample shows nothing unless the address asks:
 //   `?phone=` with `off`, `connecting`, `norelay`, `refused` (by the relay), `asks`, `expired`,
 //   `paired`, `own` or `unusable` adds its rows to Settings → Remote access, standing so. "Pair the
@@ -6821,6 +6825,7 @@ export function createMockApi(search = ""): Api {
         // A browser has no custom scheme; a blob address is enough to see the view.
         viewUrl: async (document) =>
             URL.createObjectURL(new Blob([document], { type: "text/html" })),
+        viewRule: (found) => sampleRule(search, found),
         viewOpen: async (document) => {
             window.open(URL.createObjectURL(new Blob([document], { type: "text/html" })));
         },

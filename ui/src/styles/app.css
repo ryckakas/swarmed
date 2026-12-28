@@ -9173,9 +9173,44 @@ button.diff-author:focus-visible {
     margin-left: auto;
 }
 
+/* In the place of a view or an app where the page cannot keep it off the network, in the room that
+   one starts with (`AfterPress`), so that nothing moves as it is shown. */
+.after-press {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    box-sizing: border-box;
+    padding: var(--space-3) var(--space-4);
+    color: var(--muted);
+    font-size: var(--text-sm);
+    text-align: center;
+}
+
+.after-press p {
+    max-width: 60ch;
+    margin: 0;
+    text-wrap: balance;
+}
+
+/* The check of what the browser keeps in (`viewRule.ts`), out of sight and in nobody's way. */
+.view-check {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 1px;
+    height: 1px;
+    border: 0;
+    visibility: hidden;
+    pointer-events: none;
+}
+
 .mcp-app-consent {
     display: grid;
+    align-content: center;
     justify-items: start;
+    box-sizing: border-box;
     gap: var(--space-2);
     padding: var(--space-3);
     color: var(--text);

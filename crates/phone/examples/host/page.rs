@@ -55,7 +55,7 @@ const LIVE: [&str; 6] = [
 
 /// The commands that a real host runs one after another (`crates/serve/src/table.rs`), so that the
 /// page sends the next only once the one before is answered.
-pub(crate) const ORDERED: [&str; 23] = [
+pub(crate) const ORDERED: [&str; 24] = [
     "roles",
     "session_enqueue",
     "session_queue_edit",
@@ -77,6 +77,7 @@ pub(crate) const ORDERED: [&str; 23] = [
     "session_reopen",
     "task_undone",
     "view_put",
+    "view_rule",
     "app_put",
     "attachments_root",
 ];

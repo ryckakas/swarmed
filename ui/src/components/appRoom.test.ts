@@ -2,6 +2,7 @@ import { createElement } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { drawnAgain, forgotten } from "../testHooks";
 import type { AppItem } from "../transcript";
+import { learnViewRule } from "../viewRule";
 import { FullViews, type Views } from "./fullView";
 import { McpAppView } from "./McpAppView";
 import { Touch } from "./touch";
@@ -123,7 +124,8 @@ const room = (mode: string, width: number, height: number) => ({
     containerDimensions: { width, height },
 });
 
-beforeEach(() => {
+beforeEach(async () => {
+    await learnViewRule();
     forgotten();
     full = null;
     watching = new Set();

@@ -4,6 +4,7 @@ import { AWAY, CallsUnderWay, overLimit, tooLargeSaid } from "./http";
 import { toDevice } from "./mockDeviceRule";
 import type { MockLink } from "./mockLink";
 import { MockPhone, phoneApi, phoneAsked, samplePhones } from "./mockPhone";
+import { servedWithViews } from "./mockViews";
 import { Sought } from "./presses";
 import type { AgentEvent, PairedDevice, PairingStart, RemoteStatus, Settings } from "./types";
 
@@ -108,6 +109,7 @@ export const SERVED: readonly string[] = [
     "task_done",
     "task_undone",
     "view_put",
+    "view_rule",
     "app_put",
     "session_app_call",
     "session_image",
@@ -449,7 +451,7 @@ export function asRemote(
         return api;
     }
     const shell = asked === "shell";
-    const served = shell ? [...SERVED, ...SHELL] : SERVED;
+    const served = servedWithViews(search, shell ? [...SERVED, ...SHELL] : SERVED);
     const calls = new CallsUnderWay();
     const sought = new Sought();
     const remote: RemoteLink = {

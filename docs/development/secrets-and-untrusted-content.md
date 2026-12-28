@@ -110,6 +110,18 @@ untrue updates it. These are the rules that keep the promises.
   app's policy for it, never hand a frame the invoke key or the token. On the phone screens only the
   user's press has one fill the screen, under a head of the app's own that is never hidden. How
   views are shown is in [HTML views](../architecture.md#html-views).
+- **Every door that gives such a document out sends both headers of its `DocumentPolicy`**
+  (`views/policy.rs`): its text as `Content-Security-Policy`, to a page elsewhere with `sandbox
+  allow-scripts` and the `frame-ancestors` of the one page that may frame it, and its
+  `connections()` as `Connection-Allowlist`. Every other answer there gets `()`. Never send the
+  second empty, which counts as none, and never write one by hand. One door does not send the
+  second yet, the phone app's (`phone/requests/view.rs`): it has to before the phone app brings
+  views.
+- **Not every browser heeds the second, so no page elsewhere shows a view or an app before it knows
+  its rule** (`views/rule.rs`, `viewRule.ts`). The core decides it, from what the check said that
+  came by the same door; a new door gives out the check as it does a view. Never go by a browser's
+  name, never decide it in the page, and take the check's word from its own frame alone. Where a
+  press is needed, nothing of the document is loaded before it.
 - **An MCP app is a third party's HTML** (`apps.rs`, `mcpApps.ts`): every rule of a view and
   more. What it may do is decided in `mcpApps.ts`; anything else is refused.
 - **What others wrote on GitHub is anyone's.** An issue is drawn only with `UntrustedMarkdown`,

@@ -19,6 +19,9 @@
 //! A call by way of `core.from_device()` is one of the method after it: what a paired device may
 //! ask less of is still the app's command. Which commands have to go that way, `bypass.rs` holds,
 //! with the reading here.
+//!
+//! The commands of [`APART`] ask the core for something else on each side, as they have to. They
+//! are held to that instead.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::iter::Peekable;
@@ -42,6 +45,12 @@ pub(super) const TABLE_RS: &str = include_str!("../table.rs");
 /// segment of its path, so a type of our own named `State` or `Window` would be taken for
 /// Tauri's: loudly, as an argument the server's side alone has.
 const INJECTED: &[&str] = &["CoreState", "State", "AppHandle", "WebviewWindow", "Window"];
+
+/// The commands that the app answers otherwise than the server, each with the one method of the core
+/// that the app calls and the one that the server does. The window's answer must not be had from
+/// elsewhere, so neither side may call the other's; and a page elsewhere says what it found, which
+/// the window is not asked for.
+const APART: &[(&str, &str, &str)] = &[("view_rule", "view_rule_in_window", "view_rule_elsewhere")];
 
 /// The attribute every argument struct of the server's has, as Tauri takes arguments in
 /// camelCase.
@@ -645,12 +654,32 @@ pub(super) fn every_served() -> Vec<(&'static str, Way)> {
         .collect()
 }
 
-/// How `served` differs from `app`, each in words.
-fn differences(app: &Shape, served: &Shape) -> Vec<String> {
+/// How `app` and `served` are not what a command of [`APART`] has to be, where the app calls the
+/// core's `in_app` and the server its `on_server`.
+fn not_apart(app: &Shape, served: &Shape, in_app: &str, on_server: &str) -> Vec<String> {
+    let mut found = Vec::new();
+    for (side, shape, method) in [("app", app, in_app), ("server", served, on_server)] {
+        let calls = shape.methods();
+        if !calls.iter().eq([method]) {
+            found.push(format!("the {side} calls {calls:?}, not `{method}` alone"));
+        }
+    }
+    if !app.arguments.is_empty() {
+        found.push("the window is asked for something".to_owned());
+    }
+    found
+}
+
+/// How the command `name` differs between the `app` and what is `served`, each in words.
+fn differences(name: &str, app: &Shape, served: &Shape) -> Vec<String> {
     let mut found = Vec::new();
     if app.way != served.way {
         let (app, served) = (app.way.said(), served.way.said());
         found.push(format!("runs {app} in the app, {served} on the server"));
+    }
+    if let Some((_, in_app, on_server)) = APART.iter().find(|(apart, ..)| *apart == name) {
+        found.extend(not_apart(app, served, in_app, on_server));
+        return found;
     }
     found.extend(argument_differences(&app.arguments, &served.arguments));
     let (called, by_server) = (app.methods(), served.methods());
@@ -676,7 +705,7 @@ fn compared(
         .ok_or_else(|| "no `#[tauri::command]` of its name in commands.rs".to_owned())
         .and_then(AppCommand::shape);
     let found = match (app, served_shape(table, name, way)) {
-        (Ok(app), Ok(served)) => differences(&app, &served),
+        (Ok(app), Ok(served)) => differences(name, &app, &served),
         (app, served) => app.err().into_iter().chain(served.err()).collect(),
     };
     found
@@ -979,6 +1008,52 @@ fn every_disagreement_is_said_with_the_commands_name() {
             r#"`status_line`: takes other arguments: the app's alone ["foo"], the server's alone []"#,
             "`status_line`: `id` is `i64` in the app, `u64` on the server",
             r#"`status_line`: calls the core otherwise: the app's alone ["status_line"], the server's alone ["status_of"]"#,
+        ]
+    );
+}
+
+/// The app's side of a command of [`APART`].
+const APP_APART: &str = r"
+#[tauri::command]
+pub(crate) fn view_rule(core: CoreState<'_>) -> ViewAnswer {
+    core.view_rule_in_window()
+}
+";
+
+/// The server's side of it.
+const TABLE_APART: &str = r#"
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ViewRuleOf {
+    found: PageFound,
+}
+
+    Command { name: "view_rule", run: Run::Shown(Kind::Check, |core, a| answer(a, |a: ViewRuleOf| Ok(core.view_rule_elsewhere(&a.found)))) },
+"#;
+
+#[test]
+fn what_the_window_alone_is_told_is_called_by_neither_side_for_the_other() {
+    let found = |app: &str, table: &str| disagreements(app, table, &[("view_rule", Way::Ordered)]);
+    assert_eq!(found(APP_APART, TABLE_APART), [""; 0]);
+
+    let claimed = TABLE_APART.replace("view_rule_elsewhere", "view_rule_in_window");
+    assert_eq!(
+        found(APP_APART, &claimed),
+        [
+            r#"`view_rule`: the server calls {"view_rule_in_window"}, not `view_rule_elsewhere` alone"#
+        ]
+    );
+    let asks = APP_APART
+        .replace(
+            "core: CoreState<'_>",
+            "core: CoreState<'_>, found: PageFound",
+        )
+        .replace("in_window()", "elsewhere(&found)");
+    assert_eq!(
+        found(&asks, TABLE_APART),
+        [
+            r#"`view_rule`: the app calls {"view_rule_elsewhere"}, not `view_rule_in_window` alone"#,
+            "`view_rule`: the window is asked for something",
         ]
     );
 }

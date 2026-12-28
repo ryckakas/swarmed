@@ -484,7 +484,8 @@ interface State {
     putAppContextsBack(sessionId: number, contexts: AppContext[]): void;
     /**
      * The yes the user gave to show apps that reach the network, by `consentKey`: a server and
-     * what its app reaches. In memory only, so that it lasts until Swarmed quits.
+     * what its app reaches; and, where the page cannot keep them off it, to show any app or view,
+     * a view by `viewKey`. In memory only, so that it lasts until Swarmed quits.
      */
     appsAllowed: string[];
     /** Remembers the yes to show apps of `key` until Swarmed quits. */

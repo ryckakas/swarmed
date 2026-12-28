@@ -87,16 +87,19 @@ advisory is published with credit to you, unless you'd rather not be named.
   description are kept in the session's folder, readable by you alone, and deleted with it.
 - **An agent's HTML cannot reach the app.** Views are shown in a sandboxed frame on an origin of
   their own, under a policy that lets them make no request, in the window and in a browser you
-  paired alike. A link in a view opens only when you press Open. On a phone, a view or an app fills
-  the screen only when you press Full screen, and Swarmed's own line stays above it. A view you open
-  in your browser stands in a sandboxed frame there too, on a page of Swarmed's own: it cannot send
-  that page elsewhere, and reads nothing of yours. But a file cannot have a browser keep a view off
-  the network whole: WebRTC and lookups of names can still leave from there.
+  paired alike. A paired browser that cannot keep one off the network whole, as Firefox and Safari
+  cannot today, says so in the view's place, and loads it only after you press Show ([Remote
+  access](#remote-access)). A link in a view opens only when you press Open. On a phone, a view or
+  an app fills the screen only when you press Full screen, and Swarmed's own line stays above it. A
+  view you open in your browser stands in a sandboxed frame there too, on a page of Swarmed's own:
+  it cannot send that page elsewhere, and reads nothing of yours. But a file cannot have a browser
+  keep a view off the network whole: WebRTC and lookups of names can still leave from there.
 - **An MCP server's app cannot reach the app either, and reaches the network only where its
   server declared.** Apps that MCP servers attach to their tools are shown the same way, each
   from an origin of its own, under a policy built from what the server declared: `https:`
   origins only (and `wss:` for connecting), frames of other pages never. One that declares any
-  address is loaded only after you press Show, with the addresses listed. An app is given no
+  address is loaded only after you press Show, with the addresses listed; in a paired browser that
+  cannot keep an app to them, so is every app, and it says that it cannot. An app is given no
   device. A link and a message to the agent each wait for you, and a message is never a
   command. Context it leaves for the agent shows above the message box and goes with your next
   message unless you take it off. A tool it calls goes through the agent, only for its own
@@ -342,12 +345,31 @@ window. They come from the views port, an origin other than the page's: a docume
 neither read the token the page keeps nor call Swarmed as the page does. Each is sent with
 `sandbox allow-scripts` in its policy header, so it gets an opaque origin of its own even opened
 by itself, apart from every other view and app, and only the app's page at the same address may
-frame it. Its policy is the window's: a view makes no request, and an app reaches only what its
-server declared. The server hands the browser a random 128-bit id for each document, never the
-window's, which for a view is a hash of its content; it keeps which device it handed each id to
-in memory only, and forgets it when Swarmed quits, when the device is revoked, or once it handed
-that device 200 newer ones. The views themselves are in memory only too, for the window and all
-devices together: the newest 200, and 64 MB of them at most.
+frame it. Its policy is the window's: it lets a view make no request, and an app reach only what its
+server declared.
+
+A policy alone does not cover every way a browser has to reach the network. So each is sent with a
+second header, `Connection-Allowlist`: the browser is to let it connect to nothing, or for an app to
+what its server declared, whichever way it tries. Not every browser heeds that. Swarmed does not go
+by a browser's name or version: each time the page is loaded, it has a small document of its own,
+sent as a view is, find out whether the browser keeps it from connecting. Whatever is not a clear
+yes counts as a no.
+
+- **A Chrome that heeds the header** keeps a view off the network, and an app too, but for what its
+  server declared. Both show by themselves, and an app that declared addresses once you press Show.
+  Chrome 160 does; an older one may not, and is then treated as the next two are.
+- **Firefox and Safari** do not heed it today. A view or an app cannot be kept off the network
+  there: one that wants to can send out what is in it, what you type into it included. So each says
+  so in its place, and is not loaded before you press Show. Your press holds until the page is
+  loaded again: for that view, also as its agent updates it while it is on screen, and for an app as
+  your yes to its addresses does. Press it only for what you would let out, or look at the view in
+  Chrome.
+
+The server hands the browser a random 128-bit id for each document, never the window's, which for a
+view is a hash of its content; it keeps which device it handed each id to in memory only, and
+forgets it when Swarmed quits, when the device is revoked, or once it handed that device 200 newer
+ones. The views themselves are in memory only too, for the window and all devices together: the
+newest 200, and 64 MB of them at most.
 
 **What it cannot do.** Deleting a session with its conversation and removing a task with its
 worktree cannot be undone, and are never served, whichever way `remote_shell` is. (With that on, it
@@ -643,10 +665,11 @@ conversation.
 
 **How a phone asks.** At one of three doors, each with code of its own. One gives the files of
 Swarmed's page, which hold nothing of yours. One gives agents' views and MCP servers' apps, only
-those handed to that very phone, and under the rules they have in a paired browser. Neither has a
-way to a command. Only the third does. At each of them a request that says which web page it comes
-from (`Origin`), or brings a cookie or a token, is refused before anything of it is acted on: a
-phone is known by its key, and by nothing a page could add.
+those handed to that very phone, and under the policy they have in a paired browser. The [second
+header](#remote-access) that goes with it there is not sent to a phone yet, and the phone app does
+not show them so far. Neither door has a way to a command. Only the third does. At each of them a
+request that says which web page it comes from (`Origin`), or brings a cookie or a token, is refused
+before anything of it is acted on: a phone is known by its key, and by nothing a page could add.
 
 How much one phone may ask for and send at once, and how long a request may take to come and its
 answer to be taken, is limited. So one that fell silent, or that somebody else holds, can neither
@@ -831,7 +854,9 @@ Anything that breaks one of the promises above is in scope, for example:
   reaching a log, a file, a notification or an agent the promises above keep it from.
 - An HTML view reaching the app, the network or your files, or an MCP server's app reaching
   the app, your files, or the network beyond what its server declared. For a view opened in your
-  browser, WebRTC and lookups of names are known, as said above.
+  browser, WebRTC and lookups of names are known, as said above, and so is that a view or an app can
+  reach the network in a paired browser that says it cannot keep it off. One that shows there
+  without your press is in scope.
 - Remote access serving anything of yours without a paired device's token, a token reaching a
   log, a cookie or a page of another origin, a view or an app on the views port reaching the
   token or calling Swarmed, a paired browser reaching what stays on the Mac (terminals, Claude

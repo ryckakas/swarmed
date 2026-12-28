@@ -109,6 +109,7 @@ const HARMLESS: ReadonlySet<string> = new Set([
     "device_state",
     // What a frame of this window loads.
     "view_put",
+    "view_rule",
     "app_put",
     // Asked as the page comes back into view, while the link is being looked at. A Browser pane
     // refused then says that it failed, and does not show itself again over the new link.

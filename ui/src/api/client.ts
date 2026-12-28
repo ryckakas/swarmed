@@ -76,6 +76,7 @@ import type {
     NewWatch,
     Older,
     OutsideSessions,
+    PageFound,
     PairedDevice,
     PairingStart,
     PhonePairingEvent,
@@ -138,6 +139,7 @@ import type {
     UsageAsk,
     UsageOfAccount,
     VersionSide,
+    ViewAnswer,
     Viewport,
     Watch,
     WindowClosed,
@@ -1329,6 +1331,12 @@ export interface Api {
      * loads it from: an origin of its own, with no access to the app.
      */
     viewUrl(document: string): Promise<string>;
+    /**
+     * Which rule this page shows such documents by, given what it `found` out about itself
+     * (`viewRule.ts`), or the address of the check to load first. The app's own windows are told it
+     * whatever they found.
+     */
+    viewRule(found: PageFound): Promise<ViewAnswer>;
     /** Opens such a document in the user's browser, under the same restrictions as the frame. */
     viewOpen(document: string): Promise<void>;
     /**

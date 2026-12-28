@@ -9,14 +9,23 @@
 //! window, where the view's script hears it through `swarmed.onData`: nothing is fetched, and
 //! [`VIEW_POLICY`] stays as it is.
 //!
-//! A view the user opens in their browser is a file, and so has no server to say what it may do:
-//! [`opened`] says how it is kept in there.
+//! How one is kept off the network is said in three places:
+//!
+//! - [`policy`]: the headers it is sent with, by which a browser that heeds both keeps it in.
+//! - [`rule`]: what a page does whose browser does not heed them.
+//! - [`opened`]: a view the user opens in their browser, which is a file, and so has no server to
+//!   send headers for it.
 
 mod opened;
+mod policy;
+mod rule;
 
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::sync::Mutex;
+
+pub use policy::{DocumentPolicy, NO_CONNECTIONS};
+pub use rule::{PageFound, VIEW_CHECK, ViewAnswer, ViewRule};
 
 use crate::error::Result;
 use crate::{Core, lock, open};

@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MAX_APP_HEIGHT } from "../mcpApps";
 import { drawnAgain, forgotten } from "../testHooks";
 import type { AppItem } from "../transcript";
+import { learnViewRule } from "../viewRule";
 import { HtmlView } from "./HtmlView";
 import { McpAppView } from "./McpAppView";
 
@@ -82,7 +83,8 @@ const fold = (open: boolean, name: string) =>
 const frame = (title: string, src: string, rest: string) =>
     `<iframe class="html-view-frame" title="${title}" sandbox="allow-scripts" referrerPolicy="no-referrer" src="${src}" ${rest}></iframe>`;
 
-beforeEach(() => {
+beforeEach(async () => {
+    await learnViewRule();
     forgotten();
     told.length = 0;
     vi.stubGlobal("window", page);

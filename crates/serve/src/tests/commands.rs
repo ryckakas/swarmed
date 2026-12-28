@@ -599,6 +599,8 @@ fn shown(served: &Served, token: &str) {
     let id = served.session_in(token, "two");
     let view = served.ok(token, "view_put", json!({ "document": "<p>hi</p>" }));
     assert_eq!(view.as_str().map(str::len), Some(32), "{view}");
+    let rule = served.ok(token, "view_rule", json!({ "found": "nowhere" }));
+    assert_eq!(rule, json!({ "rule": "not_shown" }));
     let root = served.ok(token, "attachments_root", json!({}));
     assert_eq!(root, json!(served.core.attachments_root()));
 

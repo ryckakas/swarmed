@@ -1,5 +1,6 @@
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { api } from "../api";
+import type { ViewRule } from "../api/types";
 import {
     afterLoad,
     type BuiltView,
@@ -24,6 +25,8 @@ import { appearanceOf } from "../look";
 import { useOffered } from "../phoneApp";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
+import { useViewRule, viewKey } from "../viewRule";
+import { AfterPress, useMayShow } from "./AfterPress";
 import { type FullView, useFullView, VIEW_HEIGHT } from "./fullView";
 import { macOnly, OnTheMac, onMacOnly } from "./OnTheMac";
 import { Spawning } from "./Spawning";
@@ -99,15 +102,16 @@ function useViewMessages(frame: RefObject<HTMLIFrameElement | null>): Heard {
 /**
  * The documents a view's frames load: the one shown first, then a newer one, if any, loading
  * out of sight until it can take its place, so that the view never goes blank between the two
- * (`withBuilt`, `afterLoad`). Built again when the HTML, the theme or the text size changes.
+ * (`withBuilt`, `afterLoad`). Built again when the HTML, the theme or the text size changes, and
+ * not at all before it `may` be shown.
  */
-function useBuilt(holder: RefObject<HTMLDivElement | null>, html: string) {
+function useBuilt(holder: RefObject<HTMLDivElement | null>, html: string, may: boolean) {
     const look = useStore(appearanceOf);
     const [frames, setFrames] = useState<BuiltView[]>([]);
     // biome-ignore lint/correctness/useExhaustiveDependencies: built again when the theme or text size changes
     useEffect(() => {
         const element = holder.current;
-        if (!element) {
+        if (!(element && may)) {
             return;
         }
         let current = true;
@@ -119,7 +123,7 @@ function useBuilt(holder: RefObject<HTMLDivElement | null>, html: string) {
         return () => {
             current = false;
         };
-    }, [html, look?.theme, look?.text_scale]);
+    }, [html, may, look?.theme, look?.text_scale]);
     const loaded = (address: string) => setFrames((built) => afterLoad(built, address));
     return { frames, loaded };
 }
@@ -230,13 +234,15 @@ interface ViewProps {
  * where its script redraws it; new HTML loads beside the frame shown and takes its place once
  * it has loaded, keeping its height until the new one says its own. In a window elsewhere it
  * loads from the Mac's port for agents' documents, sandboxed into an origin of its own there
- * too (`http.ts`); one whose Mac does not serve views only says it shows on the Mac, and so does one
+ * too (`http.ts`), by itself only where that browser keeps it off the network, else after a press
+ * (`viewRule.ts`). One whose Mac does not serve views only says it shows on the Mac, and so does one
  * inside a phone app that does not bring them yet. On the phone screens it stands at one height, cut
  * where it is higher, and can fill the screen (`fullView.ts`).
  */
 export function HtmlView(props: ViewProps) {
     const offered = useOffered("views");
-    if (onMacOnly("view_put")) {
+    const rule = useViewRule();
+    if (onMacOnly("view_put") || (offered && rule === "not_shown")) {
         return <ViewOnTheMac {...props} said="This view shows in Swarmed on the Mac." />;
     }
     if (!offered) {
@@ -247,7 +253,7 @@ export function HtmlView(props: ViewProps) {
             />
         );
     }
-    return <ViewHere {...props} />;
+    return <ViewHere {...props} rule={rule} />;
 }
 
 /**
@@ -269,13 +275,14 @@ function ViewOnTheMac({ label, title = null, said }: ViewProps & { said: string 
 }
 
 /** A view drawn in its frame: in the Mac's own window, or one elsewhere that is served views. */
-function ViewHere(props: ViewProps) {
+function ViewHere(props: ViewProps & { rule: ViewRule | null }) {
     const { html, label, title = null, data = null, dataKey = null, preview = false } = props;
     const words = useWords();
     const holder = useRef<HTMLDivElement>(null);
     const frame = useRef<HTMLIFrameElement>(null);
     const view = useFullView();
-    const { frames, loaded } = useBuilt(holder, html);
+    const { may, press } = useMayShow(props.rule, viewKey(html));
+    const { frames, loaded } = useBuilt(holder, html, may);
     const [shown] = frames;
     const [source, setSource] = useState(false);
     const [folded, setFolded] = useState(false);
@@ -299,6 +306,7 @@ function ViewHere(props: ViewProps) {
 
     const heading = viewHeading(label, title, words.terms.agent);
     const hidden = folded || source;
+    const height = view === null ? size.height : null;
     const fill = () => {
         setFolded(false);
         setSource(false);
@@ -355,7 +363,14 @@ function ViewHere(props: ViewProps) {
                 </ViewNotes>
             )}
             {!folded && source && <ViewSource html={html} data={data} dataKey={dataKey} />}
-            {view && !hidden && shown === undefined && <FrameAwaited />}
+            {!hidden && shown === undefined && (
+                <NoFrameYet
+                    waits={props.rule !== null && !may}
+                    what={preview ? "a page" : "a view"}
+                    height={height}
+                    onShow={press}
+                />
+            )}
             {/* Kept while folded or while the source shows, so a view the user has worked in is as
                 they left it. A frame keeps its place in the list from loading to being shown: one
                 moved would load again. */}
@@ -367,11 +382,29 @@ function ViewHere(props: ViewProps) {
                     frame={frame}
                     title={heading}
                     hidden={hidden}
-                    height={view === null ? size.height : null}
+                    height={height}
                     onLoad={(element) => onLoad(built, element)}
                 />
             ))}
         </ViewBox>
+    );
+}
+
+/**
+ * In a view's place, as high as that starts, while it has no frame: nothing while one is on its way,
+ * and that it waits for a press where it does (`waits`).
+ */
+function NoFrameYet(props: {
+    waits: boolean;
+    what: string;
+    height: number | null;
+    onShow: () => void;
+}) {
+    const { waits, what, height, onShow } = props;
+    return waits ? (
+        <AfterPress what={what} height={height} onShow={onShow} />
+    ) : (
+        <FrameAwaited height={height} />
     );
 }
 

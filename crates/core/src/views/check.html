@@ -1,0 +1,22 @@
+<!doctype html><script>
+let peer, told = false;
+const tell = (listHeld) => {
+    if (!told) parent.postMessage({ swarmedViewListHeld: listHeld }, "*");
+    told = true;
+    peer?.close();
+};
+setTimeout(tell, 2000, false);
+// Any answer means that the list is not heeded. No peer connection is made then.
+fetch(location.href, { mode: "no-cors" }).then(() => tell(false), async () => {
+    try {
+        if (told) return;
+        peer = new RTCPeerConnection();
+        peer.oniceconnectionstatechange = () => tell(peer.iceConnectionState === "failed");
+        // An offer without a data channel, and it must not get one: a browser that does not heed the
+        // list would open sockets for that, and announce names on the local network.
+        await peer.setLocalDescription(await peer.createOffer());
+    } catch {
+        tell(false);
+    }
+});
+</script>
