@@ -358,8 +358,8 @@ it. The README's screenshot and GIF are of this sample data, never of anyone's r
 
 The phone screens are at `?remote` in a window at most 640 px wide; look at them at 412 px, as a
 touch screen, in the browser's device toolbar. `?remote&link=offline` and `?remote&link=silent` show
-them without the Mac, with `&app` also `connecting`, `no-relay` and `app-too-old`, and the words in
-`ui/src/api/mockLink.ts` lose the link for a while.
+them without the Mac, with `&app` also `connecting`, `no-relay`, `app-too-old` and `stopped`, and the
+words in `ui/src/api/mockLink.ts` lose the link for a while.
 `?remote&app` shows them inside the phone app, and `?remote&app=slow` holds the listing back a few
 seconds; with `&look` they start in a look that the app kept, until the host says the sample's own.
 `pressBack()` in the console is the phone's Back there (`ui/src/api/mockApp.ts`). What gives way to

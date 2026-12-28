@@ -35,6 +35,9 @@ import { PRESS_HEADER } from "./presses";
 //   be an older one that it kept, and says `ui` once it has all of a newer one. That is kept for who
 //   listens later, and needs no timer: those of a page in the background stand still.
 // - `newer` goes out once: what this page could do with a newer app, for the app to tell its user.
+// - `try` goes out with each press on Try again while the link is down, also where the page leaves a
+//   try of its own alone (`LinkKeeper.retry`), and never by itself. The app may wait half a minute
+//   for its next try, and asks for the events, which the page makes by itself, do not cut that short.
 // - `look` goes out only where it is another than the app has, so that a page which draws the look it
 //   was given says nothing.
 
@@ -493,6 +496,7 @@ export function bridgeTransport(port: AppPort, page: PageAround): Transport {
         hostname: page.hostname,
         open: (url) => page.open(url),
         cause: () => bridge.cause(),
+        tryNow: () => bridge.say({ type: "try" }),
         onDoubt: (listener) => {
             const unheard = bridge.onStanding(listener);
             const unseen = page.onShown(listener);

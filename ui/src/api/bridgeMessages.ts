@@ -61,7 +61,9 @@ export type PageSays =
     /** The user's look, for the app to keep; without a `background` where that is no plain colour. */
     | { type: "look"; text: string; background?: string }
     /** The user wants the app's own screen, which it shows over the page. */
-    | { type: "own-screen" };
+    | { type: "own-screen" }
+    /** The user pressed Try again. No ask says so: the page makes the same ones by itself. */
+    | { type: "try" };
 
 /** What the app says to the page. */
 export type AppSays =
@@ -187,7 +189,7 @@ function readLook({ text, background }: Fields): AppLook | null {
     return typeof text === "string" ? { text, background: colour } : null;
 }
 
-const CAUSES: readonly LinkCause[] = ["offline", "no-relay", "app-too-old", "silent"];
+const CAUSES: readonly LinkCause[] = ["offline", "no-relay", "app-too-old", "stopped", "silent"];
 
 function readStanding({ up, cause }: Fields): AppSays | null {
     if (typeof up !== "boolean") {

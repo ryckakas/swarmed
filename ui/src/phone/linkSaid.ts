@@ -85,6 +85,8 @@ export function awaySaid({ kind, since }: Down, now: Date): string {
             return "The phone reaches no relay.";
         case "app-too-old":
             return "This app is too old for the relay. Update it.";
+        case "stopped":
+            return "The app has stopped connecting.";
         default:
             return `No answer from the Mac since ${clockTime(since / 1000, now)}.`;
     }

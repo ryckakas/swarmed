@@ -110,6 +110,7 @@ describe("why the Mac cannot be reached", () => {
         expect(said("connecting")).toBe("Connecting to the Mac.");
         expect(said("no-relay")).toBe("The phone reaches no relay.");
         expect(said("app-too-old")).toBe("This app is too old for the relay. Update it.");
+        expect(said("stopped")).toBe("The app has stopped connecting.");
     });
 
     it("is the Mac for a cause this page does not know yet", () => {

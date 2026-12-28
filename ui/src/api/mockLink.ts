@@ -15,8 +15,9 @@ import { type Came, isPress, settledBy } from "./presses";
 // With `?remote&link=silent` the Mac goes silent a few seconds after the page was opened, and with
 // `?remote&link=offline` the phone has no network from then on, for good either way: Try again
 // tries, and finds nothing. What only the phone app knows of its link goes the same way, with
-// `connecting`, `no-relay` and `app-too-old` (`?remote&app&link=no-relay`). A few words sent in any session there lose it for a while (`LOSE`),
-// after which everything is read again, as after a real loss:
+// `connecting`, `no-relay`, `app-too-old` and `stopped` (`?remote&app&link=no-relay`). A few words
+// sent in any session there lose it for a while (`LOSE`), after which everything is read again, as
+// after a real loss:
 //
 // - `drop link`: once the turn ended, for ten seconds, in which nothing gets through.
 // - `lose answer`: with the next thing pressed, which reaches the Mac; only its answer is lost. Once
@@ -35,7 +36,14 @@ const LOST_FOR = 10_000;
 const TRY = 1500;
 
 /** How the address can have the link lost, by the word for it there. */
-const KINDS: readonly LinkDown[] = ["connecting", "offline", "no-relay", "app-too-old", "silent"];
+const KINDS: readonly LinkDown[] = [
+    "connecting",
+    "offline",
+    "no-relay",
+    "app-too-old",
+    "stopped",
+    "silent",
+];
 
 /** What becomes of the next thing pressed, and what the Mac can say of it afterwards. */
 interface Loses {

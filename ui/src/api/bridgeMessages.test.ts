@@ -92,6 +92,7 @@ const BY_PAGE: Record<string, PageSays> = {
     "page-newer": { type: "newer", text: "Agents' views and MCP apps\nPhotos in a message" },
     "page-look": { type: "look", ...KEPT },
     "page-own-screen": { type: "own-screen" },
+    "page-try": { type: "try" },
 };
 
 const HISTORY = { events: [{ type: "text", text: "All 27 tests pass. 🌹" }], upto: 3481 };
@@ -172,6 +173,7 @@ const BY_APP: Record<string, AppSays> = {
     "app-standing-silent": { type: "standing", up: false, cause: "silent" },
     "app-standing-no-relay": { type: "standing", up: false, cause: "no-relay" },
     "app-standing-app-too-old": { type: "standing", up: false, cause: "app-too-old" },
+    "app-standing-stopped": { type: "standing", up: false, cause: "stopped" },
     "app-back": { type: "back" },
     "app-ui": { type: "ui", fingerprint: "a4c09e6b17d2538ff1e06b94cd72385a".repeat(2) },
 };

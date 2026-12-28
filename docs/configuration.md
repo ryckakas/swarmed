@@ -2315,6 +2315,7 @@ tries at once. Only when the phone is not paired any more does the app delete an
 | The phone is offline. | the phone has no network. The app connects by itself as soon as it has one |
 | The phone reaches no relay. | every connection begins at a [relay](#the-relays), and the phone reaches none. That says nothing of the Mac |
 | This app is too old for the relay. Update it. | build a newer one and install it over the old one. If the relay is your own, it may be the older one |
+| The app has stopped connecting. | something in the app broke, and it waits for a while before it tries again; or it does not try any more. **Try again** may help, and **Phone app** says more |
 | No answer from the Mac since 14:02. | the Mac may be asleep, turned off or offline, or Swarmed is closed there |
 
 **Phone app** beside it opens the app's own screen, which says more, and from which you can pair

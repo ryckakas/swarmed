@@ -434,6 +434,7 @@ describe("how the app's link stands", () => {
             { up: false, cause: "offline" },
             { up: false, cause: "no-relay" },
             { up: false, cause: "app-too-old" },
+            { up: false, cause: "stopped" },
             { up: false, cause: "silent" },
             { up: false, cause: "asleep" },
             { up: false },
@@ -449,6 +450,7 @@ describe("how the app's link stands", () => {
             "offline",
             "no-relay",
             "app-too-old",
+            "stopped",
             "silent",
             "silent",
             "connecting",
@@ -483,6 +485,18 @@ describe("how the app's link stands", () => {
         stop?.();
         show();
         expect(doubted).toHaveBeenCalledTimes(1);
+    });
+});
+
+describe("a wish to try now", () => {
+    it("is told to every app that goes by a number the page speaks, whatever it offers", async () => {
+        const { app, transport } = await greeted();
+        transport.tryNow?.();
+        transport.tryNow?.();
+        expect(app.toldOf("try")).toEqual([{ type: "try" }, { type: "try" }]);
+        const other = await greeted({ hello: { ...HELLO, picked: null } });
+        other.transport.tryNow?.();
+        expect(other.app.toldOf("try")).toEqual([]);
     });
 });
 

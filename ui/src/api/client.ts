@@ -154,10 +154,11 @@ export const ON_THE_MAC = "This is done only on the Mac itself.";
 
 /**
  * Why the Mac cannot be reached: this device itself has no network, or the Mac says nothing. The
- * phone app knows two more (`Transport.cause`): it reaches none of the relays that lead to the Mac,
- * so that nothing is known of the Mac itself, or they no longer take an app as old as this one.
+ * phone app knows three more (`Transport.cause`): it reaches none of the relays that lead to the
+ * Mac, so that nothing is known of the Mac itself, they no longer take an app as old as this one,
+ * or it has stopped trying, for a while after a mistake of its own or for good.
  */
-export type LinkCause = "offline" | "no-relay" | "app-too-old" | "silent";
+export type LinkCause = "offline" | "no-relay" | "app-too-old" | "stopped" | "silent";
 
 /** What a link that is down is: down for a cause, or only being made, with none known so far. */
 export type LinkDown = LinkCause | "connecting";
