@@ -95,12 +95,15 @@ How the crates fit together with the core and the server is in
   `HostPages.kt`). A new field of the file goes with it by itself. What the app keeps of a host
   anywhere else has to be deleted by one of these two.
 - **There is a link only while the user has the app before them.** `Watch` in `Network.kt` is the
-  one place that says when there is to be one and when to try at once, and whatever wants a link goes
-  by that. While the user is elsewhere nothing of the app runs for it: no service, no wake lock, no
-  alarm and no callback of Android's. Only a pairing goes on, since the user may be in another app
-  to compare the number.
+  one place that says when there is to be one and when to try at once, and whatever wants a link
+  goes by that. While the user is elsewhere nothing of the app runs for it: no service, no wake
+  lock, no alarm and no callback of Android's. Only a pairing goes on, since the user may be in
+  another app to compare the number.
 - **A host is not blamed for what nobody knows.** That no relay was reached, or that one takes no
   app this old, is a cause of its own (`Unreached`), and its words say nothing of the host.
+- **A version that the other side names is read as its three numbers** and nothing else
+  (`shown::version` in `crates/protocol`). The app names it in sentences of its own, where a host's
+  words behind the numbers would read as the app's advice.
 - **`ACCESS_NETWORK_STATE` is the app's own,** though Google's scanner brings it too: it stays in
   the manifest without the scanner.
 - **Nothing of Google's scanner starts before somebody scans.** `GoogleScanner` is the one place
@@ -207,9 +210,13 @@ in the comments there. The rules:
 - **The app may ask for a try for every reason there is,** and as often as it likes: Rust leaves
   alone what began a moment ago (`wanted.rs`). Such a try begins with a new endpoint, since an old
   one may wait half a minute before it dials its relay again. The old one is gone by then: two with
-  one key take the relay from each other (`Caller::begins_anew`).
+  one key take the relay from each other. So no other place makes room for a new one than
+  `Caller::begins_anew`.
+- **A link that rests wakes by `Kept.tryNow` alone,** and by no request. So the app has it rest only
+  where that is sure to follow. Whatever waits for the link in Rust meanwhile counts its time with
+  `Keeping::in_time`, which stands still as the link rests.
 - **What a host sends has a limit before it is in memory.** All answers of a phone that are on their
-  way share one room (`answer.rs`).
+  way share one room, and whatever reads one goes through `Body` (`answer.rs`).
 - **The app keeps the relays it is given.** `Kept.relays` gives the same host with those it named, and
   the app keeps them at once in place of the ones it had. Rust goes by them already, but only for as
   long as this link is kept: the next `Phone.keep` knows what the app knows.
