@@ -175,10 +175,16 @@ pub(super) const RELAYS: [&str; 5] = [
 ];
 
 /// Has `written` as the relays in the settings of `core`, where paired devices may reach it.
+///
+/// Put in place whole, as the core saves them: a host that looks at a file which is only emptied yet
+/// takes it for the user's no, and sends its phones away.
 pub(super) fn write_relays(core: &Core, written: &str) {
     let settings =
         format!("remote_access = true\nremote_phone = true\nremote_relays = {written}\n");
-    std::fs::write(core.paths().settings(), settings).expect("writes");
+    let kept = core.paths().settings();
+    let new = kept.with_extension("new");
+    std::fs::write(&new, settings).expect("writes");
+    std::fs::rename(new, kept).expect("puts them in place");
 }
 
 /// `answered`, the settings a paired device was given, are those of `core` without the relays,
