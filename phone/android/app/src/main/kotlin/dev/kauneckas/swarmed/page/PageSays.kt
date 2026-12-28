@@ -23,6 +23,11 @@ internal sealed interface PageSays {
         val open: Int,
     ) : PageSays
 
+    /** The user's look, for the app to give to the next page. */
+    class Look(
+        val look: PageLook,
+    ) : PageSays
+
     /** What a newer app would add, a line each. */
     class Newer(
         val text: String,
@@ -79,15 +84,22 @@ internal const val LONGEST_MESSAGE = 1_048_576
 /** What the page says with [text], or null for what is to be passed over. */
 internal fun readPage(text: String): PageSays? {
     val said = if (text.length > LONGEST_MESSAGE) null else Fields.read(text)
-    val id = said?.whole("id")?.takeIf { it > 0 }
-    return when (said?.text("type")) {
+    return when (val type = said?.text("type")) {
         "hello" -> said.hello()
         "layers" -> said.layers()
+        "look" -> PageLook.of(said.text("text"), said.text("background"))?.let(PageSays::Look)
         "newer" -> said.text("text")?.let(PageSays::Newer)
-        "ask" -> id?.let { said.ask(it) ?: PageSays.BrokenAsk(it) }
-        "piece" -> id?.let { said.piece(it) ?: PageSays.BrokenPiece(it) }
-        "took" -> id?.let { said.took(it) }
-        "stop" -> id?.let(PageSays::Stop)
+        else -> said?.ofAnAsk(type)
+    }
+}
+
+private fun Fields.ofAnAsk(type: String?): PageSays.OfAnAsk? {
+    val id = whole("id")?.takeIf { it > 0 } ?: return null
+    return when (type) {
+        "ask" -> ask(id) ?: PageSays.BrokenAsk(id)
+        "piece" -> piece(id) ?: PageSays.BrokenPiece(id)
+        "took" -> took(id)
+        "stop" -> PageSays.Stop(id)
         else -> null
     }
 }
@@ -111,7 +123,7 @@ private fun Fields.piece(id: Long): PageSays.Piece? {
     return if (text == null || last == null) null else PageSays.Piece(id, text, last)
 }
 
-private fun Fields.took(id: Long): PageSays? =
+private fun Fields.took(id: Long): PageSays.Took? =
     whole("pieces")?.takeIf { it > 0 }?.let { PageSays.Took(id, it) }
 
 /**
@@ -155,6 +167,7 @@ private class Fields(
                 "last",
                 "speaks",
                 "open",
+                "background",
             )
 
         /** The fields of the message [text], or null if it is no object in JSON, or more than one. */

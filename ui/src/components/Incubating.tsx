@@ -1,4 +1,5 @@
 import { isSwarm } from "../appearance";
+import { styleOf } from "../look";
 import { useStore } from "../store";
 
 /**
@@ -7,7 +8,7 @@ import { useStore } from "../store";
  * text around them.
  */
 export function Incubating() {
-    const swarm = useStore((state) => isSwarm(state.settings?.style));
+    const swarm = useStore((state) => isSwarm(styleOf(state)));
     return swarm ? <Sac /> : <Pod />;
 }
 

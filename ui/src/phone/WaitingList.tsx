@@ -9,7 +9,16 @@ import { ScreenHead } from "./ScreenHead";
 import { SessionRow } from "./SessionRow";
 import { useBackInView } from "./useBackInView";
 import { placeSaid, WaitingCard } from "./WaitingCard";
-import { askedSince, type Entry, followed, type List, laidOut, roomsFor } from "./waiting";
+import {
+    askedSince,
+    type Entry,
+    type Fitted,
+    fitted,
+    followed,
+    type List,
+    laidOut,
+    type Stands,
+} from "./waiting";
 import "./waiting.css";
 
 /**
@@ -92,10 +101,11 @@ function useOnReturn(onReturn: () => void) {
 
 function Entries({ list: { entries } }: { list: List }) {
     const words = useWords();
-    const list = useRooms();
+    const { list, text } = useRooms();
     const joined = entries.filter((entry) => entry.joined);
     return (
         <div className="phone-scroll" ref={list}>
+            <span className="phone-text-size" ref={text} />
             {entries.length === 0 && <p className="phone-nothing">{words.nothingWaits}</p>}
             {INBOX_KINDS.map((kind) => (
                 <Group
@@ -110,24 +120,29 @@ function Entries({ list: { entries } }: { list: List }) {
 }
 
 /**
- * Has every entry of the list in what this returns as high as `roomsFor` says: worked out as it is
- * first drawn, and as it gets wider or narrower, which a phone being turned makes it. Never as it
- * only gets lower, which the on-screen keyboard makes it: then the field being typed in is kept in
- * view instead.
+ * Has every entry of the `list` in what this returns as high as `roomsFor` says: worked out as it
+ * is first drawn, as it gets wider or narrower, which a phone being turned makes it, and as its text
+ * gets another size. The user's own comes after the list where the host says it only then. Never as
+ * the list only gets lower, which the on-screen keyboard makes it: then the field being typed in is
+ * kept in view instead.
+ *
+ * `text` is for something that is as large as the text, to tell that by: the list may stay as high as
+ * it was, since what stands over and under it has a height of its own that small text does not fill.
  */
 function useRooms() {
     const list = useRef<HTMLDivElement>(null);
+    const text = useRef<HTMLSpanElement>(null);
     useLayoutEffect(() => {
         const box = list.current;
         if (!box) {
             return;
         }
-        let width = 0;
+        let last: Fitted | null = null;
         const settle = () => {
-            if (box.clientWidth !== width) {
-                width = box.clientWidth;
-                const text = Number.parseFloat(getComputedStyle(box).fontSize);
-                for (const [shape, room] of Object.entries(roomsFor(text, shownOf(box)))) {
+            const now = fitted(last, standsOf(box));
+            if (now !== last) {
+                last = now;
+                for (const [shape, room] of Object.entries(now.rooms)) {
                     box.style.setProperty(`--room-${shape}`, `${room}px`);
                 }
             }
@@ -139,9 +154,17 @@ function useRooms() {
         settle();
         const observer = new ResizeObserver(settle);
         observer.observe(box);
+        if (text.current) {
+            observer.observe(text.current);
+        }
         return () => observer.disconnect();
     }, []);
-    return list;
+    return { list, text };
+}
+
+function standsOf(box: HTMLElement): Stands {
+    const text = Number.parseFloat(getComputedStyle(box).fontSize);
+    return { width: box.clientWidth, text, shown: shownOf(box) };
 }
 
 /** How much of the list in `box` shows with no keyboard open, as while the phone is turned. */

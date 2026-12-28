@@ -61,18 +61,22 @@ class PageLoads(
      * The page says [text], and [post] says something back, all of it on Android's main thread. [way]
      * is the same for all that one load says, and another for each.
      *
-     * Gives the number of the load, as [begun] counted it, once with the message that shows that it
-     * goes by the app's hello: before that a page says nothing but its own.
+     * Gives the number of the load, as [begun] counted it, once: with its first word of how many layers
+     * lie open, which a page says as soon as its screens are drawn. What else it says shows nothing, as
+     * it may ask its host for something while it is still empty.
      */
     fun hears(
         text: String,
         way: Any,
         post: (String) -> Unit,
     ): Int? {
-        val now = spoke?.takeIf { it.way === way } ?: speaksFirst(way, post) ?: return null
+        val before = spoke?.takeIf { it.way === way }
+        val now = before ?: speaksFirst(way, post) ?: return null
         now.calls.hears(text)
-        now.said++
-        return now.number.takeIf { now.said == 2 }
+        // The first message of all is the page's hello, or the page does not go by the rules.
+        val draws = before != null && !now.isDrawn && saysLayers(text)
+        if (draws) now.isDrawn = true
+        return now.number.takeIf { draws }
     }
 
     @Synchronized
@@ -123,7 +127,16 @@ class PageLoads(
         val calls: PageCalls,
         val number: Int,
     ) {
-        /** How often it said something, as far as anybody counts. */
-        var said = 0
+        /** Whether it has said that its screens are drawn. */
+        var isDrawn = false
     }
 }
+
+/**
+ * Whether [text] says how many layers lie open. This has to be known at once, on Android's main thread,
+ * so no more is read than such a message can have.
+ */
+private fun saysLayers(text: String): Boolean =
+    text.length <= LONGEST_LAYERS && readPage(text) is PageSays.Layers
+
+private const val LONGEST_LAYERS = 64

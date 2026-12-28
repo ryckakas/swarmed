@@ -44,7 +44,8 @@ import { createContext, useContext, useLayoutEffect, useRef, useState } from "re
 // In the phone app nothing of this holds. The app has the phone's Back in its own hands, and only has
 // to know whether the page has something to close. So the page keeps its entries in memory there
 // (`historyInApp`) and says how many layers are open. It never touches the browser's history there: an
-// entry in that would take a Back for itself.
+// entry in that would take a Back for itself. The first time it says so, the app shows the page, which
+// is therefore not before its screens are drawn.
 
 /** Something open that Back closes. */
 export interface Layer {
@@ -168,7 +169,10 @@ function byKeyIn(navigation: Navigation): ByKey {
 
 /** What the phone app has to do with Back: it hands it to the page while a layer is open there. */
 export interface AppBack {
-    /** Tells the app how many layers are open: with none, Back is the app's own. */
+    /**
+     * Tells the app how many layers are open: with none, Back is the app's own. The first time also
+     * says that there is something to see.
+     */
     layers(open: number): void;
     /** Calls `listener` for each Back the app hands to the page. */
     onBack(listener: () => void): void;
@@ -181,21 +185,22 @@ export interface AppBack {
  * The app is told by `soon`, once everything that changes at once has changed. A layer that Back
  * asked to close and that stays has its entry again by then: the app never hears in between that
  * nothing is open, or it would close itself at the next Back. It is told after each Back, also where
- * the number is the same, and as the page begins, since it may still count the last page's layers.
+ * the number is the same, and first of all once the page is `drawn`, whatever opened by then.
  */
 export function historyInApp(
     app: AppBack,
+    drawn: Promise<void>,
     soon: (step: () => void) => void = (step) => queueMicrotask(step),
 ): PageHistory {
     let entries: unknown[] = [null];
     let arrived: () => void = () => undefined;
     let telling = false;
-    const tell = () => {
+    const tell = (when = soon) => {
         if (telling) {
             return;
         }
         telling = true;
-        soon(() => {
+        when(() => {
             telling = false;
             app.layers(entries.length - 1);
         });
@@ -207,7 +212,7 @@ export function historyInApp(
         tell();
     };
     app.onBack(() => goBack(1));
-    tell();
+    tell((step) => void drawn.then(step));
     return {
         state: () => entries.at(-1),
         push: (state) => {

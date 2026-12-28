@@ -24,16 +24,18 @@ class Bridge(
     /**
      * What stands behind a page that is about to be loaded from [page]. Close the one before first.
      *
-     * [host] is always the same host, however it is called and over whichever link. [post] gives the
-     * page a text. It is called on a thread of the app's, never by two at once, and must neither wait
-     * nor change the order: WebView takes a message on Android's main thread alone, so it hands each
-     * one over to that. It is not called before the page has said hello.
+     * [host] is always the same host, however it is called and over whichever link, and [look] is what
+     * the phone keeps for its pages. [post] gives the page a text. It is called on a thread of the
+     * app's, never by two at once, and must neither wait nor change the order: WebView takes a message
+     * on Android's main thread alone, so it hands each one over to that. It is not called before the
+     * page has said hello.
      */
-    fun page(
+    internal fun page(
         host: StateFlow<Shown.OnHost>,
         page: OpenPage,
+        look: KeptLook,
         post: (String) -> Unit,
-    ): PageCalls = page(host, PageCalls.ItsUi(page.ui, page.newer), post)
+    ): PageCalls = page(host, PageCalls.ItsUi(page.ui, page.newer, look), post)
 
     internal fun page(
         host: StateFlow<Shown.OnHost>,

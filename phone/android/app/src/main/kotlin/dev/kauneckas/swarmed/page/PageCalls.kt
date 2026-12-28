@@ -98,6 +98,8 @@ class PageCalls internal constructor(
 
             says is PageSays.Layers -> closes.value = says.open > 0
 
+            says is PageSays.Look -> page.look.keep(says.look)
+
             says is PageSays.Newer -> adds.value = plainLines(says.text)
 
             says is PageSays.OfAnAsk -> now.asks.takes(says)
@@ -108,7 +110,8 @@ class PageCalls internal constructor(
     private fun begins(hello: PageSays.Hello) {
         end()
         val picked = picked(hello.speaks)
-        post(AppSays.hello(picked, appVersion, page.fingerprint, host.value.host))
+        val (app, look) = AppSays.ThisApp(appVersion) to page.look.now.value
+        post(AppSays.hello(picked, app, page.fingerprint, host.value.host, look))
         if (picked != null) life = Life()
         far.value = if (picked == null) Talks.Apart(older(hello.speaks)) else Talks.Together
     }
@@ -141,10 +144,14 @@ class PageCalls internal constructor(
         }
     }
 
-    /** What a page is told of the files that it was loaded from: [OpenPage.ui] and [OpenPage.newer]. */
+    /**
+     * What a page is told of the files that it was loaded from, [OpenPage.ui] and [OpenPage.newer], and
+     * the look that lies beside them.
+     */
     internal class ItsUi(
         val fingerprint: String,
         val newer: StateFlow<String?>,
+        val look: KeptLook,
     )
 
     internal companion object {

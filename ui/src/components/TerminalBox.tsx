@@ -10,6 +10,7 @@ import { api } from "../api";
 import type { Unsubscribe } from "../api/client";
 import type { TerminalConfig, TerminalOpened, TerminalOutput } from "../api/types";
 import { helperOpened } from "../interactive";
+import { appearanceOf, customLayoutOf } from "../look";
 import { useStore } from "../store";
 import { schemeOf, terminalExtras, terminalOptions, terminalTheme } from "../terminalLook";
 import { openedInTime, typedOnceOpen } from "../terminalOpening";
@@ -354,10 +355,10 @@ export function TerminalBox({
     helper?: boolean;
 }) {
     const holder = useRef<HTMLDivElement>(null);
-    const settings = useStore((state) => state.settings);
-    const customLayout = useStore((state) => state.customLayout);
+    const look = useStore(appearanceOf);
+    const customLayout = useStore(customLayoutOf);
     const config = useStore((state) => state.terminalConfig);
-    const scheme = schemeOf(settings?.theme, useSystemDark());
+    const scheme = schemeOf(look?.theme, useSystemDark());
     // Settles once the shell is there to be typed into.
     const opened = useRef<Promise<boolean>>(Promise.resolve(true));
     const [found, setFound] = useState<{
@@ -388,9 +389,9 @@ export function TerminalBox({
         claude,
         helper,
         scheme,
-        settings?.palette,
-        settings?.layout,
-        settings?.text_scale,
+        look?.palette,
+        look?.layout,
+        look?.text_scale,
         customLayout,
         config,
     ]);

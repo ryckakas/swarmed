@@ -73,7 +73,7 @@ class HostPage internal constructor(
     internal val id: HostId = first.host.id
 
     /** For a WebView that is about to show the page. */
-    fun loads() = PageLoads(ui::open) { page, post -> bridge.page(host, page, post) }
+    fun loads() = PageLoads(ui::open) { page, post -> bridge.page(host, page, ui.look, post) }
 }
 
 /**

@@ -27,6 +27,7 @@ export const HELLO: Said<AppSays, "hello"> = {
     ui: "aa".repeat(32),
     offers: [],
     host: { name: "Studio", colour: "blue" },
+    look: null,
 };
 
 /** The pieces of one answer that wait for the page to take others. */

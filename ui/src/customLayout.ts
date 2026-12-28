@@ -16,10 +16,10 @@ import type {
 
 /** The layout whose stylesheet rules apply: for a custom layout, the one it starts from. */
 export function drawnLayout(
-    settings: Settings | null,
+    chosen: Pick<Settings, "layout"> | null,
     custom: CustomLayout | null,
 ): Exclude<Layout, "custom"> {
-    const layout = settings?.layout ?? "classic";
+    const layout = chosen?.layout ?? "classic";
     if (layout !== "custom") {
         return layout;
     }
@@ -124,12 +124,16 @@ function heights(custom: CustomLayout): string[] {
     return lines;
 }
 
+function fontName(value: unknown): value is string {
+    return typeof value === "string" && FONT_NAME.test(value);
+}
+
 function fonts(custom: CustomLayout): string[] {
     const lines: string[] = [];
-    if (custom.font && FONT_NAME.test(custom.font)) {
+    if (fontName(custom.font)) {
         lines.push(`--font-ui: "${custom.font}", ${UI_FONTS}`);
     }
-    if (custom.mono_font && FONT_NAME.test(custom.mono_font)) {
+    if (fontName(custom.mono_font)) {
         lines.push(`--font-mono: "${custom.mono_font}", ${MONO_FONTS}`);
     }
     return lines;
@@ -160,7 +164,7 @@ function levelMeasures(custom: CustomLayout): string[] {
  */
 function colours(given: LayoutColours | undefined): string[] {
     return Object.entries(given ?? {})
-        .filter(([name, value]) => /^[a-z]+$/.test(name) && HEX.test(value))
+        .filter(([name, value]) => /^[a-z]+$/.test(name) && hex(value))
         .map(([name, value]) => `--${name}: ${value}`);
 }
 

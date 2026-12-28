@@ -6,6 +6,7 @@ import dev.kauneckas.swarmed.rust.Standing
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,6 +20,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.random.Random
@@ -55,7 +57,10 @@ class ManyPagesTest {
         }
 
     private val shown = MutableStateFlow(Shown.OnHost(Bridged.host("Studio"), stands, link))
-    private val ui = PageCalls.ItsUi("a", MutableStateFlow(null))
+
+    /** Its folder is not there, so nothing is written. */
+    private val look = KeptLook(File("nowhere/look"), CoroutineScope(Job()))
+    private val ui = PageCalls.ItsUi("a", MutableStateFlow(null), look)
 
     @Test
     fun `pages come and go while they press, and each press is made once`() =

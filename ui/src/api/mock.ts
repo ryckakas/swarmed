@@ -677,6 +677,7 @@ import type {
 // - The phone screens inside the phone app (`mockApp.ts`): `?remote&app`, at any width, in an app that
 //   brings no photos and no views. `?remote&app=slow` holds the listing back for six seconds, to look
 //   at the screens without it, after one with nothing drawn, until the app has said its first word.
+//   `?remote&app&look` has the app give the screens a look it kept, until the host says the sample's.
 //   `pressBack()` in the console is the phone's Back.
 
 /** How long the sample takes to write an export, so that Save… shows it is busy. */

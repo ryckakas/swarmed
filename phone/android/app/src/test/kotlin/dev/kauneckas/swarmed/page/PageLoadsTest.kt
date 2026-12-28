@@ -116,7 +116,7 @@ class PageLoadsTest : StartsPages() {
         }
 
     @Test
-    fun `the second message of a load says that it lives, once, and by its number`() =
+    fun `the first layers of a load say that it is drawn, once, and by its number`() =
         loading { web, _ ->
             web.root()
             assertNull(web.says(HELLO, "first"))
@@ -126,6 +126,43 @@ class PageLoadsTest : StartsPages() {
             assertNull(web.says(layers(0), "first"))
             assertNull(web.says(HELLO, "second"))
             assertEquals(2, web.says(layers(0), "second"))
+        }
+
+    @Test
+    fun `a page that is still empty may say all else, and is not drawn by that`() =
+        loading { web, _ ->
+            web.root()
+            assertNull(web.says(HELLO, "first"))
+            for (said in BEFORE_IT_IS_DRAWN) assertNull(said, web.says(said, "first"))
+            assertEquals(1, web.says(layers(0), "first"))
+        }
+
+    /** One of a host that was not updated yet: it says it as soon as it has the app's hello. */
+    @Test
+    fun `an older page is drawn too, whether it says its layers before all else or after it`() =
+        loading { web, _ ->
+            web.root()
+            web.says(HELLO, "first")
+            assertEquals(1, web.says(layers(0), "first"))
+            for (said in BEFORE_IT_IS_DRAWN) assertNull(said, web.says(said, "first"))
+            web.root()
+            web.says(HELLO, "second")
+            for (said in BEFORE_IT_IS_DRAWN) web.says(said, "second")
+            assertEquals(2, web.says(layers(0), "second"))
+        }
+
+    @Test
+    fun `what only looks like layers says nothing of the page`() =
+        loading { web, _ ->
+            web.root()
+            assertNull("before its hello", web.says(layers(0), "first"))
+            web.says(HELLO, "first")
+            val long = """{"type":"layers","open":0,"more":"${"a".repeat(64)}"}"""
+            for (said in listOf("""{"type":"layers"}""", """{"type":"layers","open":-1}""", long)) {
+                assertNull(said, web.says(said, "first"))
+            }
+            val most = """{"type":"layers","open":9007199254740991}"""
+            assertEquals(1, web.says(most, "first"))
         }
 
     /** The way back alone tells the pages apart, should WebView once ask for no root page. */
@@ -186,5 +223,15 @@ class PageLoadsTest : StartsPages() {
         if (comes) host.comes()
         runCurrent()
         does(Loading(this, app.ui), host)
+    }
+
+    private companion object {
+        /** What a page says of itself, and what it asks its host, before anything of it is there. */
+        val BEFORE_IT_IS_DRAWN =
+            listOf(
+                """{"type":"newer","text":"Photos"}""",
+                """{"type":"ask","id":1,"method":"GET","path":"/api","headers":{},"pieces":0}""",
+                """{"type":"look","text":"dark","background":"#1a1420"}""",
+            )
     }
 }

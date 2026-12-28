@@ -34,6 +34,7 @@ import { writtenHotkey } from "../hotkeys";
 import { inboxCount } from "../inbox";
 import { refSaid, taskIssueRef, taskIssueWords } from "../issues";
 import { linkTo } from "../links";
+import { styleOf } from "../look";
 import { muteLabel } from "../notifyLevels";
 import {
     gripTitle,
@@ -128,7 +129,7 @@ export function Sidebar() {
     const panes = useStore((state) => state.panes);
     const windowed = useStore((state) => state.windowed);
     const { needYou, unread } = inboxCount(projects, now, onScreen(panes, windowed));
-    const words = useStore((state) => wordsFor(state.settings?.style));
+    const words = useStore((state) => wordsFor(styleOf(state)));
     const startDrag = useRowDrag(moveRow);
     const suitsPhone = useSuitsPhone();
     const chats = chatsOf(projects);
@@ -331,7 +332,7 @@ function NoProjects() {
 }
 
 function ProjectGroup({ project }: { project: Project }) {
-    const words = useStore((state) => wordsFor(state.settings?.style));
+    const words = useStore((state) => wordsFor(styleOf(state)));
     const startNew = useStore((state) => state.startNew);
     const folded = useStore((state) => state.folded.includes(project.id));
     const toggleFolded = useStore((state) => state.toggleFolded);
@@ -505,7 +506,7 @@ function GroupSection({ group }: { group: Project }) {
  * repository's tasks, and are not moved among the repositories.
  */
 function ChatsGroup({ home }: { home: Project }) {
-    const words = useStore((state) => wordsFor(state.settings?.style));
+    const words = useStore((state) => wordsFor(styleOf(state)));
     const startNew = useStore((state) => state.startNew);
     const folded = useStore((state) => state.folded.includes(home.id));
     const toggleFolded = useStore((state) => state.toggleFolded);
@@ -656,7 +657,7 @@ function TaskGroup({
     task: Task;
     kind?: RowKind;
 }) {
-    const words = useStore((state) => wordsFor(state.settings?.style));
+    const words = useStore((state) => wordsFor(styleOf(state)));
     const folded = useStore((state) => state.foldedTasks.includes(task.id));
     const target = { kind: "task", project, task: task.name } as const;
     const order = orderAttributes(target, orderGroup.tasks(project, task.pinned));
@@ -769,7 +770,7 @@ function MemberBadge({ task }: { task: Task }) {
  * counting as idle and read but for its work; and how many of them are snoozed, in its title.
  */
 function TaskHeading({ task, folded, kind }: { task: Task; folded: boolean; kind: RowKind }) {
-    const words = useStore((state) => wordsFor(state.settings?.style));
+    const words = useStore((state) => wordsFor(styleOf(state)));
     const toggleTaskFolded = useStore((state) => state.toggleTaskFolded);
     const now = useStore((state) => state.snoozeNow);
     const summary = folded ? foldedSummary(task, now) : null;
@@ -882,7 +883,7 @@ function CloudRowIcon() {
  */
 function CloudButton({ project, task }: { project: string; task: string | null }) {
     const askToDelegate = useStore((state) => state.askToDelegate);
-    const words = useStore((state) => wordsFor(state.settings?.style));
+    const words = useStore((state) => wordsFor(styleOf(state)));
     const label = `${words.delegate} from ${task ?? project}`;
     return (
         <button
@@ -1236,7 +1237,7 @@ function DeviceBadge({ task, mark }: { task: Task; mark: DeviceMark }) {
 /** Opens the repository's environments: the ways its tasks can be set up. */
 function EnvironmentsButton({ project }: { project: string }) {
     const askForEnvironments = useStore((state) => state.askForEnvironments);
-    const words = useStore((state) => wordsFor(state.settings?.style));
+    const words = useStore((state) => wordsFor(styleOf(state)));
     const label = `${words.environments} of ${project}`;
     return (
         <button
@@ -1408,7 +1409,7 @@ interface ClosedProps {
  * user did it or the agent that started it, only puts it here: it can be looked up and reopened.
  */
 function ClosedSessions({ project, task, count }: ClosedProps) {
-    const words = useStore((state) => wordsFor(state.settings?.style));
+    const words = useStore((state) => wordsFor(styleOf(state)));
     const refresh = useStore((state) => state.refresh);
     const report = useStore((state) => state.report);
     const [sessions, setSessions] = useState<Session[] | null>(null);

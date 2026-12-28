@@ -160,8 +160,13 @@ notice adds its line under Unreleased.
   typed in it was gone. It no longer does, and the place you read at stays too.
 - **What you open just as the link to the Mac returns is no longer refused.** In a paired browser it
   could say "The Mac did not answer." though the Mac was back and about to answer.
-- **A page opened just as the link to the Mac dropped gets its theme and wording once the link is
-  back.** In a paired browser it kept the default ones until you loaded the page again.
+- **A page opened just as the link to the Mac dropped gets your look and your prompts once the link is
+  back.** In a paired browser it kept the default theme and wording until you loaded the page again.
+  Where the link dropped a moment later, it could be your own stylesheet, your layout or your saved
+  prompts alone that stayed away.
+- **The cards on your phone's Waiting tab are as high as your text size needs, from the start.** With
+  larger text set on the Mac, a card could keep the height for normal text as the page opened: what
+  the agent asked was cut off, and Allow and Deny were only to be found by scrolling in the card.
 - **A session's new title is no longer lost half typed.** Going to another session by a shortcut
   while you typed it dropped it, and so did an error as it was saved. It is now there again as you
   come back to the session, to be saved or, with Esc, dropped.

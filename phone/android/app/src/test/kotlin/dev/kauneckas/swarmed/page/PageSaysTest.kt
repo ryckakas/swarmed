@@ -1,7 +1,9 @@
 package dev.kauneckas.swarmed.page
 
 import dev.kauneckas.swarmed.rust.Side
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -40,6 +42,9 @@ class PageSaysTest {
                 """{"type":"layers","open":-1}""",
                 """{"type":"layers","open":"2"}""",
                 """{"type":"newer","text":7}""",
+                """{"type":"look"}""",
+                """{"type":"look","background":"#1a1420"}""",
+                """{"type":"look","text":{"theme":"dark"}}""",
                 """{"type":"took","id":1}""",
                 """{"type":"took","id":1,"pieces":0}""",
                 """{"type":"took","id":1,"pieces":-9007199254740991}""",
@@ -119,6 +124,51 @@ class PageSaysTest {
         fun newer(length: Int) = """{"type":"newer","text":"${"a".repeat(length - frame)}"}"""
         assertNotNull(readPage(newer(1_048_576)))
         assertNull(readPage(newer(1_048_577)))
+    }
+
+    @Test
+    fun `a look has a largest size, and one that is longer is none rather than cut`() {
+        fun look(length: Int) =
+            readPage("""{"type":"look","text":"${"\\\"".repeat(length)}","background":"#1a1420"}""")
+        val longest = look(262_144) as PageSays.Look
+        assertEquals("\"".repeat(262_144), longest.look.text)
+        assertEquals("#1a1420", longest.look.background)
+        assertNull(look(262_145))
+    }
+
+    @Test
+    fun `a background is six figures of a colour or none, and the look is read all the same`() {
+        fun background(said: String): String? {
+            val look = readPage("""{"type":"look","text":"a","background":$said}""")
+            assertEquals(said, "a", (look as PageSays.Look).look.text)
+            return look.look.background
+        }
+        assertEquals("#1a1420", background(""""#1a1420""""))
+        assertEquals("#FFFFFF", background(""""#FFFFFF""""))
+        for (none in listOf("null", "7", """["#1a1420"]""", """{"a":"#1a1420"}""")) {
+            assertNull(none, background(none))
+        }
+        val texts =
+            listOf(
+                "",
+                "red",
+                "#fff",
+                "#1a1420ff",
+                "#1a142g",
+                " #1a1420",
+                "#1a1420\n",
+                "rgb(1, 2, 3)",
+            )
+        for (none in texts) assertNull(none, background(JSONObject.quote(none)))
+    }
+
+    @Test
+    fun `nothing of a look is in what it is called as a string`() {
+        val said = readPage("""{"type":"look","text":"roses","background":"#1a1420"}""")
+        val look = (said as PageSays.Look).look
+        for (text in listOf("$said", "$look")) {
+            assertFalse(text, "roses" in text || "1a1420" in text)
+        }
     }
 
     @Test

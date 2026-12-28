@@ -13,6 +13,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.testTimeSource
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
@@ -123,6 +124,105 @@ class PageOnScreenTest : StartsUi() {
             tries(it)
             assertTrue(before.isClosed)
             assertNotSame(before, it.view)
+        }
+
+    /** Such as one whose screens fail as they are drawn, with all of it here and the link up. */
+    @Test
+    fun `a page that speaks and asks but never has its screens there is said to draw nothing`() =
+        showing {
+            speaks(it, "first")
+            passes(LONGEST - 1.seconds)
+            assertEquals(PageStands.Comes, it.stands)
+            passes(2.seconds)
+            assertEquals(PageStands.Not.DrawsNothing, it.stands)
+            val before = it.view
+            tries(it)
+            assertTrue(before.isClosed)
+            assertNotSame(before, it.view)
+
+            draws(it, "second")
+            assertEquals(PageStands.Seen, it.stands)
+            speaks(it, "third")
+            passes(LONGEST + 1.seconds)
+            assertEquals("also when it loads itself", PageStands.Not.DrawsNothing, it.stands)
+        }
+
+    /** Else a look that stops the page would do so at each start again. */
+    @Test
+    fun `after a page that draws nothing the next one starts without the kept look`() =
+        showing {
+            it.look.keep(DARK)
+            it.view.loads()
+            passes(LONGEST + 1.seconds)
+            assertEquals(PageStands.Not.DrawsNothing, it.stands)
+            assertSame("it may yet draw", DARK, it.look.now.value)
+            tries(it)
+            assertNull(it.look.now.value)
+            assertNull(startsIn(it))
+
+            it.look.keep(DARK)
+            draws(it)
+            ends(it)
+            assertEquals("another is kept as ever", DARK.text, startsIn(it))
+        }
+
+    @Test
+    fun `a page that draws after all keeps its look, also for the one after it`() =
+        showing {
+            it.look.keep(DARK)
+            it.view.loads()
+            passes(LONGEST + 1.seconds)
+            assertEquals(PageStands.Not.DrawsNothing, it.stands)
+            draws(it)
+            it.shows.tryAgain()
+            runCurrent()
+            assertEquals(2, it.web.opened.size)
+            assertEquals(DARK.text, startsIn(it))
+        }
+
+    @Test
+    fun `after pages that keep ending, or have nothing to load, there is no kept look any more`() =
+        showing {
+            val nothing = {
+                it.view.loads.close()
+                it.view.loads()
+            }
+            val each =
+                mapOf<PageStands, () -> Any?>(
+                    PageStands.Not.KeepsEnding to { it.view.gone.value = true },
+                    PageStands.Not.DrawsNothing to nothing,
+                )
+            for ((why, ends) in each) {
+                it.look.keep(DARK)
+                repeat(3) { _ ->
+                    assertSame(DARK, it.look.now.value)
+                    ends()
+                    runCurrent()
+                }
+                assertEquals(why, it.stands)
+                assertNull("$why", it.look.now.value)
+                tries(it)
+                assertNull(startsIn(it))
+            }
+        }
+
+    @Test
+    fun `what the look has no part in leaves it as it is`() =
+        showing {
+            it.look.keep(DARK)
+            it.view.loads()
+            it.view.says(TOO_NEW)
+            runCurrent()
+            assertEquals(PageStands.Not.AppTooOld, it.stands)
+            tries(it)
+            assertSame(DARK, it.look.now.value)
+
+            it.web.shutsOff = false
+            ends(it)
+            assertEquals(PageStands.Not.NotShutOff, it.stands)
+            it.web.shutsOff = true
+            tries(it)
+            assertEquals(DARK.text, startsIn(it))
         }
 
     @Test
@@ -276,6 +376,28 @@ class PageOnScreenTest : StartsUi() {
         runCurrent()
     }
 
+    /** The page is loaded and lives by the app's hello, and says nothing of its screens. */
+    private fun TestScope.speaks(
+        it: Showing,
+        way: Any,
+    ) {
+        it.view.loads()
+        val ask = """{"type":"ask","id":1,"method":"GET","path":"/api","headers":{},"pieces":0}"""
+        for (said in listOf(HELLO, """{"type":"newer","text":"Photos"}""", ask)) {
+            assertNull(it.view.says(said, way))
+        }
+        runCurrent()
+    }
+
+    /** The text of the look that the app gives the page with its first word, or null for none. */
+    private fun TestScope.startsIn(it: Showing): String? {
+        it.view.loads()
+        it.view.says(HELLO)
+        runCurrent()
+        val (_, hello) = it.view.told.first()
+        return JSONObject(hello).optJSONObject("look")?.getString("text")
+    }
+
     private fun TestScope.ends(it: Showing) {
         it.view.gone.value = true
         runCurrent()
@@ -293,6 +415,7 @@ class PageOnScreenTest : StartsUi() {
         val inFront: MutableStateFlow<Boolean>,
         val shows: PageOnScreen,
         val job: Job,
+        val look: KeptLook,
     ) {
         val stands get() = shows.stands.value
 
@@ -317,11 +440,13 @@ class PageOnScreenTest : StartsUi() {
         val shows = PageOnScreen(HostPage(shown, app.ui, bridge), web, front, testTimeSource)
         val job = backgroundScope.launch { shows.run(RuntimeEnvironment.getApplication()) }
         runCurrent()
-        does(Showing(host, web, front, shows, job))
+        does(Showing(host, web, front, shows, job, app.ui.look))
     }
 
     private companion object {
         val LONGEST = PageOnScreen.LONGEST
         const val LATE = "/assets/part-0.js"
+        const val TOO_NEW = """{"type":"hello","speaks":[9]}"""
+        val DARK = checkNotNull(PageLook.of("dark, with roses", "#1a1420"))
     }
 }

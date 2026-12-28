@@ -10,6 +10,13 @@
     container: phone-waiting / size;
 }
 
+/* As large as the text of the list and never seen: it tells that the text has another size. */
+.phone-text-size {
+    position: absolute;
+    width: 1em;
+    visibility: hidden;
+}
+
 .phone-waiting-group > h2 {
     padding: var(--space-3) var(--space-2) var(--space-2);
     color: var(--muted);

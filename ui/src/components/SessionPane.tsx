@@ -17,6 +17,7 @@ import { focusIsFree } from "../focus";
 import { writtenHotkey } from "../hotkeys";
 import { statusPartsSaid } from "../inBackground";
 import { linkTo } from "../links";
+import { styleOf } from "../look";
 import { modelName, modelsFor } from "../models";
 import { type Arrangement, arrangementOf, paneLayout } from "../panes";
 import { sessionKept } from "../pinned";
@@ -707,7 +708,7 @@ function ArtifactsButton({ events }: { events: AgentEvent[] }) {
  */
 export function Facts({ session, task }: { session: Session; task: Task }) {
     const words = useWords();
-    const swarm = useStore((state) => isSwarm(state.settings?.style));
+    const swarm = useStore((state) => isSwarm(styleOf(state)));
     const agent = useAgents().find((one) => one.id === session.agent);
     const models = modelsFor(agent, session.account);
     return (

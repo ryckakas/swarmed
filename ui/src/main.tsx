@@ -13,8 +13,10 @@ import "./styles/app.css";
 import "./styles/layouts.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { api } from "./api";
 import { RemoteGate } from "./components/PairScreen";
 import { Screens } from "./components/Screens";
+import { takeKeptLook } from "./keptLook";
 import { inPhoneApp } from "./phoneApp";
 import { SessionWindow } from "./SessionWindow";
 import { sessionOfWindow } from "./windows";
@@ -23,6 +25,8 @@ const root = document.getElementById("root");
 if (!root) {
     throw new Error("index.html has no #root element");
 }
+// Before React, which would draw the first frame in the default look.
+takeKeptLook(api.remote?.app, document);
 // A session's own window loads the same page, with its session in the address. A window in a
 // browser elsewhere is paired with the Mac first (`RemoteGate`); the phone app shows its screens alone.
 const windowOf = sessionOfWindow(window.location.search);

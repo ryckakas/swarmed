@@ -680,11 +680,12 @@ too. So it treats the page as somebody else's code:
   [what it needs](phone/README.md#build-it-and-install-it)). The one exception is a link after a
   touch, as told below.
 - **What the app tells it** is the name and the colour you gave this Mac, whether the link stands,
-  which version of the page it is and which version the app has. The app never hands it the phone's
-  key, the host ID, the relays or anything of another host. What a page keeps on the phone itself,
-  as it does in a browser, is apart for each host, so no host's page can read what another's left
-  there. Swarmed's page keeps numbers there and no names, such as those of the repositories and
-  tasks you folded and, while it loads itself again, of the sessions on screen.
+  which version of the page it is, which version the app has, and the look that this Mac's last page
+  gave the app, as told below. The app never hands it the phone's key, the host ID, the relays or
+  anything of another host. What a page keeps on the phone itself, as it does in a browser, is apart
+  for each host, so no host's page can read what another's left there. Swarmed's page keeps numbers
+  there and no names, such as those of the repositories and tasks you folded and, while it loads
+  itself again, of the sessions on screen.
 - **It cannot use the camera, the microphone or your location,** since the app has no permission for
   them. The app also refuses a page that wants you to pick a file.
 - **A link leads out of the app only after a touch.** The app goes by what Android says of that, and
@@ -712,6 +713,19 @@ them: they are the same for everybody who has that version of Swarmed. They are 
 folder, where no other app can read them, and backups leave them out. An older version goes once a
 newer one has taken its place, and the files of a host that the app does not know any more go when
 it next starts.
+
+**Your look stays there too,** so that the page starts in it, before it has heard anything from this
+Mac. It is what you chose in Swarmed's settings for how the window looks: the theme, the palette,
+the wording, the layout and the text size, with your own layout and your own stylesheet, as far as
+that is applied. The colour behind the page is kept with it, and nothing else of your settings. The
+page hands it to the app, which never reads it and gives it to the next page of the same Mac alone.
+It lies beside that Mac's files, in one file that is not encrypted: no other app can read it, and
+backups leave it out. So whatever you write into your stylesheet, comments too, is on the phone as
+well. What you change or turn off goes from there once a page has heard from this Mac how you want
+it all to look, and the whole file goes with the others of that Mac. It also goes before the app
+tries again after a page that showed nothing or kept ending, since the look may be why: the next
+page starts without it, and the app keeps your look again once that page has heard it from this Mac.
+It is never in the app's log.
 
 **Of your conversations the app writes nothing to the phone,** neither to its disk nor to its log:
 WebView keeps no cache and no cookies for the page, and Android saves no state of it. What the page

@@ -46,6 +46,8 @@ conversation, 2 is a press, 3 listens to the events, and 4 asks what came of the
 `app-answer-refused.json`: one says that the host did not do the press, the other that it got it and
 knows no more. `app-piece-events-begun.json` and `app-piece-events-rest.json` are one line of the
 events.
+`page-look.json` has the user's look for the app to keep, and `app-hello-with-a-look.json` is the
+first word of an app that kept it, to a later page of the same host.
 
 Both sides keep to these rules:
 
@@ -55,6 +57,21 @@ Both sides keep to these rules:
 - **Each `hello` is a new page,** whose asks count from 1 again, and which has no layer open until it
   says `layers`. What the page before it read ends, and so do its events. A press of that page goes
   on to its end. The new page is told nothing of all that.
+- **The first `layers` says that the page's screens are drawn.** The app's own screen stays over the
+  page until then, so the page says it once they are drawn in the user's look. Where the app offers
+  `look` and has none, the page waits for the host's word, for a second at most. The app has to know
+  it at once, so it looks for it only in messages of 64 letters at most: `layers` gets no long field.
+- **A `look` is the user's look as the host said it,** for the app to keep and to give to the next
+  page of this host in its `hello`, so that this one is drawn in it at once. It goes out only to an
+  app that offers `look`, once the page is drawn and the host has said all of the look, and again as
+  that changes. The background may change without it, as when the phone goes dark: then the page says
+  the `text` that the app has already, with the new `background`.
+- **The `text` of a look is the page's own.** The app keeps it as it is and never reads it. The page
+  that gets it may be another version than the one that wrote it: it takes what it knows, field by
+  field. It has at most 262,144 UTF-16 units. A longer one goes without the user's stylesheet, and is
+  never cut.
+- **The `background` of a look is the colour behind the page,** for the app to have around it. It is
+  `#rrggbb`. Anything else counts as none, and the look is kept all the same.
 - **A body comes in pieces, up to the one that is `last`.** An ask says how many follow it, and 0 is
   no body. An answer has at least one, with an empty `text` if there is nothing to say.
 - **A piece never ends inside a character.** It may end inside a line of the events, which can be

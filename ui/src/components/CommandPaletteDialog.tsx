@@ -12,6 +12,7 @@ import { api } from "../api";
 import type { Action } from "../api/types";
 import { scrollShowing } from "../autocomplete";
 import type { HotkeysNow } from "../hotkeysNow";
+import { styleOf } from "../look";
 import {
     actionsProject,
     activeAt,
@@ -209,7 +210,7 @@ function leave(had: Element | null, does: PaletteDoes | null) {
  */
 function useEntries(opened: Opened, text: string) {
     const words = useWords();
-    const style = useStore((state) => state.settings?.style);
+    const style = useStore(styleOf);
     const phoneApp = useStore((state) => state.phone?.shown === true);
     const projects = useStore((state) => state.projects);
     const now = useStore((state) => state.snoozeNow);

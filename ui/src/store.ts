@@ -75,6 +75,7 @@ import {
     stopped,
 } from "./dictation";
 import { withElementToken } from "./elements";
+import { FirstReads } from "./firstReads";
 import { focusIsIdle } from "./focus";
 import { andLate } from "./foundLate";
 import { membersOf, removalTarget, throughGroupTask } from "./groups";
@@ -103,6 +104,7 @@ import {
     linkWhen,
     type NewLink,
 } from "./links";
+import { hostSaidLook, type Look, styleOf } from "./look";
 import { type AppContext, contextsBack, contextsTaken, contextsWith, withAllowed } from "./mcpApps";
 import type { OutsideScope } from "./outside";
 import {
@@ -906,6 +908,13 @@ interface State {
     saveBranchPrefix(api: Api, prefix: string): Promise<string | null>;
     /** The user's custom layout, once read; drawn when the settings choose it. */
     customLayout: CustomLayout | null;
+    /** Whether that was read: there may be none. */
+    layoutRead: boolean;
+    /**
+     * The look that the phone app kept of the host, until the host has said all of it: `look.ts` says
+     * which of the two is drawn. Never among the settings, which are written back as they are.
+     */
+    look: Look | null;
     /**
      * Has the core check `text` as the custom layout and keep it. Resolves to what is wrong
      * with it, or to nothing once it is kept and drawn.
@@ -3543,6 +3552,8 @@ export const useStore = create<State>((set, get) => ({
             },
         ),
     customLayout: null,
+    layoutRead: false,
+    look: null,
     saveCustomLayout: (api, text) =>
         kept(
             () => api.customLayoutSave(text),
@@ -4025,6 +4036,13 @@ useStore.subscribe((state, before) => {
     }
 });
 
+// Whichever part of the look the host said last: nothing is drawn from the kept one any more.
+useStore.subscribe((state) => {
+    if (state.look !== null && hostSaidLook(state)) {
+        useStore.setState({ look: null });
+    }
+});
+
 // However a title comes, by an event or with the tree: left behind, a page would wait for its draft.
 useStore.subscribe((state, before) => {
     if (state.projects === before.projects) {
@@ -4039,57 +4057,82 @@ useStore.subscribe((state, before) => {
 /** The window the app is shown in. There is none where the store runs without one, as in tests. */
 const inView = typeof window === "undefined" ? null : window;
 
+/** What of the configuration a window reads, at the start and whenever any of it changed. */
+const CONFIGURATION = [
+    "settings",
+    "problems",
+    "layout",
+    "stylesheet",
+    "terminal",
+    "templates",
+] as const;
+
+/** What a window reads as it connects, and never again by itself (`firstReads.ts`). */
+type OnceRead = FirstReads<(typeof CONFIGURATION)[number] | "version">;
+
 /**
- * Reads the settings and the kept prompts, at the start and whenever an agent changed them.
- * What of the configuration could not be understood is said, never in the way: the rest is in
- * use.
+ * The reads of one window that are made once. One for each time it connects: React does so twice
+ * in development, and what became of a read of the first is nothing to the second.
+ *
+ * What is the same as before is kept as it was: a file written anywhere has all of the
+ * configuration read again, and a terminal is built anew for one that only looks new.
  */
-function readConfiguration(api: Api) {
-    // What is the same as before is kept as it was: a file written anywhere has all of it read
-    // again, and a terminal is built anew for a configuration that only looks new.
-    void reporting(async () => {
-        // Whether voice input can listen is read once, with the settings it is shown by, so a
-        // message box draws its microphone from the first and it never comes in later.
-        const known = useStore.getState().dictationAvailable;
-        const [settings, dictationAvailable] = await Promise.all([
-            api.settings(),
-            known ?? api.dictationAvailable().catch(() => false),
-        ]);
-        useStore.setState((state) => ({
-            settings: unlessSame(state.settings, settings),
-            dictationAvailable,
-        }));
-    });
-    void reporting(async () => {
-        const said = configProblemsSaid(await api.configProblems());
-        const problems = said === configProblemsSaid([]) ? "" : said;
-        // The same problems are said once: dismissed, they stay so until they change.
-        if (problems !== "" && problems !== problemsSaid) {
-            useStore.getState().report(problems);
-        }
-        problemsSaid = problems;
-    });
-    void reporting(async () => {
-        const layout = await api.customLayout();
-        useStore.setState((state) => ({ customLayout: unlessSame(state.customLayout, layout) }));
-    });
-    // Read whenever a file changed: a change of `style.css` on disk is asked about, never
-    // applied by reading it (`stylesheet.rs`).
-    void reporting(() => takeStylesheet(() => api.stylesheet()));
-    void reporting(async () => {
-        const config = await api.terminalConfig();
-        useStore.setState((state) => ({
-            terminalConfig: unlessSame(state.terminalConfig, config),
-        }));
-    });
-    void reporting(async () => {
-        const templates = await api.templates();
-        useStore.setState((state) => ({ templates: unlessSame(state.templates, templates) }));
-    });
+function onceRead(api: Api): OnceRead {
+    return new FirstReads(
+        {
+            settings: () => readSettings(api),
+            problems: () => readProblems(api),
+            layout: async () => {
+                const layout = await api.customLayout();
+                useStore.setState((state) => ({
+                    customLayout: unlessSame(state.customLayout, layout),
+                    layoutRead: true,
+                }));
+            },
+            // Read whenever a file changed: a change of `style.css` on disk is asked about, never
+            // applied by reading it (`stylesheet.rs`).
+            stylesheet: () => takeStylesheet(() => api.stylesheet()),
+            terminal: async () => {
+                const config = await api.terminalConfig();
+                useStore.setState((state) => ({
+                    terminalConfig: unlessSame(state.terminalConfig, config),
+                }));
+            },
+            templates: async () => {
+                const templates = await api.templates();
+                useStore.setState((state) => ({
+                    templates: unlessSame(state.templates, templates),
+                }));
+            },
+            version: async () => useStore.setState({ version: await api.version() }),
+        },
+        (why) => useStore.getState().report(why),
+    );
 }
 
-function readVersion(api: Api) {
-    void reporting(async () => useStore.setState({ version: await api.version() }));
+async function readSettings(api: Api) {
+    // Whether voice input can listen is read once, with the settings it is shown by, so a
+    // message box draws its microphone from the first and it never comes in later.
+    const known = useStore.getState().dictationAvailable;
+    const [settings, dictationAvailable] = await Promise.all([
+        api.settings(),
+        known ?? api.dictationAvailable().catch(() => false),
+    ]);
+    useStore.setState((state) => ({
+        settings: unlessSame(state.settings, settings),
+        dictationAvailable,
+    }));
+}
+
+/** What of the configuration could not be understood is said, never in the way: the rest is in use. */
+async function readProblems(api: Api) {
+    const said = configProblemsSaid(await api.configProblems());
+    const problems = said === configProblemsSaid([]) ? "" : said;
+    // The same problems are said once: dismissed, they stay so until they change.
+    if (problems !== "" && problems !== problemsSaid) {
+        useStore.getState().report(problems);
+    }
+    problemsSaid = problems;
 }
 
 /** Every answer about the user's stylesheet, taken in the order asked (`answersInOrder`). */
@@ -4294,7 +4337,7 @@ async function startedAction(api: Api, sessionId: number, action: Action) {
     }));
     try {
         const run = await api.actionRun(sessionId, name);
-        const said = runSaid(action, run, wordsFor(useStore.getState().settings?.style));
+        const said = runSaid(action, run, wordsFor(styleOf(useStore.getState())));
         if (said !== null) {
             useStore.getState().report(said);
         }
@@ -4352,7 +4395,7 @@ function heardPullNews(published: SessionEvent) {
  * `heardOfPublishHook`); how a clean-up goes (`cleaning`); or a schedule or a watch that paused
  * by itself, and said. Nothing else is done with it. Whether the event was that.
  */
-function heardApart(api: Api, event: SessionEvent): boolean {
+function heardApart(api: Api, once: OnceRead, event: SessionEvent): boolean {
     if (event.session_id !== 0) {
         return false;
     }
@@ -4383,7 +4426,7 @@ function heardApart(api: Api, event: SessionEvent): boolean {
     } else if (heard.type === "cleanup") {
         useStore.setState((state) => ({ cleaning: laterRun(state.cleaning, heard.run) }));
     } else if (heard.type === "config_changed") {
-        heardOfChange(api, heard.kind);
+        heardOfChange(api, once, heard.kind);
     } else if (heard.type === "task_removed") {
         heardOfRemoval(heard);
     } else if (heard.type === "schedule_paused" || heard.type === "watch_paused") {
@@ -4394,7 +4437,7 @@ function heardApart(api: Api, event: SessionEvent): boolean {
 
 /** A schedule or a watch paused by itself: said beside the problems, with why. */
 function heardOfPause(heard: Extract<AgentEvent, { type: "schedule_paused" | "watch_paused" }>) {
-    const words = wordsFor(useStore.getState().settings?.style);
+    const words = wordsFor(styleOf(useStore.getState()));
     const why = whyPaused(heard.kind, heard.why, words);
     const said = pausedSaid(heard.type === "watch_paused" ? "watch" : "schedule", why);
     useStore.setState((state) => ({ problem: saidToo(state.problem, said) }));
@@ -4411,7 +4454,7 @@ function heardOfPause(heard: Extract<AgentEvent, { type: "schedule_paused" | "wa
  * lists it; anything else, the configuration and the actions. How the phone app's way in stands is
  * read again with the paired devices, with remote access and with the configuration.
  */
-function heardOfChange(api: Api, kind: string) {
+function heardOfChange(api: Api, once: OnceRead, kind: string) {
     if (kind === "models") {
         useStore.getState().agentsChanged();
         return;
@@ -4442,7 +4485,7 @@ function heardOfChange(api: Api, kind: string) {
         void phoneRead(api);
         return;
     }
-    readConfiguration(api);
+    once.begin(CONFIGURATION);
     void phoneRead(api);
     useStore.getState().noteActionsChanged();
 }
@@ -4671,9 +4714,9 @@ function readTreeIfChanged(api: Api, event: SessionEvent) {
 }
 
 /** An agent changed Swarmed's configuration from a session: what was read of it is out of date. */
-function heardOfConfiguration(api: Api, event: SessionEvent) {
+function heardOfConfiguration(api: Api, once: OnceRead, event: SessionEvent) {
     if (event.event.type === "config_changed") {
-        heardOfChange(api, event.event.kind);
+        heardOfChange(api, once, event.event.kind);
     }
 }
 
@@ -4956,7 +4999,7 @@ async function markedRead(api: Api, sessionId: number) {
  * Keeps `state.link` in step with the link of a window elsewhere, and reads what could not be read
  * meanwhile once it is up. Returns what stops that.
  */
-function linkFollowed(api: Api): () => void {
+function linkFollowed(api: Api, once: OnceRead): () => void {
     if (!api.remote) {
         return () => undefined;
     }
@@ -4971,7 +5014,7 @@ function linkFollowed(api: Api): () => void {
     linkShown = followed;
     const unwatch = useStore.subscribe((state, before) => {
         if (state.link.up && !before.link.up) {
-            readOnceUp(api);
+            readOnceUp(api, once);
         }
     });
     return () => {
@@ -4987,14 +5030,11 @@ function linkFollowed(api: Api): () => void {
  * Reads what is on screen and was not read as the link came up, or failed to be since: all else
  * was read again as the link was made (`reloaded`). What someone saw while it was down is read now.
  *
- * So is what a window reads once, as it connects: one that opened without the link would else stay
- * without its theme, its wording and the kept prompts for as long as it is open.
+ * So is what of the reads made once failed (`firstReads.ts`): a window would else stay without its
+ * theme, its wording or the kept prompts for as long as it is open.
  */
-function readOnceUp(api: Api) {
-    if (useStore.getState().settings === null) {
-        readConfiguration(api);
-        readVersion(api);
-    }
+function readOnceUp(api: Api, once: OnceRead) {
+    once.linkCameUp();
     for (const sessionId of useStore.getState().panes) {
         void historyRead(api, sessionId);
     }
@@ -5056,7 +5096,7 @@ function openedAgain() {
  */
 export function connect(api: Api): () => void {
     openedAgain();
-    const stop = connected(api);
+    const stop = connected(api, onceRead(api));
     void phoneRead(api);
     void reporting(async () => {
         const read = await api.sessionWindows();
@@ -5103,7 +5143,8 @@ export function connect(api: Api): () => void {
  */
 export function connectWindow(api: Api, sessionId: number): () => void {
     useStore.setState({ windowOf: sessionId, panes: [sessionId], selectedSessionId: sessionId });
-    const stop = connected(api);
+    const once = onceRead(api);
+    const stop = connected(api, once);
     void historyRead(api, sessionId);
     void (async () => {
         const draft = await api.sessionWindowDraft(sessionId).catch(() => null);
@@ -5116,7 +5157,7 @@ export function connectWindow(api: Api, sessionId: number): () => void {
     const subscriptions = [
         api.onWindowCloseAsked(() => void docked(useStore.getState().drafts[sessionId] ?? null)),
         // What the main window saved: read as it reads what it saved, never the files as they are.
-        api.onConfigurationSaved(() => readConfiguration(api)),
+        api.onConfigurationSaved(() => once.begin(CONFIGURATION)),
     ];
     const unwatch = useStore.subscribe((state, before) => {
         if (before.panes.includes(sessionId) && !state.panes.includes(sessionId)) {
@@ -5145,13 +5186,13 @@ function unsubscribed(subscriptions: Promise<() => void>[]) {
  * Loads the tree and keeps it in step with the sessions, in any window. Returns what stops that
  * again.
  */
-function connected(api: Api): () => void {
+function connected(api: Api, once: OnceRead): () => void {
     const { refresh, apply } = useStore.getState();
-    const unlinked = linkFollowed(api);
+    const unlinked = linkFollowed(api, once);
     void refresh(api);
     problemsSaid = "";
-    readConfiguration(api);
-    readVersion(api);
+    once.begin(CONFIGURATION);
+    once.begin(["version"]);
     void reporting(async () => useStore.setState({ update: await api.updateState() }));
     readAccountUsage(api);
     // A run of voice input this window started before it was loaded again has no box here to
@@ -5170,7 +5211,7 @@ function connected(api: Api): () => void {
         api.onSessionEvent((event) => {
             // `beside` before `apply`, so that it never enters a transcript.
             if (
-                heardApart(api, event) ||
+                heardApart(api, once, event) ||
                 heardOfDeletion(api, event) ||
                 heardOfBeside(api, event)
             ) {
@@ -5183,7 +5224,7 @@ function connected(api: Api): () => void {
             if (turnBegan !== useStore.getState().turnBegan) {
                 useStore.setState({ turnBegan });
             }
-            heardOfConfiguration(api, event);
+            heardOfConfiguration(api, once, event);
             answersLookedAt(api, event.session_id);
             if (movesBackground(event.event)) {
                 useStore.setState((state) => ({ backgroundHeard: state.backgroundHeard + 1 }));

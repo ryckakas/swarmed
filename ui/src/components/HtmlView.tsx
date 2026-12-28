@@ -20,6 +20,7 @@ import {
     viewHeading,
     withBuilt,
 } from "../htmlview";
+import { appearanceOf } from "../look";
 import { useOffered } from "../phoneApp";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
@@ -101,7 +102,7 @@ function useViewMessages(frame: RefObject<HTMLIFrameElement | null>): Heard {
  * (`withBuilt`, `afterLoad`). Built again when the HTML, the theme or the text size changes.
  */
 function useBuilt(holder: RefObject<HTMLDivElement | null>, html: string) {
-    const settings = useStore((state) => state.settings);
+    const look = useStore(appearanceOf);
     const [frames, setFrames] = useState<BuiltView[]>([]);
     // biome-ignore lint/correctness/useExhaustiveDependencies: built again when the theme or text size changes
     useEffect(() => {
@@ -118,7 +119,7 @@ function useBuilt(holder: RefObject<HTMLDivElement | null>, html: string) {
         return () => {
             current = false;
         };
-    }, [html, settings?.theme, settings?.text_scale]);
+    }, [html, look?.theme, look?.text_scale]);
     const loaded = (address: string) => setFrames((built) => afterLoad(built, address));
     return { frames, loaded };
 }
