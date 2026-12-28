@@ -78,7 +78,7 @@ class LeftOutTest : ShowsThePage() {
 
     private fun WebView.loadPage() {
         onMain { loadUrl("$PAGE_ADDRESS/") }
-        until("typeof tryUnused === 'function'")
+        until(isWhole("tryUnused"))
     }
 
     /** For each frame that ran, what it has of it, once [frames] of them have said it. */

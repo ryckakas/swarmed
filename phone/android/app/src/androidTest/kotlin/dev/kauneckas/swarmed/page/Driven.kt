@@ -47,6 +47,20 @@ fun WebView.until(script: String) =
         }
     }
 
+/**
+ * Whether [window] shows the page or frame that has [function], and all of it, to be waited for with
+ * [until].
+ *
+ * The function alone does not say so. The scripts are in the head, so it is there before the place
+ * that a test puts things into. Whatever does that in between throws: a frame then never comes, and
+ * a way out that nobody tried counts as one that is shut. Nor does the document alone say so, as an
+ * empty one is complete too, such as that of a frame before its file comes.
+ */
+fun isWhole(
+    function: String,
+    window: String = "self",
+) = "typeof $window.$function === 'function' && $window.document.readyState === 'complete'"
+
 /** Waits until [holds], and fails with [what] if that takes too long even for a slow emulator. */
 fun until(
     what: String,
