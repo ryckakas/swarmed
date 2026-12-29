@@ -34,6 +34,7 @@ import {
     PressRefused,
     refusalOf,
     refusedPress,
+    type Says,
     Sought,
     settledBy,
     UNKNOWN,
@@ -593,6 +594,9 @@ class Link implements Host {
             this.keeper.retry();
         },
         whenSought: (call, told) => this.sought.when(call, told),
+        whenNamed: (call, told) => this.sought.whenNamed(call, told),
+        askAfter: ({ command, key, run }) =>
+            this.askingAfter(command, { key, run, token: this.token })(),
     };
 
     private async pair(code: string, name: string): Promise<void> {
@@ -869,19 +873,22 @@ class Link implements Host {
     };
 
     readonly invoke: Invoke = <T>(command: string, args?: Record<string, unknown>) =>
-        this.sought.run((sought) => this.calls.run(() => this.invoked<T>(command, args, sought)));
+        this.sought.run((sought, named) =>
+            this.calls.run(() => this.invoked<T>(command, args, { sought, named })),
+        );
 
     /**
      * Runs `command`. What changes something goes out only if the link was not lost since it was
      * asked for: looked at last just before it is sent, as it may have waited for what the Mac
      * serves, or behind another call, while the user saw that nothing could be done. Nor does it
-     * go out after one that was given up, which it may have waited for just as long. `sought` is
-     * called once its answer was lost and it is being found out what came of it.
+     * go out after one that was given up, which it may have waited for just as long. What it says
+     * of itself goes by `says`: its name right before it is sent, and later that its answer was lost
+     * and it is being found out what came of it.
      */
     private async invoked<T>(
         command: string,
         args: Record<string, unknown> | undefined,
-        sought: () => void,
+        { sought, named }: Says,
     ): Promise<T> {
         const change = changes(command);
         const { standing } = this.keeper;
@@ -902,8 +909,12 @@ class Link implements Host {
         const body = bodyOf(args, maxBody);
         const press = this.pressOf(command, run);
         const headers = { "Content-Type": "application/json", ...namedBy(press) };
-        const request = (signal: AbortSignal) =>
-            this.request(`/api/call/${command}`, { method: "POST", headers, body, signal });
+        const request = (signal: AbortSignal) => {
+            if (press) {
+                named({ command, key: press.key, run: press.run });
+            }
+            return this.request(`/api/call/${command}`, { method: "POST", headers, body, signal });
+        };
         const given = new AbortController();
         const inTurn = (ask: Ask) => {
             const sent = async (skipped: boolean) => {

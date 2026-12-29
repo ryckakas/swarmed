@@ -8,7 +8,7 @@ import {
     type RemoteLink,
 } from "./client";
 import { changes } from "./linkStanding";
-import { type Came, isPress, settledBy } from "./presses";
+import { type Came, isPress, newKey, type Says, settledBy } from "./presses";
 
 // The sample's link to its Mac, in a window elsewhere (`?remote`), which can be lost.
 //
@@ -80,6 +80,9 @@ export const LOSE: Record<string, { said: string; next: Loses | null }> = {
     },
 };
 
+/** What the sample's presses are meant for. */
+const RUN = "sample";
+
 export class MockLink {
     private now: LinkStanding = LINK_UP;
     private next: Loses | null = null;
@@ -123,10 +126,13 @@ export class MockLink {
         }
     }
 
-    /** `answer`, over the link as it stands; `sought` is called where that is lost and looked for. */
-    async call<T>(command: string, answer: () => Promise<T>, sought: () => void): Promise<T> {
+    /** `answer`, over the link as it stands; `says` hears of its name, and that it was lost. */
+    async call<T>(command: string, answer: () => Promise<T>, says: Says): Promise<T> {
         if (!this.now.up) {
             throw changes(command) ? new NotSent() : new LinkError();
+        }
+        if (isPress(command)) {
+            says.named({ command, key: newKey(), run: RUN });
         }
         const lost = isPress(command) ? this.next : null;
         if (lost === null) {
@@ -139,10 +145,16 @@ export class MockLink {
         if (lost.says === "nothing") {
             throw new AnswerLost();
         }
-        sought();
+        says.sought();
         await this.back();
         return settledBy(command, lost.says === "gone" ? { press: "answer_gone" } : came) as T;
     }
+
+    /** `RemoteLink.askAfter`: this Mac began with the page, so it got nothing of one before. */
+    readonly askAfter: RemoteLink["askAfter"] = async ({ command }) => {
+        await this.back();
+        return settledBy(command, NOT_DONE);
+    };
 
     /** Resolves once the link is up. */
     private back(): Promise<void> {

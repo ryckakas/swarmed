@@ -220,6 +220,15 @@ export class AnswerGone extends Error {
     }
 }
 
+/** The name a press went out by, with which another page can ask what came of it. */
+export interface NamedPress {
+    command: string;
+    /** No other press has it. */
+    key: string;
+    /** The run of the Mac's Swarmed it was meant for. */
+    run: string;
+}
+
 /**
  * A window in a browser that reaches the Mac over the network (`http.ts`), paired with it by a
  * one-time code. Only such a window has one: the app's own windows reach it directly.
@@ -281,6 +290,17 @@ export interface RemoteLink {
      * after. `call` is the very promise a method of `Api` returned, not one made of it.
      */
     whenSought(call: Promise<unknown>, told: () => void): void;
+    /**
+     * Calls `told` with the name `call` goes out by, right before it does: at once where it has, and
+     * never for one that goes out without a name, or not at all. `call` as for `whenSought`.
+     */
+    whenNamed(call: Promise<unknown>, told: (press: NamedPress) => void): void;
+    /**
+     * Asks what came of `press`, which a page before this one made, as soon as there is a link. It
+     * settles as that call would have there, and rejects with an `AnswerLost` where the Mac cannot
+     * say it. Not for one of a day ago: the Mac forgets a press then, and says that it was not done.
+     */
+    askAfter(press: NamedPress): Promise<unknown>;
     /**
      * The phone app this page is shown in, which reaches the host for it (`bridge.ts`); absent in a
      * browser. Such a page is paired by itself: the app holds the pairing, and nothing here asks for

@@ -313,6 +313,40 @@ describe("a press in the phone app", () => {
         expect(question[0]?.headers["swarmed-press"]).toBe(sent[0]?.headers["swarmed-press"]);
     });
 
+    it("says its name before it goes out, by which a later page can ask what came of it", async () => {
+        const done = { body: { press: "done", status: 200, answer: { queued: 1 } } };
+        const { api, app, remote } = await linked({ session_send: { body: null }, press: done });
+        const told = vi.fn(() => expect(app.askedFor(SENT)).toEqual([]));
+        const call = api.sessionSend(12, "hello");
+        remote.whenNamed(call, told);
+        await call;
+        const key = app.askedFor(SENT)[0]?.headers["swarmed-press"] ?? "";
+        const press = { command: "session_send", key, run: LISTING.run };
+        expect(told.mock.calls).toEqual([[press]]);
+        const late = vi.fn();
+        remote.whenNamed(call, late);
+        expect(late).toHaveBeenCalledWith(press);
+        const next = await linked({ press: done });
+        expect(await next.remote.askAfter(press)).toEqual({ queued: 1 });
+        const [question] = next.app.askedFor("/api/press");
+        expect(question?.headers).toMatchObject({
+            "swarmed-press": key,
+            "swarmed-run": LISTING.run,
+        });
+        expect(next.app.askedFor(SENT)).toEqual([]);
+    });
+
+    it.each([
+        ["did not get", { press: "not_done" }, NotSent],
+        ["got, and forgot what came of it", { press: "answer_gone" }, AnswerGone],
+        ["is another run by now, which cannot say it", { press: "another_run" }, AnswerLost],
+    ])("asked after by a later page, is one that the host %s", async (_, body, kind) => {
+        const { remote } = await linked({ press: { body } });
+        const press = { command: "session_send", key: "0".repeat(32), run: LISTING.run };
+        const came = await remote.askAfter(press).catch((error: unknown) => error);
+        expect(came).toBeInstanceOf(kind);
+    });
+
     it("is left to the app as the link proves dead, and answered once it knows", async () => {
         const limits = { attempt: 30, answer: 20, askAgain: 5, foundOut: 5000 };
         const { api, app, host, remote } = await linked({ session_send: undefined }, { limits });
