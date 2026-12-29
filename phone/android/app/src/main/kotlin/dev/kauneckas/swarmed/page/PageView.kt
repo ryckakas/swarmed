@@ -90,9 +90,11 @@ internal class PageView(
     }
 
     /**
-     * - **One that waits is paused,** which ends its animations and has its timers come seldom. It has
-     *   what was typed there, and goes on to answer the app. `WebView.pauseTimers` would stop every
-     *   WebView of the app, the one that the user sees too.
+     * - **One that waits is paused,** which ends its animations and has its timers come once a second.
+     *   After a minute WebView stops the page altogether. It has what was typed there, but hears
+     *   nothing of what the app says to it until it is shown again, and then all of it in order. So
+     *   nothing may wait for an answer from it. `WebView.pauseTimers` would stop every WebView of the
+     *   app, the one that the user sees too.
      * - **Its renderer is the first to go,** as nobody would miss it at once. Each profile has a renderer
      *   of its own, so the other host's page stays. While it is shown the renderer is as important as
      *   the app, also when the user has another app before them: what they typed is still wanted.
