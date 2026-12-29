@@ -118,6 +118,33 @@ class DraftsOnAndroidTest : ShowsThePage() {
         assertNotNull(AndroidKeySafe(Key.Drafts).seal(words.toByteArray(), one.bytes()))
     }
 
+    /** As one key is for all of them. */
+    @Test
+    fun once_a_key_was_replaced_the_file_of_another_host_says_that_it_has_to_be_written_again() {
+        val safe = AndroidKeySafe(Key.Drafts)
+        val folders = File(app.noBackupFilesDir, "hosts-with-a-text")
+        val texts = listOf(Draft(place, words, changedAt = 1))
+        try {
+            val (its, others) =
+                listOf(one, other).map {
+                    val folder = File(folders, PageFiles.nameOf(it)).apply { mkdirs() }
+                    DraftsFile(folder, it, "a profile", safe)
+                }
+            // The first may be what makes the key, and is of none then.
+            repeat(2) { assertTrue(its.put(texts)) }
+            assertTrue(its.isOfThisKey)
+            breaks(Key.Drafts)
+            assertTrue(others.put(texts))
+            assertFalse(its.isOfThisKey)
+            assertNull(its.read())
+            assertTrue(its.put(texts))
+            assertTrue(its.isOfThisKey)
+            assertEquals(words, its.read()?.single()?.text)
+        } finally {
+            folders.deleteRecursively()
+        }
+    }
+
     /** Another would make each pairing unreadable. */
     @Test
     fun that_of_the_hosts_is_never_replaced() {
