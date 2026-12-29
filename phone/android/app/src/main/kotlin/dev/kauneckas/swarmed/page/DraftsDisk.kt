@@ -75,7 +75,7 @@ internal class DraftsDisk(
         }
 
     /** Whether it has all of [now] and nothing else, for sure. */
-    fun has(now: Map<String, Draft>): Boolean = now == written && isSynced
+    fun has(now: Map<String, Draft>): Boolean = isInFile(now) && isSynced
 
     /**
      * Has it as this one [wants], who is asked once it is their turn, or as it was where that fails: then
@@ -88,7 +88,7 @@ internal class DraftsDisk(
     ) = synchronized(writing) {
         val wanted = wants()
         val (now, forPress) = wanted.now to wanted.forPress
-        if (!isLetGo && now != written) {
+        if (!isLetGo && !isInFile(now)) {
             begins()
             val mustGo = forPress || written.values.any { now[it.place]?.since !== it.since }
             val isDone = puts(now) || (mustGo && deletes() && puts(now))
@@ -114,6 +114,13 @@ internal class DraftsDisk(
 
     /** Nothing is written any more from now on. */
     fun letGo() = synchronized(writing) { isLetGo = true }
+
+    /**
+     * Whether the file has [now] and can be read. One key is for all hosts: once a text of another one
+     * led to a new key, this file has to be written again, or it would be lost at the next start.
+     */
+    private fun isInFile(now: Map<String, Draft>): Boolean =
+        now == written && (now.isEmpty() || file.isOfThisKey)
 
     /** Whether the disk has [now]. If not, it is as it was. */
     private fun puts(now: Map<String, Draft>): Boolean =

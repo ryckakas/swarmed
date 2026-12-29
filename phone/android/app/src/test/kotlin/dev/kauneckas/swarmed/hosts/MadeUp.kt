@@ -224,8 +224,15 @@ class MadeUpLink(
     }
 }
 
-/** Turns every byte over and puts what it is bound to in front, so that a test sees that. */
+/**
+ * Turns every byte over, by which key it has, and puts what it is bound to in front, so that a test sees
+ * that.
+ */
 class MadeUpSafe : KeySafe {
+    @Volatile
+    override var keysMade = 0
+        private set
+
     /** How long each thing was that it encrypted. */
     val lengths: MutableList<Int> = Collections.synchronizedList(mutableListOf())
     var seals = true
@@ -234,6 +241,11 @@ class MadeUpSafe : KeySafe {
     /** How often it was asked to open something. */
     var opened = 0
         private set
+
+    /** From now on it has another key. */
+    fun replacesKey() {
+        keysMade++
+    }
 
     /** Called before it encrypts something. */
     var before: () -> Unit = {}
@@ -258,5 +270,5 @@ class MadeUpSafe : KeySafe {
     }
 
     private fun turned(bytes: ByteArray) =
-        ByteArray(bytes.size) { bytes[it].toInt().inv().toByte() }
+        ByteArray(bytes.size) { (bytes[it].toInt().inv() xor keysMade).toByte() }
 }

@@ -44,15 +44,14 @@ class DraftsDiskTest {
     /** The texts of one host, over one file that is written in [scope]. */
     private inner class Texts(
         scope: CoroutineScope,
-        name: String = "host",
+        private val name: String = "host",
     ) {
-        private val file = fileOf(name)
-        val disk = DraftsDisk(file, scope)
+        val disk = DraftsDisk(fileOf(name), scope)
         val drafts = KeptDrafts(disk, scope, made::now)
         val page = drafts.meets()
 
-        /** What is in the file, by its place, as far as it can be read. */
-        val found get() = file.takeIf { it.isThere }?.read()?.associate { it.place to it.text }
+        /** What the next start of the app finds, by its place, or null if it can read nothing. */
+        val found get() = fileOf(name).read()?.associate { it.place to it.text }
 
         /** All that a page can say without end. */
         fun saysMuch() =
@@ -105,6 +104,50 @@ class DraftsDiskTest {
             runCurrent()
             assertTrue(press.isCompleted)
             assertEquals("no text without its mark", null, texts.found)
+        }
+
+    @Test
+    fun `once there is another key the text of each host that is there is written again`() =
+        held { studio, _ ->
+            val den = Texts(backgroundScope, "den")
+            val attic = Texts(backgroundScope, "attic")
+            for (host in listOf(studio, den, attic)) host.page.has(MESSAGE, "Please")
+            attic.page.has(MESSAGE, null)
+            runCurrent()
+            val before = made.safe.lengths.size
+            den.drafts.writesNow()
+            runCurrent()
+            assertEquals("nothing is new", before, made.safe.lengths.size)
+
+            made.safe.replacesKey()
+            assertEquals(listOf(null, null), listOf(studio, den).map { it.found })
+            den.drafts.settles()
+            assertEquals("before a press", mapOf(MESSAGE to "Please"), den.found)
+            studio.drafts.writesNow()
+            attic.drafts.settles()
+            runCurrent()
+            assertEquals(mapOf(MESSAGE to "Please"), studio.found)
+            repeat(2) {
+                for (host in listOf(studio, den, attic)) host.drafts.settles()
+            }
+            assertEquals("once each, and none without a text", before + 2, made.safe.lengths.size)
+        }
+
+    @Test
+    fun `where that fails the user is told, as the text would be lost`() =
+        held { texts, _ ->
+            texts.page.has(MESSAGE, "Please")
+            runCurrent()
+            made.safe.replacesKey()
+            made.safe.seals = false
+            texts.drafts.writesNow()
+            runCurrent()
+            assertEquals(DraftsDisk.Keeps.No, texts.disk.keeps.value)
+            made.safe.seals = true
+            texts.drafts.writesNow()
+            runCurrent()
+            assertEquals(DraftsDisk.Keeps.Yes, texts.disk.keeps.value)
+            assertEquals(mapOf(MESSAGE to "Please"), texts.found)
         }
 
     /** On real threads, since the write that is under way holds up its own. */

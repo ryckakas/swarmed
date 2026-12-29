@@ -9,6 +9,7 @@ import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.security.ProviderException
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -49,6 +50,9 @@ class AndroidKeySafe(
 
     /** Once is enough: if the new one does not work either, it is not the key's fault. */
     private val wasReplaced = AtomicBoolean()
+    private val made = AtomicInteger()
+
+    override val keysMade: Int get() = made.get()
 
     override fun seal(
         secret: ByteArray,
@@ -112,7 +116,12 @@ class AndroidKeySafe(
                 .build()
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, STORE)
         generator.init(spec)
-        return generator.generateKey()
+        try {
+            return generator.generateKey()
+        } finally {
+            // Only now, so that nothing encrypted with the old one passes for that of the new one.
+            made.incrementAndGet()
+        }
     }
 
     /** What the Keystore gives, or null for each way in which it [fails]. */

@@ -7,6 +7,12 @@ package dev.kauneckas.swarmed.hosts
  */
 interface KeySafe {
     /**
+     * How often it has made a key since the app started, or has tried to. What was encrypted before the
+     * last time may not be readable any more.
+     */
+    val keysMade: Int
+
+    /**
      * [secret] encrypted, to be opened with the same [boundTo] alone, which says what it is of. Null if
      * the phone cannot do that now.
      */

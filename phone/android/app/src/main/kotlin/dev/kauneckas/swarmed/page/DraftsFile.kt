@@ -29,7 +29,14 @@ internal class DraftsFile(
     private val beside = File(file.path + BESIDE)
     private val boundTo = host.bytes() + pairing.toByteArray()
 
+    /** [KeySafe.keysMade] as it was read or written last. */
+    @Volatile
+    private var keys = 0
+
     val isThere: Boolean get() = file.exists()
+
+    /** Whether there was no other key since it was read or written: then it can still be read. */
+    val isOfThisKey: Boolean get() = keys == safe.keysMade
 
     /** Deletes what is there of another pairing, and what was left half written. */
     fun clearsOthers() =
@@ -40,16 +47,25 @@ internal class DraftsFile(
             .forEach(::deleteAll)
 
     /** What is in it, or null if it cannot be read, be it for now or for good. */
-    fun read(): List<Draft>? =
-        readOrNull {
-            safe.open(file.readBytes(), boundTo)?.let { draftsIn(String(it)) }
-        }
+    fun read(): List<Draft>? {
+        val made = safe.keysMade
+        val found =
+            readOrNull {
+                safe.open(file.readBytes(), boundTo)?.let { draftsIn(String(it)) }
+            }
+        if (found != null) keys = made
+        return found
+    }
 
     /** Puts [drafts] in its place. If that fails it is as it was. */
     fun put(drafts: Collection<Draft>): Boolean {
         if (!folder.isDirectory) return false
+        // Before it is encrypted: if there is another key right after, it is only written once more.
+        val made = safe.keysMade
         val sealed = safe.seal(padded(textOf(drafts).toByteArray()), boundTo)
-        return sealed != null && putInPlace(file) { it.write(sealed) }
+        val isDone = sealed != null && putInPlace(file) { it.write(sealed) }
+        if (isDone) keys = made
+        return isDone
     }
 
     /** Deletes it, and says whether it is gone. */
