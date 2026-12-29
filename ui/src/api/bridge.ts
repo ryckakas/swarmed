@@ -61,9 +61,13 @@ export interface PageAround {
  * What each offer of the app brings the user, for an app that does not have it yet: a few words. Not
  * the look, which is no thing to do with the app: only the page's first moments are another without.
  * Nor its own screen, which every app shows when it has to: only the way there from the page is new.
+ * Nor agents' views and MCP apps: no phone app can show them yet, so it would be untrue that a newer
+ * one adds them. #867 puts them back.
+ *
+ * The app shows four at most, each of at most 48 letters, digits, spaces and `' ’ , - ( ) &`, and
+ * leaves out one with any other sign (`page/PlainLines.kt`): so none can be an address.
  */
 const BRINGS: Partial<Record<AppOffer, string>> = {
-    views: "Agents' views and MCP apps",
     photos: "Photos in a message",
 };
 
