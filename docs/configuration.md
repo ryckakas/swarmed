@@ -2418,6 +2418,10 @@ ends while it is in front of you, the last two or three seconds of your typing c
 - **Some text is too long,** at about 260,000 characters for one box and a million for all of a
   host. It is less for text with many line breaks or quotes, which count twice. The box then says
   "This is too long to be kept on the phone: it is gone if Android ends the app."
+- **If a host's screens did not open, or closed again and again,** the app opens them once without
+  your text, in case that is why. It says so above them, until you press **OK**: "Text you typed
+  before is not shown now. It is back the next time the app starts, except where you type something
+  else." Where the phone cannot keep your text, as when it is full, the app says that there too.
 - **It takes a Swarmed on the Mac that knows of it.** With an older one, what you typed is lost as
   the app ends, as in a browser. What was kept before stays on the phone meanwhile, and is in its
   box again once the Mac has the newer Swarmed.
