@@ -232,18 +232,20 @@ describe("a message, with the app ended", () => {
 
     it("waits for the link, however long, and asks as soon as there is one", async () => {
         const { one } = await unanswered();
-        const host: Host = { press: "failed" };
+        const host: Host = { press: DONE };
         const next = await page(one.end(), host);
-        await next.listed();
         const down = { up: false, kind: "offline", since: 1, trying: false } as const;
         next.useStore.setState({ link: down });
-        await goOn(60_000);
-        expect(says(next)).toBe("sought");
-        const before = questions(next).length;
-        host.press = DONE;
-        next.useStore.setState({ link: { up: true } as never });
-        await goOn(5000);
-        expect(questions(next).length).toBeGreaterThanOrEqual(before);
+        await next.listed();
+        next.useStore.setState({ link: down });
+        await goOn(60 * 60_000);
+        expect(questions(next)).toEqual([]);
+        expect([box(next), says(next)]).toEqual(["Water the roses", "sought"]);
+        next.useStore.setState({ link: { up: true } });
+        await goOn();
+        expect(questions(next)).toHaveLength(1);
+        expect([box(next), says(next)]).toEqual([undefined, null]);
+        expect(next.kept()).toEqual([]);
         expect(pressed(next)).toEqual([]);
     });
 

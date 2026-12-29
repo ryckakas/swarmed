@@ -86,6 +86,26 @@ describe("what is typed", () => {
         expect(order).toEqual(["draft", "press"]);
     });
 
+    it("goes out before the phone's photo chooser opens, behind which the app may end", async () => {
+        const one = await page();
+        const before: unknown[] = [];
+        const field = Object.assign(new EventTarget(), {
+            setAttribute: () => undefined,
+            remove: () => undefined,
+            click: () => before.push(...told(one)),
+        });
+        vi.stubGlobal("document", {
+            createElement: () => field,
+            body: { append: () => undefined },
+        });
+        vi.stubGlobal("window", new EventTarget());
+        const { choosePhotos } = await import("./phone/AddPhotos");
+        one.useStore.getState().editDraft(4, { text: "It looks like this" });
+        choosePhotos("camera", () => undefined);
+        expect(before).toEqual([["1/message/4", text("It looks like this")]]);
+        field.dispatchEvent(new Event("cancel"));
+    });
+
     it("is said to be gone at once where it was cleared, with no time in between", async () => {
         const one = await page([{ place: "1/message/4", text: text("half") }]);
         one.useStore.getState().editDraft(4, { text: "" });
