@@ -14668,7 +14668,50 @@ button.issue-task:focus-visible {
     flex: 1;
     min-width: 0;
     overflow-y: auto;
+    /* A longer part takes no width from what stands there, so its tabs stay on their lines. */
+    scrollbar-gutter: stable;
+    /* What is scrolled to stops under the parts' tabs, on two lines at the most as a rule. */
+    scroll-padding-top: calc(2 * max(36px, var(--row-min, 0px)));
     padding: 0 var(--space-6) var(--space-4);
+}
+
+/* The parts of a tab (`SettingsParts.tsx`): tabs across the top of its panel that stay put while the
+   part under them scrolls, on as many lines as they need. */
+.settings-parts {
+    position: sticky;
+    top: 0;
+    z-index: 1;
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: var(--space-1);
+    margin: 0 calc(var(--space-6) * -1);
+    padding: 0 calc(var(--space-6) - var(--space-2));
+    border-bottom: 1px solid var(--line);
+    background: var(--panel);
+}
+
+.settings-part-tab {
+    flex: none;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-1);
+    min-height: max(36px, var(--row-min, 0px));
+    padding: 0 var(--space-2);
+    border: 0;
+    background: none;
+    color: var(--muted);
+    font: inherit;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.settings-part-tab:hover {
+    color: var(--text);
+}
+
+.settings-part-tab[aria-selected="true"] {
+    color: var(--bright);
+    box-shadow: inset 0 -2px 0 var(--focus);
 }
 
 /* With too little room for both, the tabs go across the top and scroll sideways. */
@@ -15714,57 +15757,7 @@ kbd {
     padding-left: var(--space-6);
 }
 
-/* Storage and activity (`UsageSettings.tsx`): its parts' tabs across the top, under the part's
-   title, staying put while the part under them scrolls. */
-.usage-tabs {
-    position: sticky;
-    top: 0;
-    z-index: 1;
-    display: flex;
-    align-items: flex-end;
-    gap: var(--space-1);
-    margin: 0 calc(var(--space-6) * -1);
-    padding: 0 var(--space-6);
-    border-bottom: 1px solid var(--line);
-    background: var(--panel);
-}
-
-.usage-tabs-title {
-    flex: none;
-    align-self: center;
-    margin-right: var(--space-3);
-    font-size: var(--text-md);
-    font-weight: 650;
-}
-
-.usage-tab-list {
-    display: flex;
-    gap: var(--space-1);
-    min-width: 0;
-    overflow-x: auto;
-}
-
-.usage-tab {
-    flex: none;
-    min-height: max(40px, var(--row-min, 0px));
-    padding: 0 var(--space-2);
-    border: 0;
-    background: none;
-    color: var(--muted);
-    font: inherit;
-    font-weight: 600;
-    white-space: nowrap;
-}
-
-.usage-tab:hover {
-    color: var(--text);
-}
-
-.usage-tab[aria-selected="true"] {
-    color: var(--bright);
-    box-shadow: inset 0 -2px 0 var(--focus);
-}
-
+/* Storage and activity (`UsageSettings.tsx`). */
 .usage-panel {
     padding: var(--space-6) 0 var(--space-2);
 }

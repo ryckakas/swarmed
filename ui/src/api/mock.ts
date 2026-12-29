@@ -531,7 +531,7 @@ import type {
 //   an empty prompt, a closed session, pasted images for anything but a new task, and a branch
 //   with a pull request are refused, as the core refuses them. Send later in New task (⌘⌥↩,
 //   or its clock) opens the editor on all New task holds, for a time to be chosen.
-// - Settings → Usage → Clean up (`cleanupApi`): listing takes `CLEANUP_LISTING`, as measuring
+// - Settings → Storage and activity → Clean up (`cleanupApi`): listing takes `CLEANUP_LISTING`, as measuring
 //   does, so the head says the kinds are listed again after a clean-up while each item it
 //   deleted has already left its dialog and its card. Each thing a clean-up deletes takes
 //   `CLEANUP_STEP`, so it can be followed with its dialog closed and reopened, and a second is
@@ -638,7 +638,7 @@ import type {
 //   any of them updates the Mac under the open page.
 // - The phone app (`mockPhone.ts`), of which the sample shows nothing unless the address asks:
 //   `?phone=` with `off`, `connecting`, `norelay`, `refused` (by the relay), `asks`, `expired`,
-//   `paired`, `own` or `unusable` adds its rows to Settings → Remote access, standing so. "Pair the
+//   `paired`, `own` or `unusable` adds its part to Settings → Remote access, standing so. "Pair the
 //   phone app" there goes the same way: under `connecting` and `norelay` it says why no phone can
 //   connect after ten seconds, under `refused` at once; under `asks` a phone scans the code after a
 //   few seconds and asks with the number `0482`, and Pair or Refuse ends it; under `expired` the

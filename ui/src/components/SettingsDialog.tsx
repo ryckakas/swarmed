@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api } from "../api";
 import type { MathShown, Settings, StatusItem, Supervision, ToolCalls } from "../api/types";
 import { type PrefixCheck, prefixToSave, problemOf } from "../branchPrefix";
 import { daysWithin, removeWarning } from "../putAway";
-import type { SettingsTab } from "../settingsMenu";
+import { type PartOf, pullRequestsTitle, type SettingsTab, settingsParts } from "../settingsMenu";
 import { movedItem, STATUS_ITEMS, statusItemName, withItem } from "../statusline";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
@@ -11,7 +11,7 @@ import { capitalized, type Words, withArticle } from "../wording";
 import { About, lookForUpdate } from "./About";
 import { ActionsSettings } from "./ActionsSettings";
 import { AgentsSettings } from "./AgentsSettings";
-import { ApiKeys } from "./ApiKeys";
+import { ApiKeys, RepositorySecrets } from "./ApiKeys";
 import { AppearanceSettings } from "./AppearanceSettings";
 import { BrowserSettings } from "./BrowserSettings";
 import { DeviceSettings } from "./DeviceSettings";
@@ -32,8 +32,9 @@ import { Picker } from "./Picker";
 import { RemoteSettings } from "./RemoteSettings";
 import { RoleDefaultsSettings } from "./RoleDefaultsSettings";
 import { SettingsMenu } from "./SettingsMenu";
+import { SettingsParts } from "./SettingsParts";
 import { CountInput, Row } from "./SettingsRow";
-import { ShortcutLists } from "./Shortcuts";
+import { ShortcutPart } from "./Shortcuts";
 import { SkillsSettings } from "./SkillsSettings";
 import { SwarmDictionary } from "./SwarmDictionary";
 import { TemplatesSettings } from "./TemplatesSettings";
@@ -48,9 +49,9 @@ import { VoiceInputRow } from "./VoiceInputSettings";
 const SUBTITLE = "Choices apply at once, typed text once it is kept";
 
 /**
- * The user's preferences: the menu of tabs (`SettingsMenu`) and the panel of the one chosen. A
- * choice takes effect, and is saved, at once; typed text, such as a key, the rules or a layout
- * as JSON, once it is kept.
+ * The user's preferences: the menu of tabs (`SettingsMenu`) and the panel of the one chosen, in
+ * parts where it holds more than one group of settings (`SettingsParts`). A choice takes effect, and
+ * is saved, at once; typed text, such as a key, the rules or a layout as JSON, once it is kept.
  */
 export function SettingsDialog() {
     const open = useStore((state) => state.settingsOpen);
@@ -76,7 +77,15 @@ function OpenSettings({ settings }: { settings: Settings }) {
     const words = useWords();
     const showSettings = useStore((state) => state.showSettings);
     const tab = useStore((state) => state.settingsTab);
+    const part = useStore((state) => state.settingsParts[tab]);
     const phoneApp = usePhoneAppKept();
+    const body = useRef<HTMLDivElement>(null);
+    // Another tab or part starts at its top, before a setting found there is scrolled to.
+    // biome-ignore lint/correctness/useExhaustiveDependencies: run as another one is shown
+    useLayoutEffect(() => {
+        // In braces: `scrollTo` gives a promise in newer browsers, which React takes for a clean-up.
+        body.current?.scrollTo(0, 0);
+    }, [tab, part]);
     // A field such as a key is saved by its own button, so a click beside it could lose what
     // was typed: Esc, the × and Done close it.
     return (
@@ -94,6 +103,7 @@ function OpenSettings({ settings }: { settings: Settings }) {
                 <SettingsMenu tab={tab} phoneApp={phoneApp} />
                 {/* Only this part scrolls: the title, the tabs and the way out stay put. */}
                 <div
+                    ref={body}
                     className="settings-body"
                     role="tabpanel"
                     id="settings-panel"
@@ -121,17 +131,7 @@ function Panel(props: { tab: SettingsTab; settings: Settings; phoneApp: boolean 
         case "appearance":
             return <AppearanceSettings settings={settings} />;
         case "sessions":
-            return (
-                <>
-                    <Sessions settings={settings} />
-                    <NotificationSettings settings={settings} />
-                    <RoleDefaultsSettings settings={settings} />
-                    <FinishedTasks settings={settings} />
-                    <PullRequestNews settings={settings} />
-                    <BrowserSettings settings={settings} />
-                    <DeviceSettings settings={settings} />
-                </>
-            );
+            return <Sessions settings={settings} />;
         case "rules":
             return <Rules settings={settings} />;
         case "status":
@@ -149,12 +149,7 @@ function Panel(props: { tab: SettingsTab; settings: Settings; phoneApp: boolean 
         case "mcp":
             return <McpSettings />;
         case "keys":
-            return (
-                <>
-                    <ApiKeys />
-                    <IssueTrackers />
-                </>
-            );
+            return <Keys />;
         case "remote":
             return <RemoteSettings settings={settings} phoneApp={phoneApp} />;
         case "usage":
@@ -199,13 +194,61 @@ function TerminalSettings() {
     );
 }
 
-function Sessions({ settings }: { settings: Settings }) {
-    const change = useStore((state) => state.changeSettings);
-    // Its tab's name in the style's words, as the menu says it.
-    const named = capitalized(useWords().sessions);
+/** API keys, the repositories' secrets and the issue trackers' sign-ins, each a part of its own. */
+function Keys() {
     return (
-        <section className="settings-group" aria-label={named}>
-            <h3>{named}</h3>
+        <SettingsParts tab="keys" parts={settingsParts(useWords()).keys}>
+            {(part) => (
+                <>
+                    {part === "providers" && <ApiKeys />}
+                    {part === "repositories" && <RepositorySecrets />}
+                    {part === "trackers" && <IssueTrackers />}
+                </>
+            )}
+        </SettingsParts>
+    );
+}
+
+/** What holds for sessions and the tasks they work in, in parts. */
+function Sessions({ settings }: { settings: Settings }) {
+    return (
+        <SettingsParts tab="sessions" parts={settingsParts(useWords()).sessions}>
+            {(part) => <SessionsPart part={part} settings={settings} />}
+        </SettingsParts>
+    );
+}
+
+function SessionsPart({ part, settings }: { part: PartOf<"sessions">; settings: Settings }) {
+    switch (part) {
+        case "general":
+            return <NewSessions settings={settings} />;
+        case "conversation":
+            return <Conversation settings={settings} />;
+        case "roles":
+            return (
+                <>
+                    <Workers settings={settings} />
+                    <RoleDefaultsSettings settings={settings} />
+                </>
+            );
+        case "notifications":
+            return <NotificationSettings settings={settings} />;
+        case "finished":
+            return <FinishedTasks settings={settings} />;
+        case "pulls":
+            return <PullRequestNews settings={settings} />;
+        case "browser":
+            return <BrowserSettings settings={settings} />;
+        case "devices":
+            return <DeviceSettings settings={settings} />;
+    }
+}
+
+/** What a new task and its sessions start with, the apps they open in and when a snooze ends. */
+function NewSessions({ settings }: { settings: Settings }) {
+    const change = useStore((state) => state.changeSettings);
+    return (
+        <section className="settings-group" aria-label="General">
             <Row label="Editor" hint="What “Open in editor” starts for a task.">
                 <Picker
                     label="Editor"
@@ -240,6 +283,27 @@ function Sessions({ settings }: { settings: Settings }) {
                 />
             </Row>
             <Row
+                label="Name new sessions"
+                hint="The session's agent reads the first message and gives the session a short title, on the model chosen for it under Agents."
+            >
+                <input
+                    type="checkbox"
+                    aria-label="Name new sessions automatically"
+                    checked={settings.auto_title}
+                    onChange={(event) => void change(api, { auto_title: event.target.checked })}
+                />
+            </Row>
+            <SnoozeTimes settings={settings} />
+        </section>
+    );
+}
+
+/** How many sessions may work for one, and who answers what they ask. */
+function Workers({ settings }: { settings: Settings }) {
+    const change = useStore((state) => state.changeSettings);
+    return (
+        <section className="settings-group" aria-label="Workers">
+            <Row
                 label="Workers per session"
                 hint="How many open sessions may work for one session, however its agent started them. That agent starts no more until one is closed, so a runaway one cannot fill the machine. Agents cannot change this."
             >
@@ -263,6 +327,15 @@ function Sessions({ settings }: { settings: Settings }) {
                     }
                 />
             </Row>
+        </section>
+    );
+}
+
+/** What a conversation shows, and what agents and the user can put into it. */
+function Conversation({ settings }: { settings: Settings }) {
+    const change = useStore((state) => state.changeSettings);
+    return (
+        <section className="settings-group" aria-label="Conversation">
             <Row
                 label="Tool calls"
                 hint="How what the agent runs shows in a conversation. Permission requests, questions, plans and views always show."
@@ -296,19 +369,7 @@ function Sessions({ settings }: { settings: Settings }) {
                     options={MATH_SHOWN}
                 />
             </Row>
-            <Row
-                label="Name new sessions"
-                hint="The session's agent reads the first message and gives the session a short title, on the model chosen for it under Agents."
-            >
-                <input
-                    type="checkbox"
-                    aria-label="Name new sessions automatically"
-                    checked={settings.auto_title}
-                    onChange={(event) => void change(api, { auto_title: event.target.checked })}
-                />
-            </Row>
             <VoiceInputRow settings={settings} />
-            <SnoozeTimes settings={settings} />
             <Row
                 label="HTML views"
                 hint="Agents are told they may answer with a small interactive view, such as a sortable table. It runs in a sandboxed frame with no access to the app or the network. Applies to sessions started from now on."
@@ -462,7 +523,6 @@ function FinishedTasks({ settings }: { settings: Settings }) {
     const tasks = words.terms.tasks;
     return (
         <section className="settings-group" aria-label={`Finished ${tasks}`}>
-            <h3>Finished {tasks}</h3>
             <Row
                 label="Put away once merged"
                 hint={`A ${words.terms.task} whose ${words.terms.pullRequest} merged is put away this many days after the merge: its ${words.terms.agent}s and its stack are stopped and it is listed under Done, with nothing deleted. Never while one of its sessions is at work or waits for you, but work in it after the merge does not put that off. A ${words.terms.task} you bring back stays.`}
@@ -526,7 +586,6 @@ function PullRequestNews({ settings }: { settings: Settings }) {
     const label = `Send ${pullRequest} failures and reviews to the ${agent} unasked`;
     return (
         <section className="settings-group" aria-label={pullRequestsTitle(words)}>
-            <h3>{pullRequestsTitle(words)}</h3>
             <Row
                 label="Send failures and reviews"
                 hint={`Failed checks with their logs and summaries, conflicts with the base, and reviews and comments from people with write access and GitHub Apps go to the ${task}'s ${agent} unasked, queued, as data from GitHub, never your own comments. At most ${perHour} an hour per ${task}; past that, sending pauses until you resume it on the ${pullRequest}'s card. Nothing is replied to on GitHub, and nothing is ${words.terms.pushed} unless Push the fixes is on. Agents cannot change this.`}
@@ -576,11 +635,6 @@ function pushFixesHint(perHour: number, words: Words): string {
         `Whether the ${agent} may ${push} without asking stays with its session's mode.`,
         "Agents cannot change this.",
     ].join(" ");
-}
-
-/** The heading pull request settings are under, in the style's words: "Pull requests". */
-function pullRequestsTitle(words: Words): string {
-    return `${capitalized(words.terms.pullRequest)}s`;
 }
 
 interface RuleDaysProps {
@@ -797,14 +851,17 @@ function StatusLineSettings({ settings }: { settings: Settings }) {
     );
 }
 
-/** Every keyboard shortcut, by where it applies. */
+/** Every keyboard shortcut, in parts by where it applies. */
 function Shortcuts() {
     const words = useWords();
     return (
-        <section className="settings-group" aria-label={words.shortcuts}>
-            <h3>{words.shortcuts}</h3>
-            <ShortcutLists />
-        </section>
+        <SettingsParts tab="shortcuts" parts={settingsParts(words).shortcuts}>
+            {(part) => (
+                <section className="settings-group" aria-label={words.shortcuts}>
+                    <ShortcutPart part={part} />
+                </section>
+            )}
+        </SettingsParts>
     );
 }
 

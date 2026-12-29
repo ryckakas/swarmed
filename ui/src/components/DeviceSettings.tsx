@@ -64,7 +64,6 @@ export function DeviceSettings({ settings }: { settings: Settings }) {
     const { task, tasks, agents } = words.terms;
     return (
         <section className="settings-group" aria-label="Devices">
-            <h3>Devices</h3>
             <p className="aside">
                 Each {task} can have an iOS Simulator and an Android emulator of its own, made the
                 first time it is started: from a session's header, or by its {agents}, whose tools

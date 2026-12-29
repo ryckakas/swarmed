@@ -2140,7 +2140,9 @@ lead nowhere. So **the first time you turn it on by hand,** in one of two ways:
   few seconds.
 - Or run [the command that pairs a phone](#pairing-a-phone-app), which sets it too.
 
-**From then on it is in Settings → Remote access,** for as long as it is on or a phone is paired:
+**From then on Settings → Remote access has two parts,** as tabs across its top: **General**, with
+all there is for browsers, and **Phone app**, for as long as that is on or a phone is paired. Under
+Phone app are:
 
 | Row | What it is for |
 | --- | --- |
@@ -2148,10 +2150,11 @@ lead nowhere. So **the first time you turn it on by hand,** in one of two ways:
 | How phones reach this Mac | the relay they reach it by, or since when none can and why. Under it [the relays](#the-relays) they look for it at, with a mark at the one in use |
 | Pair the phone app | [pairing one](#pairing-a-phone-app), while remote access and the phone app are on |
 | Keep this Mac awake for the phone app | [keeps it from going to sleep by itself](#keeping-this-mac-awake), so that a phone reaches it. It can be turned on only while remote access and the phone app are on, and off at any time |
-| Paired devices | the phones among the browsers: what each device is, how a phone is connected, and Revoke |
+| Paired phones | the phones, how each is connected, and Revoke. The browsers stay under General, as Paired browsers |
 
-The button that pairs a browser is called **Pair a browser** then, instead of **Pair a device**.
-Once the phone app is off and no phone is paired, all of this is gone again when you close Settings.
+The button that pairs a browser, under General, is called **Pair a browser** then, instead of **Pair
+a device**. Once the phone app is off and no phone is paired, all of this is gone again when you
+close Settings.
 
 The setting is `remote_phone`. Swarmed does not write it into the file while it is off. It counts
 only while [remote access](#remote-access) is on (`remote_access`). While `settings.toml` cannot be
@@ -2184,8 +2187,8 @@ In Settings, or with a command, as where no window is open. Both show a code for
 then ask you to compare a number, and pair the phone only on your yes. What to do on the phone
 meanwhile is under [In the app](#in-the-app).
 
-**In Settings:** press **Pair the phone app** in Settings → Remote access. It is there once the
-phone app is [turned on](#turning-it-on).
+**In Settings:** press **Pair the phone app** in Settings → Remote access → Phone app. It is there
+once the phone app is [turned on](#turning-it-on).
 
 1. **It shows the code** once a relay answers, as a QR code and as text, with how long it is still
    good for. The code can be used once, within five minutes and only while the dialog is open. It is
@@ -2195,7 +2198,7 @@ phone app is [turned on](#turning-it-on).
    another number, or none, somebody else has used the code: press **Refuse**. Both buttons are
    there only while a number is shown, and take no press in their first moment, which may have been
    meant for something else.
-3. **It says that the phone is paired.** From then on the phone is under Paired devices.
+3. **It says that the phone is paired.** From then on the phone is under Paired phones.
 
 While no phone can reach this Mac, the dialog says why, and goes on by itself once one can. A
 pairing that ended without a phone says why too, and **New code** starts another.
@@ -2249,10 +2252,10 @@ other end pairs nobody and says why, with exit code 1:
 **A phone that is paired already** only takes over the relays the code names. Nothing is asked then,
 and the code goes on waiting: close the dialog, or press Ctrl-C.
 
-**A phone you lost:** **Revoke** in Settings → Remote access, or `swarmed device revoke ID`. It gets
-into nothing here from then on. The app deletes what it holds of this Mac as it hears of that: at
-once if it is connected, otherwise when it next gets through to this Mac, which it may never do. An
-app that shows another host is not connected to this one.
+**A phone you lost:** **Revoke** in Settings → Remote access → Phone app, or `swarmed device revoke
+ID`. It gets into nothing here from then on. The app deletes what it holds of this Mac as it hears
+of that: at once if it is connected, otherwise when it next gets through to this Mac, which it may
+never do. An app that shows another host is not connected to this one.
 
 **A phone you no longer use** can go the same way, or [unpair on the
 phone](#unpairing-on-the-phone): then it takes itself off the list here.
@@ -2502,8 +2505,8 @@ thing: a phone can take [itself](#unpairing-on-the-phone) off it.
 **A Mac that sleeps is reached by no phone,** and its agents stop until it wakes. Left alone, most
 Macs go to sleep by themselves after a while. To keep yours awake while you are out, without
 changing the system's settings, turn on **Keep this Mac awake for the phone app** in
-Settings → Remote access. It is off by default. It works on a Mac alone: on another system, where
-only `swarmed serve` runs, the setting does nothing.
+Settings → Remote access → Phone app. It is off by default. It works on a Mac alone: on another
+system, where only `swarmed serve` runs, the setting does nothing.
 
 This Mac then does not go to sleep by itself while all of these are so:
 
@@ -2543,7 +2546,7 @@ remote_relays = ["https://relay.example.com", "https://relay-2.example.com"]
 ```
 
 - **Your list takes the place of the default one.** To keep one of n0's relays beside your own, name
-  it too: Settings → Remote access lists them.
+  it too: Settings → Remote access → Phone app lists them.
 - **An address** begins with `https://` and is at most 200 bytes long. It has no user name and no
   password in it, since every phone is told it.
 - **Eight count at most,** the first eight that can be used.
@@ -2588,9 +2591,9 @@ more. It has to scan [a new code](#pairing-a-phone-app). It stays the same phone
 only takes over the relays, and you are not asked again.
 
 **To spare yourself that,** open the app on every phone before you change the list, and leave it
-open until Settings → Remote access marks a relay of the new list as in use. Phones that are
-connected are told the new ones. A phone that is paired with several Macs hears it only from the one
-it shows, so have it show this one.
+open until Settings → Remote access → Phone app marks a relay of the new list as in use. Phones that
+are connected are told the new ones. A phone that is paired with several Macs hears it only from the
+one it shows, so have it show this one.
 
 **Until a new relay has answered,** do not quit Swarmed, and turn off neither remote access nor the
 phone app. If the list is wrong, correct it instead. Swarmed looks for no old relay when it starts,
