@@ -118,7 +118,8 @@ none needs a host:
 - text that was typed and not sent is in none of the app's files but encrypted, and not in the log.
   It is back after a new start, and its file goes once it is sent or cleared or its host is
   forgotten. Without its key it is lost, and the key for the host still opens. A key for it that
-  does not work is replaced, once in a start;
+  does not work is replaced, once in a start, and the file of another host is known to need another
+  write then;
 - the page in the app's WebView, with a small test page in the tests' `assets` in place of a host's:
   none of the ways that it tries to another address leads out of the app, only the page itself is
   heard, links lead out only after a touch, Back closes its layers, it is there again after its

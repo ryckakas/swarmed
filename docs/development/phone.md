@@ -283,7 +283,8 @@ rules:
   then, or if a press waits. Else the older file stays.
 - **The disk is written every two seconds at most while somebody types,** and at once where it
   matters. `KeptDrafts` lists when. Whatever else can end the app, or take it from the front, calls
-  `writesNow`. One write waits at most, whoever asks for it, and it takes what there is by then.
+  `writesNow`. One write waits at most, whoever asks for it, and it takes what there is by then
+  (`DraftsWrites.kt`).
 - **What is around the page is decided in one place,** `colourAround` in `HostPageScreen.kt`: the
   colour behind the page and the system's bars, and whether the signs in those are dark or light. It
   is the page's own only while that page is seen (`Place.Seen` in `Place.kt`), and the app's own
