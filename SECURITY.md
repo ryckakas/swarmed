@@ -733,8 +733,9 @@ nothing between them:
 - **A key for each.** What proves the phone to one host is unknown to the others.
 - **A page for each,** with a place of its own for what it keeps on the phone, as told below. The
   app keeps the page of the host before in memory while you look at another, with what you typed
-  there: one page at most, without a connection, so that it can neither ask its host for anything
-  nor hear from it. What such a page asks of the app, such as to open a link, counts for nothing.
+  there, one page at most. Such a page is slowed down and not stopped, but it has no connection, so
+  it can neither ask its host for anything nor hear from it. What it asks of the app meanwhile, such
+  as to open a link, counts for nothing.
 - **No word of another host.** The app tells neither a host nor its page that there are others. Once
   there are, it shows the name and the colour of the host in a strip above the page. The strip is
   the app's own: no page can cover it, or put another host's name into it.

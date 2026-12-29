@@ -99,9 +99,10 @@ How the crates fit together with the core and the server is in
   once or at the next start, so the app may be killed at any moment (`KeptHosts.kt`,
   `HostPages.kt`). The user's unpairing is the same write, and comes before the host is asked: if it
   fails, nothing is changed and nobody is asked. A new field of the file goes with it by itself.
-  What the app keeps of a host anywhere else has to be deleted by one of these two. The pictures
-  that the camera took are no host's: they go with the page that asked for them (`TakenPhotos.kt`),
-  and a forgotten host's page is closed.
+  What the app keeps of a host anywhere else has to be deleted by one of these two. That a host is
+  forgotten is heard through `Hosts.all`, so also of one that is not shown, and its page is closed,
+  one that waits too. The pictures that the camera took are no host's: they go with the page that
+  asked for them, and stay while that one waits (`TakenPhotos.kt`).
 - **The app never says that a phone is off a host's list unless the host did.** Only its answer to
   that request, or its "not paired", says so (`Phone::unpair` in `crates/phone`). After anything
   else, an older host's "not found" among it, the app says that the host may still list the phone,
@@ -171,10 +172,12 @@ rules:
 - **Photos come from Android's own picker and the phone's camera app,** so the app needs no
   permission and asks for none (`PhotoChooser.kt`). Every request comes through its `asks`, the one
   place for a check of who asks: WebView does not say which frame in the page it was. WebView is
-  answered exactly once, whatever happens, and as soon as the page that asked goes. Where that page
-  loads itself anew the answer comes too late for WebView, which would then open nothing any more: so
-  the page gets another WebView. It is given no address of the app's own but that of the picture that
-  the camera just took: WebView reads whatever the app can.
+  answered exactly once, whatever happens, and as soon as the page that asked goes or another host
+  is shown. Where that page loads itself anew the answer comes too late for WebView, which would
+  then open nothing any more: so the page gets another WebView. It is given no address of the app's
+  own but that of the picture that the camera just took: WebView reads whatever the app can. What
+  the user chose comes back by one key for the whole activity. It belongs to the page whose host is
+  shown, and passes to the next one's and back.
 - **A page reads the photos it gets and never writes to them** (`PhotosWanted.kt`). WebView lets it
   write to whatever `showOpenFilePicker` opened without asking anybody, so that is refused.
 - **What the app's script takes from a page is still there in a frame that has nothing loaded**
@@ -205,7 +208,16 @@ rules:
   nothing else decides it. A failed try changes neither: at a start the two change places twice at
   most, and once a link was up only the host's "not paired", versions that do not fit or the user's
   press take the page away. It lives on behind the app's own screen, unseen by TalkBack and without
-  the keyboard.
+  the keyboard. Whether that screen is open is one state for the whole app (`OwnScreen.kt`): Back,
+  choosing a host and a finished pairing close it, and that another host is shown does not.
+- **A page that waits while another host is shown has no link,** and nothing is asked of its host
+  (`HostPage.kt`). It rests by `WebView.onPause`, and never by `pauseTimers`, which would stop the
+  page that is shown too (`PageView.kt`). It is not stopped by that: its scripts go on, slowly.
+- **A page takes no touch in its first half second in sight,** since it comes up right where the
+  user has just pressed something else. `Touches.kt` alone sees to that, and goes by when the finger
+  went down, not by when it is lifted.
+- **What the app has above a page goes into `above` of `PageFrame`** (`Frame.kt`), never beside it,
+  so that the room for the system's bars and the keyboard is taken off once.
 - **A page is there to be seen from its first `layers` on, and by nothing else** (`PageLoads.kt`): what
   else it says it may say while it is still empty. One that never says it ends as `DrawsNothing`,
   where it can be tried again (`PageOnScreen.kt`).
@@ -218,15 +230,18 @@ rules:
   page goes on without one that it cannot read or draw (`takeKeptLook` in `ui/src/keptLook.ts`), and
   the app drops it where a page ends as `DrawsNothing` or `KeepsEnding`, before it opens the next
   (`PageOnScreen.kt`).
-- **What is around the page is decided in one place,** `colourAround` in `HostPageScreen.kt`: the colour
-  behind the page and the system's bars, and whether the signs in those are dark or light. It is the
-  page's own only while the page is seen, and the app's own behind each screen of the app's.
+- **What is around the page is decided in one place,** `colourAround` in `HostPageScreen.kt`: the
+  colour behind the page and the system's bars, and whether the signs in those are dark or light. It
+  is the page's own only while that page is seen (`Place.Seen` in `Place.kt`), and the app's own
+  behind each screen of the app's.
 - **Back never asks WebView's own history.** The page says how many layers it has open, and is told
-  to close the top one (`HostPageScreen.kt`, and `takesBack` in `PageCalls.kt`).
+  to close the top one (`HostPageScreen.kt`, and `takesBack` in `PageCalls.kt`). Only the page that
+  is seen is told.
 - **What was typed is lost with its WebView.** So there is a new one only when the last is of no use
-  any more (`PageOnScreen.kt`), and the activity lives through every change of the phone's
-  settings that the manifest names for it (`MainActivity.kt`), and through Back on an Android that
-  would end it there (`Back.kt`).
+  any more (`PageOnScreen.kt`), and the activity lives through every change of the phone's settings
+  that the manifest names for it (`MainActivity.kt`), and through Back on an Android that would end
+  it there (`Back.kt`). A page that waits keeps its WebView too. One waits at most, and
+  `HostPages.openedAnew` says when a page the user had seen had to be opened anew.
 - **A page never gets files of two versions** before it loads itself again (`PageLoads.kt`), and half
   a version never passes for a whole one: what says that it is whole is written last and deleted
   first (`HostUi.kt`, `VersionFolder.kt`).
@@ -275,9 +290,11 @@ in the comments there. The rules:
 - **A link that rests wakes by `Kept.tryNow` alone,** and by no request. So the app has it rest only
   where that is sure to follow. Whatever waits for the link in Rust meanwhile counts its time with
   `Keeping::in_time`, which stands still as the link rests.
-- **What a host sends has a limit before it is in memory.** All answers of a phone that are on their
-  way share one room, and whatever reads one goes through `Body` (`answer.rs`). What the app asks
-  for by itself has a smaller limit, with `Request.atMost` (`Fetching.kt`).
+- **What a host sends has a limit before it is in memory.** In Rust all answers of a phone that are
+  on their way share one room, and whatever reads one goes through `Body` (`answer.rs`). In the app
+  each host's page has a `Room` of its own and only the `Memory` is shared, so that what one waits
+  for never holds up another (`Room.kt`). What the app asks for by itself has a smaller limit, with
+  `Request.atMost` (`Fetching.kt`).
 - **What leaves Rust is counted before the next answer does.** Kotlin has a copy of its own, in the
   little memory that Android gives an app. So answers are copied one at a time (`copiesOneByOne`), and
   what counts them for the pages does it in there (`Room.Place`). Whatever else takes in large answers
