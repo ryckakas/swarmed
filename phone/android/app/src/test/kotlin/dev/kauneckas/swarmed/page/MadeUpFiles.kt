@@ -54,6 +54,9 @@ class HeldDisk(
     private val waiting = mutableListOf<() -> Unit>()
     private var isHeld = false
 
+    /** How much of it waits to be done. */
+    val waits get() = waiting.size
+
     fun holds() {
         isHeld = true
     }

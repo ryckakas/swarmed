@@ -31,6 +31,13 @@ internal class DraftsDisk(
         NoAsKnown,
     }
 
+    /** What the disk is to have. */
+    class Wanted(
+        val now: Map<String, Draft>,
+        /** Whether a press waits for that. */
+        val forPress: Boolean,
+    )
+
     /** Held while the disk is written, so that nothing is any more once [letGo] has returned. */
     private val writing = Any()
 
@@ -71,15 +78,16 @@ internal class DraftsDisk(
     fun has(now: Map<String, Draft>): Boolean = now == written && isSynced
 
     /**
-     * Has it as [latest] says once it is this one's turn, or as it was where that fails: then without
-     * what is gone, and without anything [forPress]. [begins] is called before it writes something.
+     * Has it as this one [wants], who is asked once it is their turn, or as it was where that fails: then
+     * without what is gone, and without anything if it is for a press. [begins] is called before it
+     * writes something.
      */
     fun write(
-        forPress: Boolean,
-        latest: () -> Map<String, Draft>,
+        wants: () -> Wanted,
         begins: () -> Unit,
     ) = synchronized(writing) {
-        val now = latest()
+        val wanted = wants()
+        val (now, forPress) = wanted.now to wanted.forPress
         if (!isLetGo && now != written) {
             begins()
             val mustGo = forPress || written.values.any { now[it.place]?.since !== it.since }

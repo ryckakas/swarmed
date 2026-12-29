@@ -23,6 +23,8 @@ import kotlin.time.Duration.Companion.seconds
  *   second: the first change at once, and then the last state every [PAUSE]. Nothing waits for that
  *   where it matters: once something is gone, before a press, before Android's photo chooser opens, as
  *   the app leaves the front and as another host is shown ([isInUse]).
+ * - **One write waits at most, whoever asks for it** ([asks]): it takes what there is once it has its
+ *   turn. So a page that changes something without end does no more to the phone than that.
  * - **A press waits for the disk** ([settles]). A page marks a text as being sent before it presses, so
  *   one that is found without a mark was never sent.
  * - **It goes with its host.** Nothing is written once the host was [letGo], since it may be paired anew
@@ -36,7 +38,7 @@ internal class KeptDrafts(
     /** The time, in milliseconds since 1970. */
     private val clock: () -> Long,
 ) {
-    /** Held while [now] is changed. */
+    /** Held while [now] or [waiting] is changed, and never while the disk is written. */
     private val changing = Any()
 
     /** What there is, by its place. */
@@ -45,6 +47,9 @@ internal class KeptDrafts(
 
     /** Whether the user may be typing on the page. */
     private var isTypedOn = false
+
+    /** The write that has not had its turn. */
+    private var waiting: Write? = null
 
     /** That something changed which can wait until the [pause] is over. */
     private val soon = Channel<Unit>(Channel.CONFLATED)
@@ -72,7 +77,7 @@ internal class KeptDrafts(
         scope.launch {
             soon.consumeEach {
                 rests()
-                write()
+                asks().join()
             }
         }
     }
@@ -126,7 +131,7 @@ internal class KeptDrafts(
                 .load()
                 .filterValues { !DraftsFile.isTooOld(it.changedAt, at) }
                 .mapValues { (_, draft) -> draft.notAfter(at) }
-        write()
+        write(Write(forPress = false))
     }
 
     /**
@@ -141,7 +146,7 @@ internal class KeptDrafts(
 
     /** Has the disk get what there is without a pause. It returns at once. */
     fun writesNow() {
-        scope.launch { write() }
+        asks()
     }
 
     /**
@@ -154,7 +159,7 @@ internal class KeptDrafts(
      */
     suspend fun settles() {
         // Begun whatever becomes of the wait, so that no text stays without its mark once the disk goes on.
-        val writes = if (disk.has(now)) null else scope.launch { write(forPress = true) }
+        val writes = if (disk.has(now)) null else asks(forPress = true)
         withTimeoutOrNull(LONGEST_WAIT) { presses.withLock { writes?.join() } }
     }
 
@@ -195,9 +200,37 @@ internal class KeptDrafts(
         } while (last !== pause)
     }
 
-    /** Has the disk as it is now, whatever came before. */
-    private fun write(forPress: Boolean = false) =
-        disk.write(forPress, latest = { now }) { pause = scope.launch { delay(PAUSE) } }
+    /** The write that waits, or a new one. Once it is over the disk was asked for what there is by now. */
+    private fun asks(forPress: Boolean = false): Job =
+        synchronized(changing) {
+            val before = waiting
+            if (before != null) {
+                before.forPress = before.forPress || forPress
+                return before.job
+            }
+            val next = Write(forPress)
+            waiting = next
+            next.job = scope.launch { write(next) }
+            next.job
+        }
+
+    private fun write(one: Write) =
+        disk.write(wants = { hasTurn(one) }) { pause = scope.launch { delay(PAUSE) } }
+
+    /** What comes from now on is for the next one. */
+    private fun hasTurn(one: Write): DraftsDisk.Wanted =
+        synchronized(changing) {
+            if (waiting === one) waiting = null
+            DraftsDisk.Wanted(now, one.forPress)
+        }
+
+    /** One write, from when it is asked for. */
+    private class Write(
+        /** Whether a press waits for it. */
+        var forPress: Boolean,
+    ) {
+        lateinit var job: Job
+    }
 
     companion object {
         /** Between two writes while somebody types. */
