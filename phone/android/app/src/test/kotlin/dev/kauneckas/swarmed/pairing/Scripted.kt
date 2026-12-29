@@ -7,6 +7,8 @@ import dev.kauneckas.swarmed.hosts.Hosts
 import dev.kauneckas.swarmed.hosts.KnownHost
 import dev.kauneckas.swarmed.hosts.ProfilesLeft
 import dev.kauneckas.swarmed.hosts.Ready
+import dev.kauneckas.swarmed.hosts.RemovedHost
+import dev.kauneckas.swarmed.hosts.RemovedHosts
 import dev.kauneckas.swarmed.hosts.Saved
 import dev.kauneckas.swarmed.hosts.Shown
 import dev.kauneckas.swarmed.hosts.Stands
@@ -114,6 +116,30 @@ class ScriptedHosts : Hosts {
         log += "try again"
         triedAgain.await()
     }
+
+    /** The test says what is shown after it. */
+    override suspend fun show(host: HostId) {
+        log += "show"
+    }
+
+    /** The test says who is gone, and who is shown after it. */
+    override suspend fun unpair(host: HostId): Boolean {
+        log += "unpair"
+        return keeps
+    }
+
+    /** What [removed] has. */
+    val gone = MutableStateFlow(emptyList<RemovedHost>())
+
+    override val removed =
+        object : RemovedHosts {
+            override val now = gone
+
+            override suspend fun isRead(host: HostId) {
+                log += "is read"
+                gone.value = gone.value.filter { it.id != host }
+            }
+        }
 
     override suspend fun describe(
         host: HostId,

@@ -184,12 +184,6 @@ class NamedRelaysTest : StartsHosts() {
     private fun MadeUpLink.ends() =
         says(Standing.Over(ReachFailed.VersionsDoNotFit(Side.Host, "0.1.0")))
 
-    /** Has the disk take nothing of the host until it is [freed]. */
-    private fun MadeUpCode.blocked(): File =
-        File(folder, folder.fileOf(this) + ".new/x").apply { mkdirs() }
-
-    private fun File.freed() = checkNotNull(parentFile).deleteRecursively()
-
     @Test
     fun `relays that the disk does not take count at once, and are on it as soon as it does`() =
         started { app ->
@@ -273,11 +267,13 @@ class NamedRelaysTest : StartsHosts() {
 
     @Test
     fun `nothing is saved later of a host that is gone by then`() {
-        val entries = Entries(HostFiles(folder))
+        var held = 0
+        val entries = Entries(HostFiles(folder)) { held++ }
         val asked = Entry.of(HostId(studio.host.id)).asked(ByteArray(1), elsewhere, at = 0)
         assertTrue(entries.save(asked))
         val disk = studio.blocked()
-        assertFalse(entries.hold(asked.described("Studio", null)))
+        entries.hold(asked.described("Studio", null))
+        assertEquals("it is to be tried again", 1, held)
         assertFalse(entries.saveHeld())
         disk.freed()
         entries.endTry(asked.id)

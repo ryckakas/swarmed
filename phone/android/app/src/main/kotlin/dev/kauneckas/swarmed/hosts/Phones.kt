@@ -44,8 +44,26 @@ internal class Phones(
         }
     }
 
+    /**
+     * The phone to pair with the host [id]: by the key that the host knows, by that of an earlier try,
+     * or by a new one. [keep] puts the encrypted key of the try on the disk, and says whether it did.
+     */
+    suspend fun toPair(
+        id: HostId,
+        entry: Entry,
+        keep: (ByteArray) -> Boolean,
+    ): PhoneFor {
+        val known = by(id, entry.key)
+        if (known !is PhoneFor.None) return known
+
+        val asked = by(id, entry.askedKey)
+        // That it cannot be noted when this try began takes nothing from the key, which is kept.
+        if (asked is PhoneFor.One) keep(asked.sealed)
+        return if (asked is PhoneFor.None) new(id, keep) else asked
+    }
+
     /** A phone by a new key, once [keep] has its encrypted form on the disk. */
-    suspend fun new(
+    private suspend fun new(
         id: HostId,
         keep: (ByteArray) -> Boolean,
     ): PhoneFor =
@@ -65,6 +83,12 @@ internal class Phones(
                 PhoneFor.Bug(new)
             }
         }
+
+    /** Whether [phone] is the host's still, and no other has taken its place. */
+    fun isOf(
+        id: HostId,
+        phone: Phone,
+    ): Boolean = made[id]?.phone === phone
 
     /**
      * Gives back what the phone of the host [id] uses, until it pairs or keeps a link again. If there

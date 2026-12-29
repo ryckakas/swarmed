@@ -10,6 +10,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.rules.TemporaryFolder
 import java.io.File
@@ -41,6 +43,7 @@ open class StartsHosts {
             KeptHosts(folder, Phones(rust, safe, "1"), { now }, test.backgroundScope, wanted)
 
         init {
+            apps += this
             test.runCurrent()
         }
 
@@ -69,10 +72,20 @@ open class StartsHosts {
         }
     }
 
+    /** Every app that a test started, of which each holds that no key was in use twice. */
+    private val apps = mutableListOf<Started>()
+
+    @After
+    fun `no phone was there twice with one key`() {
+        for (app in apps) assertTrue("${app.rust.calls}", app.rust.mostWithOneKey <= 1)
+    }
+
     internal fun started(does: suspend TestScope.(Started) -> Unit) =
         runTest { does(Started(this)) }
 
     internal fun entries(): List<Entry> = HostFiles(folder).read()
+
+    internal fun MadeUpCode.id() = HostId(host.id)
 
     internal fun MadeUpCode.kept(): Entry? = entries().find { it.id == HostId(host.id) }
 
@@ -81,6 +94,12 @@ open class StartsHosts {
     internal fun Entry.opens(sealed: ByteArray?): ByteArray? = safe.open(checkNotNull(sealed), id)
 
     internal fun MadeUpCode.forget() = HostFiles(folder).delete(HostId(host.id))
+
+    /** Has the disk take nothing of the host until it is [freed], as a full one. */
+    internal fun MadeUpCode.blocked(): File =
+        File(folder, folder.fileOf(this) + ".new/x").apply { mkdirs() }
+
+    internal fun File.freed() = checkNotNull(parentFile).deleteRecursively()
 
     internal fun File.fileOf(code: MadeUpCode): String =
         listFiles().orEmpty().single { Entry.read(it.readText()).id == HostId(code.host.id) }.name

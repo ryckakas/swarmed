@@ -205,6 +205,61 @@ class HostFilesTest {
     }
 
     @Test
+    fun `of a host that the user removed there is no key at all, and what is to be told of it`() {
+        val later = JSONObject(paired.asked(other, relays, at = 5).written()).put("later", "words")
+        val left =
+            mapOf(
+                "format" to "1",
+                "id" to Base64.getEncoder().encodeToString(id.bytes()),
+                "relays" to "[]",
+                "name" to "Studio",
+                "colour" to "violet",
+                "stands" to "unpaired",
+                "shown" to "0",
+                "left" to """["a-profile"]""",
+                "removed" to "may_be_listed",
+            )
+        val removed = Entry.read("$later").removed(Removed.MayBeListed, isLeaving = true)
+        assertTrue(removed.isLeaving)
+        val read = Entry.read(removed.written())
+        assertEquals(left, read.fields())
+        assertFalse("nobody asks after a new start", read.isLeaving)
+        assertFalse(read.isKnown)
+        assertFalse(read.isOver)
+        assertEquals(left + ("removed" to "settled"), read.settled().fields())
+        assertFalse(read.settled().isOver)
+        assertTrue(read.settled().without(setOf("a-profile")).isOver)
+        assertFalse(read.without(setOf("a-profile")).isOver)
+    }
+
+    /** An app from before this one reads nothing of the new field, and all else as this one does. */
+    @Test
+    fun `an older app takes a host that the user removed for one that is not paired`() {
+        for (tells in Removed.entries) {
+            val removed = paired.removed(tells, isLeaving = false).written()
+            val old = Entry.read(JSONObject(removed).apply { remove("removed") }.toString())
+            assertTrue(old.isForgotten)
+            assertEquals(Stands.NotPaired, old.known().stands)
+            assertEquals("Studio", old.known().name)
+            assertEquals(setOf("a-profile"), old.left)
+
+            // It keeps the field as it pairs with that host again, where it says nothing any more.
+            val again =
+                JSONObject(forgotten.paired(other, relays, shown = 4, fresh = "b").written())
+            val read = Entry.read(again.put("removed", tells.word).toString())
+            assertTrue(read.isKnown)
+            assertEquals(Stands.Paired, read.known().stands)
+            assertNull(read.removed)
+        }
+    }
+
+    @Test
+    fun `a word of a later version on a removed host counts as that it may be listed`() {
+        val text = JSONObject(forgotten.written()).put("removed", "teal").toString()
+        assertEquals(Removed.MayBeListed, Entry.read(text).removed)
+    }
+
+    @Test
     fun `the key of a try stays as that of a try, with when it began`() {
         val tried = paired.forgotten(tried = key, at = 7)
         assertArrayEquals(key, tried.askedKey)

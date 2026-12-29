@@ -3,12 +3,20 @@ package dev.kauneckas.swarmed.hosts
 import dev.kauneckas.swarmed.Wanted
 import dev.kauneckas.swarmed.rust.Broke
 import dev.kauneckas.swarmed.rust.Code
+import dev.kauneckas.swarmed.rust.Host
+import dev.kauneckas.swarmed.rust.HostRead
 import dev.kauneckas.swarmed.rust.PairFailed
 import dev.kauneckas.swarmed.rust.Phone
 import dev.kauneckas.swarmed.rust.Standing
+import dev.kauneckas.swarmed.rust.Unpaired
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -25,6 +33,9 @@ import java.util.UUID
  *   is, and has its key beside the old one if that cannot be read.
  * - **One link at a time,** to the host that is shown. A try with another host leaves it alone; one
  *   with the same host ends it, since a phone does one thing at a time, and it is kept again after.
+ * - **A host that is not shown is left alone:** no link, no try and no lookup, but for the one call
+ *   below. As another is shown, the link of the one before is closed before anything else is done, so
+ *   there and back at once never has the phone there twice with one key.
  * - **There is a link only while it is [Wanted]:** it rests else, and is tried at once when something
  *   changed that may help. One that ended is kept [Anew] where that may help by itself.
  * - **A host is looked for where it said last,** whether by a code or over a link. What it names over
@@ -35,7 +46,13 @@ import java.util.UUID
  *   the app may be killed at any moment. The rest follows from it: the phone here goes at once, and
  *   what the host's page left goes as `HostPages` hears of it, or at the next start. If the disk does
  *   not take that write, nothing is forgotten yet, and it is tried again.
- * - **One thing at a time in here,** and none is broken off halfway when who asked for it goes.
+ * - **A host that the user removes is gone with one write too,** also the key of a try with it. Only
+ *   then is it asked to take the phone off its list, once, by the phone that still has the key: it is
+ *   gone from the app whatever comes of that. Its file has a note before the host is asked, which goes
+ *   only once the host said so, the user has read it, or the phone is paired with it anew
+ *   ([RemovedHosts]). So an app that is killed at any moment tells rather too much than too little.
+ * - **One thing at a time in here,** and none is broken off halfway when who asked for it goes. Only
+ *   that call is made beside it, since it may take ten seconds.
  *
  * There may be only one of these in a process, since it has the one [Phone] for each host.
  */
@@ -50,27 +67,29 @@ class KeptHosts internal constructor(
     /** When there is to be a link at all, and when it is to be tried at once. */
     private val wanted: StateFlow<Wanted>,
 ) : Hosts {
+    private val later = Later(scope) { alone { savesTheRest() } }
     private val files = HostFiles(directory)
-    private val entries = Entries(files)
+    private val entries = Entries(files, later::begins)
+    private val there = KnownEntries(entries)
     private val screen: ShownHost =
         ShownHost(phones, scope, wanted, Hears())
 
     /** The last try with each host, until it has ended. */
     private val tries = mutableMapOf<HostId, Try>()
 
-    /** How often the phone was paired with each host by a code, since the app started. */
-    private val codesUsed = mutableMapOf<HostId, Int>()
-
     /** The hosts that said "not paired", which the disk did not let the app forget yet. */
     private val unforgotten = mutableSetOf<HostId>()
-    private val later = Later(scope) { alone { savesTheRest() } }
     private val one = Mutex()
 
     override val profilesLeft: ProfilesLeft = Left()
 
     override val shown: StateFlow<Shown> = screen.now
 
-    override val all: StateFlow<List<KnownHost>> = entries.now
+    override val all: StateFlow<List<KnownHost>> = entries.forScreens.known
+
+    private val removing = Removing()
+
+    override val removed: RemovedHosts = removing
 
     init {
         val anew =
@@ -78,7 +97,7 @@ class KeptHosts internal constructor(
                 alone {
                     val id = screen.id
                     val isFree = id != null && id !in tries
-                    if (isFree && screen.shows(ended)) screen.show(entries[id])
+                    if (isFree && screen.shows(ended)) shows(entries[id])
                 }
             }
         scope.launch { anew.run() }
@@ -91,25 +110,29 @@ class KeptHosts internal constructor(
                 entries.load(clock())
                 // An app from before this one forgot them has kept them whole.
                 unforgotten +=
-                    entries
-                        .known()
+                    there
+                        .all()
                         .filter { it.stands == EntryStands.Unpaired && !it.isForgotten }
                         .map { it.id }
                 if (!savesTheRest()) later.begins()
-                screen.show(entries.lastShown())
+                shows(there.lastShown())
             }
         }
 
     override suspend fun namesInUse(): Set<String>? =
         alone {
-            val unpaired = entries.known().filter { it.stands == EntryStands.Unpaired }
+            val unpaired = entries.all().filter { it.stands == EntryStands.Unpaired }
             files.names()?.minus(unpaired.map { it.id.hashed() }.toSet())
         }
 
     override suspend fun ready(code: Code): Ready =
         alone {
             val id = HostId(code.host.id)
-            when (val found = phoneFor(id, code.host.relays)) {
+            val entry = entries[id] ?: Entry.of(id)
+            val keep = { sealed: ByteArray ->
+                entries.save(entry.asked(sealed, code.host.relays, clock()))
+            }
+            when (val found = phones.toPair(id, entry, keep)) {
                 is PhoneFor.One -> {
                     val next = Try(id, found, code.host.relays)
                     tries[id] = next
@@ -131,7 +154,26 @@ class KeptHosts internal constructor(
             val id = screen.id
             // The phone of a try would be taken from it, or closed for one with the other key. After
             // the try the host is shown once more anyway.
-            if (id != null && id !in tries && !screen.triesNow()) screen.show(entries[id])
+            if (id != null && id !in tries && !screen.triesNow()) shows(entries[id])
+        }
+
+    override suspend fun show(host: HostId) =
+        alone {
+            val entry = there[host]?.takeIf { it.stands == EntryStands.Paired }
+            val before = screen.id
+            if (entry != null && host != before) {
+                entries.hold(entry.shownAs(there.nextShown()))
+                shows(entries[host])
+                // Not later: whoever goes back at once has to find it closed.
+                if (before != null && before !in tries) phones.rest(before, entries[before])
+            }
+        }
+
+    override suspend fun unpair(host: HostId): Boolean =
+        alone {
+            val entry = there[host]
+            // The screens end a try before. The phone that is to ask the host would end it too.
+            if (entry == null || host in tries) entry == null else removing.begins(entry)
         }
 
     override suspend fun describe(
@@ -140,38 +182,24 @@ class KeptHosts internal constructor(
         colour: HostColour,
     ): Saved =
         alone {
-            val entry = entries.known(host)?.described(shownName(name), colour)
+            val entry = there[host]?.described(shownName(name), colour)
             if (entry == null || !entries.save(entry)) return@alone Saved.Not
             screen.describe(entry.known())
             Saved.Yes(entry.known())
         }
 
-    /** The phone by the key that the host knows, by that of an earlier try, or by a new one. */
-    private suspend fun phoneFor(
-        id: HostId,
-        relays: List<String>,
-    ): PhoneFor {
-        val entry = entries[id] ?: Entry.of(id)
-        val keep = { sealed: ByteArray -> entries.save(entry.asked(sealed, relays, clock())) }
-
-        val known = phones.by(id, entry.key)
-        if (known !is PhoneFor.None) return known
-
-        val asked = phones.by(id, entry.askedKey)
-        // That it cannot be noted when this try began takes nothing from the key, which is kept.
-        if (asked is PhoneFor.One) keep(asked.sealed)
-        return if (asked is PhoneFor.None) phones.new(id, keep) else asked
-    }
+    /** Shows this one, with a link unless it is being paired with just now. */
+    private suspend fun shows(entry: Entry?) = screen.show(entry, isTried = entry?.id in tries)
 
     /** Whether the host is forgotten now. If not, everything is as it was. */
     private suspend fun forgets(id: HostId): Boolean {
         val tried = tries[id]
-        val forgotten = entries.known(id)?.forgotten(tried?.sealed, clock())
+        val forgotten = there[id]?.forgotten(tried?.sealed, clock())
         val isDone = forgotten == null || entries.save(forgotten)
         if (isDone) unforgotten -= id else unforgotten += id
         // A try with the same host goes on with the phone, which rests after it.
         if (isDone && id == screen.id) {
-            screen.show(forgotten, rests = tried == null)
+            shows(forgotten)
         } else if (isDone && tried == null) {
             phones.rest(id, forgotten)
         }
@@ -187,7 +215,11 @@ class KeptHosts internal constructor(
     /** Gives back what a host's phone uses that has nothing to do, without anybody waiting. */
     private fun rest(id: HostId) {
         scope.launch {
-            alone { if (id !in tries && !screen.isLinkedTo(id)) phones.rest(id, entries[id]) }
+            alone {
+                val entry = entries[id]
+                val isUsed = id in tries || screen.isLinkedTo(id) || entry?.isLeaving == true
+                if (!isUsed) phones.rest(id, entry)
+            }
         }
     }
 
@@ -207,7 +239,7 @@ class KeptHosts internal constructor(
         override suspend fun answered(id: HostId): Long =
             alone {
                 val now = clock()
-                val entry = entries.known(id)?.takeIf { it.stands == EntryStands.Paired }
+                val entry = there[id]?.takeIf { it.stands == EntryStands.Paired }
                 if (entry != null) entries.save(entry.answered(now))
                 now
             }
@@ -222,12 +254,12 @@ class KeptHosts internal constructor(
          * not take is held and saved later: with only the old one the next start would find nobody.
          */
         override fun keepsRelays(id: HostId): suspend (List<String>) -> Unit {
-            val before = codesUsed[id]
+            val before = entries[id]?.pairing
             return { relays ->
                 alone {
-                    val entry = entries.known(id)?.takeIf { it.stands == EntryStands.Paired }
-                    if (entry != null && codesUsed[id] == before) {
-                        if (!entries.hold(entry.foundAt(relays))) later.begins()
+                    val entry = there[id]?.takeIf { it.stands == EntryStands.Paired }
+                    if (entry != null && entry.pairing == before) {
+                        entries.hold(entry.foundAt(relays))
                     }
                 }
             }
@@ -238,19 +270,85 @@ class KeptHosts internal constructor(
         // One that is in use all the same, by an older app that knew nothing of this, stays.
         override suspend fun names(): Set<String> =
             alone {
-                val used = entries.known().mapNotNull { it.profile }.toSet()
-                entries.known().flatMap { it.left }.toSet() - used
+                val used = entries.all().mapNotNull { it.profile }.toSet()
+                entries.all().flatMap { it.left }.toSet() - used
             }
 
         // What the disk does not take is said again at the next start.
         override suspend fun areGone(names: Set<String>) =
             alone {
                 entries
-                    .known()
+                    .all()
                     .filter { entry -> entry.left.any { it in names } }
                     .forEach { entries.save(it.without(names)) }
             }
     }
+
+    private inner class Removing : RemovedHosts {
+        override val now: StateFlow<List<RemovedHost>> = entries.forScreens.removed
+
+        override suspend fun isRead(host: HostId) =
+            alone {
+                val entry = entries[host]
+                if (entry?.removed == Removed.MayBeListed && !entry.isLeaving) {
+                    entries.hold(entry.settled())
+                }
+            }
+
+        /** Whether the phone has the host no more. The host is asked after that, if it can be. */
+        suspend fun begins(entry: Entry): Boolean {
+            val id = entry.id
+            // One that said itself that the phone is not paired has it on no list.
+            val hasSaidSo = id in unforgotten || (entry.key == null && entry.askedKey == null)
+            val asks = if (hasSaidSo) null else asksOf(entry)
+            val tells = if (hasSaidSo) Removed.Settled else Removed.MayBeListed
+            val gone = entry.removed(tells, isLeaving = asks != null)
+            if (!entries.save(gone)) return false
+            unforgotten -= id
+            if (id == screen.id) shows(there.lastShown())
+            if (asks != null) scope.launch { asks(id, asks) } else phones.rest(id, gone)
+            return true
+        }
+
+        /** What is to ask the host, or null if it cannot be asked now. */
+        private suspend fun asksOf(entry: Entry): Asks? {
+            if (!wanted.value.isUp) return null
+            val host = phones.rust.host(entry.id.bytes(), entry.relays) as? HostRead.Found
+            val by = host?.let { phones.by(entry.id, entry.key) } as? PhoneFor.One
+            return by?.let { Asks(it.phone, host.host) }
+        }
+
+        /** Asks once. The phone and its key go after that, whatever the host said. */
+        @OptIn(ExperimentalCoroutinesApi::class)
+        private suspend fun asks(
+            id: HostId,
+            asks: Asks,
+        ) {
+            // Given up where a link would rest: Android soon takes the network from the app then.
+            val said =
+                wanted
+                    .map { it.isUp }
+                    .distinctUntilChanged()
+                    .mapLatest { if (it) asks.phone.unpair(asks.host) else Unpaired.NotConfirmed }
+                    .first()
+            alone {
+                val entry = entries[id]
+                // If the phone pairs with the host anew, that has closed this one. What is said of the
+                // old key then says nothing of the new one.
+                if (entry != null && phones.isOf(id, asks.phone)) {
+                    val isOff = said is Unpaired.OffTheList
+                    entries.hold(if (isOff) entry.settled() else entry.notConfirmed())
+                    phones.rest(id, entries[id])
+                }
+            }
+        }
+    }
+
+    /** The phone that a host still knows, and where that host is. */
+    private class Asks(
+        val phone: Phone,
+        val host: Host,
+    )
 
     private inner class Try(
         private val id: HostId,
@@ -264,7 +362,7 @@ class KeptHosts internal constructor(
 
         override val phone: Phone = by.phone
 
-        override val known: KnownHost? = entries.known(id)?.known()
+        override val known: KnownHost? = there[id]?.known()
 
         override suspend fun numberCame(hostName: String) =
             alone {
@@ -278,14 +376,14 @@ class KeptHosts internal constructor(
             alone {
                 val before = screen.id
                 val entry = entries[id] ?: Entry.of(id)
-                val described = if (entry.stands == EntryStands.Asked) named(entry) else entry
+                // One that the user removed is as new to them.
+                val described = if (entry.isKnown) entry else named(entry)
                 val profile = UUID.randomUUID().toString()
-                val paired = described.paired(sealed, relays, entries.nextShown(), profile)
+                val paired = described.paired(sealed, relays, there.nextShown(), profile)
                 tries.remove(id, this)
                 if (entries.save(paired)) {
-                    codesUsed.merge(id, 1, Int::plus)
                     unforgotten -= id
-                    screen.show(paired)
+                    shows(paired)
                     before?.let(::rest)
                     Saved.Yes(paired.known())
                 } else {
@@ -305,11 +403,11 @@ class KeptHosts internal constructor(
 
         /** With the host's own name, and with a colour as if it was paired by now. */
         private fun named(entry: Entry): Entry =
-            entry.described(hostName ?: entry.name, entries.freeColour())
+            entry.described(hostName ?: entry.name, there.freeColour())
 
         /** Has everything go on as before the try. */
         private suspend fun after() {
-            if (id == screen.id) screen.show(entries[id]) else rest(id)
+            if (id == screen.id) shows(entries[id]) else rest(id)
         }
     }
 }

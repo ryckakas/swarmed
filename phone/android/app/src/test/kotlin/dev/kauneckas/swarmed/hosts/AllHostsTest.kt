@@ -36,7 +36,10 @@ class AllHostsTest : StartsHosts() {
             assertEquals(listOf("Mac", "Rack", "studio"), app.names)
             val next = Started(this)
             runCurrent()
-            assertEquals("at the next start too", app.hosts.all.value, next.hosts.all.value)
+            val again =
+                app.hosts.all.value
+                    .map { it.copy(pairing = 0) }
+            assertEquals("at the next start too", again, next.hosts.all.value)
         }
 
     @Test
