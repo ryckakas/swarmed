@@ -2377,12 +2377,12 @@ The app's list of hosts also ends a pairing. It asks you once whether you are su
 deletes what it holds of that Mac, whether the Mac can be reached or not, and asks the Mac to take
 the phone off its list of paired devices, which takes about ten seconds at most. If it was the host
 that the app showed, another of your hosts is shown next. After the last one the app is as it was
-before the first pairing.
+before the first pairing, but for the note below where there is one.
 
 | What happens | What it means, and what to do |
 | --- | --- |
 | The host is gone from the app, which says nothing more | the Mac has taken the phone off its list, or had revoked it before. There is nothing left to do |
-| "Studio may still list this phone. Take it off there in Settings → Remote access." | the Mac did not confirm it: it was not reached, or its Swarmed is too old for that; or the phone was offline, could not read its key, or the app was ended meanwhile. The phone cannot get in any more, but may still be on the list there: press **Revoke** beside it, or run `swarmed device revoke ID`. The app says this until you press **OK**, also after a new start |
+| "Studio may still list this phone. Take it off there in Settings → Remote access." | the Mac did not confirm it: it was not reached, or its Swarmed is too old for that; or the phone was offline, could not read its key, or the app was left or ended meanwhile. Or it did, but an earlier try to pair was still open, and you may have said yes to that without the app hearing of it. The phone cannot get in any more, but may still be on the list there: press **Revoke** beside it, or run `swarmed device revoke ID`. The app says this until you press **OK**, also after a new start |
 | The app says that the phone has no room to save it | nothing was changed, and the phone is still paired. Make room on the phone, then unpair again |
 
 **What the phone had begun on the Mac goes on,** as after revoking it: an agent that you gave work

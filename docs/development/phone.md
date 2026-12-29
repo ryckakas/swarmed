@@ -97,16 +97,18 @@ How the crates fit together with the core and the server is in
 - **Forgetting is one write** of the host's file, which leaves what the user knows the host by and
   what is still to be deleted elsewhere (`Entry.forgotten`). All else follows from that file, at
   once or at the next start, so the app may be killed at any moment (`KeptHosts.kt`,
-  `HostPages.kt`). The user's unpairing is the same write, and comes before the host is asked: if it
-  fails, nothing is changed and nobody is asked. A new field of the file goes with it by itself.
-  What the app keeps of a host anywhere else has to be deleted by one of these two. That a host is
-  forgotten is heard through `Hosts.all`, so also of one that is not shown, and its page is closed,
-  one that waits too. The pictures that the camera took are no host's: they go with the page that
-  asked for them, and stay while that one waits (`TakenPhotos.kt`).
+  `HostPages.kt`). The user's unpairing is the same write, but that the key of an open try goes with
+  it. It comes before the host is asked: if it fails, nothing is changed and nobody is asked. A new
+  field of the file goes with it by itself. What the app keeps of a host anywhere else has to be
+  deleted by one of these two. That a host is forgotten is heard through `Hosts.all`, so also of one
+  that is not shown, and its page is closed, one that waits too. The pictures that the camera took
+  are no host's: they go with the page that asked for them, and stay while that one waits
+  (`TakenPhotos.kt`).
 - **The app never says that a phone is off a host's list unless the host did.** Only its answer to
-  that request, or its "not paired", says so (`Phone::unpair` in `crates/phone`). After anything
-  else, an older host's "not found" among it, the app says that the host may still list the phone,
-  until the user has read it.
+  that request, or its "not paired", says so (`Phone::unpair` in `crates/phone`), and not even that
+  where a try to pair was open, whose key the host may have had a yes for. After anything else, an
+  older host's "not found" among it, the app says that the host may still list the phone, until the
+  user has read it.
 - **A host that cannot be read is not a forgotten one.** Its file may be a newer app's, or the disk
   may fail just then. So a start deletes what there is of a host elsewhere only if that host was
   forgotten or has no file at all, and nothing where the files cannot be listed
