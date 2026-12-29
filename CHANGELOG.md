@@ -169,6 +169,10 @@ notice adds its line under Unreleased.
 
 ### Fixed
 
+- **Extra usage of another subscription no longer stays on show.** After signing in to a Claude
+  subscription without extra usage, the coins, the context card and `swarmed limits` kept the
+  amount and the monthly cap of the one before. Both now go as soon as Claude Code says that the
+  account has none, which it does when it starts for a session and when you press the coins.
 - **Back works after you moved about inside an agent's view.** On the phone screens, when a view had
   gone to another place in itself, as one with tabs of its own may, and you then closed it, or the
   conversation, with its arrow, the next Back did nothing. It now closes what is open. In Safari

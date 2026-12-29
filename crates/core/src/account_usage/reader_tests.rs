@@ -336,6 +336,33 @@ async fn a_held_back_question_is_answered_by_what_comes_after_it_went_extra_usag
 }
 
 #[tokio::test]
+async fn an_answer_without_extra_usage_clears_what_was_heard_live_and_after_restart() {
+    let (_dir, core, claude, _) = fixture().await;
+    let note = |event| {
+        core.live.note(&core.store, claude, event).expect("records");
+    };
+    note(limits(80));
+    note(extra(40_018));
+    let before = core.account_usage().expect("reads");
+    assert_eq!(before.extra.map(|extra| extra.used), Some(40_018));
+
+    // The sign-in changed under the same account, and its answer has no extra usage.
+    let reader = readers::reader("claude").expect("has a reader");
+    let wait = tokio::spawn(answer::answered(reader, core.subscribe(), claude, None));
+    a_moment().await;
+    note(limits(9));
+    note(AgentEvent::NoExtraUsage);
+    wait.await.expect("waits").expect("answered");
+    let now = core.account_usage().expect("reads");
+    assert_eq!((now.extra.as_ref(), now.windows[0].used), (None, 0.09));
+
+    let reopened =
+        Core::with_backend(core.paths.clone(), Arc::new(FakeBackend::default())).expect("reopens");
+    let kept = reopened.account_usage().expect("reads");
+    assert_eq!((kept.extra.as_ref(), kept.windows[0].used), (None, 0.09));
+}
+
+#[tokio::test]
 async fn asking_and_waiting_returns_the_agents_fresh_figures_or_why_there_are_none() {
     let (_dir, core, claude, codex) = fixture().await;
     // The scripted Claude Code gives limits and no extra usage: nothing follows them.

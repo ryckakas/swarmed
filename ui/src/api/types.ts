@@ -3224,6 +3224,8 @@ export type AgentEvent =
           decimals: number;
           limit_reached: boolean;
       }
+    /** The account has no extra usage: an amount heard before no longer holds. */
+    | { type: "no_extra_usage" }
     | {
           /** The plan's usage limits as Claude Code's `/usage` lists them, asked of it. */
           type: "usage_limits";
