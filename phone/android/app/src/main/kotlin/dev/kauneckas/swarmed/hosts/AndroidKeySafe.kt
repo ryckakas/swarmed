@@ -104,7 +104,10 @@ class AndroidKeySafe(
         return store.getKey(key.alias, null) as SecretKey?
     }
 
-    /** It takes the place of one that is there, which stays where this fails. */
+    /**
+     * It takes the place of one that is there. Before Android 12 that one is deleted first, so it is gone
+     * also where this fails.
+     */
     private fun made(): SecretKey {
         val uses = KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
         val spec =
