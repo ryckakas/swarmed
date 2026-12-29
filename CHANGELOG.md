@@ -162,8 +162,8 @@ notice adds its line under Unreleased.
   agent may do without asking is chosen in the session's mode menu. Every other setting goes through
   `/config` as before.
 - **The download is about 11 MB bigger.** Swarmed now carries the code by which a phone app will
-  reach it from any network. The app is not released and cannot pair yet, and this code is off: it
-  connects to nothing and listens on nothing until you turn it on yourself to pair a phone.
+  reach it from any network. The app is not released, and this code is off: it connects to nothing
+  and listens on nothing until you turn it on yourself to pair a phone.
   [SECURITY.md](SECURITY.md#the-phone-app-not-released) says what it does then.
 
 ### Fixed
