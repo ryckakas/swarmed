@@ -20,6 +20,12 @@ interface Rust {
     /** The version of Swarmed that the Rust side was built from. */
     val version: String
 
+    /**
+     * How a host that [speaks] these protocol numbers fits this version of the app. The app keeps the
+     * numbers and never this, which is another one after an update of the app.
+     */
+    fun fit(speaks: List<UInt>): Fit
+
     /** A new key, from the system's random numbers. Never [KeyRead.NotOne]. */
     fun newKey(): KeyRead
 
@@ -119,4 +125,5 @@ data class Broke(
     CameOf,
     Standing,
     RelaysTold,
-    Unpaired
+    Unpaired,
+    Fit

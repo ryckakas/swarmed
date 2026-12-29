@@ -26,7 +26,7 @@ object TestPage : AsksHost {
     private val fingerprint = sha256(list + files.getValue(ROOT_PAGE))
 
     /** How the link to that host stands. */
-    val up = Standing.Up(Welcome("0.4.41", fingerprint), Way.Relay)
+    val up = Standing.Up(Welcome("0.4.41", listOf(1u), fingerprint), Way.Relay)
 
     override suspend fun file(
         path: String,

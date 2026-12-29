@@ -151,7 +151,7 @@ class HostUiStopsTest : StartsUi() {
             app.opens().assertAllOf(one)
         }
 
-    private fun up(ui: String?) = Standing.Up(Welcome("0.4.40", ui), Way.Direct)
+    private fun up(ui: String?) = Standing.Up(Welcome("0.4.40", listOf(1u), ui), Way.Direct)
 
     @Test
     fun `a host without a UI cannot show a page`() =

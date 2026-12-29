@@ -31,7 +31,7 @@ open class StartsHosts {
     internal val wanted = MutableStateFlow(Wanted(isUp = true, times = 1, visits = 1))
     internal val studio = MadeUpCode(1)
     internal val mac = MadeUpCode(2)
-    internal val up = Standing.Up(Welcome("0.4.40", null), Way.Relay)
+    internal val up = Standing.Up(Welcome("0.4.40", listOf(1u), null), Way.Relay)
     internal val revoked = Standing.Over(ReachFailed.NotPaired)
 
     /** The app from one start to the next, with a Rust side of its own. */

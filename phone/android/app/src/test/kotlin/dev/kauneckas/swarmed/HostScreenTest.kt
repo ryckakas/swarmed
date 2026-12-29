@@ -453,7 +453,7 @@ class HostScreenTest {
         way: Way,
         version: String = "0.4.40",
         page: String? = A_PAGE,
-    ) = Standing.Up(Welcome(version, page), way)
+    ) = Standing.Up(Welcome(version, listOf(1u), page), way)
 
     private fun reaching(how: Unreached) = Standing.Reaching(ReachFailed.NotReached(how))
 
@@ -464,7 +464,7 @@ class HostScreenTest {
     private fun tooOld(
         side: Side,
         hostVersion: String = "0.9.1",
-    ) = ReachFailed.VersionsDoNotFit(side, hostVersion)
+    ) = ReachFailed.VersionsDoNotFit(side, hostVersion, listOf(9u))
 
     private companion object {
         const val TRY = "Try again"

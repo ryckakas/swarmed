@@ -182,7 +182,7 @@ class NamedRelaysTest : StartsHosts() {
 
     /** So that the next try is another link. */
     private fun MadeUpLink.ends() =
-        says(Standing.Over(ReachFailed.VersionsDoNotFit(Side.Host, "0.1.0")))
+        says(Standing.Over(ReachFailed.VersionsDoNotFit(Side.Host, "0.1.0", listOf(0u))))
 
     @Test
     fun `relays that the disk does not take count at once, and are on it as soon as it does`() =

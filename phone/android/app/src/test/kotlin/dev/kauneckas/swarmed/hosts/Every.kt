@@ -21,8 +21,8 @@ val everyReachFailed: List<ReachFailed> =
     listOf(
         ReachFailed.NotPaired,
         ReachFailed.TryAgain,
-        ReachFailed.VersionsDoNotFit(Side.App, "9.0.0"),
-        ReachFailed.VersionsDoNotFit(Side.Host, "not paired"),
+        ReachFailed.VersionsDoNotFit(Side.App, "9.0.0", listOf(3u, 2u)),
+        ReachFailed.VersionsDoNotFit(Side.Host, "not paired", listOf(0u)),
     ).plus(Unreached.entries.map(ReachFailed::NotReached)).each(4) {
         when (it) {
             is ReachFailed.NotPaired -> 0
@@ -36,7 +36,7 @@ val everyStanding: List<Standing> =
     listOf(Standing.Reaching(null), Standing.Stopped, Broke("kept.rs"))
         .plus(everyReachFailed.map(Standing::Reaching))
         .plus(everyReachFailed.map(Standing::Over))
-        .plus(Way.entries.map { Standing.Up(Welcome("not paired", null), it) })
+        .plus(Way.entries.map { Standing.Up(Welcome("not paired", listOf(1u), null), it) })
         .each(5) {
             when (it) {
                 is Standing.Reaching -> 0

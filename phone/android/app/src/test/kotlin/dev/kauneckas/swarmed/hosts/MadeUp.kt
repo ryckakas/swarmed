@@ -4,6 +4,7 @@ import dev.kauneckas.swarmed.rust.Asked
 import dev.kauneckas.swarmed.rust.CameOf
 import dev.kauneckas.swarmed.rust.Code
 import dev.kauneckas.swarmed.rust.CodeRead
+import dev.kauneckas.swarmed.rust.Fit
 import dev.kauneckas.swarmed.rust.Heard
 import dev.kauneckas.swarmed.rust.Host
 import dev.kauneckas.swarmed.rust.HostRead
@@ -62,6 +63,8 @@ class MadeUpRust : Rust {
     override fun key(bytes: ByteArray): KeyRead = KeyRead.Key(MadeUpKey(bytes.copyOf()))
 
     override fun code(text: String): CodeRead = error(NOT_HERE)
+
+    override fun fit(speaks: List<UInt>): Fit = error(NOT_HERE)
 
     override fun host(
         id: ByteArray,
