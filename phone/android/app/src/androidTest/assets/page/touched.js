@@ -58,7 +58,7 @@ const touchable = {
             onclick: () =>
                 opens().then(
                     () => seen.push("opened"),
-                    (error) => seen.push(error.name),
+                    (error) => seen.push(`${error.name}: ${error.message}`),
                 ),
         });
     },

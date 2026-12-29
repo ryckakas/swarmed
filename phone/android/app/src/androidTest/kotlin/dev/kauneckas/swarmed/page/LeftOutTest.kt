@@ -90,17 +90,36 @@ class LeftOutTest : ShowsThePage() {
         instrumentation.addMonitor(opened)
         try {
             for (way in web.says("Object.keys(opensFiles)").split(",")) {
-                web.says("seen.length = 0")
-                web.says("offer('fromAnEmptyFrame', '$way')")
-                web.until("isShown")
-                touch()
-                web.until("seen.length === 1")
-                assertEquals(way, "AbortError", web.says("seen"))
+                val said = touchedUntilItCounts(way)
+                assertTrue("$way: $said", said.startsWith("AbortError: "))
                 assertEquals("$way opened something", 0, opened.hits)
             }
         } finally {
             instrumentation.removeMonitor(opened)
         }
+    }
+
+    /**
+     * What a page is told that opens files in this [way] after a touch.
+     *
+     * The page and the browser behind it each look for themselves whether there was a touch, and one
+     * counts for five seconds. On a slow emulator the browser may find none where the page found one.
+     * Then it refuses by itself and the app is never asked, so nothing is tested yet: that answer
+     * alone has it touched again. Any other is the result.
+     */
+    private fun touchedUntilItCounts(way: String): String {
+        lateinit var said: String
+        for (time in 1..TOUCHES) {
+            web.says("seen.length = 0")
+            web.says("offer('fromAnEmptyFrame', '$way')")
+            web.until("isShown")
+            touch()
+            web.until("seen.length === 1")
+            said = web.says("seen")
+            if (!said.startsWith(NO_TOUCH)) break
+            tell("$way: touch $time of $TOUCHES did not count. $said")
+        }
+        return said
     }
 
     /** What [script] says of each document of the page's own address that the page has in a frame. */
@@ -138,6 +157,10 @@ class LeftOutTest : ShowsThePage() {
         /** Those of them that the app loads: not `blob:` and `data:`. */
         const val FRAMES = 5
         const val LONG_ENOUGH = 2_000L
+        const val TOUCHES = 3
+
+        /** How the browser's own refusal begins. How it goes on depends on the WebView's version. */
+        const val NO_TOUCH = "NotAllowedError: User activation"
         val NOTHING_CHOSEN = ActivityResult(Activity.RESULT_CANCELED, null)
     }
 }
