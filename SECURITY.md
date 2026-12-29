@@ -897,15 +897,16 @@ storage takes nothing just then, the app tries again until it does.
 
 **What it deletes when you unpair on the phone** is the same, before this Mac is asked, and whether
 it answers or not. The key of a pairing of which the app has not heard how it ended goes too. If the
-phone has no room to save that, the app changes nothing, asks this Mac nothing and says so. What
-stays is less:
+phone has no room to save that, the app changes nothing, asks this Mac nothing and says so. The key
+by which this Mac knows the phone is in the app's memory alone from then on, until this Mac was
+asked. What stays on the phone is less:
 
 - **Until this Mac has confirmed it, or you press OK:** the host ID, and the name and the colour you
   gave this Mac. The app needs them to say, also after a new start, which Mac may still list the
-  phone. If such a pairing was open, only your **OK** ends this, since you may have said yes to it
-  here.
-- **After that, until the app next starts:** the emptied place in WebView, and the note that it is
-  still to be deleted. Then nothing of this Mac is on the phone any more.
+  phone. Pairing the phone with this Mac again ends this too. If such a pairing was open, this Mac's
+  answer does not, since you may have said yes to it here.
+- **After that, until the app next starts:** the emptied place in WebView, and the host ID with the
+  note that this place is still to be deleted. Then nothing of this Mac is on the phone any more.
 
 **Scanning is Google's.** The app may not use the camera, and does not ask to. When you press **Scan
 a code**, Google Play services, which most Android phones have, shows a camera of its own and gives

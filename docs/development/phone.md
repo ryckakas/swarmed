@@ -94,21 +94,27 @@ How the crates fit together with the core and the server is in
   unpairs the phone. No other failure does it, and no word that this app does not know. "Not paired"
   does it only over the link that is kept, never as the phone pairs. `ForgettingTest` goes through
   every failure there is. A new one keeps everything too.
-- **Forgetting is one write** of the host's file, which leaves what the user knows the host by and
-  what is still to be deleted elsewhere (`Entry.forgotten`). All else follows from that file, at
-  once or at the next start, so the app may be killed at any moment (`KeptHosts.kt`,
-  `HostPages.kt`). The user's unpairing is the same write, but that the key of an open try goes with
-  it. It comes before the host is asked: if it fails, nothing is changed and nobody is asked. A new
-  field of the file goes with it by itself. What the app keeps of a host anywhere else has to be
-  deleted by one of these two. That a host is forgotten is heard through `Hosts.all`, so also of one
-  that is not shown, and its page is closed, one that waits too. The pictures that the camera took
-  are no host's: they go with the page that asked for them, and stay while that one waits
-  (`TakenPhotos.kt`).
+- **Forgetting is one write** of the host's file, and `hosts/Gone.kt` alone says what stays in it.
+  After "not paired" (`forgotten`) that is what the user knows the host by, and the key of an open
+  try. After the user's unpairing (`removed`) it is no key at all, and whether there is something to
+  tell. Both leave what is still to be deleted elsewhere. The user's comes before the host is asked:
+  if it fails, nothing is changed and nobody is asked. All else follows from the file, at once or at
+  the next start, so the app may be killed at any moment (`KeptHosts.kt`).
+- **What the app keeps of a host goes from one of two places,** and whatever it keeps in the future
+  does too: what is in the host's file by `hosts/Gone.kt`, and what its page left by
+  `HostPages.forget`, which deletes the host's folder whole (`PageFiles.kt`) and empties its profile
+  in WebView. So a new thing goes into the file, that folder or that profile, and needs no deleting
+  of its own. `HostPages` hears through `Hosts.all` that a host is gone, so also of one that is not
+  shown, and closes its page, one that waits too. The pictures that the camera took are no host's:
+  they go with the page that asked for them, and stay while that one waits (`TakenPhotos.kt`).
+- **A host that the user removed counts nowhere** (`KnownEntries` in `Entries.kt`): it is not in the
+  list, is never the one to show, and leaves its colour free. Its file goes once there is nothing to
+  tell and nothing to delete any more (`Entry.isOver`).
 - **The app never says that a phone is off a host's list unless the host did.** Only its answer to
   that request, or its "not paired", says so (`Phone::unpair` in `crates/phone`), and not even that
   where a try to pair was open, whose key the host may have had a yes for. After anything else, an
   older host's "not found" among it, the app says that the host may still list the phone, until the
-  user has read it.
+  user has read it or pairs with that host again.
 - **A host that cannot be read is not a forgotten one.** Its file may be a newer app's, or the disk
   may fail just then. So a start deletes what there is of a host elsewhere only if that host was
   forgotten or has no file at all, and nothing where the files cannot be listed
@@ -118,6 +124,12 @@ How the crates fit together with the core and the server is in
   goes by that. While the user is elsewhere nothing of the app runs for it: no service, no wake
   lock, no alarm and no callback of Android's. Only a pairing goes on, since the user may be in
   another app to compare the number.
+- **A host that is not shown is never called,** but as the user pairs with it, and once as they
+  unpair it. That one call is given up where a link would rest. As another host is shown, the phone
+  of the one before is closed within the same `KeptHosts.alone`, so that there are never two with
+  one key, there and back at once included.
+- **`KnownHost.pairing` changes with a finished pairing alone,** since the app's own screen closes
+  by it (`HostPages.kt`).
 - **A host is not blamed for what nobody knows.** That no relay was reached, or that one takes no
   app this old, is a cause of its own (`Unreached`), and its words say nothing of the host. That the
   phone is offline is Android's to say, and no failed try's. Which of several things is said first

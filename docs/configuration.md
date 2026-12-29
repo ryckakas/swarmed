@@ -2344,10 +2344,10 @@ calls each of them a host, and shows one at a time.
 - **Press the strip for the list of hosts.** From **Phone app**, at the end of the Tasks tab, you
   get to it as well, also with one host alone.
 - **The list** says how each host stands: which one is shown, which has revoked this phone, with
-  **Pair again** beside it, and of which the phone cannot read its key. Press a host to go to it.
-  There you also change the name and the colour that a host has on this phone, and
-  [unpair](#unpairing-on-the-phone). It is in the order of the names, so nothing in it moves as you
-  go from one host to another.
+  **Pair again** beside it, and of which the phone cannot read its key. Press a host to go to it,
+  unless it has revoked this phone. There you also change the name and the colour that a host has on
+  this phone, and [unpair](#unpairing-on-the-phone). It is in the order of the names, so nothing in
+  it moves as you go from one host to another.
 - **Pair with another host,** at the end of the list, leads through [the same steps](#in-the-app) as
   the first time. The new host is shown afterwards, and the others stay paired.
 - **Two that look alike:** the app proposes a colour that no other host has, as long as there is
@@ -2376,8 +2376,8 @@ that chose the host cannot allow something there.
 The app's list of hosts also ends a pairing. It asks you once whether you are sure. Then the app
 deletes what it holds of that Mac, whether the Mac can be reached or not, and asks the Mac to take
 the phone off its list of paired devices, which takes about ten seconds at most. If it was the host
-that the app showed, another of your hosts is shown next. After the last one the app is as it was
-before the first pairing, but for the note below where there is one.
+that the app showed, the one you looked at last before it is shown next. After the last one the app
+is as it was before the first pairing, but for the note below where there is one.
 
 | What happens | What it means, and what to do |
 | --- | --- |
@@ -2387,6 +2387,9 @@ before the first pairing, but for the note below where there is one.
 
 **What the phone had begun on the Mac goes on,** as after revoking it: an agent that you gave work
 to keeps working.
+
+**To pair with that Mac again,** use a new code. The app then takes it for a new host, and proposes
+a name and a colour as for any other, not those that you gave it before.
 
 **Removing the app does not unpair the phone.** No Mac hears of it, so unpair before you remove it,
 or revoke the phone on the Mac. What the app deletes and what stays is in
