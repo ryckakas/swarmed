@@ -279,7 +279,8 @@ function DeviceLine({ device, now, kinds }: { device: PairedDevice; now: Date; k
 
 /**
  * What the marks in the list mean and what to do, a sentence for each device that has one, in the
- * list's order and with the id that its row names (`idOf`).
+ * list's order and with the id that its row names (`idOf`). The name before it is drawn as in the
+ * list: the phone chose it, so it is not to read like words of Swarmed's.
  *
  * It comes and goes as phones connect, so it stands last in the section, below the last Revoke, where
  * it moves no control. Nothing may come after it.
@@ -297,7 +298,7 @@ function ToUpdate(props: { devices: PairedDevice[]; idOf(device: PairedDevice): 
         <div className="remote-devices-update">
             {marked.map(({ device, said }) => (
                 <p key={device.id} id={idOf(device)} className="settings-hint">
-                    <bdi>{device.name}</bdi>: {said}
+                    <bdi className="remote-device-name">{device.name}</bdi>: {said}
                 </p>
             ))}
         </div>
@@ -319,6 +320,39 @@ function DevicesAwaited() {
                 </li>
             ))}
         </ul>
+    );
+}
+
+/**
+ * One device. What has to be updated is said below the list, by this id (`updateId`) where there is
+ * something: for a screen reader it belongs to the row, and to Revoke, which alone takes the
+ * keyboard.
+ */
+function DeviceRow(props: {
+    device: PairedDevice;
+    now: Date;
+    kinds: boolean;
+    updateId: string;
+    onRevoke(id: number): void;
+}) {
+    const { device, now, kinds, updateId, onRevoke } = props;
+    const update = toUpdateSaid(device) === null ? undefined : updateId;
+    return (
+        <li className="remote-device" aria-describedby={update}>
+            <span className="remote-device-name" title={device.name}>
+                {device.name}
+            </span>
+            <DeviceLine device={device} now={now} kinds={kinds} />
+            <button
+                type="button"
+                className="button button-danger"
+                aria-label={`Revoke ${device.name}`}
+                aria-describedby={update}
+                onClick={() => onRevoke(device.id)}
+            >
+                Revoke
+            </button>
+        </li>
     );
 }
 
@@ -355,26 +389,14 @@ export function Devices(props: {
                         <li className="settings-hint">No device is paired.</li>
                     )}
                     {devices.map((device) => (
-                        <li
+                        <DeviceRow
                             key={device.id}
-                            className="remote-device"
-                            aria-describedby={
-                                toUpdateSaid(device) === null ? undefined : idOf(device)
-                            }
-                        >
-                            <span className="remote-device-name" title={device.name}>
-                                {device.name}
-                            </span>
-                            <DeviceLine device={device} now={now} kinds={kinds} />
-                            <button
-                                type="button"
-                                className="button button-danger"
-                                aria-label={`Revoke ${device.name}`}
-                                onClick={() => onRevoke(device.id)}
-                            >
-                                Revoke
-                            </button>
-                        </li>
+                            device={device}
+                            now={now}
+                            kinds={kinds}
+                            updateId={idOf(device)}
+                            onRevoke={onRevoke}
+                        />
                     ))}
                 </ul>
             )}

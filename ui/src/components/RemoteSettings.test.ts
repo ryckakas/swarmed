@@ -23,6 +23,9 @@ function drawn(devices: PairedDevice[] | null, phoneApp = true): string {
     );
 }
 
+/** A name is drawn as in the list, so that it does not read like words of Swarmed's. */
+const NAME = '<bdi class="remote-device-name">';
+
 /** The sentences below the list by their ids, with all that is in them. */
 function sentences(html: string): Map<string, string> {
     const found = html.matchAll(/<p id="([^"]+)"[^>]*>(.*?)<\/p>/g);
@@ -40,15 +43,15 @@ describe("the list of paired devices", () => {
             marked(6, "Far ahead", "host_too_old"),
         ]);
         expect([...sentences(html).values()]).toEqual([
-            "<bdi>Old</bdi>: Too old for this Swarmed, so it cannot connect. Install a newer phone app on it. As of its last connection.",
-            "<bdi>Behind</bdi>: Works now, but will stop working with a later update of Swarmed. Install a newer phone app on it in time. As of its last connection.",
-            "<bdi>Ahead</bdi>: Works now, but a later phone app will not work with this Swarmed. Update Swarmed here in time.",
-            "<bdi>Far ahead</bdi>: Newer than this Swarmed, so it cannot connect. Update Swarmed here. As of its last connection.",
+            `${NAME}Old</bdi>: Too old for this Swarmed, so it cannot connect. Install a newer phone app on it. As of its last try to connect.`,
+            `${NAME}Behind</bdi>: Works now, but will stop working with a later update of Swarmed. Install a newer phone app on it in time. As of its last connection.`,
+            `${NAME}Ahead</bdi>: Works now, but a later phone app will not work with this Swarmed. Update Swarmed here in time.`,
+            `${NAME}Far ahead</bdi>: Newer than this Swarmed, so it cannot connect. Update Swarmed here. As of its last try to connect.`,
         ]);
         expect(html.indexOf("<p id=")).toBeGreaterThan(html.lastIndexOf("</button>"));
     });
 
-    it("has each marked row name its own sentence for a screen reader, and no other row one", () => {
+    it("has each marked row and its Revoke name its sentence for a screen reader, no other", () => {
         const html = drawn([
             BROWSER,
             marked(3, "Old", "app_too_old"),
@@ -57,13 +60,18 @@ describe("the list of paired devices", () => {
         ]);
         const said = sentences(html);
         const rows = html.split("<li").slice(1);
-        const named = rows.map((row) => /^[^>]* aria-describedby="([^"]+)"/.exec(row)?.[1]);
-        expect(named.map((id) => id && (said.get(id)?.split(":")[0] ?? "nothing"))).toEqual([
-            undefined,
-            "<bdi>Old</bdi>",
-            undefined,
-            "<bdi>Behind</bdi>",
-        ]);
+        for (const described of [
+            /^[^>]* aria-describedby="([^"]+)"/,
+            /<button[^>]* aria-describedby="([^"]+)"/,
+        ]) {
+            const named = rows.map((row) => described.exec(row)?.[1]);
+            expect(named.map((id) => id && (said.get(id)?.split(":")[0] ?? "nothing"))).toEqual([
+                undefined,
+                `${NAME}Old</bdi>`,
+                undefined,
+                `${NAME}Behind</bdi>`,
+            ]);
+        }
         expect(html).not.toMatch(/aria-live|role="(status|alert)"/);
     });
 

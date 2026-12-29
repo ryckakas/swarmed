@@ -164,9 +164,15 @@ pub const fn connected(way: PhoneWay) -> &'static str {
     }
 }
 
-/// Said after what has to be updated while the phone is not connected: it may have a newer app by
-/// now.
-pub const WHEN_LAST_HEARD: &str = "As of its last connection.";
+/// Said after what has to be updated ([`to_update`]) while the phone is not connected: it may have
+/// a newer app by now. One that is too old or too new never gets in, so it only tried to.
+#[must_use]
+pub const fn when_last_heard(mark: PhoneAppMark) -> &'static str {
+    match mark {
+        PhoneAppMark::AppBehind | PhoneAppMark::HostBehind => "As of its last connection.",
+        PhoneAppMark::AppTooOld | PhoneAppMark::HostTooOld => "As of its last try to connect.",
+    }
+}
 
 /// What has to be updated, a phone app or this Swarmed, and what happens until then.
 ///
@@ -479,16 +485,28 @@ mod tests {
         }
     }
 
+    const MARKS: [PhoneAppMark; 4] = [
+        PhoneAppMark::AppTooOld,
+        PhoneAppMark::AppBehind,
+        PhoneAppMark::HostTooOld,
+        PhoneAppMark::HostBehind,
+    ];
+
     #[test]
     fn what_has_to_be_updated_is_said_in_the_window_as_in_the_command() {
-        for said in [
-            to_update(PhoneAppMark::AppTooOld),
-            to_update(PhoneAppMark::AppBehind),
-            to_update(PhoneAppMark::HostTooOld),
-            to_update(PhoneAppMark::HostBehind),
-            WHEN_LAST_HEARD,
-        ] {
-            assert!(REMOTE_ACCESS_TS.contains(&format!("\"{said}\"")), "{said}");
+        for mark in MARKS {
+            for said in [to_update(mark), when_last_heard(mark)] {
+                assert!(REMOTE_ACCESS_TS.contains(&format!("\"{said}\"")), "{said}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_phone_that_cannot_connect_is_not_said_to_have_been_connected() {
+        for mark in MARKS {
+            let kept_out = to_update(mark).contains("cannot connect");
+            let tried = when_last_heard(mark) == "As of its last try to connect.";
+            assert_eq!(kept_out, tried, "{mark:?}");
         }
     }
 

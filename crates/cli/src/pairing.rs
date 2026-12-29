@@ -229,13 +229,13 @@ fn phone_app(device: &PairedDevice) -> String {
     fields.join("\t")
 }
 
-/// What has to be updated by `mark`, and that this was so when `device` last connected unless it is
+/// What has to be updated by `mark`, and that this was so when `device` was last heard, unless it is
 /// connected now.
 fn to_update(mark: PhoneAppMark, device: &PairedDevice) -> String {
     let said = phone_words::to_update(mark);
     match device.connected {
         Some(_) => said.to_string(),
-        None => format!("{said} {}", phone_words::WHEN_LAST_HEARD),
+        None => format!("{said} {}", phone_words::when_last_heard(mark)),
     }
 }
 
@@ -469,6 +469,12 @@ mod tests {
         assert_eq!(
             ends(phone(behind, None)),
             format!("{said} As of its last connection.")
+        );
+        let too_old = Some(("0.4.41", Some(PhoneAppMark::AppTooOld)));
+        assert_eq!(
+            ends(phone(too_old, None)),
+            "phone app\t0.4.41\tToo old for this Swarmed, so it cannot connect. Install a newer \
+             phone app on it. As of its last try to connect."
         );
     }
 

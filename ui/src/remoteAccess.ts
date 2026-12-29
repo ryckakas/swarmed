@@ -133,8 +133,15 @@ const TO_UPDATE: Record<PhoneAppMark, string> = {
         "Works now, but a later phone app will not work with this Swarmed. Update Swarmed here in time.",
 };
 
-/** Said after it while the phone is not connected: it may have a newer app by now. */
-const WHEN_LAST_HEARD = "As of its last connection.";
+/**
+ * Said after it while the phone is not connected: it may have a newer app by now. One that is too old
+ * or too new never gets in, so it only tried to.
+ */
+function whenLastHeard(mark: PhoneAppMark): string {
+    return mark === "app_behind" || mark === "host_behind"
+        ? "As of its last connection."
+        : "As of its last try to connect.";
+}
 
 /** The same in the few words that a phone app's own line has room for. */
 const TO_UPDATE_IN_SHORT: Record<PhoneAppMark, string> = {
@@ -150,7 +157,7 @@ export function toUpdateSaid({ app, connected }: PairedDevice): string | null {
         return null;
     }
     const said = TO_UPDATE[app.mark];
-    return connected === undefined ? `${said} ${WHEN_LAST_HEARD}` : said;
+    return connected === undefined ? `${said} ${whenLastHeard(app.mark)}` : said;
 }
 
 /** What each kind of device is called in the list. */

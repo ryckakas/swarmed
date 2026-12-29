@@ -273,16 +273,15 @@ describe("toUpdateSaid", () => {
     });
 
     it.each([
-        ["app_too_old", /cannot connect\. Install a newer phone app/],
-        ["app_behind", /^Works now, .* Install a newer phone app on it in time\./],
-        ["host_too_old", /cannot connect\. Update Swarmed here\./],
-        ["host_behind", /^Works now, .* Update Swarmed here in time\./],
-    ] as const)("says for %s what to update, and that it was so while away", (mark, words) => {
+        ["app_too_old", /cannot connect\. Install a newer phone app/, "try to connect"],
+        ["app_behind", /^Works now, .* Install a newer phone app on it in time\./, "connection"],
+        ["host_too_old", /cannot connect\. Update Swarmed here\./, "try to connect"],
+        ["host_behind", /^Works now, .* Update Swarmed here in time\./, "connection"],
+    ] as const)("says for %s what to update, and as of when while away", (mark, words, last) => {
         const away = toUpdateSaid(marked(mark));
         expect(away).toMatch(words);
-        expect(away).toMatch(/\. As of its last connection\.$/);
         const here = toUpdateSaid({ ...marked(mark), connected: "relay" });
-        expect(`${here} As of its last connection.`).toBe(away);
+        expect(`${here} As of its last ${last}.`).toBe(away);
     });
 });
 
