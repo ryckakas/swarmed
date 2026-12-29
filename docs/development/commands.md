@@ -364,7 +364,8 @@ The last eight need a page. What to know of that:
   shapes in `ui/src/api/types.ts`. `made_up.rs` beside their folder says how an answer depends on an
   argument, and how times are written. A command without a file is refused as an unknown one.
 - **Some things happen,** in memory alone: a permission request goes once it is answered, a message
-  that is sent is in the conversation, and the session at work goes on writing by itself.
+  that is sent is in the conversation, a task that is started is there with its words, and the
+  session at work goes on writing by itself.
 - **`--next-ui` names a second build,** which needs another fingerprint than the first.
 - **An app asks for the files of a UI only if it does not have that one yet.** So for the huge
   script type `huge`, and then `update`.

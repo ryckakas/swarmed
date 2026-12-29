@@ -51,7 +51,7 @@ const PING_EVERY: Duration = Duration::from_secs(15);
 const SLOW: Duration = Duration::from_secs(20);
 
 /// The commands that are answered from what goes on or is sent, and not from a file.
-const LIVE: [&str; 7] = [
+const LIVE: [&str; 8] = [
     "overview",
     "session_events",
     "session_allow",
@@ -59,6 +59,7 @@ const LIVE: [&str; 7] = [
     "session_send",
     "session_enqueue",
     "session_images_keep",
+    "task_start",
 ];
 
 /// The commands that a real host runs one after another (`crates/serve/src/table.rs`), so that the
@@ -280,6 +281,10 @@ impl Page {
             // With what waits after it: nothing, since the message is in the conversation at once.
             "session_enqueue" => self.life.hears(id, text("text")).map(|()| json!([])),
             "session_images_keep" => self.measures(id, asked),
+            "task_start" => {
+                let prompt = asked["start"]["prompt"].as_str().unwrap_or_default();
+                self.life.starts(text("project"), text("name"), prompt)
+            }
             _ => {
                 let made_up = self.made_up.answer(command, asked);
                 made_up.unwrap_or_else(|| Err("Nothing is made up for this.".to_owned()))

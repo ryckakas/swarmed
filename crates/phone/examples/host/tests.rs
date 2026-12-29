@@ -411,7 +411,7 @@ async fn all_that_is_listed_can_be_called() {
         let name = command["name"].as_str().expect("a name");
         let asked = json!({
             "id": WAITS, "name": "cart-total", "task": "dark-mode", "path": "src/cart/total.ts",
-            "text": "Hello",
+            "text": "Hello", "project": "sample-garden",
         });
         let (status, said) = calls(&link, name, asked).await;
         assert_eq!(status, 200, "{name}: {said}");

@@ -4,7 +4,8 @@
 //!
 //! - **A file is the whole answer,** whatever the command is called with. Where that depends on an
 //!   argument, the file is `{ "by": "<argument>", "answers": { "<its value>": ... } }`. A value that
-//!   is not among them is refused.
+//!   is not among them is answered with what stands under `"else"` beside them, as for a task that a
+//!   phone has started, and refused where there is none.
 //! - **Its times count from the start of this program,** below zero for what is past: a page shows
 //!   how long ago something was, and what is made up should not grow old ([`TIMES`]).
 //! - **Nothing real is in them:** no person, no employer, no path and no project of anybody's.
@@ -70,7 +71,7 @@ impl MadeUp {
         let asked = asked
             .as_str()
             .map_or_else(|| asked.to_string(), str::to_owned);
-        let found = answers.get(&asked).cloned();
+        let found = answers.get(&asked).or_else(|| answer.get("else")).cloned();
         Some(found.ok_or_else(|| format!("Nothing is made up for this {by}.")))
     }
 }
@@ -137,7 +138,12 @@ mod tests {
     #[test]
     fn an_answer_is_the_whole_file_or_goes_by_an_argument() {
         let by = json!({ "by": "id", "answers": { "7": "seven" } });
-        let files = [("overview.json", &json!([])), ("named.json", &by)];
+        let others = json!({ "by": "id", "answers": { "7": "seven" }, "else": [] });
+        let files = [
+            ("overview.json", &json!([])),
+            ("named.json", &by),
+            ("others.json", &others),
+        ];
         let made_up = read(&files);
         let asked = |command, arguments| made_up.answer(command, &arguments);
         assert_eq!(asked("overview", json!({ "id": 7 })), Some(Ok(json!([]))));
@@ -149,6 +155,11 @@ mod tests {
         let refused = Some(Err("Nothing is made up for this id.".to_owned()));
         assert_eq!(asked("named", json!({ "id": 8 })), refused);
         assert_eq!(asked("named", json!({})), refused);
+        assert_eq!(
+            asked("others", json!({ "id": 7 })),
+            Some(Ok(json!("seven")))
+        );
+        assert_eq!(asked("others", json!({ "id": 8 })), Some(Ok(json!([]))));
         assert_eq!(asked("other", json!({})), None);
     }
 
