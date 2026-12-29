@@ -40,9 +40,10 @@ const PHONES_READ_EVERY = 15_000;
 /**
  * Remote access, in Settings. All there is for a browser is one part (`Browsers`). The phone app has
  * a part of its own beside it (`Phones`), and only with `phoneApp`: nobody else is to hear of it, so
- * without it there is one part and no row of them. What both need, the devices and a code that is
- * still good, is kept here, so that it stays as the other part is shown. Only the Mac's own window
- * shows any of it: a window elsewhere never sees or changes settings or pairing.
+ * without it there is one part and no row of them. The devices are kept here, as both need them, and
+ * so is a code that is still good, as `Browsers` is drawn anew when the phone app's part joins it.
+ * Only the Mac's own window shows any of it: a window elsewhere never sees or changes settings or
+ * pairing.
  */
 export function RemoteSettings({ settings, phoneApp }: { settings: Settings; phoneApp: boolean }) {
     const words = useWords();
