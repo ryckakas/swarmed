@@ -1,8 +1,9 @@
 //! What is said of the phone app, in the words the command and Settings share.
 //!
-//! How its way in stands, how a pairing goes, and how a phone is connected. The command prints
-//! these words (`phone_pairing.rs`, `serve.rs` and `pairing.rs` in `crates/cli`), and Settings
-//! shows them (`phone_settings.rs`), so that nobody is told the same thing in two ways.
+//! How its way in stands, how a pairing goes, how a phone is connected, and whether its app or this
+//! Swarmed has to be updated. The command prints these words (`phone_pairing.rs`, `serve.rs` and
+//! `pairing.rs` in `crates/cli`), and Settings shows them (`phone_settings.rs`), so that nobody is
+//! told the same thing in two ways.
 //!
 //! - **What to do next is each front end's own.** A terminal names a command, and a window a switch
 //!   beside the text. So what is said for both ends before that, or takes it.
@@ -16,7 +17,7 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
 use crate::error::Error;
-use crate::{PhoneConnection, PhonePairingStage, PhoneUnserved, PhoneWay};
+use crate::{PhoneAppMark, PhoneConnection, PhonePairingStage, PhoneUnserved, PhoneWay};
 
 /// For how many seconds no relay, or no word from the Swarmed that answers phones, is nothing to
 /// speak of: both take a moment always.
@@ -160,6 +161,33 @@ pub const fn connected(way: PhoneWay) -> &'static str {
     match way {
         PhoneWay::Direct => "Connected directly",
         PhoneWay::Relay => "Connected through a relay",
+    }
+}
+
+/// Said after what has to be updated while the phone is not connected: it may have a newer app by
+/// now.
+pub const WHEN_LAST_HEARD: &str = "As of its last connection.";
+
+/// What has to be updated, a phone app or this Swarmed, and what happens until then.
+///
+/// "Here" and not "on this Mac": the host may be a server that runs `swarmed serve`.
+#[must_use]
+pub const fn to_update(mark: PhoneAppMark) -> &'static str {
+    match mark {
+        PhoneAppMark::AppTooOld => {
+            "Too old for this Swarmed, so it cannot connect. Install a newer phone app on it."
+        }
+        PhoneAppMark::AppBehind => {
+            "Works now, but will stop working with a later update of Swarmed. Install a newer phone \
+             app on it in time."
+        }
+        PhoneAppMark::HostTooOld => {
+            "Newer than this Swarmed, so it cannot connect. Update Swarmed here."
+        }
+        PhoneAppMark::HostBehind => {
+            "Works now, but a later phone app will not work with this Swarmed. Update Swarmed here in \
+             time."
+        }
     }
 }
 
@@ -448,6 +476,19 @@ mod tests {
         for way in [PhoneWay::Direct, PhoneWay::Relay] {
             let said = format!("\"{}\"", connected(way));
             assert!(REMOTE_ACCESS_TS.contains(&said), "{said}");
+        }
+    }
+
+    #[test]
+    fn what_has_to_be_updated_is_said_in_the_window_as_in_the_command() {
+        for said in [
+            to_update(PhoneAppMark::AppTooOld),
+            to_update(PhoneAppMark::AppBehind),
+            to_update(PhoneAppMark::HostTooOld),
+            to_update(PhoneAppMark::HostBehind),
+            WHEN_LAST_HEARD,
+        ] {
+            assert!(REMOTE_ACCESS_TS.contains(&format!("\"{said}\"")), "{said}");
         }
     }
 

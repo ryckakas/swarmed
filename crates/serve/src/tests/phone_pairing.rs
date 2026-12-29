@@ -453,6 +453,9 @@ async fn a_phone_pairs_with_a_code_a_number_and_a_yes_and_then_gets_in() {
 
     assert!(pairs.answers(true));
     assert_eq!(told(&pairing).await, Ok(()));
+    // Its app has said what it is as it paired, and nothing of that is kept before it gets in.
+    let paired = pairs.host.core.paired_devices().expect("lists");
+    assert!(matches!(&paired[..], [device] if device.app.is_none()));
     let link = app.reach(pairs.shown.read().host()).await;
     assert_eq!(link.expect("gets in").has_ended(), None);
     let now = pairs.stage();

@@ -23,6 +23,10 @@
 //! - **Once a phone is in, it asks** (`requests/`), and hears where the host is found (`telling.rs`), on
 //!   the stream of these messages, which is not finished for it. This stays with it until its
 //!   connection has ended.
+//! - **What a paired phone says it is, is noted before the two are found to fit,** its version and
+//!   the numbers it speaks: the list of devices is where the user reads that a phone has to be updated,
+//!   above all one that is turned away for it. Nothing is noted of any other caller: who pairs says
+//!   the same (`pairing.rs`), and is nobody yet.
 //! - **A refusal has to arrive.** Closing at once could lose the words, so the connection stays
 //!   until the phone has closed it or a short time is over. The code it is closed with says the
 //!   same, for when the words were lost all the same.
@@ -33,7 +37,7 @@ use std::time::Duration;
 use iroh::EndpointId;
 use iroh::endpoint::{Accepting, Connection, Incoming, SendStream};
 use swarmed_core::{Core, KEY_BYTES, PhoneCaller, PhoneHostKey};
-use swarmed_protocol::{CloseCode, Hello};
+use swarmed_protocol::{Answer, CloseCode, Hello};
 use tokio::time::{Instant, sleep, timeout, timeout_at};
 
 use super::pairing::Asking;
@@ -174,7 +178,7 @@ impl Host {
         if let Err(code) = self.kept(phone.clone()).await {
             return Err(self.refused(connection, code).await);
         }
-        let talk = self.welcomed(connection).await?;
+        let talk = self.welcomed(connection, key).await?;
         Ok(Met::In(phone, talk.into_more()))
     }
 
@@ -230,14 +234,32 @@ impl Host {
         code
     }
 
-    /// Welcomes a paired phone, and hears whether its protocol fits.
-    async fn welcomed(&self, connection: &Connection) -> Result<Talk, CloseCode> {
+    /// Welcomes the paired phone with this key, and hears whether its protocol fits.
+    async fn welcomed(
+        &self,
+        connection: &Connection,
+        key: [u8; KEY_BYTES],
+    ) -> Result<Talk, CloseCode> {
         let hello = Hello::Welcome(self.welcome.clone());
         let talk = Talk::begun(connection, &hello).await;
         let mut talk = talk.ok_or(CloseCode::NotUnderstood)?;
         let answer = talk.answer().await.ok_or(CloseCode::NotUnderstood)?;
+        self.heard(key, &answer).await;
         // There is only one number yet. Once there is another, requests have to go by it.
         let agreed = answer.agreed().map(|_number| talk);
         agreed.ok_or(CloseCode::VersionsDoNotFit)
+    }
+
+    /// Notes what the paired phone with this key says it is. What cannot be noted is said again as it
+    /// connects next, and keeps no phone out.
+    async fn heard(&self, key: [u8; KEY_BYTES], answer: &Answer) {
+        let Some(core) = self.core.upgrade() else {
+            return;
+        };
+        let (under, answer) = (self.key.clone(), answer.clone());
+        let noting = tokio::task::spawn_blocking(move || {
+            core.phone_app_said(&under, &key, &answer.version, &answer.speaks)
+        });
+        let _noted = noting.await;
     }
 }

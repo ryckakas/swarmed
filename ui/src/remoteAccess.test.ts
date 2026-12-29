@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { LINK_UP, ON_THE_MAC, type RemoteLink } from "./api/client";
-import type { PairedDevice, PhoneStatus, RemoteStatus } from "./api/types";
+import type { PairedDevice, PhoneAppMark, PhoneStatus, RemoteStatus } from "./api/types";
 import {
     countdown,
     deviceNameGuess,
@@ -25,6 +25,8 @@ import {
     shellSwitchLocked,
     shellsServed,
     showsAgainOnLink,
+    TO_UPDATE_AT_MOST,
+    toUpdateSaid,
     typedCode,
     viewsPortOf,
 } from "./remoteAccess";
@@ -211,6 +213,51 @@ describe("deviceSaid", () => {
         expect(deviceSaid({ ...seen, connected: "relay" }, now, true)).toMatch(
             /^Phone app · Paired .* · Connected through a relay$/,
         );
+    });
+
+    it("names the version of a phone app that has said it, and of no other", () => {
+        const phone: PairedDevice = { ...device, id: 2, kind: "phone_app" };
+        expect(deviceSaid({ ...phone, app: { version: "0.4.41" } }, now, true)).toMatch(
+            /^Phone app 0\.4\.41 · Paired .* · never seen since$/,
+        );
+        expect(deviceSaid({ ...phone, app: { version: "" } }, now, true)).toMatch(
+            /^Phone app · Paired /,
+        );
+    });
+});
+
+describe("toUpdateSaid", () => {
+    const phone: PairedDevice = {
+        id: 1,
+        name: "Pixel",
+        kind: "phone_app",
+        paired_at: 0,
+        last_seen_at: null,
+    };
+    const marked = (mark: PhoneAppMark): PairedDevice => ({
+        ...phone,
+        app: { version: "0.4.41", mark },
+    });
+
+    it("says nothing where nothing has to be updated, or no phone app has said what it is", () => {
+        expect(toUpdateSaid({ ...phone, kind: "browser" })).toBeNull();
+        expect(toUpdateSaid(phone)).toBeNull();
+        expect(toUpdateSaid({ ...phone, app: { version: "0.4.41" } })).toBeNull();
+    });
+
+    it.each([
+        ["app_too_old", /cannot connect\. Install a newer phone app/],
+        ["app_behind", /^Works now, .* Install a newer phone app on it in time\./],
+        ["host_too_old", /cannot connect\. Update Swarmed here\./],
+        ["host_behind", /^Works now, .* Update Swarmed here in time\./],
+    ] as const)("says for %s what to update, and that it was so while away", (mark, words) => {
+        const away = toUpdateSaid(marked(mark));
+        expect(away).toMatch(words);
+        expect(away).toMatch(/\. As of its last connection\.$/);
+        const here = toUpdateSaid({ ...marked(mark), connected: "relay" });
+        expect(`${here} As of its last connection.`).toBe(away);
+        // So that the row's height is never another.
+        expect(TO_UPDATE_AT_MOST).toContain(away);
     });
 });
 

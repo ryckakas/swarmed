@@ -845,6 +845,15 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE phone_apps ADD COLUMN connected_way TEXT;
     ALTER TABLE phone_apps ADD COLUMN connected_until INTEGER;
 ",
+    // What a phone app said of itself as it last connected (`phone_app.rs`): its version, empty if it
+    // named none, and the protocol numbers it speaks, a list in JSON with the newest first. Both NULL
+    // until it was heard, and a list that cannot be read counts as never heard. What follows from the
+    // numbers is not here, since that changes with this Swarmed's own. An older Swarmed reads past
+    // both.
+    "
+    ALTER TABLE phone_apps ADD COLUMN app_version TEXT;
+    ALTER TABLE phone_apps ADD COLUMN app_speaks TEXT;
+",
 ];
 
 /// Stands in [`MIGRATIONS`] for the one change SQL in a transaction cannot make: every
@@ -1669,13 +1678,13 @@ Build it.
         assert_eq!(muted(&store), [false, false]);
     }
 
-    #[test]
-    fn a_store_made_before_keeps_its_phones_and_has_none_of_them_connected() {
-        let mut conn = Connection::open_in_memory().expect("opens");
+    /// A store with every step before the one that adds this `column`.
+    fn made_before(column: &str) -> Connection {
+        let conn = Connection::open_in_memory().expect("opens");
         conn.pragma_update(None, "foreign_keys", "ON")
             .expect("sets");
-        // Every step before the one that adds the columns.
-        let adds = |sql: &&str| sql.contains("ADD COLUMN connected_way");
+        let column = format!("ADD COLUMN {column}");
+        let adds = |sql: &&str| sql.contains(&column);
         let before = MIGRATIONS.iter().position(adds).expect("there");
         let plain = MIGRATIONS[..before]
             .iter()
@@ -1686,6 +1695,12 @@ Build it.
         let version = i64::try_from(before).expect("a few migrations");
         conn.pragma_update(None, "user_version", version)
             .expect("sets");
+        conn
+    }
+
+    #[test]
+    fn a_store_made_before_keeps_its_phones_and_has_none_of_them_connected() {
+        let mut conn = made_before("connected_way");
         // As a Swarmed of the version before pairs one, which it can do after the step too.
         let pairs = "INSERT INTO phone_apps (id, name, phone_key, host_key_hash, paired_at, \
                      last_seen_at) VALUES (?1, 'Pixel', ?1, 'host', 5, 6)";
@@ -1695,6 +1710,30 @@ Build it.
         conn.execute(pairs, [4]).expect("pairs");
         let kept = "SELECT COUNT(*) FROM phone_apps WHERE name = 'Pixel' AND paired_at = 5 \
                     AND last_seen_at = 6 AND connected_way IS NULL AND connected_until IS NULL";
+        assert_eq!(count(&conn, kept), 2);
+    }
+
+    #[test]
+    fn a_store_made_before_has_heard_no_phone_app_say_what_it_is() {
+        let mut conn = made_before("app_version");
+        // As a Swarmed of the version before pairs one, notes that it is connected and lists it, all
+        // of which it can do after the step too.
+        let pairs = "INSERT INTO phone_apps (id, name, phone_key, host_key_hash, paired_at) \
+                     VALUES (?1, 'Pixel', ?1, 'host', 5)";
+        let notes = "UPDATE phone_apps SET connected_way = 'relay', connected_until = 7, \
+                     last_seen_at = 6 WHERE id = ?1";
+        let lists = "SELECT COUNT(*) FROM (SELECT id, name, paired_at, last_seen_at, \
+                     connected_way, connected_until FROM phone_apps WHERE host_key_hash = 'host')";
+        conn.execute(pairs, [3]).expect("pairs");
+        conn.execute(notes, [3]).expect("notes");
+
+        migrate(&mut conn).expect("migrates");
+        conn.execute(pairs, [4]).expect("pairs");
+        conn.execute(notes, [4]).expect("notes");
+        assert_eq!(count(&conn, lists), 2);
+        let kept = "SELECT COUNT(*) FROM phone_apps WHERE name = 'Pixel' AND paired_at = 5 \
+                    AND last_seen_at = 6 AND connected_way = 'relay' AND connected_until = 7 \
+                    AND app_version IS NULL AND app_speaks IS NULL";
         assert_eq!(count(&conn, kept), 2);
     }
 

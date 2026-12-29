@@ -11,7 +11,8 @@
 //! `list` prints one line per device, tab-separated: id, name, when it was paired and when it
 //! was last seen, or how it is connected for a phone app that is. That comes from the store, since
 //! the Swarmed the phone is connected to is another process. Only once a phone app is among them,
-//! each line ends with which kind it is.
+//! each line goes on with which kind it is, and that of a phone app that has connected since with its
+//! version and, last, what has to be updated.
 //! `revoke` takes a device's id, of either kind: its token or key is unknown from its next
 //! request on.
 //!
@@ -28,8 +29,8 @@ use anyhow::{Result, bail};
 use clap::Subcommand;
 use jiff::tz::TimeZone;
 use swarmed_core::{
-    CODE_LIFETIME, Core, DeviceKind, PairedDevice, RemoteStatus, SESSION_ENV, TailscaleState,
-    phone_words,
+    CODE_LIFETIME, Core, DeviceKind, PairedDevice, PhoneAppMark, RemoteStatus, SESSION_ENV,
+    TailscaleState, phone_words,
 };
 
 use crate::limits::{ago, seconds_now};
@@ -214,8 +215,32 @@ fn line(device: &PairedDevice, now: i64) -> String {
     )
 }
 
-/// The lines of `devices`. Which kind each is comes last, and only where one is a phone app, so
-/// that nobody else's list changes.
+/// What a phone app's line ends with: what it is, its version, and what has to be updated. The two
+/// that it has to say itself are left out until it has.
+fn phone_app(device: &PairedDevice) -> String {
+    let mut fields = vec!["phone app".to_string()];
+    if let Some(app) = &device.app {
+        fields.push(match app.version.as_str() {
+            "" => "no version".to_string(),
+            version => crate::printable(version),
+        });
+        fields.extend(app.mark.map(|mark| to_update(mark, device)));
+    }
+    fields.join("\t")
+}
+
+/// What has to be updated by `mark`, and that this was so when `device` last connected unless it is
+/// connected now.
+fn to_update(mark: PhoneAppMark, device: &PairedDevice) -> String {
+    let said = phone_words::to_update(mark);
+    match device.connected {
+        Some(_) => said.to_string(),
+        None => format!("{said} {}", phone_words::WHEN_LAST_HEARD),
+    }
+}
+
+/// The lines of `devices`. Which kind each is, and what comes after it, is there only where one is a
+/// phone app, so that nobody else's list changes.
 fn listed(devices: &[PairedDevice], now: i64) -> Vec<String> {
     let kinds = devices
         .iter()
@@ -225,7 +250,7 @@ fn listed(devices: &[PairedDevice], now: i64) -> Vec<String> {
         match (kinds, device.kind) {
             (false, _) => line,
             (true, DeviceKind::Browser) => format!("{line}\tbrowser"),
-            (true, DeviceKind::PhoneApp) => format!("{line}\tphone app"),
+            (true, DeviceKind::PhoneApp) => format!("{line}\t{}", phone_app(device)),
         }
     };
     devices.iter().map(listed).collect()
@@ -261,7 +286,7 @@ async fn run_by(core: &Core, command: &DeviceCommand, by_the_user: Result<()>) -
 #[cfg(test)]
 mod tests {
     use clap::CommandFactory;
-    use swarmed_core::PhoneWay;
+    use swarmed_core::{PhoneAppSaid, PhoneWay};
     use tempfile::TempDir;
 
     use super::*;
@@ -347,6 +372,7 @@ mod tests {
             paired_at: 1_000,
             last_seen_at: None,
             connected: None,
+            app: None,
         };
         let said = line(&device, 2_000);
         assert!(said.starts_with("7\tPhone]0;x\tpaired "), "{said}");
@@ -367,6 +393,7 @@ mod tests {
             paired_at: 1_000,
             last_seen_at: None,
             connected: None,
+            app: None,
         };
         let browser = || device(3, DeviceKind::Browser);
         let alone = listed(&[browser()], 2_000);
@@ -405,6 +432,44 @@ mod tests {
         let after = list();
         assert!(after[1].contains("\tseen "), "{after:?}");
         assert!(!after[1].contains("Connected"), "{after:?}");
+    }
+
+    #[test]
+    fn a_phone_apps_line_ends_with_its_version_and_what_has_to_be_updated() {
+        let phone = |said: Option<(&str, Option<PhoneAppMark>)>, connected| PairedDevice {
+            id: 4,
+            name: "Pixel".to_string(),
+            kind: DeviceKind::PhoneApp,
+            paired_at: 1_000,
+            last_seen_at: None,
+            connected,
+            app: said.map(|(version, mark)| PhoneAppSaid {
+                version: version.to_string(),
+                mark,
+            }),
+        };
+        let ends = |device: PairedDevice| {
+            let listed = listed(std::slice::from_ref(&device), 2_000);
+            let before = format!("{}\t", line(&device, 2_000));
+            listed[0]
+                .strip_prefix(&before)
+                .expect("begins as ever")
+                .to_string()
+        };
+        assert_eq!(ends(phone(None, None)), "phone app");
+        assert_eq!(
+            ends(phone(Some(("0.4.41", None)), None)),
+            "phone app\t0.4.41"
+        );
+        assert_eq!(ends(phone(Some(("", None)), None)), "phone app\tno version");
+        let behind = Some(("0.4.41", Some(PhoneAppMark::AppBehind)));
+        let said = "phone app\t0.4.41\tWorks now, but will stop working with a later update of \
+                    Swarmed. Install a newer phone app on it in time.";
+        assert_eq!(ends(phone(behind, Some(PhoneWay::Direct))), said);
+        assert_eq!(
+            ends(phone(behind, None)),
+            format!("{said} As of its last connection.")
+        );
     }
 
     #[tokio::test]
