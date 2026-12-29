@@ -348,6 +348,11 @@ async fn an_answer_without_extra_usage_clears_what_was_heard_live_and_after_rest
 
     // The sign-in changed under the same account, and its answer has no extra usage.
     let reader = readers::reader("claude").expect("has a reader");
+    // The wait below ends without a last event too, only later, so it does not show this.
+    assert_eq!(
+        reader.answer(&AgentEvent::NoExtraUsage),
+        readers::Answer::Whole
+    );
     let wait = tokio::spawn(answer::answered(reader, core.subscribe(), claude, None));
     a_moment().await;
     note(limits(9));
