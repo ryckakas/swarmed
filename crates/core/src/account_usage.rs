@@ -326,7 +326,8 @@ impl AccountUsage {
 
     /// Claude Code's usage on `account`, `None` for the main one, as the records of its
     /// sessions on it leave it: the newest answer to asking, the newest extra usage and the
-    /// latest reports after a turn, taken in as they came.
+    /// newest word that there is none, and the latest reports after a turn, taken in as they
+    /// came.
     fn read(store: &Store, account: Option<&str>) -> Result<Self> {
         let mut usage = Self::default();
         for (event, at) in store.usage_reports(account)? {
