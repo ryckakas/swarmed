@@ -68,6 +68,10 @@ class HostPage internal constructor(
     /** Whether what the user has seen is in no WebView any more, and so what they typed there is not. */
     internal val isGone: Boolean get() = wasSeen && open.value == 0
 
+    /** Whether the app has forgotten the host, so that nobody ever sees the page again. */
+    internal var isForgotten = false
+        private set
+
     /** For a WebView that is about to show the page. */
     fun loads() = PageLoads(ui::open) { page, post -> way.page(page, ui.look, wishes, post) }
 
@@ -86,6 +90,12 @@ class HostPage internal constructor(
         if (waits.value) return
         away.value = true
         host.update { Shown.OnHost(it.host, link = MutableStateFlow(null)) }
+    }
+
+    /** The host is forgotten, whichever is shown from now on. */
+    internal fun endsForGood() {
+        isForgotten = true
+        goesAway()
     }
 
     /** The app shows the host by [now], which may be another link, or the same under another name. */

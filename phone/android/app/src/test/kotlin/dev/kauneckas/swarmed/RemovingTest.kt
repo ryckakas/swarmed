@@ -90,7 +90,10 @@ class RemovingTest : StartsApp() {
                 runCurrent()
                 assertEquals(case, emptyMap<String, String>(), app.phone.of(studio))
                 assertEquals(case, "", app.web.profiles[name])
-                assertTrue(app.web.opened.all { it.profile != name || it.isClosed })
+                for (view in app.web.opened) {
+                    assertEquals(case, view.profile == name, view.isClosed)
+                    assertEquals(case, view.profile != name, view.hasRenderer)
+                }
                 assertEquals(case, others, app.phone.of(mac))
                 assertTrue("the user is where they were", app.pages.ownScreen.isOpen.value)
                 assertEquals("Mac", app.onHost.host.name)

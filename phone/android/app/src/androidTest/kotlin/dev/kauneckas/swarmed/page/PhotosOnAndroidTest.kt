@@ -164,7 +164,7 @@ class PhotosOnAndroidTest : ShowsThePage() {
     fun no_picture_is_left_once_the_app_has_forgotten_the_host() {
         takes(drawn())
         assertEquals(1, left().size)
-        closePage()
+        forget()
         until("the picture is gone") { left().isEmpty() }
     }
 

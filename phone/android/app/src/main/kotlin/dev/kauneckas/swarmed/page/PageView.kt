@@ -122,6 +122,20 @@ internal class PageView(
         }
     }
 
+    /**
+     * WebView may keep the renderer of a page that is closed, to have it for the next one, and all that
+     * the page said is still in its memory. The app hears of this end no more, as [close] is next.
+     */
+    override fun endsRenderer() {
+        if (closed) return
+        if (
+            WebViewFeature.isFeatureSupported(WebViewFeature.GET_WEB_VIEW_RENDERER) &&
+            WebViewFeature.isFeatureSupported(WebViewFeature.WEB_VIEW_RENDERER_TERMINATE)
+        ) {
+            WebViewCompat.getWebViewRenderProcess(web)?.terminate()
+        }
+    }
+
     override fun close() {
         if (closed) return
         closed = true

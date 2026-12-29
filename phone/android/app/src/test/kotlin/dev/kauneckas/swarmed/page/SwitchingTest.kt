@@ -147,6 +147,13 @@ class SwitchingTest {
             return shown
         }
 
+        /** Android ends the activity, and all that is on it. */
+        fun leaves() {
+            views.values.forEach { (_, runs) -> runs.cancel() }
+            views.clear()
+            test.runCurrent()
+        }
+
         fun ends(view: ScriptedView) {
             view.gone.value = true
             test.runCurrent()
@@ -514,6 +521,46 @@ class SwitchingTest {
         }
 
     @Test
+    fun `with a host that is forgotten its renderer ends, shown or not, and no other host's`() =
+        with { app ->
+            val (studio, den, attic) = app.there
+            for (host in listOf(attic, studio, den)) app.sees(host)
+            val (waits, shown) = app.view(studio) to app.view(den)
+            app.hosts.knows(studio.known(Stands.NotPaired))
+            runCurrent()
+            assertTrue(waits.isClosed)
+            assertFalse(waits.hasRenderer)
+            assertFalse(shown.isClosed)
+            assertTrue(shown.hasRenderer)
+
+            app.hosts.knows(den.known(Stands.NotPaired))
+            runCurrent()
+            assertTrue(shown.isClosed)
+            assertFalse(shown.hasRenderer)
+
+            // Another took its place before, so that there is no WebView to end it by.
+            app.hosts.knows(attic.known(Stands.NotPaired))
+            runCurrent()
+            assertTrue(app.view(attic).hasRenderer)
+            assertEquals("none is made for that", 3, app.web.opened.size)
+            assertNull(app.pages.openedAnew.value)
+        }
+
+    /** The next WebView of the same host has the same one. */
+    @Test
+    fun `a page that closes for any other reason leaves its renderer to WebView`() =
+        with { app ->
+            val (studio, den, attic) = app.there
+            app.sees(studio)
+            val replaced = app.view(studio)
+            app.ends(replaced)
+            for (host in listOf(studio, den, attic)) app.sees(host)
+            app.leaves()
+            assertEquals(4, app.web.opened.size)
+            assertTrue(app.web.opened.all { it.isClosed && it.hasRenderer })
+        }
+
+    @Test
     fun `one that was paired anew at once has nothing of what was there before`() =
         with { app ->
             val (studio, den) = app.there
@@ -525,6 +572,8 @@ class SwitchingTest {
             studio.pairing = 2
             app.sees(studio)
             assertTrue(before.isClosed)
+            assertFalse(before.hasRenderer)
+            assertTrue(app.view(studio).hasRenderer)
             assertEquals("", app.web.profiles[before.profile])
             assertEquals("", app.web.profiles[studio.profile])
             assertNull(app.pages.openedAnew.value)

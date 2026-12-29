@@ -133,7 +133,8 @@ class HostPages(
     private suspend fun forget(host: KnownHost) {
         val last = pages.value.all.find { it.id == host.id } ?: dropped[host.id]
         val shown = pages.value.shown
-        last?.goesAway()
+        // Before its screen hears of it, which closes the page by this.
+        last?.endsForGood()
         pages.value = Alive(shown.takeIf { it !== last }, pages.value.all.filter { it !== last })
         dropped -= host.id
         if (anew.value == host.id) anew.value = null

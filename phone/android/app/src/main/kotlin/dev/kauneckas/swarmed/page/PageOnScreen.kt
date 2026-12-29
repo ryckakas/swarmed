@@ -125,6 +125,7 @@ internal class PageOnScreen(
             } finally {
                 views.value = null
                 loads.close()
+                if (page.isForgotten) now.view.endsRenderer()
                 now.view.close()
             }
         }

@@ -195,11 +195,18 @@ open class ShowsThePage(
         }
     }
 
-    /** Closes the page, as when the app forgets its host. */
-    protected fun closePage() {
-        val closes = shown
-        there.value = There()
-        until("the page is closed") { !closes.isInView }
+    /** Closes [page] as the app does when it forgets the host, whether that is shown or waits. */
+    protected fun forget(page: OnePage = shown) {
+        onMain { page.page.endsForGood() }
+        val now = there.value
+        there.value = There(now.all - page, now.shown.takeIf { it !== page })
+        until("the forgotten page is closed") { !page.isInView }
+    }
+
+    /** Shows [page], which waited, once there is no other. */
+    protected fun showLast(page: OnePage) {
+        onMain { page.page.isNow(over(page.page.host.value.host)) }
+        shows(page, beside = null)
     }
 
     /** The name of the profile that the page is in now. */

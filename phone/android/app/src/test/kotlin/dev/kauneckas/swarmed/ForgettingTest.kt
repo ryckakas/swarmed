@@ -87,6 +87,7 @@ class ForgettingTest : StartsApp() {
             val page = app.view
             app.says(revoked)
             assertTrue("the page is closed", page.isClosed)
+            assertFalse("and what drew it is gone", page.hasRenderer)
             assertNull(app.pages.alive.value.shown)
             assertEquals(
                 "what it kept is gone",

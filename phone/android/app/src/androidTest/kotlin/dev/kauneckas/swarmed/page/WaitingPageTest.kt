@@ -99,6 +99,25 @@ class WaitingPageTest : ShowsThePage() {
         first.speaks("again_too")
     }
 
+    /** Android ends the app too, unless each WebView that had this renderer says that it need not. */
+    @Test
+    fun the_renderer_of_a_forgotten_host_ends_and_leaves_the_other_page_and_the_app() {
+        val second = another()
+        second.web.says("add('textarea', { id: 'draft' }).value = '$TYPED'")
+        val stays = second.web
+        forget(first)
+        second.speaks("after_the_waiting_one")
+        assertSame(stays, second.web)
+        assertEquals(TYPED, second.web.says("draft.value"))
+
+        showBeside(HostId(ByteArray(32) { 3 }))
+        forget(shown)
+        showLast(second)
+        assertSame(stays, second.web)
+        assertEquals(TYPED, second.web.says("draft.value"))
+        second.speaks("after_the_shown_one")
+    }
+
     /**
      * How often the timers of a page that waits still come is WebView's own to say, so it is told and
      * not held to anything.

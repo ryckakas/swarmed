@@ -134,12 +134,12 @@ class KeptApartTest : ShowsThePage() {
         showPage(one, profile = profile)
         assertEquals(profile, profile())
         web.keep(mark)
-        closePage()
+        forget()
         onMain { AndroidWeb(app).empty(profile) }
         until("a page finds nothing") {
             showPage(one, profile = profile)
             val found = web.found()
-            closePage()
+            forget()
             found.values.all { it == null }
         }
         assertEquals(
