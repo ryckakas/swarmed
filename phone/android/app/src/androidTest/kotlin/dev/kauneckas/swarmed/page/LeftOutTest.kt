@@ -103,9 +103,9 @@ class LeftOutTest : ShowsThePage() {
      * What a page is told that opens files in this [way] after a touch.
      *
      * The page and the browser behind it each look for themselves whether there was a touch, and one
-     * counts for five seconds. On a slow emulator the browser may find none where the page found one.
-     * Then it refuses by itself and the app is never asked, so nothing is tested yet: that answer
-     * alone has it touched again. Any other is the result.
+     * counts for five seconds. On a slow emulator either may find none, the browser also where the page
+     * found one. Then it refuses by itself, each in words of its own, and the app is never asked, so
+     * nothing is tested yet: such an answer alone has it touched again. Any other is the result.
      */
     private fun touchedUntilItCounts(way: String): String {
         lateinit var said: String
@@ -116,7 +116,7 @@ class LeftOutTest : ShowsThePage() {
             touch()
             web.until("seen.length === 1")
             said = web.says("seen")
-            if (!said.startsWith(NO_TOUCH)) break
+            if (!said.startsWith(REFUSED) || NO_TOUCH !in said) break
             tell("$way: touch $time of $TOUCHES did not count. $said")
         }
         return said
@@ -159,8 +159,14 @@ class LeftOutTest : ShowsThePage() {
         const val LONG_ENOUGH = 2_000L
         const val TOUCHES = 3
 
-        /** How the browser's own refusal begins. How it goes on depends on the WebView's version. */
-        const val NO_TOUCH = "NotAllowedError: User activation"
+        /** How a refusal begins, whoever refuses and why. */
+        const val REFUSED = "NotAllowedError: "
+
+        /**
+         * What one for want of a touch has in it. The browser says it at once, and the page after the
+         * name of what was called. How it goes on depends on the WebView's version.
+         */
+        const val NO_TOUCH = "User activation"
         val NOTHING_CHOSEN = ActivityResult(Activity.RESULT_CANCELED, null)
     }
 }
