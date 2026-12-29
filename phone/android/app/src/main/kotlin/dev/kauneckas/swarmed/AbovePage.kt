@@ -4,6 +4,7 @@ import android.content.res.Configuration
 import android.content.res.Configuration.UI_MODE_NIGHT_MASK
 import android.content.res.Configuration.UI_MODE_NIGHT_NO
 import android.content.res.Configuration.UI_MODE_NIGHT_YES
+import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -46,9 +47,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.core.content.ContextCompat
 import dev.kauneckas.swarmed.hosts.HostColour
-import dev.kauneckas.swarmed.hosts.HostId
 import dev.kauneckas.swarmed.hosts.KnownHost
 import dev.kauneckas.swarmed.hosts.RemovedHost
+import dev.kauneckas.swarmed.page.DraftsDisk
 import dev.kauneckas.swarmed.page.HostPage
 
 /** How high the strip is: all of it can be pressed. Larger text makes it higher. */
@@ -70,12 +71,17 @@ private val LINE = 1.2.em
 private class Lines(
     /** The hosts that may still list the phone, though the user unpaired it. */
     val mayList: List<RemovedHost>,
-    /** Whether the page was opened anew since the user had it before them. */
-    val isAnew: Boolean,
-    /** They have read that. */
-    val onKnown: () -> Unit,
+    /** What became of the text that they typed on the page that is shown. */
+    val ofText: List<OfText>,
 ) {
-    val areNone: Boolean get() = !isAnew && mayList.isEmpty()
+    /** One that waits for the user's OK. */
+    class OfText(
+        @StringRes val words: Int,
+        /** They have read it. */
+        val onKnown: () -> Unit,
+    )
+
+    val areNone: Boolean get() = ofText.isEmpty() && mayList.isEmpty()
 }
 
 /**
@@ -102,7 +108,7 @@ internal fun AbovePage(
     val all by running.hosts.all.collectAsState()
     val host = shown?.itsHost(all)
     val hasStrip = (all.map { it.id } + listOfNotNull(host?.id)).distinct().size > 1
-    val lines = running.linesOver(shown?.id)
+    val lines = running.linesOver(shown)
     if (!hasStrip && lines.areNone) return
     val name = host?.takeIf { hasStrip }?.let { shownHostName(it.name) }
     // Behind the app's own screen it is there for nobody. As it comes TalkBack says whose page it is.
@@ -134,11 +140,39 @@ private fun HostPage.itsHost(all: List<KnownHost>): KnownHost =
     }
 
 @Composable
-private fun Running.linesOver(shown: HostId?): Lines {
+private fun Running.linesOver(shown: HostPage?): Lines {
     val anew by pages.openedAnew.collectAsState()
-    val isAnew = anew != null && anew == shown
-    return Lines(hosts.removed.mayList(), isAnew, pages::knowsOpenedAnew)
+    val isAnew = anew != null && anew == shown?.id
+    val ofText =
+        listOfNotNull(
+            Lines.OfText(R.string.line_opened_anew, pages::knowsOpenedAnew).takeIf { isAnew },
+        )
+    return Lines(
+        hosts.removed.mayList(),
+        ofText +
+            shown
+                ?.ui
+                ?.drafts
+                ?.disk
+                ?.lines()
+                .orEmpty(),
+    )
 }
+
+/** Of what the phone keeps for this one host. */
+@Composable
+private fun DraftsDisk.lines(): List<Lines.OfText> =
+    // Else the first frame with another page would still have what is said of the one before.
+    key(this) {
+        val lost by isLost.collectAsState()
+        val keeps by keeps.collectAsState()
+        listOfNotNull(
+            Lines.OfText(R.string.line_text_lost, ::knowsLost).takeIf { lost },
+            Lines
+                .OfText(R.string.line_text_not_kept, ::knowsNotKept)
+                .takeIf { keeps == DraftsDisk.Keeps.No },
+        )
+    }
 
 /** By the room that there is, which the keyboard changes too, and not by which phone it is. */
 @Composable
@@ -264,9 +298,9 @@ private fun LinesAbove(
                     Modifier.leadsToTheList(isSeen, onHosts),
                 ) { LeadsOn() }
             }
-            if (lines.isAnew) {
-                Line(stringResource(R.string.line_opened_anew), Modifier.fillMaxWidth()) {
-                    OkButton(lines.onKnown, LocalContentColor.current, isSeen)
+            for (line in lines.ofText) {
+                Line(stringResource(line.words), Modifier.fillMaxWidth()) {
+                    OkButton(line.onKnown, LocalContentColor.current, isSeen)
                 }
             }
         }

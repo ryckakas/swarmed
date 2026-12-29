@@ -1,5 +1,6 @@
 package dev.kauneckas.swarmed.hosts
 
+import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Log
@@ -7,87 +8,139 @@ import java.io.IOException
 import java.security.GeneralSecurityException
 import java.security.KeyStore
 import java.security.ProviderException
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
- * Encrypts with one key in the Android Keystore, which nobody can take out of the phone, not even
+ * Encrypts with one [key] in the Android Keystore, which nobody can take out of the phone, not even
  * the app.
  *
  * - **It asks for no unlock.** The app is to tell a host a new address for notices while it is in the
- *   background and the phone lies locked.
- * - **What it encrypts is bound to the host,** so that no file can be passed off as another's.
- * - **A key that is there and does not work is never replaced** by a new one, which would make every
- *   host's key unreadable for good.
+ *   background and the phone lies locked, and what was typed is kept as the phone is locked.
+ * - **What it encrypts is bound** to a host, and to more where the caller says so. So no file can be
+ *   passed off as another's.
+ * - **[Key] says whether one that does not work may be replaced.**
  */
-class AndroidKeySafe : KeySafe {
+class AndroidKeySafe(
+    private val key: Key,
+) : KeySafe {
+    /** The keys that the app has. */
+    enum class Key(
+        /** Its name in the Keystore. Under another one nothing can be read that it has encrypted. */
+        val alias: String,
+        /** Whether another may take its place once it does not encrypt any more. */
+        internal val isReplaceable: Boolean,
+    ) {
+        /**
+         * For the keys that hosts know the phone by. It is never replaced: that would make each of them
+         * unreadable for good, and with it each pairing.
+         */
+        Hosts("hosts", isReplaceable = false),
+
+        /**
+         * For what was typed and not sent. One that does not encrypt would keep every text from the disk
+         * from then on, which is worse than to lose those that lie there.
+         */
+        Drafts("drafts", isReplaceable = true),
+    }
+
+    /** Once is enough: if the new one does not work either, it is not the key's fault. */
+    private val wasReplaced = AtomicBoolean()
+
     override fun seal(
         secret: ByteArray,
-        host: HostId,
-    ): ByteArray? =
-        orNull {
-            val cipher = Cipher.getInstance(CIPHER)
-            cipher.init(Cipher.ENCRYPT_MODE, kept() ?: made())
-            cipher.updateAAD(host.bytes())
-            cipher.iv + cipher.doFinal(secret)
-        }
+        boundTo: ByteArray,
+    ): ByteArray? {
+        var why: Exception? = null
+        val sealed = orNull({ why = it }) { sealed(kept() ?: made(), secret, boundTo) }
+        val mayBeTheKey = key.isReplaceable && why?.isOfTheSystem() == false
+        return if (sealed == null && mayBeTheKey) again(secret, boundTo) else sealed
+    }
 
     override fun open(
         sealed: ByteArray,
-        host: HostId,
+        boundTo: ByteArray,
     ): ByteArray? {
         if (sealed.size <= IV_BYTES) return null
         return orNull {
             val key = kept() ?: return@orNull null
             val cipher = Cipher.getInstance(CIPHER)
             cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, sealed, 0, IV_BYTES))
-            cipher.updateAAD(host.bytes())
+            cipher.updateAAD(boundTo)
             cipher.doFinal(sealed, IV_BYTES, sealed.size - IV_BYTES)
         }
     }
 
-    private fun kept(): SecretKey? {
-        val store = KeyStore.getInstance(STORE).apply { load(null) }
-        return store.getKey(ALIAS, null) as SecretKey?
+    /** With a new key, or with the one that another call has put there meanwhile. */
+    private fun again(
+        secret: ByteArray,
+        boundTo: ByteArray,
+    ): ByteArray? =
+        orNull {
+            val isFirst = wasReplaced.compareAndSet(false, true)
+            sealed(if (isFirst) made() else kept() ?: made(), secret, boundTo)
+        }
+
+    private fun sealed(
+        key: SecretKey,
+        secret: ByteArray,
+        boundTo: ByteArray,
+    ): ByteArray {
+        val cipher = Cipher.getInstance(CIPHER)
+        cipher.init(Cipher.ENCRYPT_MODE, key)
+        cipher.updateAAD(boundTo)
+        return cipher.iv + cipher.doFinal(secret)
     }
 
+    private fun kept(): SecretKey? {
+        val store = KeyStore.getInstance(STORE).apply { load(null) }
+        return store.getKey(key.alias, null) as SecretKey?
+    }
+
+    /** It takes the place of one that is there, which stays where this fails. */
     private fun made(): SecretKey {
         val uses = KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT
-        val key =
+        val spec =
             KeyGenParameterSpec
-                .Builder(ALIAS, uses)
+                .Builder(key.alias, uses)
                 .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
                 .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                 .setKeySize(KEY_BITS)
                 .build()
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, STORE)
-        generator.init(key)
+        generator.init(spec)
         return generator.generateKey()
     }
 
-    /** What the Keystore gives, or null for each way in which it fails. */
-    private fun orNull(asks: () -> ByteArray?): ByteArray? =
+    /** What the Keystore gives, or null for each way in which it [fails]. */
+    private fun orNull(
+        fails: (Exception) -> Unit = {},
+        asks: () -> ByteArray?,
+    ): ByteArray? =
         try {
             asks()
         } catch (error: GeneralSecurityException) {
-            failed(error)
+            failed(error, fails)
         } catch (error: IOException) {
-            failed(error)
+            failed(error, fails)
         } catch (error: ProviderException) {
             // What the Keystore throws when the system's part of it fails.
-            failed(error)
+            failed(error, fails)
         }
 
-    private fun failed(why: Exception): ByteArray? {
+    private fun failed(
+        why: Exception,
+        fails: (Exception) -> Unit,
+    ): ByteArray? {
         Log.w("Swarmed", "The Keystore did not do it: ${why.javaClass.simpleName}")
+        fails(why)
         return null
     }
 
     companion object {
-        /** The name of the key in the Keystore. Under another one no host's key can be read. */
-        const val ALIAS = "hosts"
         const val STORE = "AndroidKeyStore"
         private const val CIPHER = "AES/GCM/NoPadding"
         private const val KEY_BITS = 256
@@ -95,3 +148,14 @@ class AndroidKeySafe : KeySafe {
         private const val IV_BYTES = 12
     }
 }
+
+/**
+ * Whether Android says that the Keystore failed and not the key, or only for now. Another key would then
+ * do no better, and what the old one has encrypted would be lost for nothing. Before Android 13 it does
+ * not say so.
+ */
+private fun Exception.isOfTheSystem(): Boolean =
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+        generateSequence<Throwable>(this) { it.cause }
+            .filterIsInstance<android.security.KeyStoreException>()
+            .any { it.isSystemError || it.isTransientFailure }

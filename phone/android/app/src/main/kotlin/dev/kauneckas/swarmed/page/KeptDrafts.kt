@@ -1,0 +1,209 @@
+package dev.kauneckas.swarmed.page
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.consumeEach
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration.Companion.seconds
+
+/**
+ * What the user typed on the page of one host and has not sent: handed over by that page as it
+ * changes, given to the next one, and kept on the [disk] in between, since Android ends an app that is in
+ * the background whenever it likes.
+ *
+ * - **It is there before a page is:** [HostUi] loads it before the versions, so the app's first word to
+ *   a page never waits for the disk.
+ * - **Only the page that said hello last may change it** ([Hand]).
+ * - **The disk is written seldom while somebody types,** as a page hands over a change several times a
+ *   second: the first change at once, and then the last state every [PAUSE]. Nothing waits for that
+ *   where it matters: once something is gone, before a press, before Android's photo chooser opens, as
+ *   the app leaves the front and as another host is shown ([isInUse]).
+ * - **A press waits for the disk** ([settles]). A page marks a text as being sent before it presses, so
+ *   one that is found without a mark was never sent.
+ * - **It goes with its host.** Nothing is written once the host was [letGo], since it may be paired anew
+ *   by then.
+ * - **Nothing of it is in a log,** not even how much there is.
+ */
+internal class KeptDrafts(
+    val disk: DraftsDisk,
+    /** Where the disk is written. */
+    private val scope: CoroutineScope,
+    /** The time, in milliseconds since 1970. */
+    private val clock: () -> Long,
+) {
+    /** Held while [now] is changed. */
+    private val changing = Any()
+
+    /** What there is, by its place. */
+    @Volatile
+    private var now = emptyMap<String, Draft>()
+
+    /** Whether the user may be typing on the page. */
+    private var isTypedOn = false
+
+    /** That something changed which can wait until the [pause] is over. */
+    private val soon = Channel<Unit>(Channel.CONFLATED)
+
+    /** What follows the last write. */
+    @Volatile
+    private var pause: Job? = null
+
+    /** The presses that wait for the disk go on in their order. */
+    private val presses = Mutex()
+
+    @Volatile
+    private var hand: Hand? = null
+
+    @Volatile
+    private var isWithheld = false
+
+    /**
+     * Whether the last page takes care of what is typed in it: it has said that it hands over each
+     * change. So nothing is lost with it.
+     */
+    val isInHand: Boolean get() = hand?.takesCare == true
+
+    init {
+        scope.launch {
+            soon.consumeEach {
+                rests()
+                write()
+            }
+        }
+    }
+
+    /** What one page has of all this, from its hello to that of the next one. */
+    inner class Hand internal constructor(
+        /** What the page is given. */
+        val given: List<Draft>,
+    ) {
+        @Volatile
+        internal var takesCare = false
+            private set
+
+        /** The page has taken over what it was given, and hands over each change from now on. */
+        fun takesOver() {
+            takesCare = true
+        }
+
+        /** What there is at this [place] from now on, or null for nothing. */
+        fun has(
+            place: String,
+            text: String?,
+        ) {
+            if (hand === this) change(place, text)
+        }
+    }
+
+    /** A page has said hello, and those before it are not listened to any more. */
+    fun meets(): Hand {
+        val given = if (isWithheld) emptyList() else now.values.toList()
+        isWithheld = false
+        return Hand(given).also { hand = it }
+    }
+
+    /**
+     * The next page is given nothing, since one that was given all this never came to be seen. What there
+     * is stays, for the page after that.
+     */
+    fun withholds() {
+        isWithheld = true
+    }
+
+    /**
+     * Finds what an earlier start of the app left, but for what is too old. It reads the disk, and comes
+     * before any page.
+     */
+    fun load() {
+        val at = clock()
+        now =
+            disk
+                .load()
+                .filterValues { !DraftsFile.isTooOld(it.changedAt, at) }
+                .mapValues { (_, draft) -> draft.notAfter(at) }
+        write()
+    }
+
+    /**
+     * Whether the user may be [typing] on the page: it is the one that is shown, and they have the app
+     * before them. Once that is over the disk gets every change at once, since Android may end the app,
+     * and what a page says last often comes only then.
+     */
+    fun isInUse(typing: Boolean) {
+        synchronized(changing) { isTypedOn = typing }
+        if (!typing) writesNow()
+    }
+
+    /** Has the disk get what there is without a pause. It returns at once. */
+    fun writesNow() {
+        scope.launch { write() }
+    }
+
+    /**
+     * Returns once the disk has all that the page has said until now, or can have nothing of it: then
+     * there is no file. With nothing to write it does not wait.
+     *
+     * It waits [LONGEST_WAIT] at most, as the user has pressed something and wants it done. **There alone
+     * a text may be sent while the disk still has it without the page's mark:** if the app is ended
+     * before the disk goes on, the next page takes that text for unsent.
+     */
+    suspend fun settles() {
+        // Begun whatever becomes of the wait, so that no text stays without its mark once the disk goes on.
+        val writes = if (disk.has(now)) null else scope.launch { write(forPress = true) }
+        withTimeoutOrNull(LONGEST_WAIT) { presses.withLock { writes?.join() } }
+    }
+
+    /** Nothing is written any more from now on, whatever a page still says. It waits for the disk. */
+    fun letGo() {
+        disk.letGo()
+        synchronized(changing) { now = emptyMap() }
+        hand = null
+    }
+
+    private fun change(
+        place: String,
+        text: String?,
+    ) {
+        val canWait =
+            synchronized(changing) {
+                val before = now[place]
+                val others = now.values.filter { it !== before }
+                val next = text?.takeIf { Draft.fits(place, it, others) }
+                if (next == before?.text) return
+                val at = clock()
+                now =
+                    if (next == null) {
+                        now - place
+                    } else {
+                        now + (place to (before?.changed(next, at) ?: Draft(place, next, at)))
+                    }
+                isTypedOn && next != null
+            }
+        if (canWait) soon.trySend(Unit) else writesNow()
+    }
+
+    /** Returns once [PAUSE] is over since the last write, whatever that was for. */
+    private suspend fun rests() {
+        do {
+            val last = pause
+            last?.join()
+        } while (last !== pause)
+    }
+
+    /** Has the disk as it is now, whatever came before. */
+    private fun write(forPress: Boolean = false) =
+        disk.write(forPress, latest = { now }) { pause = scope.launch { delay(PAUSE) } }
+
+    companion object {
+        /** Between two writes while somebody types. */
+        val PAUSE = 2.seconds
+
+        /** How long a press waits for the disk. */
+        val LONGEST_WAIT = 5.seconds
+    }
+}

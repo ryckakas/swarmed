@@ -36,12 +36,16 @@ class RecordedMessagesTest {
                 """"github":[],"elements":[]}"""
         val newer = JSONObject(messages("page-").getValue("newer")).getString("text")
         val look = JSONObject(messages("page-").getValue("look")).getString("text")
+        val draft = JSONObject(messages("page-").getValue("draft")).getString("text")
         assertEquals(
             mapOf(
                 "ask" to "ask 1 POST /api/call/session_events 1 $body",
                 "ask-after-a-press" to "ask 4 POST /api/press 0 $press",
                 "ask-events" to "ask 3 GET /api/events 0 ",
                 "ask-press" to "ask 2 POST /api/call/session_send 1 $body $press",
+                "draft" to "draft 1/message/12 $draft",
+                "draft-gone" to "draft 1/message/12 null",
+                "drafts" to "drafts",
                 "hello" to "hello [1]",
                 "layers" to "layers 2",
                 "look" to "look #1a1420 $look",
@@ -124,7 +128,8 @@ class RecordedMessagesTest {
                 "hello" to first.hello(),
                 "hello-with-a-look" to only("look").hello(look = look),
                 "hello-with-own-screen" to only("own-screen").hello(),
-                "hello-with-all-offers" to AppSays.ThisApp("0.1.0").hello(look = look),
+                "hello-with-all-offers" to only("look", "own-screen", "photos").hello(look = look),
+                "hello-with-drafts" to AppSays.ThisApp("0.1.0").hello(drafts = drafts()),
                 "hello-without-a-number" to first.hello(picked = null),
                 "standing-up" to AppSays.UP,
                 "standing-down" to AppSays.DOWN,
@@ -143,13 +148,29 @@ class RecordedMessagesTest {
     private fun AppSays.ThisApp.hello(
         picked: Long? = 1,
         look: PageLook? = null,
-    ) = AppSays.hello(picked, this, ITS_UI, Bridged.host("Studio"), look)
+        drafts: List<Draft> = emptyList(),
+    ) = AppSays.hello(picked, this, ITS_UI, Bridged.host("Studio"), AppSays.Left(look, drafts))
+
+    /** Those of the recorded message, one of which its page's own message has too. */
+    private fun drafts(): List<Draft> {
+        val all = JSONObject(messages("app-").getValue("hello-with-drafts")).getJSONArray("drafts")
+        val said = readPage(messages("page-").getValue("draft")) as PageSays.Draft
+        val drafts =
+            List(all.length()) {
+                val draft = all.getJSONObject(it)
+                Draft(draft.getString("place"), draft.getString("text"), changedAt = 0)
+            }
+        assertEquals(said.text, drafts.single { it.place == said.place }.text)
+        return drafts
+    }
 
     private fun PageSays.told(): String =
         when (this) {
             is PageSays.Hello -> "hello $speaks"
             is PageSays.Layers -> "layers $open"
             is PageSays.Look -> "look ${look.background} ${look.text}"
+            is PageSays.Drafts -> "drafts"
+            is PageSays.Draft -> "draft $place $text"
             is PageSays.Newer -> "newer $text"
             is PageSays.OwnScreen -> "own-screen"
             is PageSays.Try -> "try"

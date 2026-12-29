@@ -198,7 +198,8 @@ class RemovingTest : StartsApp() {
                 Triple(mac, "Mac", 4),
             )) {
                 val base = java.util.Base64.getEncoder()
-                val key = checkNotNull(safe.seal(ByteArray(32) { shown.toByte() }, code.id()))
+                val key =
+                    checkNotNull(safe.seal(ByteArray(32) { shown.toByte() }, code.id().bytes()))
                 File(folder, "${id(code)}.json").writeText(
                     """
                     {"format":1,"id":"${base.encodeToString(code.host.id)}",

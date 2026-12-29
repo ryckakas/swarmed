@@ -81,9 +81,10 @@ class HostPages(
     val alive: StateFlow<Alive> = pages.asStateFlow()
 
     /**
-     * The host that is shown, if its page was opened anew since the user left it, or else null. What
-     * they may have typed there is gone then. It is said once, until [knowsOpenedAnew] or until another
-     * host is shown, and never of what was there before the app was started.
+     * The host that is shown, if its page was opened anew since the user left it and what they may have
+     * typed there is gone with that, or else null. That is so only of a page that did not have the app
+     * keep it ([HostPage.losesText]), as that of an older host. It is said once, until [knowsOpenedAnew]
+     * or until another host is shown, and never of what was there before the app was started.
      */
     val openedAnew: StateFlow<HostId?> = anew.asStateFlow()
 
@@ -109,6 +110,7 @@ class HostPages(
 
     private suspend fun finishForgetting() {
         hosts.namesInUse()?.let { files.keepOnly(it) }
+        files.oldDraftsGo()
         val left = hosts.profilesLeft.names()
         // WebView takes a while to load, and only this would load it here.
         if (left.isNotEmpty()) hosts.profilesLeft.areGone(web.delete(left))
@@ -168,11 +170,11 @@ class HostPages(
         val before = pages.value
         val same = before.all.find { it.id == id }
         if (id != before.shown?.id) {
-            val isAnew = dropped.remove(id)?.wasSeen ?: same?.isGone ?: false
+            val isAnew = dropped.remove(id)?.losesText ?: same?.hasLostText ?: false
             anew.value = id.takeIf { isAnew }
         }
         same?.isNow(now)
-        return same ?: HostPage(now, files.of(id), bridge, ownScreen, ::tries)
+        return same ?: HostPage(now, files.of(now.host), bridge, ownScreen, ::tries)
     }
 
     /** Keeps the [page] of the host that is shown as this stands, until it is cancelled. */

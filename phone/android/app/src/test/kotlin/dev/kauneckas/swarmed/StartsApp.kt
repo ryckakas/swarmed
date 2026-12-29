@@ -14,6 +14,7 @@ import dev.kauneckas.swarmed.page.HostPages
 import dev.kauneckas.swarmed.page.MadeUpUi
 import dev.kauneckas.swarmed.page.PageFiles
 import dev.kauneckas.swarmed.page.PageOnScreen
+import dev.kauneckas.swarmed.page.ScriptedPage
 import dev.kauneckas.swarmed.page.ScriptedView
 import dev.kauneckas.swarmed.page.ScriptedWeb
 import dev.kauneckas.swarmed.page.said
@@ -22,7 +23,9 @@ import dev.kauneckas.swarmed.rust.Request
 import dev.kauneckas.swarmed.rust.Standing
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Delay
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.InternalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -30,6 +33,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.assertTrue
@@ -66,7 +70,7 @@ open class StartsApp : StartsHosts() {
         val pages =
             HostPages(
                 hosts,
-                PageFiles(File(root, "pages"), beside()),
+                PageFiles(File(root, "pages"), beside(), safe) { now },
                 web,
                 madeUpBridge(StandardTestDispatcher(test.testScheduler)),
                 MadeUpWatch(test.backgroundScope).watch,
@@ -129,10 +133,12 @@ open class StartsApp : StartsHosts() {
             test.runCurrent()
         }
 
-        /** The page is on the screen, has kept something, and has the app keep the user's look. */
+        /** The page is on the screen, has kept something, and has the app keep what is the user's. */
         fun draws() {
             view.draws()
             view.says(look("dark"))
+            view.says(ScriptedPage.DRAFTS)
+            view.says(ScriptedPage.draft("1/message/12", "Please water the roses"))
             web.profiles[view.profile] = "a draft"
             test.runCurrent()
         }
@@ -146,6 +152,14 @@ open class StartsApp : StartsHosts() {
                 ?.value
                 ?.text
     }
+
+    /** What the next page would be given of what was typed. */
+    internal fun Running.typed(): List<String> =
+        checkNotNull(pages.alive.value.shown)
+            .ui.drafts
+            .meets()
+            .given
+            .map { it.text }
 
     internal fun look(text: String) = """{"type":"look","text":"$text","background":"#1a1420"}"""
 
@@ -183,10 +197,13 @@ open class StartsApp : StartsHosts() {
     internal fun id(code: MadeUpCode = studio) = PageFiles.nameOf(code.id())
 
     /** Runs what is given to [inner], and calls [ran] after each. */
+    @OptIn(InternalCoroutinesApi::class)
     internal class After(
-        private val inner: CoroutineDispatcher,
+        private val inner: TestDispatcher,
         private val ran: () -> Unit,
-    ) : CoroutineDispatcher() {
+    ) : CoroutineDispatcher(),
+        // Else what waits for a while would do so by the computer's clock.
+        Delay by inner {
         override fun dispatch(
             context: CoroutineContext,
             block: Runnable,

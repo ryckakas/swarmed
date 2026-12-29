@@ -184,16 +184,7 @@ class PageOnScreenTest : StartsUi() {
     @Test
     fun `after pages that keep ending, or have nothing to load, there is no kept look any more`() =
         showing {
-            val nothing = {
-                it.view.loads.close()
-                it.view.loads()
-            }
-            val each =
-                mapOf<PageStands, () -> Any?>(
-                    PageStands.Not.KeepsEnding to { it.view.gone.value = true },
-                    PageStands.Not.DrawsNothing to nothing,
-                )
-            for ((why, ends) in each) {
+            for ((why, ends) in unseen(it)) {
                 it.look.keep(DARK)
                 repeat(3) { _ ->
                     assertSame(DARK, it.look.now.value)
@@ -204,6 +195,30 @@ class PageOnScreenTest : StartsUi() {
                 assertNull("$why", it.look.now.value)
                 tries(it)
                 assertNull(startsIn(it))
+            }
+        }
+
+    /** Else a text that stops the page would do so at each start. It is the user's all the same. */
+    @Test
+    fun `after pages that are never seen the next one is given no text, and the one after it is`() =
+        showing {
+            for ((why, ends) in unseen(it)) {
+                draws(it)
+                it.view.says(ScriptedPage.draft("1/message/12", "roses"))
+                repeat(3) { _ ->
+                    ends()
+                    runCurrent()
+                }
+                assertEquals(why, it.stands)
+                tries(it)
+                startsIn(it)
+                assertFalse("$why", it.hello.has("drafts"))
+                draws(it)
+                ends(it)
+                startsIn(it)
+                assertTrue("$why", it.hello.has("drafts"))
+                it.shows.tryAgain()
+                passes(2.minutes)
             }
         }
 
@@ -395,9 +410,18 @@ class PageOnScreenTest : StartsUi() {
         it.view.loads()
         it.view.says(HELLO)
         runCurrent()
-        val (_, hello) = it.view.told.first()
-        return JSONObject(hello).optJSONObject("look")?.getString("text")
+        return it.hello.optJSONObject("look")?.getString("text")
     }
+
+    /** How a page never comes to be seen, each by what brings that about at the third time. */
+    private fun unseen(it: Showing): Map<PageStands, () -> Any?> =
+        mapOf(
+            PageStands.Not.KeepsEnding to { it.view.gone.value = true },
+            PageStands.Not.DrawsNothing to {
+                it.view.loads.close()
+                it.view.loads()
+            },
+        )
 
     private fun TestScope.ends(it: Showing) {
         it.view.gone.value = true
@@ -416,12 +440,16 @@ class PageOnScreenTest : StartsUi() {
         val inFront: MutableStateFlow<Boolean>,
         val shows: PageOnScreen,
         val job: Job,
-        val look: KeptLook,
+        val ui: HostUi,
     ) {
+        val look get() = ui.look
         val stands get() = shows.stands.value
 
         /** The WebView that there is now. */
         val view get() = web.opened.last()
+
+        /** The app's first word to the page in it. */
+        val hello get() = JSONObject(view.told.first().second)
     }
 
     private fun showing(
@@ -441,7 +469,7 @@ class PageOnScreenTest : StartsUi() {
         val shows = PageOnScreen(HostPage(shown, app.ui, bridge), web, front, testTimeSource)
         val job = backgroundScope.launch { shows.run(RuntimeEnvironment.getApplication()) }
         runCurrent()
-        does(Showing(host, web, front, shows, job, app.ui.look))
+        does(Showing(host, web, front, shows, job, app.ui))
     }
 
     private companion object {

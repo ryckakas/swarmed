@@ -6,6 +6,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -45,6 +46,10 @@ class PageSaysTest {
                 """{"type":"look"}""",
                 """{"type":"look","background":"#1a1420"}""",
                 """{"type":"look","text":{"theme":"dark"}}""",
+                """{"type":"draft"}""",
+                """{"type":"draft","text":"a"}""",
+                """{"type":"draft","place":12,"text":"a"}""",
+                """{"type":"draft","place":["a"],"text":"a"}""",
                 """{"type":"took","id":1}""",
                 """{"type":"took","id":1,"pieces":0}""",
                 """{"type":"took","id":1,"pieces":-9007199254740991}""",
@@ -134,6 +139,21 @@ class PageSaysTest {
         assertEquals("\"".repeat(262_144), longest.look.text)
         assertEquals("#1a1420", longest.look.background)
         assertNull(look(262_145))
+    }
+
+    @Test
+    fun `what was typed is read as it is, and nothing but a text is one`() {
+        val text = """🌹 "\ </script>""" + "\u0000\n"
+        for (said in listOf("", text, "a".repeat(262_145))) {
+            val draft = readPage(ScriptedPage.draft(said, said)) as PageSays.Draft
+            assertEquals(said, draft.place)
+            assertEquals(said, draft.text)
+        }
+        for (none in listOf("null", "7", "true", """["a"]""", """{"text":"a"}""")) {
+            val said = readPage("""{"type":"draft","place":"a","text":$none}""") as PageSays.Draft
+            assertNull("nothing older may stay there", said.text)
+        }
+        assertSame(PageSays.Drafts, readPage("""{"type":"drafts","text":1}"""))
     }
 
     @Test

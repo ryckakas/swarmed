@@ -80,13 +80,20 @@ internal class PageOnScreen(
         while (true) {
             how.value = PageStands.Comes
             val why = whyNot() ?: show(screen)
-            if ((why ?: how.value) in UNSEEN) page.ui.look.forget()
+            if ((why ?: how.value) in UNSEEN) goesWithoutWhatWasLeft()
             if (why != null) {
                 how.value = why
                 pressed()
                 ends.forget()
             }
         }
+    }
+
+    /** What the last page was given may be what kept it from being seen, so the next one gets nothing. */
+    private suspend fun goesWithoutWhatWasLeft() {
+        page.ui.look.forget()
+        // It is the user's, who has it nowhere else: so it only is not given.
+        page.ui.drafts.withholds()
     }
 
     /** Waits for [tryAgain]. What was pressed before is no answer to what [stands] says now. */
@@ -239,7 +246,7 @@ internal class PageOnScreen(
         /** How long a page may take to draw something once all of it is on the phone. */
         val LONGEST = 15.seconds
 
-        /** Where the look that a page was given may be what keeps it from being seen. */
+        /** Where what a page was given may be what keeps it from being seen. */
         private val UNSEEN = setOf(PageStands.Not.DrawsNothing, PageStands.Not.KeepsEnding)
     }
 }

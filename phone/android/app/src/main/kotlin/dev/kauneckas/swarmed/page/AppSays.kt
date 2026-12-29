@@ -37,21 +37,27 @@ internal object AppSays {
     class ThisApp(
         val version: String,
         /** What it brings beyond the link to the host, by the names that a page asks for it by. */
-        val offers: List<String> = listOf("look", "own-screen", "photos"),
+        val offers: List<String> = listOf("drafts", "look", "own-screen", "photos"),
+    )
+
+    /** What earlier pages of the same host left with the app for the next one. */
+    class Left(
+        val look: PageLook? = null,
+        val drafts: List<Draft> = emptyList(),
     )
 
     /**
-     * The answer to a page's hello: the number to go by, or none if none fits, and the look that an
-     * earlier page of the same host gave, if there is one.
+     * The answer to a page's hello: the number to go by, or none if none fits, and what earlier pages
+     * [left].
      */
     fun hello(
         picked: Long?,
         app: ThisApp,
         ui: String,
         host: KnownHost,
-        look: PageLook?,
+        left: Left,
     ): String =
-        message("hello", look?.text?.length ?: 0) {
+        message("hello", left.length()) {
             if (picked != null) name("picked").value(picked)
             name("version").value(app.version)
             name("ui").value(ui)
@@ -62,13 +68,29 @@ internal object AppSays {
             name("name").value(host.name)
             name("colour").value(host.colour.word)
             endObject()
-            if (look != null) {
-                name("look").beginObject()
-                name("text").value(look.text)
-                if (look.background != null) name("background").value(look.background)
-                endObject()
-            }
+            left.look?.let { look(it) }
+            if (left.drafts.isNotEmpty()) drafts(left.drafts)
         }
+
+    private fun Left.length() = (look?.text?.length ?: 0) + drafts.sumOf { it.text.length }
+
+    private fun JsonWriter.look(look: PageLook) {
+        name("look").beginObject()
+        name("text").value(look.text)
+        if (look.background != null) name("background").value(look.background)
+        endObject()
+    }
+
+    private fun JsonWriter.drafts(drafts: List<Draft>) {
+        name("drafts").beginArray()
+        for (draft in drafts) {
+            beginObject()
+            name("place").value(draft.place)
+            name("text").value(draft.text)
+            endObject()
+        }
+        endArray()
+    }
 
     /** The head of an answer, whose body follows in pieces. */
     fun answer(

@@ -91,7 +91,8 @@ open class StartsHosts {
 
     internal fun Attempt.key(): ByteArray = (phone as MadeUpPhone).key
 
-    internal fun Entry.opens(sealed: ByteArray?): ByteArray? = safe.open(checkNotNull(sealed), id)
+    internal fun Entry.opens(sealed: ByteArray?): ByteArray? =
+        safe.open(checkNotNull(sealed), id.bytes())
 
     internal fun MadeUpCode.forget() = HostFiles(folder).delete(HostId(host.id))
 

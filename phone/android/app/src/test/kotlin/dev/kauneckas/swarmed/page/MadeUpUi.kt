@@ -122,10 +122,15 @@ class ScriptedUiHost(
 @OptIn(ExperimentalCoroutinesApi::class)
 class StartedApp(
     private val test: TestScope,
-    folder: File,
+    private val folder: File,
+    val made: MadeUpFiles = MadeUpFiles(),
 ) {
-    val files = PageFiles(folder, StandardTestDispatcher(test.testScheduler))
-    val ui = files.of(HOST)
+    val disk = HeldDisk(StandardTestDispatcher(test.testScheduler))
+    val files = made.inside(folder, disk)
+    val ui = files.of(MadeUpFiles.host(HOST))
+
+    /** What was typed and not sent, as the disk has it now. */
+    val typed get() = made.typed(folder, MadeUpFiles.host(HOST))
 
     init {
         test.runCurrent()

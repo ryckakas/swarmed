@@ -145,6 +145,32 @@ class ForgettingTest : StartsApp() {
         }
 
     @Test
+    fun `what was typed is there at the next start, and goes with the host for good`() =
+        runTest {
+            val app = paired()
+            val drafts = {
+                File(app.root, "pages/${id()}").listFiles().orEmpty().filter {
+                    "drafts" in
+                        it.name
+                }
+            }
+            assertEquals(1, drafts().size)
+            val next = start(app.phone)
+            assertEquals(listOf("Please water the roses"), next.typed())
+            val page = checkNotNull(next.pages.alive.value.shown).loads()
+            page.root()
+            page.hears(ScriptedView.HELLO, "its way") {}
+            next.says(revoked)
+            assertEquals(emptyList<File>(), drafts())
+            next.pairs()
+            next.comes()
+            page.hears(ScriptedPage.draft("1/message/12", "after the yes"), "its way") {}
+            runCurrent()
+            assertEquals(emptyList<File>(), drafts())
+            assertEquals(emptyList<String>(), next.typed())
+        }
+
+    @Test
     fun `an app that is killed after any step of it finishes at the next start`() =
         runTest {
             val phone = paired().phone
@@ -173,6 +199,7 @@ class ForgettingTest : StartsApp() {
                 next.pairs()
                 next.comes()
                 assertNull("moment $count: the look", next.look())
+                assertEquals("moment $count: the text", emptyList<String>(), next.typed())
             }
             // Where nothing was written yet, the host says it again.
             for ((count, moment) in before.withIndex()) {

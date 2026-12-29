@@ -46,6 +46,8 @@ internal class PhotoChooser(
     /** An activity. */
     private val screen: Context,
     private val registry: ActivityResultRegistry,
+    /** Called right before another app opens, behind which Android may end this one. */
+    private val leaves: () -> Unit = {},
 ) : AutoCloseable {
     /** What the user is choosing now, and who waits for it. */
     private class Choice(
@@ -111,6 +113,7 @@ internal class PhotoChooser(
     /** It is only found out by trying: from Android 11 on an app is not told which others there are. */
     private fun opens(choice: Choice): Boolean =
         try {
+            leaves()
             launcher?.launch(others.toChoose(choice.wanted, choice.photo))
             true
         } catch (_: ActivityNotFoundException) {

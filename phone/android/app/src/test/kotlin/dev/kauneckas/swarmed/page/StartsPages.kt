@@ -123,8 +123,7 @@ class Bridged private constructor(
     private val wishes = PageCalls.Wishes(leaves = { left++ }, tries = { tried++ })
 
     /** A page that has said nothing yet. */
-    fun loads(): ScriptedPage =
-        ScriptedPage(test) { post -> way.page(ui, files.look, wishes, post) }
+    fun loads(): ScriptedPage = ScriptedPage(test) { post -> way.page(ui, files, wishes, post) }
 
     /** A page after its hello, which was answered. */
     fun opens(): ScriptedPage =
@@ -153,6 +152,9 @@ class Bridged private constructor(
     companion object {
         fun host(name: String) =
             KnownHost(HostId(ByteArray(32)), name, HostColour.Blue, Stands.Paired)
+
+        /** A host whose [link] is up. */
+        fun shown(link: MayAsk) = Shown.OnHost(host("Studio"), MutableStateFlow(UP), link)
     }
 }
 
@@ -192,6 +194,12 @@ class ScriptedPage(
         tookOf(id, pieces)
         test.runCurrent()
     }
+
+    /** It has this [text] at one [place], or nothing any more. */
+    fun types(
+        place: String,
+        text: String?,
+    ) = says(draft(place, text))
 
     fun stops(id: Long) = says("""{"type":"stop","id":$id}""")
 
@@ -255,6 +263,19 @@ class ScriptedPage(
     fun pressOf(id: Long): Any? = JSONObject(of(id).substringAfter(' ')).opt("press")
 
     companion object {
+        /** That it takes care of what is typed. */
+        const val DRAFTS = """{"type":"drafts"}"""
+
+        fun draft(
+            place: String,
+            text: String?,
+        ): String =
+            JSONObject()
+                .put("type", "draft")
+                .put("place", place)
+                .putOpt("text", text)
+                .toString()
+
         fun piece(
             id: Long,
             text: String,
@@ -281,6 +302,12 @@ fun Any?.plain(): Any? =
 /** Tests over the bridge, with a UI that is really on the disk. */
 @OptIn(ExperimentalCoroutinesApi::class)
 open class StartsPages : StartsUi() {
+    /** The pages of the one host of this app. */
+    fun TestScope.bridges(app: StartedApp): Bridged {
+        app.follows(ScriptedUiHost(one).apply { comes() })
+        return Bridged(this, app.opens(), app.ui)
+    }
+
     fun bridged(
         heap: Long = LARGE_HEAP,
         copies: CoroutineDispatcher? = null,

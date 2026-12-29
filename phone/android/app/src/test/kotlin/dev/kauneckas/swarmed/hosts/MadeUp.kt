@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.launch
+import java.util.Collections
 import kotlin.random.Random
 
 private const val NOT_HERE = "keeping hosts needs none of this"
@@ -223,22 +224,37 @@ class MadeUpLink(
     }
 }
 
-/** Turns every byte over and puts the host in front, so that a test sees what is bound to it. */
+/** Turns every byte over and puts what it is bound to in front, so that a test sees that. */
 class MadeUpSafe : KeySafe {
+    /** How long each thing was that it encrypted. */
+    val lengths: MutableList<Int> = Collections.synchronizedList(mutableListOf())
     var seals = true
     var opens = true
 
+    /** How often it was asked to open something. */
+    var opened = 0
+        private set
+
+    /** Called before it encrypts something. */
+    var before: () -> Unit = {}
+
     override fun seal(
         secret: ByteArray,
-        host: HostId,
-    ): ByteArray? = if (seals) host.bytes() + turned(secret) else null
+        boundTo: ByteArray,
+    ): ByteArray? {
+        before()
+        if (!seals) return null
+        lengths += secret.size
+        return boundTo + turned(secret)
+    }
 
     override fun open(
         sealed: ByteArray,
-        host: HostId,
+        boundTo: ByteArray,
     ): ByteArray? {
-        val own = sealed.copyOf(host.bytes().size).contentEquals(host.bytes())
-        return if (opens && own) turned(sealed.drop(host.bytes().size).toByteArray()) else null
+        opened++
+        val own = sealed.copyOf(boundTo.size).contentEquals(boundTo)
+        return if (opens && own) turned(sealed.copyOfRange(boundTo.size, sealed.size)) else null
     }
 
     private fun turned(bytes: ByteArray) =

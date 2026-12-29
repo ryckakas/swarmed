@@ -57,7 +57,9 @@ internal class PageView(
     private var place = Place.Behind
     private val web = TouchedWeb(screen)
     private val photos =
-        PhotoChooser(screen, (screen as ActivityResultRegistryOwner).activityResultRegistry)
+        PhotoChooser(screen, (screen as ActivityResultRegistryOwner).activityResultRegistry) {
+            loads.speaking.value?.keepsNow()
+        }
 
     override val view: View get() = web
     override val drew: StateFlow<Int> = drawn.asStateFlow()
