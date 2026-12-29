@@ -15,8 +15,9 @@ How to build, check and install it is in
   Jetpack Compose. It has four modules:
   - **`:app`** is the app itself: its screens, and what decides anything in Kotlin. Its package
     `hosts` keeps the hosts and the phone's keys for them, `pairing` takes a pairing from the code
-    to the host's name, and `page` is all that is around a host's page: its files on the phone, the
-    bridge to the host, where its addresses and links lead, and the photos that the user gives it.
+    to the host's name, `list` is the list of hosts and what the user does there, and `page` is all
+    that is around a host's page: its files on the phone, the bridge to the host, where its
+    addresses and links lead, and the photos that the user gives it.
   - **`:rust-api`** is the Rust part as `:app` sees it, written by hand.
   - **`:rust`** is what stands behind that: it runs cargo, has the native libraries, and maps the
     code that UniFFI writes to `:rust-api`.
@@ -70,7 +71,11 @@ How the crates fit together with the core and the server is in
   request, right before anything is done or given, and a new kind of request does the same
   (`crates/serve/src/phone/requests/mod.rs`).
 - **The doors to files and to documents can run nothing.** They are given what they look a path up
-  in, and never the desk or a command.
+  in, and never the desk or a command. The one off the list can do that one thing.
+- **A phone takes only itself off a host's list.** Which one goes is said by the key it has proven.
+  So the request has nothing in it, and one that brings anything is refused
+  (`crates/serve/src/phone/requests/leave.rs`). It is the app's own to ask: no page may
+  (`Wants.kt`), and a browser has no such way.
 - **By iroh a phone is its key, and nothing else says who asks.** `crates/phone` sends none of the
   page's headers, and the host refuses a request that brings an origin, a cookie or a token.
 - **A phone listens only to its own host about where that is found,** over a link that is kept, whose
@@ -86,16 +91,31 @@ How the crates fit together with the core and the server is in
 - **What the app keeps of a host only gets more fields.** The app writes back those it does not know
   (`Entry.kt`), until it forgets the host. A new format number is for a change that an older app
   would misread.
-- **"Not paired" has the app forget a host, and nothing else does:** no other failure, no word that
-  this app does not know, and only over the link that is kept, never as it pairs. `ForgettingTest`
-  goes through every failure there is. A new one keeps everything too.
-- **Forgetting is one write** of the host's file, which leaves what the user knows the host by and
-  what is still to be deleted elsewhere (`Entry.forgotten`). All else follows from that file, at
-  once or at the next start, so the app may be killed at any moment (`KeptHosts.kt`,
-  `HostPages.kt`). A new field of the file goes with it by itself. What the app keeps of a host
-  anywhere else has to be deleted by one of these two. The pictures that the camera took are no
-  host's: they go with the page that asked for them (`TakenPhotos.kt`), and a forgotten host's page
-  is closed.
+- **The app forgets a host for two reasons alone:** the host's "not paired", and the user, who
+  unpairs the phone. No other failure does it, and no word that this app does not know. "Not paired"
+  does it only over the link that is kept, never as the phone pairs. `ForgettingTest` goes through
+  every failure there is. A new one keeps everything too.
+- **Forgetting is one write** of the host's file, and `hosts/Gone.kt` alone says what stays in it.
+  After "not paired" (`forgotten`) that is what the user knows the host by, and the key of an open
+  try. After the user's unpairing (`removed`) it is no key at all, and whether there is something to
+  tell. Both leave what is still to be deleted elsewhere. The user's comes before the host is asked:
+  if it fails, nothing is changed and nobody is asked. All else follows from the file, at once or at
+  the next start, so the app may be killed at any moment (`KeptHosts.kt`).
+- **What the app keeps of a host goes from one of two places,** and whatever it keeps in the future
+  does too: what is in the host's file by `hosts/Gone.kt`, and what its page left by
+  `HostPages.forget`, which deletes the host's folder whole (`PageFiles.kt`) and empties its profile
+  in WebView. So a new thing goes into the file, that folder or that profile, and needs no deleting
+  of its own. `HostPages` hears through `Hosts.all` that a host is gone, so also of one that is not
+  shown, and closes its page, one that waits too. The pictures that the camera took are no host's:
+  they go with the page that asked for them, and stay while that one waits (`TakenPhotos.kt`).
+- **A host that the user removed counts nowhere** (`KnownEntries` in `Entries.kt`): it is not in the
+  list, is never the one to show, and leaves its colour free. Its file goes once there is nothing to
+  tell and nothing to delete any more (`Entry.isOver`).
+- **The app never says that a phone is off a host's list unless the host did.** Only its answer to
+  that request, or its "not paired", says so (`Phone::unpair` in `crates/phone`), and not even that
+  where a try to pair was open, whose key the host may have had a yes for. After anything else, an
+  older host's "not found" among it, the app says that the host may still list the phone, until the
+  user has read it or pairs with that host again.
 - **A host that cannot be read is not a forgotten one.** Its file may be a newer app's, or the disk
   may fail just then. So a start deletes what there is of a host elsewhere only if that host was
   forgotten or has no file at all, and nothing where the files cannot be listed
@@ -105,6 +125,12 @@ How the crates fit together with the core and the server is in
   goes by that. While the user is elsewhere nothing of the app runs for it: no service, no wake
   lock, no alarm and no callback of Android's. Only a pairing goes on, since the user may be in
   another app to compare the number.
+- **A host that is not shown is never called,** but as the user pairs with it, and once as they
+  unpair it. That one call is given up where a link would rest. As another host is shown, the phone
+  of the one before is closed within the same `KeptHosts.alone`, so that there are never two with
+  one key, there and back at once included.
+- **`KnownHost.pairing` changes with a finished pairing alone,** since the app's own screen closes
+  by it (`HostPages.kt`).
 - **A host is not blamed for what nobody knows.** That no relay was reached, or that one takes no
   app this old, is a cause of its own (`Unreached`), and its words say nothing of the host. That the
   phone is offline is Android's to say, and no failed try's. Which of several things is said first
@@ -161,10 +187,12 @@ rules:
 - **Photos come from Android's own picker and the phone's camera app,** so the app needs no
   permission and asks for none (`PhotoChooser.kt`). Every request comes through its `asks`, the one
   place for a check of who asks: WebView does not say which frame in the page it was. WebView is
-  answered exactly once, whatever happens, and as soon as the page that asked goes. Where that page
-  loads itself anew the answer comes too late for WebView, which would then open nothing any more: so
-  the page gets another WebView. It is given no address of the app's own but that of the picture that
-  the camera just took: WebView reads whatever the app can.
+  answered exactly once, whatever happens, and as soon as the page that asked goes or another host
+  is shown. Where that page loads itself anew the answer comes too late for WebView, which would
+  then open nothing any more: so the page gets another WebView. It is given no address of the app's
+  own but that of the picture that the camera just took: WebView reads whatever the app can. What
+  the user chose comes back by one key for the whole activity. It belongs to the page whose host is
+  shown, and passes to the next one's and back.
 - **A page reads the photos it gets and never writes to them** (`PhotosWanted.kt`). WebView lets it
   write to whatever `showOpenFilePicker` opened without asking anybody, so that is refused.
 - **What the app's script takes from a page is still there in a frame that has nothing loaded**
@@ -191,11 +219,39 @@ rules:
 - **WebView deletes no profile that was used since the app started.** So that of a forgotten host is
   emptied once its page is closed, and deleted at the next start, before any page is shown. Until
   WebView has it no more, its name stays in the host's file (`Web.kt`).
+- **The renderer of a page is ended only where its host is forgotten** (`endsRenderer`, right before
+  `close`). WebView may keep the renderer of a closed page for a later one, with all that the page
+  said still in its memory. That of a host that is still paired is left to WebView, since the host
+  may be shown again, and every page of the same host has the same renderer. It can be ended by the
+  page's own WebView alone. So where that was closed before the host was forgotten nothing ends it,
+  and `SECURITY.md` promises no more.
 - **Whether the user sees the page or the app's own screen is one pure function,** `Sight.next`, and
   nothing else decides it. A failed try changes neither: at a start the two change places twice at
   most, and once a link was up only the host's "not paired", versions that do not fit or the user's
   press take the page away. It lives on behind the app's own screen, unseen by TalkBack and without
-  the keyboard.
+  the keyboard. The one that the user opens there is the list of hosts. Whether it is open is one
+  state for the whole app (`OwnScreen.kt`): Back, choosing a host and a finished pairing close it,
+  and that another host is shown does not. `HostList` holds where in it the user is, and closes it
+  on another host only once that one's page is there.
+- **A page that waits while another host is shown has no link,** and nothing is asked of its host
+  (`HostPage.kt`). It rests by `WebView.onPause`, and never by `pauseTimers`, which would stop the
+  page that is shown too (`PageView.kt`). Its scripts then go on slowly, and after about a minute
+  WebView stops the page altogether, until it is shown again. So nothing may wait for an answer from
+  it.
+- **A page takes no touch in its first half second in sight,** since it comes up right where the
+  user has just pressed something else, nor in the half second after its top has moved in the
+  window, as when a line above it comes or goes. A change of its height alone does nothing.
+  `Touches.kt` alone sees to that. It goes by when the finger went down, not by when it is lifted,
+  and ends one that is down as the page moves. It keeps Enter and Space of a connected keyboard from
+  the page in the same way, by when they went down, but not as the page moves: what is being typed
+  must lose no space. TalkBack's double tap is no touch and no key, and nothing here holds it back.
+- **What the app has above a page is `AbovePage.kt`,** which alone says how high it is. It goes into
+  `above` of `PageFrame` (`Frame.kt`), never beside it, so that the room for the system's bars and
+  the keyboard is taken off once.
+- **The strip above a page names the host of the very page that is drawn,** and never another one.
+  The page is never asked for it.
+- **What the user knows a host by is chosen in one way,** `KnownBy` in `pairing/`, after a pairing
+  as on the host's own screen in the list. It also says when two hosts look alike.
 - **A page is there to be seen from its first `layers` on, and by nothing else** (`PageLoads.kt`): what
   else it says it may say while it is still empty. One that never says it ends as `DrawsNothing`,
   where it can be tried again (`PageOnScreen.kt`).
@@ -208,15 +264,18 @@ rules:
   page goes on without one that it cannot read or draw (`takeKeptLook` in `ui/src/keptLook.ts`), and
   the app drops it where a page ends as `DrawsNothing` or `KeepsEnding`, before it opens the next
   (`PageOnScreen.kt`).
-- **What is around the page is decided in one place,** `colourAround` in `HostPageScreen.kt`: the colour
-  behind the page and the system's bars, and whether the signs in those are dark or light. It is the
-  page's own only while the page is seen, and the app's own behind each screen of the app's.
+- **What is around the page is decided in one place,** `colourAround` in `HostPageScreen.kt`: the
+  colour behind the page and the system's bars, and whether the signs in those are dark or light. It
+  is the page's own only while that page is seen (`Place.Seen` in `Place.kt`), and the app's own
+  behind each screen of the app's.
 - **Back never asks WebView's own history.** The page says how many layers it has open, and is told
-  to close the top one (`HostPageScreen.kt`, and `takesBack` in `PageCalls.kt`).
+  to close the top one (`HostPageScreen.kt`, and `takesBack` in `PageCalls.kt`). Only the page that
+  is seen is told.
 - **What was typed is lost with its WebView.** So there is a new one only when the last is of no use
-  any more (`PageOnScreen.kt`), and the activity lives through every change of the phone's
-  settings that the manifest names for it (`MainActivity.kt`), and through Back on an Android that
-  would end it there (`Back.kt`).
+  any more (`PageOnScreen.kt`), and the activity lives through every change of the phone's settings
+  that the manifest names for it (`MainActivity.kt`), and through Back on an Android that would end
+  it there (`Back.kt`). A page that waits keeps its WebView too. One waits at most, and
+  `HostPages.openedAnew` says when a page the user had seen had to be opened anew.
 - **A page never gets files of two versions** before it loads itself again (`PageLoads.kt`), and half
   a version never passes for a whole one: what says that it is whole is written last and deleted
   first (`HostUi.kt`, `VersionFolder.kt`).
@@ -265,9 +324,11 @@ in the comments there. The rules:
 - **A link that rests wakes by `Kept.tryNow` alone,** and by no request. So the app has it rest only
   where that is sure to follow. Whatever waits for the link in Rust meanwhile counts its time with
   `Keeping::in_time`, which stands still as the link rests.
-- **What a host sends has a limit before it is in memory.** All answers of a phone that are on their
-  way share one room, and whatever reads one goes through `Body` (`answer.rs`). What the app asks
-  for by itself has a smaller limit, with `Request.atMost` (`Fetching.kt`).
+- **What a host sends has a limit before it is in memory.** In Rust all answers of a phone that are
+  on their way share one room, and whatever reads one goes through `Body` (`answer.rs`). In the app
+  each host's page has a `Room` of its own and only the `Memory` is shared, so that what one waits
+  for never holds up another (`Room.kt`). What the app asks for by itself has a smaller limit, with
+  `Request.atMost` (`Fetching.kt`).
 - **What leaves Rust is counted before the next answer does.** Kotlin has a copy of its own, in the
   little memory that Android gives an app. So answers are copied one at a time (`copiesOneByOne`), and
   what counts them for the pages does it in there (`Room.Place`). Whatever else takes in large answers
@@ -329,9 +390,13 @@ Use these in code, pages and messages, and no others for the same thing.
   nothing of a Swarmed. It can hand out a build of the UI with made-up answers.
 - **Paired device**: a browser or a phone app the user let in. One list holds both. A browser is
   known by its token, a phone app by its key.
-- **Not paired**: what a phone that the user revoked hears, and no other. The app then deletes what
-  it holds of that host, but for what the user knows it by, so a host says it only when it is sure.
-  Otherwise it says "try again", and the phone keeps everything.
+- **Not paired**: what a phone hears that the user revoked, or that has just taken itself off the
+  list, and no other. The app then deletes what it holds of that host, but for what the user knows
+  it by, so a host says it only when it is sure. Otherwise it says "try again", and the phone keeps
+  everything.
+- **Revoke** and **unpair**: the two ways to end a pairing. The user revokes a phone on the host,
+  which keeps its key to tell it "not paired". They unpair on the phone, which takes itself off the
+  host's list, and the host keeps nothing of it.
 - **Pairing code**: the one-time code a host shows, as a QR code and as text, for a phone app to
   pair by. A browser's is another: eight letters, or an address with them in it.
 - **The code's key**: the key a phone calls with to use the code up, whose seed is in the code. It
@@ -358,8 +423,8 @@ Use these in code, pages and messages, and no others for the same thing.
 - **Host ID**: the public half of the host key, by which a phone finds the host. It lets nobody in
   and is [kept private all the same](../../SECURITY.md#the-phone-app-not-released).
 - **Request**: one thing a phone asks of the host, on a stream of its own, and the answer to it.
-- **Door**: the part of the host that a request is for: the page's files, agents' documents, or what
-  Swarmed does and tells. Each has code of its own.
+- **Door**: the part of the host that a request is for: the page's files, agents' documents, what
+  Swarmed does and tells, or the way off the list of paired devices. Each has code of its own.
 - **Press**: what the user pressed on a device elsewhere, with a name by which it is done only once
   and can be asked after. A paired browser may name its own the same way.
 - **Run**: one Swarmed from its start until it quits. It remembers presses for that long, so a press

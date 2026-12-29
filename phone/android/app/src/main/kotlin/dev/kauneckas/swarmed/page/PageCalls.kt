@@ -1,6 +1,7 @@
 package dev.kauneckas.swarmed.page
 
 import dev.kauneckas.swarmed.Network
+import dev.kauneckas.swarmed.hosts.NoLink
 import dev.kauneckas.swarmed.hosts.Shown
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart.UNDISPATCHED
@@ -17,7 +18,7 @@ import java.util.concurrent.atomic.AtomicLong
 
 /**
  * One page and the app around it: what the page asks of the host, and what the app and the page say to
- * each other. [Bridge.page] makes one for each page.
+ * each other. [Bridge.ToHost.page] makes one for each page.
  *
  * - **Every call here returns at once and is for any thread.** What it leads to happens on a thread
  *   of the app's, one thing after the other.
@@ -133,13 +134,16 @@ class PageCalls internal constructor(
         private val scope =
             CoroutineScope(app.coroutineContext + SupervisorJob(app.coroutineContext.job))
         private val standing = TellsStanding(host, around.network, post)
-        val asks = Asks({ host.value.asks }, room, scope, app, standing, post)
+        val asks = Asks(host, room, scope, app, standing, post)
 
         init {
             // Undispatched, so that how the link stands follows the hello before anything else does.
             scope.launch(start = UNDISPATCHED) { standing.tells() }
             scope.launch(start = UNDISPATCHED) {
                 page.newer.filterNotNull().collect { post(AppSays.ui(it)) }
+            }
+            scope.launch(start = UNDISPATCHED) {
+                host.collect { if (it.asks === NoLink) asks.linkGone() }
             }
         }
 

@@ -14,6 +14,7 @@ import dev.kauneckas.swarmed.rust.RelaysTold
 import dev.kauneckas.swarmed.rust.Request
 import dev.kauneckas.swarmed.rust.Rust
 import dev.kauneckas.swarmed.rust.Standing
+import dev.kauneckas.swarmed.rust.Unpaired
 import dev.kauneckas.swarmed.rust.generated.Broken
 import dev.kauneckas.swarmed.rust.generated.Engine
 import dev.kauneckas.swarmed.rust.generated.Family
@@ -169,6 +170,15 @@ class UniffiLibraryTest {
             val after = phone.keep(nobody())
             assertEquals(Standing.Reaching(null), after.standing.first())
             after.end()
+        }
+
+    @Test
+    fun `a phone that unpairs ends its link, and says so where no host confirmed it`() =
+        soon {
+            val phone = phone()
+            val kept = phone.keep(nobody())
+            assertEquals(Unpaired.NotConfirmed, phone.unpair(nobody()))
+            assertEquals(listOf(Standing.Stopped), kept.standing.toList())
         }
 
     @Test

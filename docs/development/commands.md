@@ -154,8 +154,17 @@ It passes only if at least one test ran and all of them passed; one that was lef
 failed. Never use Gradle's own `connectedAndroidTest`: it installs on every device that is
 connected.
 
-This command takes no flags for Gradle. To test the Rust part as the real app has it, run its two
-steps by hand, as CI does. The second builds nothing and takes the APKs that are there:
+**The test build on that device must not be paired.** The command installs over the one that is
+there, which keeps its pairings, and a paired app shows its host's page.
+`RustOnAndroidTest#the_screen_shows_the_version_that_rust_says` then fails with "A WebView method
+was called on thread Instr". So remove the test build first, which deletes its pairings too:
+
+```sh
+adb -s <serial> uninstall dev.kauneckas.swarmed.dev
+```
+
+`pnpm phone:device-test` takes no flags for Gradle. To test the Rust part as the real app has it,
+run its two steps by hand, as CI does. The second builds nothing and takes the APKs that are there:
 
 ```sh
 phone/gradle.sh -PrustProfile=release :app:assembleDebug :app:assembleDebugAndroidTest
@@ -309,6 +318,8 @@ cargo run -p swarmed-phone --example host -- \
     --ui ui/dist --calls crates/phone/examples/host/made-up
 ```
 
+`--name NAME` says what the app calls it, to tell several of them apart that run at the same time.
+
 It prints a code as text, to paste into the app, and takes these words, each with Enter:
 
 | Word | Does |
@@ -319,7 +330,8 @@ It prints a code as text, to paste into the app, and takes these words, each wit
 | `older`, `newer` | is a host too old, or too new, for the app from then on |
 | `refuse` | refuses every call from then on, as a real host does that of a phone it never knew |
 | `later` | tells every phone from then on to try again later |
-| `usual` | ends each of these four, and `huge` |
+| `keep` | is a host from then on that is too old to let a phone take itself off the list |
+| `usual` | ends each of these five, and `huge` |
 | `ask` | has a made-up session ask for permission |
 | `drop` | ends every link, so that the phones come again |
 | `early` | does the same as a phone next asks for the overview, which is among the first it reads |
@@ -328,9 +340,10 @@ It prints a code as text, to paste into the app, and takes these words, each wit
 | `update` | goes over to the UI of `--next-ui`, as when a host is updated, and back the next time |
 | `huge` | answers every call from then on with just under 64 MB, and sends the first script of the UI as large |
 
-It says of each phone whether it is connected directly or through a relay, and when it is gone. It
-also says which commands were pressed in the app, which came again and were not done twice, and how
-many pictures a message had, with the bytes of each. It keeps none of them and shows none.
+It says of each phone whether it is connected directly or through a relay, when it is gone, and when
+it has taken itself off the list. It also says which commands were pressed in the app, which came
+again and were not done twice, and how many pictures a message had, with the bytes of each. It keeps
+none of them and shows none.
 Ctrl-Z pauses it, so that the app loses its host, and `fg` brings it back with the same key. Ctrl-C
 ends it for good: what was paired with it stays without a host.
 

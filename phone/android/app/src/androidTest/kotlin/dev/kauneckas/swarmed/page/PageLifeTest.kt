@@ -93,9 +93,9 @@ class PageLifeTest : ShowsThePage() {
         rule.scenario.close()
         assertEquals("once it is gone", emptyList<File>(), holding(said))
 
-        val log = log()
-        assertTrue("the search finds what is in the log", logged in log)
-        assertEquals(emptyList<String>(), log.lines().filter { said in it })
+        val log = logWith(said, logged)
+        assertTrue("the search finds what is in the log", log.any { logged in it })
+        assertEquals(emptyList<String>(), log.filter { said in it })
     }
 
     private fun mark() = "mark${UUID.randomUUID()}".replace("-", "")
@@ -120,9 +120,16 @@ class PageLifeTest : ShowsThePage() {
         }
     }
 
-    /** The log of the whole device, since the page's renderer is a process of its own. */
-    private fun log(): String {
+    /**
+     * The lines with one of these [marks] in the log of the whole device, since the page's renderer is
+     * a process of its own. That log may be longer than an app has room for, so it is never held whole.
+     */
+    private fun logWith(vararg marks: String): List<String> {
         val said = instrumentation.uiAutomation.executeShellCommand("logcat -d")
-        return said.use { FileInputStream(it.fileDescriptor).bufferedReader().readText() }
+        return said.use { log ->
+            FileInputStream(log.fileDescriptor).bufferedReader().useLines { lines ->
+                lines.filter { line -> marks.any { it in line } }.toList()
+            }
+        }
     }
 }

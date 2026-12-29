@@ -345,6 +345,22 @@ async fn nothing_of_the_old_endpoint_runs_any_more_as_a_new_one_begins() {
     assert!(!runs);
 }
 
+/// The app closes the phone on one thread while a call goes on, on another, that has just seen that it
+/// is still wanted. A link that is kept, an unpairing and the wait for a yes all call in these steps.
+/// Nobody would close an endpoint opened after that, and a host that is not shown would have a link.
+#[tokio::test]
+async fn a_call_that_the_app_closed_the_phone_under_opens_no_endpoint() {
+    let world = world(patient()).await;
+    let caller = &world.phone.caller;
+    let turn = caller.next_turn();
+    let mut earlier = caller.held(turn).await.expect("it is wanted");
+    world.phone.close().await;
+    let reached = timeout(SOON, caller.reach(turn, &mut earlier, &world.host)).await;
+    assert_eq!((caller.bound().await, caller.endpoints()), (None, 0));
+    let error = reached.expect("at once").expect_err("no endpoint");
+    assert_eq!(error, ReachError::NotReached(Unreached::Phone));
+}
+
 /// The phone is told of the change, and its link goes another way or none.
 #[tokio::test]
 async fn a_link_on_which_nobody_answers_a_look_is_replaced_after_two_seconds() {

@@ -17,11 +17,16 @@ import dev.kauneckas.swarmed.rust.RelaysTold
 import dev.kauneckas.swarmed.rust.Request
 import dev.kauneckas.swarmed.rust.Rust
 import dev.kauneckas.swarmed.rust.Standing
+import dev.kauneckas.swarmed.rust.Unpaired
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.transformWhile
+import kotlinx.coroutines.launch
 import kotlin.random.Random
 
 private const val NOT_HERE = "keeping hosts needs none of this"
@@ -30,6 +35,19 @@ private const val NOT_HERE = "keeping hosts needs none of this"
 class MadeUpRust : Rust {
     /** Each phone that was made, in order. */
     val phones = mutableListOf<MadeUpPhone>()
+
+    /** What was asked of the phones, in order, each named by its place in [phones]. */
+    val calls = mutableListOf<String>()
+
+    /** How many phones with one key were ever open at once. A second would take the relay from it. */
+    var mostWithOneKey = 0
+        private set
+
+    /** What each phone waits for as it closes, as Rust does until the host has heard of it. */
+    var closes: suspend () -> Unit = {}
+
+    /** What a host says that is asked to take the phone off its list. Until then it says nothing. */
+    var unpairs: suspend (Host) -> Unpaired = { awaitCancellation() }
 
     /** What [newKey] says instead of giving one, if anything. */
     var noKey: KeyRead? = null
@@ -53,7 +71,17 @@ class MadeUpRust : Rust {
     override fun phone(
         key: PhoneKey,
         appVersion: String,
-    ): Phone = MadeUpPhone(key.bytes()).also { phones += it }
+    ): Phone = MadeUpPhone(key.bytes(), this).also { phones += it }
+
+    internal fun hears(
+        phone: MadeUpPhone,
+        what: String,
+    ) {
+        calls += "${phones.indexOf(phone)} $what"
+        val open = phones.filter { it.isOpen }
+        val withOneKey = open.maxOfOrNull { one -> open.count { it.key.contentEquals(one.key) } }
+        mostWithOneKey = maxOf(mostWithOneKey, withOneKey ?: 0)
+    }
 }
 
 class MadeUpKey(
@@ -77,7 +105,15 @@ class MadeUpCode(
 
 class MadeUpPhone(
     val key: ByteArray,
+    private val rust: MadeUpRust,
 ) : Phone {
+    /** Whether it has an endpoint: from the first call on until it has closed. */
+    var isOpen = false
+        private set
+
+    /** What it is asked over [unpair], as long as nothing else was. */
+    private var leaving: CompletableDeferred<Unpaired>? = null
+
     /** The link it keeps now. */
     var link: MadeUpLink? = null
         private set
@@ -85,21 +121,43 @@ class MadeUpPhone(
         private set
 
     override fun keep(host: Host): Kept {
-        link?.stop()
+        begins("keeps")
         return MadeUpLink(host) { link = null }.also { link = it }
+    }
+
+    /** As Rust does: over once the host answers, or the phone is asked for something else. */
+    override suspend fun unpair(host: Host): Unpaired {
+        begins("unpairs")
+        val over = CompletableDeferred<Unpaired>().also { leaving = it }
+        return coroutineScope {
+            val asks = launch { over.complete(rust.unpairs(host)) }
+            over.await().also { asks.cancel() }
+        }
     }
 
     override suspend fun close() {
         closed++
-        link?.stop()
+        begins("closes")
+        rust.closes()
+        isOpen = false
+        rust.hears(this, "is closed")
     }
 
-    /** As its pairing does, which ends what it did before. */
+    /** Ends what it did before. */
+    private fun begins(what: String) {
+        // To close one that is closed opens nothing.
+        isOpen = isOpen || what != "closes"
+        rust.hears(this, what)
+        link?.stop()
+        leaving?.complete(Unpaired.NotConfirmed)
+        leaving = null
+    }
+
     override suspend fun pair(
         code: Code,
         name: String,
     ): Pair {
-        link?.stop()
+        begins("pairs")
         return Pair.Known
     }
 }

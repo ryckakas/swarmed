@@ -22,7 +22,8 @@
 //!   app forget all it holds of that host. A request for what the host does not know is refused
 //!   alone, and an event of a kind the app does not know is skipped.
 //! - **Only a phone that was paired once and revoked hears "not paired",** and nothing more. A
-//!   stranger gets no connection at all, and so learns nothing of the host.
+//!   stranger gets no connection at all, and so learns nothing of the host. A phone that takes itself
+//!   off the list ([`Door::Leave`]) hears it as its connections end, and is a stranger from then on.
 //! - **A phone pairs in two calls,** of which the first is made with a key that its code gives it
 //!   ([`PairingCode`]). So a phone that pairs is no stranger, and the host goes on refusing all
 //!   others while a code waits. `pairing.rs` has what the two say.

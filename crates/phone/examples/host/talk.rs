@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use iroh::endpoint::{Connection, RecvStream, SendStream};
 use swarmed_protocol::{
-    Answer, AnswerHead, CloseCode, Hello, RequestHead,
+    Answer, AnswerHead, CloseCode, Hello,
     frame::{self, TooLong},
 };
 use tokio::time::timeout;
@@ -96,6 +96,17 @@ impl Talk {
         self.writes(&body).await
     }
 
+    /// Answers a request with the last thing that the phone hears, and gives it time to take that.
+    pub(crate) async fn gives_last(mut self, reply: Reply) -> Went<()> {
+        let (head, body) = reply.framed();
+        self.says(head).await?;
+        self.writes(&body).await?;
+        // An error says that the stream has ended already.
+        let _ended = self.to_phone.finish();
+        let _taken = timeout(FAREWELL, self.to_phone.stopped()).await;
+        Ok(())
+    }
+
     /// Ends an answer that is not whole, as the phone then sees. Merely dropped, it would look as if
     /// it were.
     pub(crate) fn breaks_off(mut self) {
@@ -103,10 +114,8 @@ impl Talk {
         let _ended = self.to_phone.reset(CloseCode::Done.number().into());
     }
 
-    /// Tells the phone that what it asks for is not there.
+    /// Tells the phone that what it asked for is not there.
     pub(crate) async fn refuses(mut self) -> Went<()> {
-        let head = self.hears(frame::REQUEST_HEAD).await?;
-        RequestHead::read(&head).map_err(|_| CloseCode::NotUnderstood)?;
         let answer = AnswerHead {
             status: NOT_THERE,
             headers: BTreeMap::new(),

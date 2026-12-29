@@ -27,6 +27,13 @@ Two more need a word:
 today's code has to go on reading it. A new message, or a new field worth an example, gets a file of
 its own. A folder goes when its number is no longer spoken.
 
+`phone-request-leave.json` takes the phone that sends it off the host's list of paired devices. It
+names no phone, and none can be named: the host goes by the key that the connection proved, and
+refuses the request with any other path or method, with a body, a press or a header. It answers 200
+with `{}`, and then ends every connection of that phone as "not paired" (`CloseCode::NotPaired`), so
+that a phone whose answer was lost learns it from that. A host from before this request knows no such
+door and answers 404, which says nothing of whether the phone is still paired.
+
 `phone-request-with-a-cookie.json` is one that the phone app never sends. A host has to read it all
 the same, so that it can refuse it.
 

@@ -13,11 +13,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.core.view.WindowCompat
-import dev.kauneckas.swarmed.hosts.HostColour
-import dev.kauneckas.swarmed.hosts.HostId
-import dev.kauneckas.swarmed.hosts.KnownHost
 import dev.kauneckas.swarmed.hosts.Shown
-import dev.kauneckas.swarmed.hosts.Stands
 import dev.kauneckas.swarmed.page.LIST_FILE
 import dev.kauneckas.swarmed.page.MadeUpUi
 import dev.kauneckas.swarmed.page.Misfit
@@ -67,7 +63,7 @@ class HostPageScreenTest {
     @Before
     fun paired() {
         val host = ScriptedHosts.host("Studio")
-        compose.app.hosts.shown.value = Shown.OnHost(host, link, asks)
+        compose.app.hosts.shows(Shown.OnHost(host, link, asks))
         compose.waitForIdle()
     }
 
@@ -100,27 +96,13 @@ class HostPageScreenTest {
     }
 
     @Test
-    fun `each host's page is in a WebView for that host, also after another's was shown`() {
-        val studio = ScriptedHosts.host("Studio")
-        val mac = KnownHost(HostId(ByteArray(32) { 8 }), "Mac", HostColour.Green, Stands.Paired)
-        now(ui.up)
-        for (host in listOf(mac, studio)) {
-            compose.app.hosts.shown.value = Shown.OnHost(host, link, asks)
-            compose.waitForIdle()
-        }
-        val profiles = listOf(studio, mac, studio).map { it.profile }
-        assertEquals(profiles, web.opened.map { it.profile })
-        assertEquals(listOf(true, true, false), web.opened.map { it.isClosed })
-    }
-
-    @Test
     fun `a phone that is not paired any more has the app's screen, with the way to pair again`() {
         now(ui.up)
         draws()
         now(Standing.Over(ReachFailed.NotPaired))
         compose.assertOn("Studio")
         assertTrue(page.isClosed)
-        assertEquals(listOf("Pair again"), compose.buttons().map { it.text() })
+        assertEquals(listOf("Pair again", "Your hosts"), compose.buttons().map { it.text() })
     }
 
     @Test
@@ -190,7 +172,7 @@ class HostPageScreenTest {
     @Test
     fun `while somebody pairs the page is not seen, and after that it is there as it was`() {
         now(ui.up)
-        compose.press("Scan or paste a code")
+        compose.runOnUiThread { compose.app.pairer.start() }
         draws()
         compose.assertOn("Pair with a host")
         assertEquals(NOT_READ_OUT, readOut())
@@ -200,25 +182,21 @@ class HostPageScreenTest {
     }
 
     @Test
-    fun `the page leads to the app's own screen, from which a button and Back lead to it again`() {
+    fun `the page leads to the list of hosts, from which the host and Back lead to it again`() {
         now(ui.up)
         draws()
-        val back = listOf<() -> Unit>({ compose.press("To the host's screens") }, compose::back)
-        for (goesBack in back) {
+        for (goesBack in listOf({ compose.pressSpoken("Studio, Blue") }, compose::back)) {
             asksForTheAppsOwn()
-            compose.assertOn("Studio")
-            compose.onNodeWithText("Connected through a relay").assertExists()
+            compose.assertOn("Your hosts")
             assertEquals(NOT_READ_OUT, readOut())
             assertFalse("nobody types into it unseen", page.view.isFocusable)
 
             // Neither a link that goes nor one that comes takes the user away from there.
             val lost = Standing.Reaching(ReachFailed.NotReached(Unreached.NoAnswer))
             now(lost)
-            compose.onNodeWithText("The host does not answer").assertExists()
-            val offered = listOf("Try again", "To the host's screens", "Scan or paste a code")
-            assertEquals(offered, compose.buttons().map { it.text() })
+            compose.assertOn("Your hosts")
             now(ui.up)
-            compose.assertOn("Studio")
+            compose.assertOn("Your hosts")
             goesBack()
             assertOnPage()
             assertTrue(page.view.isFocusableInTouchMode)
@@ -229,25 +207,46 @@ class HostPageScreenTest {
 
     /** Whoever goes on from there to pair, and thinks better of it, has two steps back. */
     @Test
-    fun `from the way to pair Back leads to the app's own screen, and then to the page`() {
+    fun `from the way to pair Back leads to the list of hosts, and then to the page`() {
         now(ui.up)
         draws()
         asksForTheAppsOwn()
-        compose.press("Scan or paste a code")
+        compose.press("Pair with another host")
         compose.assertOn("Pair with a host")
         compose.back()
-        compose.assertOn("Studio")
+        compose.assertOn("Your hosts")
         compose.back()
         assertOnPage()
         assertEquals(1, web.opened.size)
     }
 
     @Test
-    fun `what the page says that a newer app adds is the end of the app's own screen, as text`() {
+    fun `the shown host's own screen says how its link stands, and helps with that`() {
+        now(ui.up)
+        draws()
+        asksForTheAppsOwn()
+        compose.pressSpoken("More about Studio, Blue")
+        compose.assertOn("Studio")
+        val offered = listOf("Done", "Unpair")
+        assertEquals(offered, compose.buttons().map { it.text() })
+        compose.onNodeWithText("Connected through a relay").assertExists()
+        now(Standing.Reaching(ReachFailed.NotReached(Unreached.NoAnswer)))
+        compose.onNodeWithText("The host does not answer").assertExists()
+        assertEquals(listOf("Try again") + offered, compose.buttons().map { it.text() })
+        compose.press("Try again")
+        assertEquals(listOf("try again"), compose.app.hosts.log)
+        now(Standing.Over(ReachFailed.NotPaired))
+        compose.onNodeWithText("This phone is not paired any more").assertExists()
+        assertEquals(offered, compose.buttons().map { it.text() })
+    }
+
+    @Test
+    fun `what the page says that a newer app adds is the end of its host's own screen, as text`() {
         now(ui.up)
         draws()
         page.says("""{"type":"newer","text":"Pictures in a message\nhttps://get.example"}""")
         asksForTheAppsOwn()
+        compose.pressSpoken("More about Studio, Blue")
         val adds = compose.onNodeWithText("A newer app adds", substring = true)
         adds.assertExists()
         val words = adds.fetchSemanticsNode().config[SemanticsProperties.Text].map { it.text }
@@ -406,14 +405,14 @@ class HostPageScreenTest {
         looks(background)
         onPage()
         asksForTheAppsOwn()
-        onTheAppsOwn("Studio")
+        onTheAppsOwn("Your hosts")
         // Which has the activity think again of the signs.
         changes { RuntimeEnvironment.setFontScale(1.5f) }
-        onTheAppsOwn("Studio")
-        compose.press("Scan or paste a code")
+        onTheAppsOwn("Your hosts")
+        compose.press("Pair with another host")
         onTheAppsOwn("Pair with a host")
         compose.back()
-        onTheAppsOwn("Studio")
+        onTheAppsOwn("Your hosts")
         compose.back()
         onPage()
         assertEquals(1, web.opened.size)
@@ -424,7 +423,7 @@ class HostPageScreenTest {
         page.says("""{"type":"look","text":"$background","background":"$background"}""")
         val pages = checkNotNull(compose.app.running.value).pages
         compose.waitUntil {
-            pages.shown.value
+            pages.alive.value.shown
                 ?.ui
                 ?.look
                 ?.now

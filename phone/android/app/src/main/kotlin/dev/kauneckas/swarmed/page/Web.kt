@@ -72,6 +72,15 @@ interface HostView : AutoCloseable {
         fontScale: Float,
         background: Int,
     )
+
+    /** Has it be at this [place] from now on. A new one is [Place.Behind]. */
+    fun isAt(place: Place)
+
+    /**
+     * Has its renderer end, where WebView can do that. Only right before [close], and only once the
+     * host is forgotten: every WebView with a page of the same host has this renderer.
+     */
+    fun endsRenderer()
 }
 
 /** The WebView of the phone, which its user updates as they update an app. */

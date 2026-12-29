@@ -7,12 +7,13 @@ use crate::calls::{Broken, Held, Runs};
 use crate::kept::Kept;
 use crate::lookup::{ByKotlin, Lookup};
 use crate::places::{Code, Host, PhoneKey};
-use crate::values::PairError;
+use crate::values::{PairError, Unpaired};
 
 /// The phone, as one host knows it, from [`Engine::phone`](crate::Engine::phone).
 ///
-/// It does one thing at a time: pairing, keeping a link or nothing. Each call of [`Phone::pair`],
-/// [`Phone::keep`] and [`Phone::shut`] ends what the one before it began.
+/// It does one thing at a time: pairing, keeping a link, unpairing or nothing. Each call of
+/// [`Phone::pair`], [`Phone::keep`], [`Phone::unpair`] and [`Phone::shut`] ends what the one before it
+/// began.
 #[derive(uniffi::Object)]
 pub struct Phone(Held<swarmed_phone::Phone>);
 
@@ -68,6 +69,17 @@ impl Phone {
         let runs = &self.0.runs;
         let kept = runs.within(|| self.0.it().keep(&host.0));
         Arc::new(Kept::new(runs.clone(), kept, host.0.clone()))
+    }
+
+    /// Has `host` take this phone off its list of paired devices, and closes the endpoint. It is over
+    /// within about ten seconds, and says whether the host confirmed it. The app forgets the host
+    /// either way.
+    ///
+    /// Given up, it ends here, and the host may have done it by then.
+    pub async fn unpair(&self, host: &Host) -> Result<Unpaired, Broken> {
+        let host = host.0.clone();
+        let unpaired = self.0.call(async move |phone| phone.unpair(&host).await);
+        Ok(unpaired.await?.into())
     }
 
     /// Ends the connection and closes the endpoint, and waits until the host has heard of it or a

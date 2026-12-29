@@ -7,6 +7,8 @@ import dev.kauneckas.swarmed.hosts.Hosts
 import dev.kauneckas.swarmed.hosts.KnownHost
 import dev.kauneckas.swarmed.hosts.ProfilesLeft
 import dev.kauneckas.swarmed.hosts.Ready
+import dev.kauneckas.swarmed.hosts.RemovedHost
+import dev.kauneckas.swarmed.hosts.RemovedHosts
 import dev.kauneckas.swarmed.hosts.Saved
 import dev.kauneckas.swarmed.hosts.Shown
 import dev.kauneckas.swarmed.hosts.Stands
@@ -23,6 +25,7 @@ import dev.kauneckas.swarmed.rust.Pairing
 import dev.kauneckas.swarmed.rust.Phone
 import dev.kauneckas.swarmed.rust.PhoneKey
 import dev.kauneckas.swarmed.rust.Rust
+import dev.kauneckas.swarmed.rust.Unpaired
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -55,6 +58,7 @@ class ScriptedRust(
 class ScriptedHosts : Hosts {
     val log = mutableListOf<String>()
     override val shown = MutableStateFlow<Shown>(Shown.Nobody)
+    override val all = MutableStateFlow(emptyList<KnownHost>())
 
     /** What the phone hears from the host. The test says it, and until then the host is called. */
     var hears = CompletableDeferred<Pair>()
@@ -80,6 +84,17 @@ class ScriptedHosts : Hosts {
     /** What [profilesLeft] names. */
     val left = mutableSetOf<String>()
 
+    /** Shows this one, which is in [all] by then with what is known of it now. */
+    fun shows(now: Shown.OnHost) {
+        knows(now.host)
+        shown.value = now
+    }
+
+    /** Has [host] be in [all] as it is now, in place of what was known of it before. */
+    fun knows(host: KnownHost) {
+        all.value = (all.value.filter { it.id != host.id } + host).sortedBy { it.name }
+    }
+
     override suspend fun namesInUse(): Set<String>? = inUse
 
     override val profilesLeft =
@@ -101,6 +116,40 @@ class ScriptedHosts : Hosts {
         log += "try again"
         triedAgain.await()
     }
+
+    /** What is shown once [show] was asked for a host, before the old link is [letGo]. */
+    var showing: (HostId) -> Unit = {}
+
+    /** Whether the link of the host before is closed, for which [show] waits. */
+    var letGo = CompletableDeferred(Unit)
+
+    override suspend fun show(host: HostId) {
+        log += "show"
+        showing(host)
+        letGo.await()
+    }
+
+    /** Who is gone, and who is shown after it, once the host was unpaired. */
+    var unpairing: suspend (HostId) -> Unit = {}
+
+    override suspend fun unpair(host: HostId): Boolean {
+        log += "unpair"
+        unpairing(host)
+        return keeps
+    }
+
+    /** What [removed] has. */
+    val gone = MutableStateFlow(emptyList<RemovedHost>())
+
+    override val removed =
+        object : RemovedHosts {
+            override val now = gone
+
+            override suspend fun isRead(host: HostId) {
+                log += "is read"
+                gone.value = gone.value.filter { it.id != host }
+            }
+        }
 
     override suspend fun describe(
         host: HostId,
@@ -132,6 +181,8 @@ class ScriptedHosts : Hosts {
                 }
 
                 override fun keep(host: Host): Kept = error(NOT_HERE)
+
+                override suspend fun unpair(host: Host): Unpaired = error(NOT_HERE)
 
                 override suspend fun close() {
                     log += "close"

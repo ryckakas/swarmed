@@ -14,6 +14,10 @@
 //!   revoked is closed with "not paired", and with "try again" when that cannot be told, as while
 //!   the host key the endpoint is open with is not in its file. A check also keeps the places of
 //!   the phones that are paired now.
+//! - **A check passes over a phone that is taking itself off the list** (`phones.rs`), looked at again
+//!   right before it would close it. Its going sets off a check itself, and one that ran already may
+//!   hold an older list. What such a phone hears is said by the request that it made
+//!   (`requests/leave.rs`).
 //! - **One check at a time** ([`one_at_a_time`]). Of two side by side, the one that read the store
 //!   first could be the last to act on it, and a phone paired in between would have no places until
 //!   the next one.
@@ -22,7 +26,8 @@
 //! - **At the end a last check comes first.** Revoking the only phone closes the endpoint too, and
 //!   that phone has to hear that it is not paired, rather than that the host goes and may be back.
 //!   Then every connection is closed before what is at work on it is ended, so that no phone takes
-//!   a request that is given up for one that failed.
+//!   a request that is given up for one that failed. A phone that took itself off the list as the
+//!   last one is why the endpoint closes, so before all that it gets its answer.
 //! - **A Swarmed that quits waits for no store.** The core gives it a second in all, and a phone that
 //!   hears nothing takes half a minute to notice. So from then on what reads or writes the store has
 //!   `Limits::leaving` ([`Host::unless_leaving`]), and the phones are told whatever came of it. One
@@ -39,7 +44,7 @@ use std::collections::HashSet;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
-use iroh::endpoint::{Connection, Incoming, IncomingAddr};
+use iroh::endpoint::{Incoming, IncomingAddr};
 use iroh::{Endpoint, RelayMap};
 use swarmed_core::{Core, KEY_BYTES, PhoneConnection, PhoneHostKey, SessionEvent};
 use swarmed_protocol::{CloseCode, Welcome};
@@ -72,7 +77,7 @@ pub(super) struct Host {
     pub(super) key: PhoneHostKey,
     pub(super) welcome: Welcome,
     pub(super) places: Places,
-    pub(super) phones: Phones,
+    pub(super) phones: Arc<Phones>,
     pub(super) waiting: Waiting,
     /// What phones may ask for at once.
     pub(super) room: Room,
@@ -123,7 +128,7 @@ impl Serving {
                 desk.files().fingerprint().map(str::to_owned),
             ),
             places: Places::new(&ways.limits, &keys),
-            phones: Phones::new(&ways.limits),
+            phones: Arc::new(Phones::new(&ways.limits)),
             waiting: Waiting::default(),
             room: Room::new(&ways.requests),
             requests: ways.requests,
@@ -296,9 +301,11 @@ impl Open {
         for task in &self.by_themselves {
             task.abort();
         }
-        self.host
-            .unless_leaving(check(Arc::clone(&self.host)))
-            .await;
+        let last_words = async {
+            self.host.phones.none_leaves().await;
+            check(Arc::clone(&self.host)).await;
+        };
+        self.host.unless_leaving(last_words).await;
         self.host.phones.end_all(CloseCode::Going);
         self.host.waiting.end(CloseCode::Going);
         self.at_work.shutdown().await;
@@ -388,13 +395,15 @@ async fn check(host: Arc<Host>) {
     if let Ok(keys) = keys {
         host.places.keep_for(&keys);
     }
-    for (connection, code) in ending {
-        close(&connection, code);
+    for (phone, code) in ending {
+        if !host.phones.is_leaving(&phone.key) {
+            close(&phone.connection, code);
+        }
     }
 }
 
-/// The connections among `phones` that are to end, and with what.
-fn ending(core: &Core, under: &PhoneHostKey, phones: Vec<Phone>) -> Vec<(Connection, CloseCode)> {
+/// Those among the connections `phones` that are to end, and with what.
+fn ending(core: &Core, under: &PhoneHostKey, phones: Vec<Phone>) -> Vec<(Phone, CloseCode)> {
     let ends = phones.into_iter().filter_map(|phone| {
         let why = match meeting::device(core, under, &phone.key) {
             Ok(device) if device == phone.device => return None,
@@ -402,7 +411,7 @@ fn ending(core: &Core, under: &PhoneHostKey, phones: Vec<Phone>) -> Vec<(Connect
             Ok(_) => CloseCode::TryAgain,
             Err(why) => why,
         };
-        Some((phone.connection, why))
+        Some((phone, why))
     });
     ends.collect()
 }

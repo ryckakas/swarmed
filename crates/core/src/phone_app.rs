@@ -30,7 +30,9 @@
 //!   (`phone_pairing.rs`). [`Core::phone_caller`] says who calls, by the key alone. A
 //!   phone the user revoked has to be told, so its key is kept (`phone_apps_revoked`), without
 //!   name or time, until it is paired again or a new host key is made. That key lets nobody in.
-//!   Only the user's revoke keeps one: a phone that unpairs itself knows, and is to leave none.
+//!   Only the user's revoke keeps one: a phone that unpairs itself knows, and leaves none.
+//! - **A phone takes itself off the list** ([`Core::phone_app_unpair`]), by the key it proved and
+//!   no other: nothing it says names a device. From then on it is a stranger.
 //! - **The host key** ([`PhoneHostKey`]) is what phones know this host by: [`KEY_BYTES`] random
 //!   bytes in a file of the data directory that only the user can read, the same for the app and
 //!   `swarmed serve`. Not the keychain, which asks for a password when a second program reads
@@ -487,6 +489,14 @@ impl Store {
         Ok(gone > 0)
     }
 
+    /// Deletes the phone with this key, paired under the host key with this hash, and keeps nothing
+    /// of it; says whether it was there.
+    fn phone_app_unpair(&self, phone_key: &str, host_key_hash: &str) -> Result<bool> {
+        let sql = "DELETE FROM phone_apps WHERE phone_key = ?1 AND host_key_hash = ?2";
+        let gone = self.conn.execute(sql, params![phone_key, host_key_hash])?;
+        Ok(gone > 0)
+    }
+
     /// Deletes the phones paired under any host key but the one with this hash, the keys that were
     /// revoked under one, and the pairings started under one.
     fn phone_apps_forget_others(&self, host_key_hash: &str) -> Result<()> {
@@ -589,6 +599,25 @@ impl Core {
         Ok(())
     }
 
+    /// Takes the phone with this key, paired under the host key `under`, off the list of paired
+    /// devices, as the phone itself asked for. For the endpoint alone, by the key the phone's
+    /// connection has proven.
+    ///
+    /// Unlike [`Core::pairing_revoke`] it keeps no key to tell the phone by later: the phone knows.
+    /// One that is not on the list, as when the user revoked it a moment ago, is no error, since it
+    /// is off either way.
+    ///
+    /// [`Error::HostKeyGone`] when `under` is not the key that is there, and then nothing is
+    /// changed: put back, the file would bring the phone back.
+    pub fn phone_app_unpair(&self, under: &PhoneHostKey, key: &[u8; KEY_BYTES]) -> Result<()> {
+        self.phone_host_key_still(under)?;
+        let news = self.store().phone_app_unpair(&hex(key), &under.hashed())?;
+        if news {
+            self.paired_devices_changed();
+        }
+        Ok(())
+    }
+
     /// Who calls with this key, for a host that phones know by the key `under`: asked before the
     /// call is answered, by the key the caller is named by and has not proven yet. So it lets
     /// nobody in, which is [`Core::phone_app`]'s to say, and marks none as seen. An error as
@@ -613,9 +642,9 @@ impl Core {
         Ok(written.iter().filter_map(|key| unhexed(key)).collect())
     }
 
-    /// Refuses unless `under` is the host key that is there. Asked after the store was read:
-    /// making another key deletes the rows of this one, so a row that was not found says
-    /// something only while this key still stands.
+    /// Refuses unless `under` is the host key that is there. Whoever reads the store asks it
+    /// afterwards: making another key deletes the rows of this one, so a row that was not found
+    /// says something only while this key still stands.
     pub(crate) fn phone_host_key_still(&self, under: &PhoneHostKey) -> Result<()> {
         if self.phone_host_key()?.as_ref() == Some(under) {
             Ok(())

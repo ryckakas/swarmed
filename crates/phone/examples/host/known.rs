@@ -95,6 +95,12 @@ impl Known {
         true
     }
 
+    /// Has the phone with this key, which asked for it, paired no more, and gives what it calls
+    /// itself. It is told so then and never again: from then on nobody knows it.
+    pub(crate) fn leaves(&mut self, key: &Key) -> Option<String> {
+        self.paired.remove(key)
+    }
+
     /// Has no phone paired any more.
     pub(crate) fn unpairs(&mut self) {
         let phones = self.paired.drain().map(|(key, _name)| key);

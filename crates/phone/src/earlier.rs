@@ -40,14 +40,19 @@ impl Earlier {
         connection.is_some_and(|connection| connection.close_reason().is_none())
     }
 
-    /// Ends the connection if it is still open, and waits until iroh has let go of it.
+    /// Ends the connection if it is still open. Whoever holds its link hears so at once.
+    pub(crate) fn close(&self) {
+        if let Some(connection) = self.connection.upgrade() {
+            link::close(&connection, CloseCode::Done);
+        }
+    }
+
+    /// The same, and waits until iroh has let go of it.
     ///
     /// That takes no word from the host, so a dead network does not hold it up. The time limit is
     /// for what nobody foresaw: the next call then goes out all the same.
     pub(crate) async fn end(&mut self, within: Duration) {
-        if let Some(connection) = self.connection.upgrade() {
-            link::close(&connection, CloseCode::Done);
-        }
+        self.close();
         let _in_time = timeout(within, self.let_go()).await;
     }
 

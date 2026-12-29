@@ -115,6 +115,11 @@ notice adds its line under Unreleased.
   you write in the task or press **Resume**. Whether an agent may push without asking you stays
   with its session's mode, and on a pull request from a fork it is still told not to push. See
   [Pull requests](docs/configuration.md#pull-requests).
+- **A phone that unpairs itself is gone from the list of paired devices.** The phone app is not
+  released yet. If you built it yourself and unpair on the phone, the phone goes from Settings →
+  Remote access and from `swarmed device list` by itself, and there is nothing left to revoke. If
+  this Mac does not hear of it, as when it is asleep, the app says so, and you revoke the phone as
+  before. See [Unpairing on the phone](docs/configuration.md#unpairing-on-the-phone).
 
 ### Changed
 
@@ -158,8 +163,8 @@ notice adds its line under Unreleased.
   agent may do without asking is chosen in the session's mode menu. Every other setting goes through
   `/config` as before.
 - **The download is about 11 MB bigger.** Swarmed now carries the code by which a phone app will
-  reach it from any network. The app is not released and cannot pair yet, and this code is off: it
-  connects to nothing and listens on nothing until you turn it on yourself to pair a phone.
+  reach it from any network. The app is not released, and this code is off: it connects to nothing
+  and listens on nothing until you turn it on yourself to pair a phone.
   [SECURITY.md](SECURITY.md#the-phone-app-not-released) says what it does then.
 
 ### Fixed

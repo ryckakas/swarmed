@@ -4,12 +4,14 @@ import android.content.ClipData
 import android.view.ViewGroup
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.SemanticsProperties.VerticalScrollAxisRange
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.ui.test.hasAnyChild
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasSetTextAction
@@ -37,6 +39,9 @@ import dev.kauneckas.swarmed.back
 import dev.kauneckas.swarmed.buttons
 import dev.kauneckas.swarmed.clipboard
 import dev.kauneckas.swarmed.hosts.HostColour
+import dev.kauneckas.swarmed.hosts.HostId
+import dev.kauneckas.swarmed.hosts.KnownHost
+import dev.kauneckas.swarmed.hosts.Stands
 import dev.kauneckas.swarmed.paste
 import dev.kauneckas.swarmed.press
 import dev.kauneckas.swarmed.rust.PairFailed
@@ -298,6 +303,26 @@ class PairingScreensTest {
             colour(word).assertIsSelected()
             compose.onNodeWithText(word).assertExists()
         }
+    }
+
+    @Test
+    fun `a host that is to look like another one is told of, in its own place, and not refused`() {
+        val alike = "Another host has this name and this colour already."
+        val other = HostId(ByteArray(32) { 1 })
+        hosts.knows(KnownHost(other, "Studio", HostColour.Blue, Stands.Paired))
+        named()
+        compose.onNodeWithText(alike).performScrollTo().assertIsDisplayed()
+        val words = compose.onNode(hasScrollAction() and hasAnyChild(isHeading()))
+        val room = { words.fetchSemanticsNode().config[VerticalScrollAxisRange].maxValue() }
+        val before = room()
+        colour("Green").performScrollTo().performClick()
+        compose.onNodeWithText(alike).assertDoesNotExist()
+        assertEquals(before, room())
+        colour("Blue").performScrollTo().performClick()
+        compose.onNodeWithText(alike).assertExists()
+        compose.press("Done")
+        compose.assertOn("Pair with a host")
+        assertEquals("Studio", hosts.described?.name)
     }
 
     @Test

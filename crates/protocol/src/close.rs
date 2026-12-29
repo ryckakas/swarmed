@@ -9,8 +9,8 @@
 pub enum CloseCode {
     /// Nothing is wrong: the phone is done, or a side went away without a word.
     Done,
-    /// The phone was paired once and is not any more: it was revoked. A phone the host never knew
-    /// gets no connection that could end.
+    /// The phone was paired once and is not any more: it was revoked, or took itself off the list. A
+    /// phone the host never knew gets no connection that could end.
     NotPaired,
     /// The host cannot tell whether it knows the phone, or has no room for it now.
     TryAgain,

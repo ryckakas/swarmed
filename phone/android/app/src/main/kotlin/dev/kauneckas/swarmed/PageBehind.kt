@@ -12,6 +12,4 @@ internal class PageBehind(
     val newer: List<String> = emptyList(),
     /** Has the page tried once more, where [stands] says that it cannot be seen. */
     val onTry: () -> Unit = {},
-    /** Leads back to the page, for a user who came from it. */
-    val onBack: () -> Unit = {},
 )

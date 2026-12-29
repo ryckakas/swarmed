@@ -19,9 +19,19 @@ interface Hosts {
     val shown: StateFlow<Shown>
 
     /**
+     * Every host that the phone knows, by name: also one that said that the phone is not paired any
+     * more, but none that the user removed. Which of them is shown changes nothing here. Empty as long
+     * as they are being read.
+     *
+     * It is ahead of [shown]: what that says of how a host stands is in here by then.
+     */
+    val all: StateFlow<List<KnownHost>>
+
+    /**
      * The names ([HostId.hashed]) of all hosts for which the app may still keep something: of each that
-     * has a file, also one that cannot be read, but for those that said that the phone is not paired.
-     * Null if the files cannot be listed. That a host cannot be read says nothing of its pairing.
+     * has a file, also one that cannot be read, but for those that said that the phone is not paired and
+     * those that the user removed. Null if the files cannot be listed. That a host cannot be read says
+     * nothing of its pairing.
      */
     suspend fun namesInUse(): Set<String>?
 
@@ -37,7 +47,28 @@ interface Hosts {
      */
     suspend fun tryAgain()
 
-    /** Gives a host the [name] and the [colour] that the user chose. */
+    /**
+     * Shows this [host] in place of the one that is shown, and keeps its link in place of the other's.
+     * It does nothing for the one that is shown already, nor for one that the phone is not paired with.
+     *
+     * A disk that is full does not stop it. Only the next start may show the host before then.
+     */
+    suspend fun show(host: HostId)
+
+    /**
+     * Has the phone forget this [host], as the user asks for, and says whether it has it no more. With
+     * that the phone's key is gone, and another host is shown if this one was: the one that the app would
+     * show at a start. The host is asked after that to take the phone off its list ([removed]).
+     *
+     * If not, the disk did not take it: everything is as before, and the host was asked nothing. While
+     * the phone is being paired with that host this waits for the end of that, whatever it is.
+     */
+    suspend fun unpair(host: HostId): Boolean
+
+    /** The hosts that the user removed, as long as there is something to tell of them. */
+    val removed: RemovedHosts
+
+    /** Gives a host that the phone knows the [name] and the [colour] that the user chose. */
     suspend fun describe(
         host: HostId,
         name: String,
@@ -55,6 +86,34 @@ interface ProfilesLeft {
 
     /** Notes that WebView has none of [names] any more. */
     suspend fun areGone(names: Set<String>)
+}
+
+/**
+ * The hosts that the user removed from the phone and that may still have it on their list of paired
+ * devices. What is there lets nobody in, since the phone has no key for it any more. But only the user
+ * can take it off that list.
+ */
+interface RemovedHosts {
+    /**
+     * By name. A host is in there until it said that the phone is off its list, the user has read of it,
+     * or the phone is paired with it anew: also after another start of the app. What the host says is
+     * not enough where a try to pair with it was open, to which its user may have said yes unheard.
+     */
+    val now: StateFlow<List<RemovedHost>>
+
+    /** The user has read that this [host] may still list the phone. */
+    suspend fun isRead(host: HostId)
+}
+
+/** A host that the user removed from the phone. */
+data class RemovedHost(
+    val id: HostId,
+    val name: String,
+    val colour: HostColour,
+    /** Whether it is asked just now to take the phone off its list. There is nothing to tell yet. */
+    val isAsked: Boolean,
+) {
+    override fun toString(): String = "RemovedHost"
 }
 
 /** What [Hosts] has to show. */
@@ -82,7 +141,7 @@ sealed interface Shown {
 }
 
 /** A host that the phone is paired with, or was until its user revoked the phone. */
-class KnownHost(
+data class KnownHost(
     val id: HostId,
     /** What the user calls it. Empty if neither they nor the host gave it a name. */
     val name: String,
@@ -90,7 +149,10 @@ class KnownHost(
     val stands: Stands,
     /** The profile of WebView's that its page is in. A host that is paired anew has a new one. */
     val profile: String = id.hashed(),
-    /** Another number each time that the phone was paired with it. */
+    /**
+     * Another number each time that the phone was paired with it, and else always the same as long as the
+     * app runs.
+     */
     val pairing: Long = 0,
 ) {
     override fun toString(): String = "KnownHost($stands)"

@@ -46,6 +46,30 @@ class KeptApartTest : ShowsThePage() {
     }
 
     @Test
+    fun neither_page_finds_what_the_other_s_keeps_while_both_are_there() {
+        val marks = mapOf(one to mark(), other to mark())
+        showPage(one)
+        val first = shown
+        first.web.keep(marks.getValue(one))
+        showBeside(other)
+        val second = shown
+        val itsProfile = profile()
+        val nothing = second.web.found()
+        assertFalse("$nothing", marks.getValue(one) in nothing.values)
+        second.web.keep(marks.getValue(other))
+
+        // The one that waits is asked too, and again once it is shown.
+        val ones = PLACES.associateWith { marks.getValue(one) } + REFUSED
+        val others = PLACES.associateWith { marks.getValue(other) } + REFUSED
+        assertEquals(ones, first.web.found())
+        assertEquals(others, second.web.found())
+        showAgain(first)
+        assertEquals(ones, first.web.found())
+        assertEquals(others, second.web.found())
+        assertNotEquals(itsProfile, profile())
+    }
+
+    @Test
     fun a_page_keeps_no_cookie_and_no_service_worker_where_a_bare_webview_keeps_both() {
         val mark = mark()
         val bare = showBare()
@@ -110,12 +134,12 @@ class KeptApartTest : ShowsThePage() {
         showPage(one, profile = profile)
         assertEquals(profile, profile())
         web.keep(mark)
-        closePage()
+        forget()
         onMain { AndroidWeb(app).empty(profile) }
         until("a page finds nothing") {
             showPage(one, profile = profile)
             val found = web.found()
-            closePage()
+            forget()
             found.values.all { it == null }
         }
         assertEquals(

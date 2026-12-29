@@ -91,6 +91,8 @@ internal class PageClient(
 /** Has another app open what a link of the page's leads to, or tells the user that none does. */
 internal class LinksOut(
     private val screen: Context,
+    /** Whether the user sees the page. One that they do not see leads them nowhere. */
+    private val isSeen: () -> Boolean,
 ) {
     /** Always the same one, so that a page that presses many links has it shown once. */
     private val line by lazy {
@@ -105,9 +107,10 @@ internal class LinksOut(
         address: String,
         touched: Boolean,
     ): Boolean {
-        val leads = leads(address, touched)
+        val isMeant = touched && isSeen()
+        val leads = leads(address, isMeant)
         val opened = leads is Leads.Out && opens(leads.link)
-        if (touched && !opened && leads != Leads.Reloads) line.show()
+        if (isMeant && !opened && leads != Leads.Reloads) line.show()
         return leads == Leads.Reloads
     }
 

@@ -203,6 +203,58 @@ fn a_new_host_key_forgets_the_revoked_phones_too() {
 }
 
 #[test]
+fn a_phone_that_unpairs_itself_is_a_stranger_at_once_and_leaves_no_row_and_every_other_phone() {
+    let fx = fixture();
+    let core = core_on(&fx);
+    let host = host_key(&core);
+    core.phone_app_add("Pixel", &PHONE).expect("pairs");
+    // By the same name, as a phone that was paired anew has it.
+    let anew = core.phone_app_add("Pixel", &TABLET).expect("pairs").id;
+    let (_, by_token) = browser(&core, "Pixel");
+    let mut bus = core.subscribe();
+
+    core.phone_app_unpair(&host, &PHONE).expect("unpairs");
+    assert_eq!(told(&mut bus), [DEVICES_CHANGED]);
+    assert_eq!(ids(&core), [anew, by_token.id]);
+    assert_eq!(revoked(&fx), 0);
+    for core in [&core, &core_on(&fx)] {
+        assert_eq!(core.phone_app(&host, &PHONE).expect("asks"), None);
+        let caller = core.phone_caller(&host, &PHONE).expect("asks");
+        assert_eq!(caller, PhoneCaller::Unknown);
+        let anew = core.phone_caller(&host, &TABLET).expect("asks");
+        assert_eq!(anew, PhoneCaller::Paired);
+    }
+
+    // It is off the list whichever way it went, and only a change is told.
+    core.phone_app_unpair(&host, &PHONE).expect("it is off");
+    assert_eq!(told(&mut bus), Vec::<String>::new());
+}
+
+/// A phone that hears that it is off the list forgets the host, and would be back on it as soon as
+/// the file is.
+#[test]
+fn no_phone_is_unpaired_under_a_host_key_that_is_gone_or_from_a_store_that_cannot_be_written() {
+    let fx = fixture();
+    let core = core_on(&fx);
+    let host = host_key(&core);
+    let id = core.phone_app_add("Pixel", &PHONE).expect("pairs").id;
+    let mut bus = core.subscribe();
+    let (file, away) = (fx.paths.phone_host_key(), fx.paths.data_dir.join("away"));
+    std::fs::rename(&file, &away).expect("takes it away");
+    let gone = core.phone_app_unpair(&host, &PHONE);
+    assert!(matches!(gone, Err(Error::HostKeyGone(_))), "{gone:?}");
+    std::fs::write(&file, [7; KEY_BYTES]).expect("puts another there");
+    let another = core.phone_app_unpair(&host, &PHONE);
+    assert!(matches!(another, Err(Error::HostKeyGone(_))), "{another:?}");
+
+    std::fs::rename(&away, &file).expect("puts it back");
+    assert_eq!(ids(&core), [id]);
+    break_store(&fx);
+    assert!(core.phone_app_unpair(&host, &PHONE).is_err());
+    assert_eq!(told(&mut bus), Vec::<String>::new());
+}
+
+#[test]
 fn a_name_that_cannot_be_kept_pairs_no_phone_and_makes_no_key() {
     let fx = fixture();
     let core = core_on(&fx);
@@ -740,7 +792,7 @@ fn the_relays_are_irohs_own_four_unless_the_user_names_others() {
     // Nor for one that nobody can read.
     std::fs::remove_file(fx.paths.settings()).expect("removes");
     std::fs::create_dir(fx.paths.settings()).expect("makes");
-    assert_eq!(core.phone_relays(), [""; 0]);
+    assert_eq!(core.phone_relays(), Vec::<String>::new());
 }
 
 /// How long `core` takes to leave.

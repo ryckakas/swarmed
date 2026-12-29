@@ -69,8 +69,9 @@ class ManyPagesTest {
         onThreads { bridge ->
             val changing = launch { comesAndGoes() }
             withTimeout(60.seconds) {
+                val way = bridge.to(shown)
                 repeat(PAGES) { number ->
-                    bridge.shows(number)
+                    way.shows(number)
                     // Fewer than may wait at once, so that none is refused.
                     comesTo((number - 10) * PRESSES)
                 }
@@ -96,9 +97,9 @@ class ManyPagesTest {
     }
 
     /** It listens, presses, and is gone at any moment. */
-    private suspend fun Bridge.shows(number: Int) {
+    private suspend fun Bridge.ToHost.shows(number: Int) {
         lateinit var calls: PageCalls
-        calls = page(shown, ui) { text -> tookOf(text)?.let(calls::hears) }
+        calls = page(ui) { text -> tookOf(text)?.let(calls::hears) }
         calls.use {
             it.hears("""{"type":"hello","speaks":[1]}""")
             it.hears(ask(1, "GET", "/api/events", ""))

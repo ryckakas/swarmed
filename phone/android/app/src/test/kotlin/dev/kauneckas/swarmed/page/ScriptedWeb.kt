@@ -64,6 +64,12 @@ class ScriptedView(
         private set
     var isClosed = false
         private set
+    var place = Place.Behind
+        private set
+
+    /** Whether WebView may still have what drew the page, also once this is closed. */
+    var hasRenderer = true
+        private set
 
     /** All that the page was told, by what it is the way back of. */
     val told = mutableListOf<Pair<Any, String>>()
@@ -74,6 +80,15 @@ class ScriptedView(
     ) {
         this.fontScale = fontScale
         this.background = background
+    }
+
+    override fun isAt(place: Place) {
+        this.place = place
+    }
+
+    override fun endsRenderer() {
+        check(!isClosed) { "WebView names no renderer of one that is destroyed" }
+        hasRenderer = false
     }
 
     override fun close() {

@@ -61,6 +61,9 @@ pub(crate) struct Limits {
     pub(crate) young: Duration,
     /// Finding out by itself what came of a press.
     pub(crate) found_out: Duration,
+    /// Reaching a host and having it take the phone off its list. With the farewell behind it that
+    /// makes ten seconds: the user waits for it, and forgets the host whatever comes of it.
+    pub(crate) unpair: Duration,
     /// Going another way, directly or through a relay, before that counts.
     pub(crate) way_holds: Duration,
     /// How many bytes an answer's body may have, unpacked, and how many all that arrive at the same
@@ -88,6 +91,7 @@ impl Default for Limits {
             unanswered: Duration::from_secs(5),
             young: Duration::from_secs(2),
             found_out: Duration::from_secs(60),
+            unpair: Duration::from_secs(8),
             way_holds: Duration::from_secs(2),
             body: 64 * 1024 * 1024,
             line: 16 * 1024 * 1024,
@@ -229,10 +233,11 @@ impl Caller {
     /// Calls `host`, and is through once it said welcome and the two agreed on a number.
     pub(crate) async fn reach(
         &self,
+        turn: u64,
         earlier: &mut Option<Earlier>,
         host: &Host,
     ) -> Result<Link, ReachError> {
-        let (call, hello) = self.call(earlier, host).await?;
+        let (call, hello) = self.call(turn, earlier, host).await?;
         match hello {
             Hello::Welcome(welcome) => self.welcomed(call, welcome).await,
             Hello::NotPaired => Err(ReachError::NotPaired),
@@ -263,7 +268,10 @@ impl Caller {
         let Some(mut earlier) = self.held(turn).await else {
             return false;
         };
-        *earlier = None;
+        // An endpoint that is dropped tells nobody who still holds a link of it.
+        if let Some(earlier) = earlier.take() {
+            earlier.close();
+        }
         let opened = self.opened.lock().await.take();
         if let Some(opened) = opened {
             opened.goes(self.limits.farewell).await;
@@ -281,16 +289,18 @@ impl Caller {
         }
     }
 
-    /// Calls `host` and hears its first word. What the call before opened ends first.
+    /// Calls `host` and hears its first word, for what goes by `turn`. What the call before opened
+    /// ends first.
     pub(crate) async fn call(
         &self,
+        turn: u64,
         earlier: &mut Option<Earlier>,
         host: &Host,
     ) -> Result<(Call, Hello), ReachError> {
         if let Some(earlier) = earlier.as_mut() {
             earlier.end(self.limits.farewell).await;
         }
-        let connection = self.connect(host).await?;
+        let connection = self.connect(turn, host).await?;
         // Before the host's word: this call may be dropped while it waits for that.
         *earlier = Some(Earlier::of(&connection));
         self.first_word(connection).await
@@ -299,17 +309,33 @@ impl Caller {
     /// Closes the endpoint, and with it every connection.
     pub(crate) async fn close(&self) {
         let opened = self.opened.lock().await.take();
+        self.closes(opened).await;
+    }
+
+    /// The same, unless the app has asked for something else than what goes by `turn`: the endpoint
+    /// is that one's by then.
+    pub(crate) async fn close_after(&self, turn: u64) {
+        let opened = {
+            let mut opened = self.opened.lock().await;
+            // Only now: whoever comes later finds none here, and opens one.
+            let still_ours = self.turn() == turn;
+            opened.take_if(|_| still_ours)
+        };
+        self.closes(opened).await;
+    }
+
+    async fn closes(&self, opened: Option<Opened>) {
         if let Some(opened) = opened {
             // What is still under way after this ends by itself, on the host's side too.
             let _closed = timeout(self.limits.farewell, opened.endpoint.close()).await;
         }
     }
 
-    async fn connect(&self, host: &Host) -> Result<Connection, ReachError> {
+    async fn connect(&self, turn: u64, host: &Host) -> Result<Connection, ReachError> {
         let mut relay = Relay::default();
         let connecting = async {
             let endpoint = self
-                .endpoint(host.relays())
+                .endpoint(turn, host.relays())
                 .await
                 .ok_or(ReachError::NotReached(Unreached::Phone))?;
             let dials = endpoint.connect(host.address(), ALPN);
@@ -322,12 +348,19 @@ impl Caller {
         connected.map_err(|error| relay.explains(error))
     }
 
-    /// The endpoint, opened if it is not, with exactly `relays`.
-    async fn endpoint(&self, relays: &[RelayUrl]) -> Option<Endpoint> {
+    /// The endpoint, opened if it is not, with exactly `relays`. None if it cannot be opened, or is
+    /// not for `turn` to open any more: the app may have closed the phone since, and nobody would
+    /// close what is opened after that.
+    async fn endpoint(&self, turn: u64, relays: &[RelayUrl]) -> Option<Endpoint> {
         let mut opened = self.opened.lock().await;
         if let Some(opened) = opened.as_mut() {
             opened.use_relays(relays).await;
             return Some(opened.endpoint.clone());
+        }
+        // Under the lock: who closes takes a turn first and the lock then, and so finds what is
+        // opened here, or is seen here.
+        if self.turn() != turn {
+            return None;
         }
         // On the heap: it is by far the largest part of a call, and seldom needed. Every future
         // that calls a host would hold the room for it otherwise.

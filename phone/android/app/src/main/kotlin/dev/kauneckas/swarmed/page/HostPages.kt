@@ -7,30 +7,39 @@ import dev.kauneckas.swarmed.hosts.KnownHost
 import dev.kauneckas.swarmed.hosts.Shown
 import dev.kauneckas.swarmed.hosts.Stands
 import dev.kauneckas.swarmed.rust.Request
-import dev.kauneckas.swarmed.rust.Standing
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * The page of the host that the app shows, and what keeps the page's files as new as the host's.
+ * The page of the host that the app shows, the one of the host before it, and what keeps the files of
+ * the shown one as new as the host's.
  *
  * There is one in the app, for as long as it runs: how things stand is no screen's, which may come
  * and go.
  *
- * **What a forgotten host's page left on the phone goes here:** at once its files and what it kept in
- * WebView, and at the next start the profile that this was in. By then its key is gone already
- * (`KeptHosts`), and what is not done when the app is killed the next start finds and does.
+ * **One page waits at most.** Each holds the memory of a whole browser page, and going back and forth
+ * between two hosts is what people do. So a third host takes the place of the one that was shown
+ * longest ago.
+ *
+ * **What a forgotten host's page left on the phone goes here,** whichever host is shown: at once its
+ * files and what it kept in WebView, and at the next start the profile that this was in. By then its
+ * key is gone already (`KeptHosts`), and what is not done when the app is killed the next start finds
+ * and does.
  */
 class HostPages(
     private val hosts: Hosts,
@@ -41,26 +50,61 @@ class HostPages(
     /** On Android's main thread. */
     private val scope: CoroutineScope,
 ) {
-    private val shows = MutableStateFlow<HostPage?>(null)
+    /** The pages that there are. [HostPage.sight] says whether [shown] is to be seen. */
+    class Alive(
+        /** Of the host that the app shows, or null without one that the phone is paired with. */
+        val shown: HostPage? = null,
+        /**
+         * That one, and the one that waits. They are in the order in which they were made, which stays
+         * as another is shown: a WebView that is moved on the screen is taken out of it for a moment.
+         */
+        val all: List<HostPage> = emptyList(),
+    )
 
-    /** The host that was followed last, also while the app shows none. */
-    private var page: HostPage? = null
+    private val pages = MutableStateFlow(Alive())
+    private val anew = MutableStateFlow<HostId?>(null)
     private val trying = Mutex()
+    private val hearing = Mutex()
+
+    /** The hosts that the phone was paired with when that was looked at last. */
+    private var paired = emptyMap<HostId, KnownHost>()
+
+    /** Pages that another took the place of, whose hosts were not shown since. */
+    private val dropped = mutableMapOf<HostId, HostPage>()
+
+    /** What keeps the page of the host that is shown, and its files. */
+    private var keeping: Job? = null
+
+    /** Whether the app's own screen is open over whichever page there is. */
+    val ownScreen = OwnScreen()
+
+    val alive: StateFlow<Alive> = pages.asStateFlow()
 
     /**
-     * What there is of the page of the host that the app shows, or null without a host that the phone
-     * is paired with. [HostPage.sight] says whether it is to be seen.
+     * The host that is shown, if its page was opened anew since the user left it, or else null. What
+     * they may have typed there is gone then. It is said once, until [knowsOpenedAnew] or until another
+     * host is shown, and never of what was there before the app was started.
      */
-    val shown: StateFlow<HostPage?> = shows.asStateFlow()
+    val openedAnew: StateFlow<HostId?> = anew.asStateFlow()
 
     init {
         scope.launch {
             // Before any page: WebView deletes no profile that was used since the start.
             finishForgetting()
+            hears()
+            launch { hosts.all.collect { hears() } }
             hosts.shown.collectLatest { now ->
-                if (now is Shown.OnHost) follow(now) else shows.value = null
+                // Before a page is made of a host that may have been forgotten, and paired anew since.
+                hears()
+                currentCoroutineContext().ensureActive()
+                follow((now as? Shown.OnHost)?.takeIf { it.host.stands == Stands.Paired })
             }
         }
+    }
+
+    /** The user has read what [openedAnew] says. */
+    fun knowsOpenedAnew() {
+        anew.value = null
     }
 
     private suspend fun finishForgetting() {
@@ -70,40 +114,81 @@ class HostPages(
         if (left.isNotEmpty()) hosts.profilesLeft.areGone(web.delete(left))
     }
 
-    private suspend fun follow(now: Shown.OnHost) {
-        page?.takeIf { it.isOver(now.host) }?.let { forget(it) }
-        if (now.host.stands != Stands.Paired) {
-            shows.value = null
-            return
-        }
-        coroutineScope {
-            val page = pageOf(now)
-            shows.value = page
-            launch {
-                page.ui.follow(now.link) { path, atMost ->
-                    now.asks.ask(Request.file(path).atMost(atMost))
-                }
+    /** Looks at what became of the hosts since the last time. Once begun it goes on to its end. */
+    private suspend fun hears() =
+        withContext(NonCancellable) {
+            hearing.withLock {
+                val before = paired
+                paired =
+                    hosts.all.value
+                        .filter { it.stands == Stands.Paired }
+                        .associateBy { it.id }
+                // Whoever has just paired is done with the app's own screen.
+                if (paired.values.any { it.pairing != before[it.id]?.pairing }) ownScreen.closes()
+                // One that was paired anew meanwhile was forgotten too, which another profile shows.
+                before.values.filter { paired[it.id]?.profile != it.profile }.forEach { forget(it) }
             }
-            page.looks(now.link, watch)
         }
-    }
 
-    private suspend fun forget(old: HostPage) {
-        shows.value = null
-        files.forget(old.id)
-        page = null
+    private suspend fun forget(host: KnownHost) {
+        val last = pages.value.all.find { it.id == host.id } ?: dropped[host.id]
+        val shown = pages.value.shown
+        // Before its screen hears of it, which closes the page by this.
+        last?.endsForGood()
+        pages.value = Alive(shown.takeIf { it !== last }, pages.value.all.filter { it !== last })
+        dropped -= host.id
+        if (anew.value == host.id) anew.value = null
+        // It can be shown still, as [Hosts.all] is ahead. What is being fetched would be written again.
+        if (last === shown) keeping?.cancelAndJoin()
+        files.forget(host.id)
         // A page that is still open would keep something again. Its screen closes it, which may take
         // until the user has the app before them. Nothing here waits for that.
         scope.launch {
-            old.isClosed()
-            web.empty(old.profile)
+            last?.isClosed()
+            web.empty(host.profile)
         }
     }
 
+    private suspend fun follow(now: Shown.OnHost?) {
+        val page = now?.let(::pageOf)
+        val before = pages.value
+        val others = before.all.filter { it !== page }
+        others.forEach(HostPage::goesAway)
+        // The one that was shown until now, or the one that goes on to wait.
+        val waits = before.shown.takeIf { it in others } ?: others.lastOrNull()
+        others.filter { it !== waits }.forEach { dropped[it.id] = it }
+        val all = before.all.filter { it === page || it === waits }
+        pages.value = Alive(page, if (page == null || page in all) all else all + page)
+        if (now == null) anew.value = null
+        if (now != null && page != null) keeps(page, now)
+    }
+
     private fun pageOf(now: Shown.OnHost): HostPage {
-        val same = page?.takeIf { it.id == now.host.id }
+        val id = now.host.id
+        val before = pages.value
+        val same = before.all.find { it.id == id }
+        if (id != before.shown?.id) {
+            val isAnew = dropped.remove(id)?.wasSeen ?: same?.isGone ?: false
+            anew.value = id.takeIf { isAnew }
+        }
         same?.isNow(now)
-        return same ?: HostPage(now, files.of(now.host.id), bridge, ::tries).also { page = it }
+        return same ?: HostPage(now, files.of(id), bridge, ownScreen, ::tries)
+    }
+
+    /** Keeps the [page] of the host that is shown as this stands, until it is cancelled. */
+    private suspend fun keeps(
+        page: HostPage,
+        now: Shown.OnHost,
+    ) = coroutineScope {
+        keeping =
+            launch {
+                launch {
+                    page.ui.follow(now.link) { path, atMost ->
+                        now.asks.ask(Request.file(path).atMost(atMost))
+                    }
+                }
+                page.looks(now.link, watch)
+            }
     }
 
     /**
@@ -124,106 +209,5 @@ class HostPages(
 
     private companion object {
         val A_MOMENT = 1.seconds
-    }
-}
-
-/** The page of one host: what it is loaded from, what answers it, and whether it is to be seen. */
-class HostPage internal constructor(
-    first: Shown.OnHost,
-    val ui: HostUi,
-    private val bridge: Bridge,
-    /** Has the link tried at once. */
-    private val tries: () -> Unit = {},
-) {
-    /** The host as it is called now, over the link that there is now. */
-    internal val host = MutableStateFlow(first)
-    internal val id: HostId = first.host.id
-    internal val profile: String = first.host.profile
-
-    private val seen = MutableStateFlow(Sight())
-    private val late = MutableStateFlow(false)
-    private val asked = MutableStateFlow(false)
-
-    /** How long the user has yet to wait for a first link before the app says why there is none. */
-    private var left = LONGEST
-
-    /** How many WebViews it is in. */
-    private val open = MutableStateFlow(0)
-    private val wishes = PageCalls.Wishes(::leave, ::tryAgain)
-
-    /** Whether the user is to see the page or the app's own screen. */
-    internal val sight: StateFlow<Sight> = seen.asStateFlow()
-
-    /** For a WebView that is about to show the page. */
-    fun loads() =
-        PageLoads(ui::open) { page, post -> bridge.page(host, page, ui.look, wishes, post) }
-
-    /** The user goes back to the page from the app's own screen. */
-    fun goBack() {
-        asked.value = false
-    }
-
-    /** The user asked for the app's own screen on the page. One that is not seen says so for nobody. */
-    internal fun leave() {
-        if (sight.value.isPage) asked.value = true
-    }
-
-    /** The user pressed "Try again" on the page, which nobody does on one that is not seen. */
-    private fun tryAgain() {
-        if (sight.value.isPage) tries()
-    }
-
-    /** The app shows the host by [now], which may be another link, or the same under another name. */
-    internal fun isNow(now: Shown.OnHost) {
-        // Whoever has just paired anew is done with the app's own screen.
-        if (now.host.pairing != host.value.host.pairing) goBack()
-        host.value = now
-    }
-
-    /** Keeps [sight] as [link] and the rest stand, until this is cancelled. */
-    internal suspend fun looks(
-        link: StateFlow<Standing?>,
-        watch: Watch,
-    ) = coroutineScope {
-        launch { watch.inFront.collectLatest { if (it) waits() } }
-        combine(link, watch.network, ui.opens, late, asked, Sight::Known)
-            .collect { seen.value = seen.value.next(it) }
-    }
-
-    /** In steps, so that the time that the user is away does not count. */
-    private suspend fun waits() {
-        while (left.isPositive()) {
-            delay(STEP)
-            left -= STEP
-        }
-        late.value = true
-    }
-
-    /** Has [does] open a WebView with the page, and close it. */
-    internal suspend fun <T> inView(does: suspend () -> T): T {
-        open.update { it + 1 }
-        try {
-            return does()
-        } finally {
-            open.update { it - 1 }
-        }
-    }
-
-    /** Returns once it is in no WebView any more. */
-    internal suspend fun isClosed() {
-        open.first { it == 0 }
-    }
-
-    /**
-     * Whether it is the page of [now] from before the app forgot that host. It may have been paired
-     * anew by now, which another profile shows.
-     */
-    internal fun isOver(now: KnownHost): Boolean =
-        now.id == id && (now.stands != Stands.Paired || now.profile != profile)
-
-    internal companion object {
-        /** After this long without a first link the app's own screen says what is known by then. */
-        val LONGEST = 10.seconds
-        private val STEP = 1.seconds
     }
 }

@@ -7,6 +7,7 @@ import { BringBackButton } from "../components/PutAway";
 import { StatusMark } from "../components/StatusMark";
 import { HookBadge, type RowKind, SetupFlag, SetupLine, TaskIcon } from "../components/TreeParts";
 import { badgeLabel, devicesShown } from "../devices";
+import { useOwnScreen } from "../phoneApp";
 import { doneSaid, doneTasks, openTasks } from "../putAway";
 import { awakeSessions, snoozedMark, snoozedSessions } from "../snooze";
 import { useStore } from "../store";
@@ -52,9 +53,29 @@ export function TaskList() {
                     ) : (
                         places.map((place) => <Place key={place.id} place={place} />)
                     )}
+                    <OwnScreen />
                 </div>
             </OnceRead>
         </main>
+    );
+}
+
+/**
+ * Leads to the phone app's own screen, where the phone's hosts are, also while the Mac answers. It is
+ * there however many the phone has, as the page is never told that; and only where the app offers it.
+ */
+export function OwnScreen() {
+    const showOwnScreen = useOwnScreen();
+    if (showOwnScreen === null) {
+        return null;
+    }
+    // Set off as a place is, so that it does not read as one of the last place's rows.
+    return (
+        <div className="phone-place">
+            <button type="button" className="phone-row phone-quiet" onClick={showOwnScreen}>
+                Phone app
+            </button>
+        </div>
     );
 }
 

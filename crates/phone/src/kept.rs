@@ -590,7 +590,7 @@ impl Keeping {
     async fn reaches(&self) -> Option<Result<Link, ReachError>> {
         let mut earlier = self.caller.held(self.turn).await?;
         let host = self.host.borrow().clone();
-        Some(self.caller.reach(&mut earlier, &host).await)
+        Some(self.caller.reach(self.turn, &mut earlier, &host).await)
     }
 
     /// Stays with `link` until it has ended, and says why it did.

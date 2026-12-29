@@ -93,6 +93,12 @@ impl Request {
         Self::new(Door::Call, Method::Post, PRESS_PATH).with_press(press.clone())
     }
 
+    /// For the phone to be taken off the host's list, which [`Phone::unpair`](crate::Phone::unpair)
+    /// alone asks for. It names no phone, and the host takes nothing with it.
+    pub(crate) fn leave() -> Self {
+        Self::new(Door::Leave, Method::Post, "/")
+    }
+
     /// Whether it only reads, as every `GET` does: it may be asked again, and be late.
     pub(crate) fn only_reads(&self) -> bool {
         self.method == Method::Get

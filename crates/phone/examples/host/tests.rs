@@ -12,19 +12,20 @@ use iroh::tls::CaTlsConfig;
 use serde_json::{Value, json};
 use swarmed_phone::{
     Answer, AskError, CameOf, Code, Ended, Events, Host, Kept, Link, Pair, PairError, Phone,
-    PhoneKey, Press, ReachError, Request, Side, Standing, Unreached,
+    PhoneKey, Press, ReachError, Request, Side, Standing, Unpaired, Unreached,
 };
 use swarmed_protocol::{Door, Method, VIEWS_ADDRESS};
 use tokio::time::timeout;
 
 use crate::alike::{made_up, ui};
+use crate::known::Known;
 use crate::lots::{AT_ONCE, past};
 use crate::made_up::MadeUp;
 use crate::moods::Mood;
 use crate::page::Page;
 use crate::reply::HUGE;
 use crate::ui::Ui;
-use crate::{StandIn, bound, endpoint_on, takes_calls};
+use crate::{NAME, StandIn, bound, endpoint_on, named, takes_calls};
 
 /// Longer than anything here takes, so that a test that hangs fails.
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -40,6 +41,8 @@ const WORKS: i64 = 3;
 struct Paired {
     stand_in: Arc<StandIn>,
     phone: Phone,
+    /// What the phone proves.
+    key: [u8; 32],
     host: Host,
     _relay: Box<dyn std::any::Any>,
 }
@@ -47,6 +50,11 @@ struct Paired {
 impl Paired {
     /// Pairs a phone, with a yes to the number that both show.
     async fn with(page: Option<Page>) -> Self {
+        Self::called(NAME, page).await
+    }
+
+    /// The same with a stand-in of this `name`.
+    async fn called(name: &str, page: Option<Page>) -> Self {
         let (relays, _, relay) = run_relay_server().await.expect("a relay on loopback");
         let builder = endpoint_on(relays.clone())
             .ca_tls_config(CaTlsConfig::insecure_skip_verify())
@@ -55,23 +63,25 @@ impl Paired {
             .expect("a loopback address");
         let endpoint: Endpoint = bound(builder).await.expect("a socket on loopback");
         within(endpoint.online()).await;
-        let stand_in = Arc::new(StandIn::new(endpoint, relays, page));
+        let stand_in = Arc::new(StandIn::new(name.to_owned(), endpoint, relays, page));
         let runs = Arc::clone(&stand_in);
         tokio::spawn(async move {
             tokio::join!(takes_calls(&runs), runs.goes_on());
         });
         let code = Code::read(&stand_in.makes_a_code()).expect("a code");
-        let phone = Phone::new(PhoneKey::generate(), "0.0.0 (tests)");
+        let key = PhoneKey::generate();
+        let phone = Phone::new(key.clone(), "0.0.0 (tests)");
         let asked = within(phone.pair(&code, "Test phone")).await;
         let Ok(Pair::Asked(asked)) = asked else {
             panic!("the stand-in asks about the phone");
         };
-        assert_eq!(asked.host_name(), crate::NAME);
+        assert_eq!(asked.host_name(), name);
         stand_in.hears("yes");
         within(asked.answered()).await.expect("a yes");
         Self {
             stand_in,
             phone,
+            key: key.public(),
             host: code.host().clone(),
             _relay: Box::new(relay),
         }
@@ -211,6 +221,66 @@ async fn it_can_be_a_host_whose_answers_are_huge() {
     for small in [Request::file("/"), Request::listing()] {
         assert!(asks(&link, small).await.body.len() < 100_000);
     }
+}
+
+/// Has a phone take itself off the list of a stand-in with this `page`.
+async fn takes_itself_off(page: Option<Page>) {
+    let paired = Paired::with(page).await;
+    let link = paired.link().await;
+    let leave = |method, path: &str| Request::new(Door::Leave, method, path);
+    for (request, status) in [
+        (leave(Method::Get, "/"), 405),
+        (leave(Method::Post, "/1"), 404),
+        (leave(Method::Post, "/").with_body("{}"), 400),
+    ] {
+        assert_eq!(asks(&link, request).await.status, status);
+    }
+
+    let unpaired = within(paired.phone.unpair(&paired.host)).await;
+    assert_eq!(unpaired, Unpaired::OffTheList);
+    let key = paired.key;
+    let is_off = move |known: &Known| !known.is_paired(&key);
+    within(paired.stand_in.comes_to(is_off)).await;
+    let reached = within(paired.phone.reach(&paired.host)).await;
+    let refused = ReachError::NotReached(Unreached::Refused);
+    assert_eq!(reached.err(), Some(refused), "it is not told again");
+}
+
+/// Each has its own way to answer.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_that_takes_itself_off_the_list_is_one_nobody_knows_with_a_page_or_without() {
+    tokio::join!(takes_itself_off(None), takes_itself_off(Some(page())));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn it_can_be_a_host_from_before_a_phone_could_take_itself_off_the_list() {
+    for page in [None, Some(page())] {
+        let paired = Paired::with(page).await;
+        paired.stand_in.hears("keep");
+        let unpaired = within(paired.phone.unpair(&paired.host)).await;
+        assert_eq!(unpaired, Unpaired::NotConfirmed);
+        // It is paired as before, and its host is an ordinary one otherwise.
+        paired.link().await;
+        paired.stand_in.hears("usual");
+        let unpaired = within(paired.phone.unpair(&paired.host)).await;
+        assert_eq!(unpaired, Unpaired::OffTheList);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn it_is_called_what_it_is_told_to_be() {
+    let paired = Paired::called("Second host", None).await;
+    paired.link().await;
+}
+
+#[test]
+fn its_name_is_taken_from_among_the_other_arguments() {
+    let named = |arguments: &[&str]| named(arguments.iter().map(Into::into));
+    assert_eq!(named(&[]), Ok((NAME.to_owned(), vec![])));
+    let others = || ["--ui", "a", "--calls", "b"].map(Into::into).to_vec();
+    let given = ["--ui", "a", "--name", "Second host", "--calls", "b"];
+    assert_eq!(named(&given), Ok(("Second host".to_owned(), others())));
+    assert_eq!(named(&["--name"]), Err(crate::page::USAGE));
 }
 
 #[tokio::test(flavor = "multi_thread")]

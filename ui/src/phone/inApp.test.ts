@@ -17,6 +17,7 @@ import { Conversation } from "./Conversation";
 import { LinkLine } from "./LinkLine";
 import { MessageBox } from "./MessageBox";
 import { PhoneScreens } from "./PhoneScreens";
+import { OwnScreen, TaskList } from "./TaskList";
 import { TABS } from "./tabs";
 
 // The phone screens inside the sample's phone app, which brings photos and no views.
@@ -238,6 +239,50 @@ describe("the line about the link", () => {
         expect(line()).toMatch(
             /<p class="phone-link-room" aria-hidden="true">No answer from the Mac since [^<]*<\/p>/,
         );
+    });
+});
+
+/** The entry as it is pressed: tests have no page to press it on, so what it draws is asked. */
+function PressedEntry() {
+    const entry = OwnScreen();
+    entry?.props.children.props.onClick();
+    return entry;
+}
+
+describe("the entry at the end of the tasks", () => {
+    const LEADS = /<button type="button" class="phone-row phone-quiet">Phone app<\/button>/;
+    const tasks = () => renderToStaticMarkup(createElement(TaskList));
+
+    beforeEach(() => {
+        initial.load = "ready";
+    });
+
+    it("leads to the app's own screen while the Mac answers, under all that is listed", () => {
+        initial.projects = sampleProjects();
+        const [listed = "", after] = tasks().split(LEADS);
+        expect(listed).toContain("storefront");
+        expect(after).toBe("</div></div></main>");
+    });
+
+    it("is there before there is a repository", () => {
+        const [listed, after] = tasks().split(LEADS);
+        expect(listed).toContain("Add one on the Mac");
+        expect(after).toBe("</div></div></main>");
+    });
+
+    it("is not where the app is an older one, and never in a browser", () => {
+        inAppWith({ offers: () => false });
+        expect(tasks()).not.toContain("Phone app");
+        const { app: _, ...browser } = remote as RemoteLink;
+        api.remote = browser;
+        expect(tasks()).not.toContain("Phone app");
+    });
+
+    it("has the app show its own screen as it is pressed", () => {
+        const showOwnScreen = vi.fn();
+        inAppWith({ showOwnScreen });
+        expect(renderToStaticMarkup(createElement(PressedEntry))).toMatch(LEADS);
+        expect(showOwnScreen).toHaveBeenCalledOnce();
     });
 });
 

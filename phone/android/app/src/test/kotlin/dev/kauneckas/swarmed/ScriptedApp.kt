@@ -8,12 +8,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.toSize
@@ -54,6 +56,8 @@ class ScriptedApp(
         networks = { Networks { network } },
     ) {
     val pairer get() = checkNotNull(running.value).pairer
+    val list get() = checkNotNull(running.value).list
+    val pages get() = checkNotNull(running.value).pages
 }
 
 typealias AppRule = AndroidComposeTestRule<ActivityScenarioRule<MainActivity>, MainActivity>
@@ -69,6 +73,12 @@ fun AppRule.assertOn(heading: String) {
 
 fun AppRule.press(button: String) {
     onNodeWithText(button).performClick()
+    waitForIdle()
+}
+
+/** The same for what is read out as something else than it shows, such as a host in the list. */
+fun AppRule.pressSpoken(words: String) {
+    onNodeWithContentDescription(words).performClick()
     waitForIdle()
 }
 
@@ -96,8 +106,12 @@ fun AppRule.buttons(): List<SemanticsNodeInteraction> {
     return nodes.indices.sortedBy { nodes[it].positionInRoot.y }.map { all[it] }
 }
 
-fun SemanticsNodeInteraction.text(): String =
-    fetchSemanticsNode().config[SemanticsProperties.Text].joinToString { it.text }
+/** What it says, or what is read out of it where that is something else. */
+fun SemanticsNodeInteraction.text(): String {
+    val says = fetchSemanticsNode().config
+    val spoken = says.getOrNull(SemanticsProperties.ContentDescription)
+    return (spoken ?: says[SemanticsProperties.Text].map { it.text }).joinToString()
+}
 
 /** Whether nothing of it is out of sight. */
 fun SemanticsNodeInteraction.isWhole(): Boolean {

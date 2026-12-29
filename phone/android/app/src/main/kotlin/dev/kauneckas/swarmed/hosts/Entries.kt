@@ -3,14 +3,21 @@ package dev.kauneckas.swarmed.hosts
 import kotlin.math.abs
 import kotlin.time.Duration.Companion.days
 
-/** Every host that has a file, as the files have them. It reads the disk and is for one at a time. */
+/**
+ * Every host that has a file, as the files have them. It reads the disk and but for [forScreens] is for
+ * one at a time.
+ */
 internal class Entries(
     private val files: HostFiles,
+    /** Told when the disk did not take what is held: [saveHeld] is to be called again then. */
+    private val isHeld: () -> Unit,
 ) {
     private val all = mutableMapOf<HostId, Entry>()
 
     /** The hosts whose entry is newer than their file. */
     private val unsaved = mutableSetOf<HostId>()
+
+    val forScreens = AllHosts()
 
     /**
      * Reads the files, and ends each try to pair that began more than a week before [now]: the yes
@@ -20,34 +27,38 @@ internal class Entries(
         files.read().associateByTo(all) { it.id }
         val old = all.values.filter { abs(now - it.askedAt) > WEEK }
         old.forEach { endTry(it.id) }
+        // An older app deletes no file, whatever is left in it.
+        all.values.filter { it.isOver }.forEach(::save)
+        forScreens.are(all.values)
     }
 
     operator fun get(id: HostId): Entry? = all[id]
 
-    /** The host, unless the phone was only asking to be paired with it. */
-    fun known(id: HostId): Entry? = all[id]?.takeIf { it.stands != EntryStands.Asked }
+    fun all(): List<Entry> = all.values.toList()
 
-    /** All of those. */
-    fun known(): List<Entry> = all.keys.mapNotNull(::known)
-
-    /** Whether it is on the disk now. If not, everything is as it was. */
+    /**
+     * Whether it is on the disk now, or its file gone if nobody needs that any more. If not, everything
+     * is as it was.
+     */
     fun save(entry: Entry): Boolean {
-        val written = files.write(entry)
-        if (written) {
-            all[entry.id] = entry
+        val isDone = if (entry.isOver) files.delete(entry.id) else files.write(entry)
+        if (isDone) {
+            if (entry.isOver) all.remove(entry.id) else all[entry.id] = entry
             unsaved -= entry.id
+            forScreens.are(all.values)
         }
-        return written
+        return isDone
     }
 
     /**
-     * Goes by [entry] from now on, and says whether it is on the disk too. If not, it gets there with
+     * Goes by [entry] from now on, whether the disk takes it or not. If not, it gets there with
      * whatever is saved of the host next, or by [saveHeld].
      */
-    fun hold(entry: Entry): Boolean {
+    fun hold(entry: Entry) {
         all[entry.id] = entry
         unsaved += entry.id
-        return save(entry)
+        forScreens.are(all.values)
+        if (!save(entry)) isHeld()
     }
 
     /** Tries once more to save what is only held, and says whether nothing of it is left. */
@@ -64,18 +75,30 @@ internal class Entries(
         }
     }
 
+    private companion object {
+        val WEEK = 7.days.inWholeMilliseconds
+    }
+}
+
+/**
+ * Those of the [entries] that the phone knows, for the user: not one that it was only asking to be
+ * paired with, and not one that they removed.
+ */
+internal class KnownEntries(
+    private val entries: Entries,
+) {
+    operator fun get(id: HostId): Entry? = entries[id]?.takeIf { it.isKnown }
+
+    fun all(): List<Entry> = entries.all().filter { it.isKnown }
+
     /** The one to show, or null if the phone is paired with none. */
-    fun lastShown(): Entry? = known().maxByOrNull { it.shown }
+    fun lastShown(): Entry? = all().maxByOrNull { it.shown }
 
     fun nextShown(): Long = (lastShown()?.shown ?: 0) + 1
 
     /** The first colour that no host has, or that the fewest have. */
     fun freeColour(): HostColour {
-        val taken = known().map { it.colour }
+        val taken = all().map { it.colour }
         return HostColour.entries.minBy { colour -> taken.count { it == colour } }
-    }
-
-    private companion object {
-        val WEEK = 7.days.inWholeMilliseconds
     }
 }

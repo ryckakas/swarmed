@@ -236,7 +236,7 @@ class EndingScreensTest {
     ) {
         val again = suspend {}
         val step = Step.Over(ending, again.takeIf { sameCode })
-        compose.draw { PairingScreen(step, compose.app.pairer) }
+        compose.draw { PairingScreen(step, compose.app.pairer, compose.app.list) }
     }
 
     private fun unreached(how: Unreached) = PairFailed.NotReached(how)

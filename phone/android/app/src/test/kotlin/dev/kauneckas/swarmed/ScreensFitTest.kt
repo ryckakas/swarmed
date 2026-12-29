@@ -5,6 +5,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -15,6 +16,9 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import dev.kauneckas.swarmed.hosts.Shown
 import dev.kauneckas.swarmed.hosts.Stands
+import dev.kauneckas.swarmed.list.knowsNoHost
+import dev.kauneckas.swarmed.list.listStates
+import dev.kauneckas.swarmed.list.someMayList
 import dev.kauneckas.swarmed.page.Sight
 import dev.kauneckas.swarmed.pairing.Ending
 import dev.kauneckas.swarmed.pairing.PairingScreen
@@ -131,13 +135,35 @@ class ScreensFitTest {
             for ((words, host) in behindThePage) {
                 compose.draw { host() }
                 assertAllInSight("behind the page", words)
+                assertAllInSight("behind the page", "Hosts that you unpaired may still list")
             }
             for ((words, step) in steps) {
                 compose.draw { step.Drawn() }
                 assertAllInSight("$step", words)
             }
             compose.app.hosts.shown.value = Shown.Nobody
+            assertListFits()
         }
+    }
+
+    private fun assertListFits() {
+        compose.activityRule.scenario.recreate()
+        for (state in listStates) {
+            compose.runOnUiThread { state.begins(compose.app) }
+            compose.waitForIdle()
+            compose.onNode(isHeading()).performScrollTo().assertIsDisplayed()
+            for (button in compose.buttons()) {
+                val says = button.text()
+                if (says !in state.actions) button.performScrollTo()
+                assertTrue("${state.name}: $says", button.isWhole())
+                button.assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+            }
+            val said = compose.buttons().map { it.text() }
+            assertEquals(state.name, emptyList<String>(), state.actions - said.toSet())
+            val last = compose.onNodeWithText(state.last, substring = true)
+            last.performScrollTo().assertIsDisplayed()
+        }
+        compose.runOnUiThread { compose.app.knowsNoHost() }
     }
 
     private fun textAt(scale: Float) {
@@ -163,7 +189,7 @@ class ScreensFitTest {
     }
 
     @Composable
-    private fun Step.Drawn() = PairingScreen(this, compose.app.pairer)
+    private fun Step.Drawn() = PairingScreen(this, compose.app.pairer, compose.app.list)
 
     private val hosts =
         listOf(
@@ -197,9 +223,9 @@ class ScreensFitTest {
     ) = HostScreen(
         shown = on(Standing.Reaching(why)),
         network = network,
-        page = PageBehind(Sight(leadsBack = true, saysWhy = true)),
-        onTry = {},
-        onPair = {},
+        page = PageBehind(Sight(saysWhy = true)),
+        mayList = someMayList,
+        presses = Presses({}, {}, {}),
     )
 
     private val steps =

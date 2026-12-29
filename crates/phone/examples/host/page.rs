@@ -32,10 +32,11 @@ use crate::presses::{self, Presses};
 use crate::reply::{Reply, head_of_events};
 use crate::talk::Talk;
 use crate::ui::{Ui, name_of};
+use crate::way_out::WayOut;
 use crate::{Key, VERSION, Went, say};
 
-const USAGE: &str = "it takes no argument, or --ui FOLDER --calls FOLDER, and then --next-ui FOLDER \
-                     too";
+pub(crate) const USAGE: &str = "it takes no argument, or --name NAME, or --ui FOLDER --calls \
+                                FOLDER, and then --next-ui FOLDER too";
 
 /// The headers that a request is refused for, as they would say who asks.
 const NEVER_COUNT: [&str; 3] = ["origin", "cookie", "authorization"];
@@ -112,6 +113,7 @@ pub(crate) struct Visit {
     links: watch::Receiver<Links>,
     /// Whether calls and a file are answered with as much as a phone just has room for.
     huge: bool,
+    way_out: WayOut,
     /// Dropped to end the events that the phone follows, of which a link has one stream.
     follows: Mutex<Option<oneshot::Sender<()>>>,
 }
@@ -120,6 +122,8 @@ pub(crate) struct Visit {
 enum Given {
     Whole(Reply),
     Events,
+    /// The phone goes off the list.
+    Off,
 }
 
 impl Page {
@@ -236,8 +240,8 @@ impl Page {
         self.life.goes_on().await;
     }
 
-    /// Begins a link of `phone`, while the stand-in is in this `mood`.
-    pub(crate) fn visited_by(self: &Arc<Self>, phone: Key, mood: Mood) -> Visit {
+    /// Begins a link of `phone`, which can leave by `way_out`, while the stand-in is in this `mood`.
+    pub(crate) fn visited_by(self: &Arc<Self>, phone: Key, way_out: WayOut, mood: Mood) -> Visit {
         let mut links = self.links.subscribe();
         // Seen at the same moment as the UI is, so that no update in between is missed.
         let ui = links.borrow_and_update().ui;
@@ -247,6 +251,7 @@ impl Page {
             ui: Arc::clone(&self.uis[ui]),
             links,
             huge: mood == Mood::Huge,
+            way_out,
             follows: Mutex::default(),
         }
     }
@@ -332,6 +337,10 @@ impl Visit {
                 self.tells(talk).await;
                 Ok(())
             }
+            Ok(Given::Off) => {
+                self.way_out.clone().lets_out(talk);
+                Ok(())
+            }
         }
     }
 
@@ -349,6 +358,7 @@ impl Visit {
             }
             (Door::File | Door::View, Method::Post | Method::Unknown) => Err(other_way("GET")),
             (Door::Call, _) => self.called(head, talk).await,
+            (Door::Leave, _) => self.way_out.takes(&head).map(|()| Given::Off),
             // No agent of this has a document to show.
             (Door::View | Door::Unknown, _) => Err(Reply::nothing_here()),
         }

@@ -22,8 +22,9 @@ internal class TakenPhoto(
  * picture over in one way only: it writes it into a file that the app names.
  *
  * **None stays.** Nobody says when the page has read one, and it reads several one after the other. So
- * each goes [LONGEST] after the page got it, by its own time. All of them go with the page, and at each
- * start of the app, since Android can end it while the camera is open.
+ * each goes [LONGEST] after the page got it, by its own time. All that were taken for a page go with it,
+ * and whatever is there goes at each start of the app, since Android can end it while the camera is
+ * open.
  *
  * **That time goes on while Android holds the app still or the phone sleeps.** A delayed message comes
  * late then, as its clock stands still in a sleep. So the time is looked at again as the app comes
@@ -32,9 +33,9 @@ internal class TakenPhoto(
  * **What nobody here knows of goes then too.** A camera can write after nobody wants its picture any
  * more, also after the app's next start has emptied the folder, and no page may come after that.
  *
- * **There is one folder for the whole app,** so a page that goes takes the pictures of every other
- * with it. There is no other, but where Android has made the app's screen twice, as it rarely does.
- * There a picture can be gone before its page has read it, and has to be taken again. None stays.
+ * **There is one folder for the whole app, and one of these for each page.** While one host's page is
+ * shown another's can wait, and may still read what was taken for it. So a page that goes takes its own
+ * pictures with it, and no other's.
  *
  * The folder itself stays. A camera that is still open when its picture is not wanted any more could
  * else not write it, and many a camera app then neither closes nor says why.
@@ -45,17 +46,28 @@ internal class TakenPhotos(
     private val folder = File(app.cacheDir, "camera")
     private val later = Handler(Looper.getMainLooper())
 
+    /** What was taken for this page, or is just being taken. */
+    private val ofPage = mutableSetOf<TakenPhoto>()
+
     /** A place for the next picture. Its name says nothing. */
     fun next(): TakenPhoto {
         folder.mkdirs()
         val file = File(folder, "${UUID.randomUUID()}.jpg")
         ends[file] = NOT_YET
-        return TakenPhoto(file, FileProvider.getUriForFile(app, app.packageName + PROVIDER, file))
+        val address = FileProvider.getUriForFile(app, app.packageName + PROVIDER, file)
+        return TakenPhoto(file, address).also { ofPage += it }
     }
 
     fun goes(photo: TakenPhoto) {
         photo.file.delete()
         ends -= photo.file
+        ofPage -= photo
+    }
+
+    /** Nobody waits for [photo] any more. A camera that is still open can write it after this. */
+    fun isUnwanted(photo: TakenPhoto) {
+        goes(photo)
+        later.postDelayed({ goes(photo) }, LONGEST.inWholeMilliseconds)
     }
 
     fun goesLater(photo: TakenPhoto) {
@@ -70,6 +82,9 @@ internal class TakenPhotos(
         over.forEach(File::delete)
     }
 
+    fun allOfPageGo() = ofPage.toList().forEach(::goes)
+
+    /** For the start of the app, where no page has any. */
     fun allGo() {
         folder.listFiles().orEmpty().forEach(File::delete)
     }

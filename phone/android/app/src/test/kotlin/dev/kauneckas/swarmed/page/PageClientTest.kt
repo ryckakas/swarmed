@@ -43,7 +43,7 @@ class PageClientTest : StartsPages() {
     private val screen: Activity = Robolectric.buildActivity(Activity::class.java).setup().get()
     private val view = WebView(screen)
     private val screens = ScriptedScreens()
-    private val photos = PhotoChooser(screen, screens)
+    private val photos = PhotoChooser(screen, screens).also { it.takesKey() }
     private var gone = 0
 
     @Test
@@ -104,12 +104,27 @@ class PageClientTest : StartsPages() {
 
     @Test
     fun `a link that is touched opens in another app, and one that is not does nothing`() {
-        val links = LinksOut(screen)
+        val links = LinksOut(screen) { true }
         assertFalse(links.follow("https://example.com/a", touched = false))
         assertNull(started())
         assertFalse(links.follow("https://example.com/a", touched = true))
         assertEquals("https://example.com/a", started()?.dataString)
         assertEquals(0, ShadowToast.shownToastCount())
+    }
+
+    @Test
+    fun `a page that the user does not see leads them nowhere, and may still load itself`() {
+        var isSeen = false
+        val links = LinksOut(screen) { isSeen }
+        for (address in listOf("https://example.com/a", "tel:110")) {
+            assertFalse(links.follow(address, touched = true))
+        }
+        assertTrue(links.follow("$PAGE_ADDRESS/", touched = true))
+        assertNull(started())
+        assertEquals(0, ShadowToast.shownToastCount())
+        isSeen = true
+        links.follow("https://example.com/a", touched = true)
+        assertEquals("https://example.com/a", started()?.dataString)
     }
 
     @Test
@@ -121,18 +136,21 @@ class PageClientTest : StartsPages() {
 
     @Test
     fun `one line says of every link that was touched that it does not open`() {
-        val links = LinksOut(screen)
+        val links = LinksOut(screen) { true }
         for (nowhere in listOf("tel:110", "$PAGE_ADDRESS/other", "$VIEWS_ADDRESS/")) {
             assertSaysSo(nowhere, links)
         }
-        assertSaysSo("https://example.com/", LinksOut(refusing(ActivityNotFoundException())))
-        assertSaysSo("https://example.com/", LinksOut(refusing(SecurityException())))
+        assertSaysSo(
+            "https://example.com/",
+            LinksOut(refusing(ActivityNotFoundException())) { true },
+        )
+        assertSaysSo("https://example.com/", LinksOut(refusing(SecurityException())) { true })
         assertNull(started())
     }
 
     @Test
     fun `a page that goes nowhere by itself says nothing, and many presses have one line`() {
-        val links = LinksOut(screen)
+        val links = LinksOut(screen) { true }
         links.follow("tel:110", touched = false)
         assertEquals(0, ShadowToast.shownToastCount())
         repeat(20) { links.follow("tel:110", touched = true) }
@@ -246,7 +264,7 @@ class PageClientTest : StartsPages() {
         if (comes) host.comes()
         runCurrent()
         val loads = Loading(this, app.ui).loads
-        does(PageClient(loads, LinksOut(screen), photos) { gone++ }, loads)
+        does(PageClient(loads, LinksOut(screen) { true }, photos) { gone++ }, loads)
     }
 
     private fun PageClient.asks(

@@ -131,11 +131,13 @@ impl Phone {
     pub async fn reach(&self, host: &Host) -> Result<Link, ReachError> {
         self.caller.next_turn();
         let mut earlier = self.caller.earlier.lock().await;
-        self.caller.reach(&mut earlier, host).await
+        // It begins now, whatever the app has asked for while this waited.
+        let turn = self.caller.turn();
+        self.caller.reach(turn, &mut earlier, host).await
     }
 
-    /// Ends the connection and closes the endpoint. Reaching a host opens a new one, and so does a
-    /// call of [`Phone::reach`] that was waiting for another.
+    /// Ends the connection and closes the endpoint, and what goes on opens none after it. Reaching a
+    /// host opens a new one, and so does a call of [`Phone::reach`] that was waiting for another.
     pub async fn close(&self) {
         self.caller.next_turn();
         self.caller.close().await;

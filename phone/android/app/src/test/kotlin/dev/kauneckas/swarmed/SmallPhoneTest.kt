@@ -14,6 +14,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.TextLayoutResult
 import dev.kauneckas.swarmed.hosts.Shown
+import dev.kauneckas.swarmed.list.listStates
+import dev.kauneckas.swarmed.list.someMayList
 import dev.kauneckas.swarmed.page.Misfit
 import dev.kauneckas.swarmed.page.PageStands
 import dev.kauneckas.swarmed.page.Sight
@@ -68,7 +70,7 @@ class SmallPhoneTest {
         val paired = Step.Naming(ScriptedHosts.host("Studio"))
         val number = Step.Number("4815", "Studio")
         for (step in listOf(Step.Start, Step.WaitingForScanner, Step.Calling, number, paired)) {
-            assertBegins("$step") { PairingScreen(step, compose.app.pairer) }
+            assertBegins("$step") { PairingScreen(step, compose.app.pairer, compose.app.list) }
         }
     }
 
@@ -77,27 +79,24 @@ class SmallPhoneTest {
         val again = suspend {}
         for ((ending, triesAgain) in endings) {
             val step = Step.Over(ending, again.takeIf { triesAgain })
-            assertBegins("$ending") { PairingScreen(step, compose.app.pairer) }
+            assertBegins("$ending") { PairingScreen(step, compose.app.pairer, compose.app.list) }
         }
     }
 
     @Test
     fun `every state of a host`() {
         for (standing in standings) {
-            for (leadsBack in listOf(false, true)) {
-                val sight = Sight(leadsBack = leadsBack, saysWhy = true)
-                assertBegins("$standing, back $leadsBack") {
-                    Drawn(standing, page = PageBehind(sight))
-                }
+            assertBegins("$standing") {
+                Drawn(standing, page = PageBehind(Sight(saysWhy = true)))
             }
         }
         val shown = Shown.KeyUnreadable(ScriptedHosts.host("Studio"))
-        assertBegins("no key") { KeyUnreadableScreen(shown, onTry = {}, onPair = {}) }
+        assertBegins("no key") { KeyUnreadableScreen(shown, someMayList, Presses({}, {}, {})) }
     }
 
     @Test
     fun `every state of the network`() {
-        val sight = Sight(leadsBack = true, saysWhy = true)
+        val sight = Sight(saysWhy = true)
         for (network in listOf(Network.None, Network.There(1, wantsSignIn = true))) {
             assertBegins("$network") {
                 Drawn(Standing.Reaching(null), network, PageBehind(sight))
@@ -126,12 +125,12 @@ class SmallPhoneTest {
         val answered = MutableStateFlow<Long?>(1_000.days.inWholeMilliseconds)
         val host = ScriptedHosts.host("Studio")
         val shown = Shown.OnHost(host, MutableStateFlow(standing), answered = answered)
-        HostScreen(shown, network, page, onTry = {}, onPair = {})
+        HostScreen(shown, network, page, someMayList, Presses({}, {}, {}))
     }
 
     @Test
     fun `the versions are the end of the words`() {
-        compose.draw { PairingScreen(Step.Start, compose.app.pairer) }
+        compose.draw { PairingScreen(Step.Start, compose.app.pairer, compose.app.list) }
         val version = compose.onNodeWithText("App 0.4.40+0123abcd")
         version.assertIsNotDisplayed().performScrollTo().assertIsDisplayed()
         val last = compose.onNodeWithText("The host shows it when it asks", substring = true)
@@ -139,11 +138,28 @@ class SmallPhoneTest {
         assertTrue(under > last.fetchSemanticsNode().positionInRoot.y)
     }
 
+    @Test
+    fun `every screen that there is because the phone knows several hosts`() {
+        for (state in listStates) {
+            compose.runOnUiThread { state.begins(compose.app) }
+            compose.waitForIdle()
+            assertInSight(state.name) { it in state.actions }
+        }
+    }
+
     private fun assertBegins(
         screen: String,
         page: @Composable () -> Unit,
     ) {
         compose.draw(page)
+        assertInSight(screen) { true }
+    }
+
+    /** With which of the buttons are [actions], and not among the words. */
+    private fun assertInSight(
+        screen: String,
+        actions: (String) -> Boolean,
+    ) {
         val heading = compose.onNode(isHeading(), useUnmergedTree = true).fetchSemanticsNode()
         val under = texts().first { it.positionInRoot.y > heading.positionInRoot.y }
         val whole = heading.linesInSight() == heading.lines().lineCount
@@ -151,7 +167,12 @@ class SmallPhoneTest {
             listOfNotNull(
                 "the whole heading".takeUnless { whole },
                 "a line under it".takeUnless { under.linesInSight() > 0 },
-            ) + compose.buttons().filterNot { it.isWhole() }.map { it.text() }
+            ) +
+                compose
+                    .buttons()
+                    .filterNot { it.isWhole() }
+                    .map { it.text() }
+                    .filter(actions)
         val name = "$screen, ${heading.text()}: out of sight"
         failed.checkSucceeds { assertEquals(name, emptyList<String>(), outOfSight) }
     }

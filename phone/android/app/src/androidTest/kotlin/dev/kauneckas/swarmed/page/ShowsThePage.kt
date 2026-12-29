@@ -5,6 +5,11 @@ import android.view.InputDevice
 import android.view.MotionEvent
 import android.webkit.WebView
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.ui.graphics.Color
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.platform.app.InstrumentationRegistry
@@ -84,7 +89,30 @@ open class ShowsThePage(
     protected val host = AnswersAll()
     protected val link = MutableStateFlow<Standing?>(TestPage.up)
     private val pageFiles = PageFiles(folder, beside)
-    private lateinit var onScreen: PageOnScreen
+
+    /** A host's page in these tests, and what shows it on the screen. */
+    protected class OnePage internal constructor(
+        internal val page: HostPage,
+        internal val view: PageOnScreen,
+    ) {
+        /** The WebView that the page is in now. */
+        internal val web: WebView get() = checkNotNull(view.inView.value).view.view as WebView
+
+        /** Whether it is in one. */
+        internal val isInView: Boolean get() = view.inView.value != null
+    }
+
+    /** What is on the screen: all pages that there are, of which one is shown. */
+    private class There(
+        val all: List<OnePage> = emptyList(),
+        val shown: OnePage? = null,
+    )
+
+    private val there = MutableStateFlow(There())
+
+    /** The page that is shown. */
+    protected val shown: OnePage get() = checkNotNull(there.value.shown)
+    private val onScreen: PageOnScreen get() = shown.view
 
     protected val loads: PageLoads get() = checkNotNull(onScreen.inView.value).loads
 
@@ -92,7 +120,7 @@ open class ShowsThePage(
     protected fun drew(): Int = checkNotNull(onScreen.inView.value).view.drew.value
 
     /** The WebView that the page is in now. */
-    protected val web: WebView get() = checkNotNull(onScreen.inView.value).view.view as WebView
+    protected val web: WebView get() = shown.web
 
     @After
     fun tearDown() {
@@ -109,26 +137,76 @@ open class ShowsThePage(
         id: HostId = HostId(ByteArray(32)),
         files: AsksHost = TestPage,
         profile: String = PageFiles.nameOf(id),
-    ) {
+    ) = shows(made(id, files, profile), beside = null)
+
+    /** The same for another host's page, while the one that is shown now waits. */
+    protected fun showBeside(id: HostId) {
+        val waits = shown
+        shows(made(id, TestPage, PageFiles.nameOf(id)), waits)
+    }
+
+    /** Shows [page], which waited, and has the one that is shown now wait. */
+    protected fun showAgain(page: OnePage) {
+        val waits = shown
+        onMain { page.page.isNow(over(page.page.host.value.host)) }
+        shows(page, waits)
+    }
+
+    private fun over(known: KnownHost) = Shown.OnHost(known, link, host)
+
+    private fun made(
+        id: HostId,
+        files: AsksHost,
+        profile: String,
+    ): OnePage {
         val known = KnownHost(id, "Studio", HostColour.Blue, Stands.Paired, profile)
         val bridge = Bridge("0.1.0", MutableStateFlow(Network.There(1)))
-        val page = HostPage(Shown.OnHost(known, link, host), pageFiles.of(id), bridge)
-        onScreen = PageOnScreen(page, AndroidWeb(app), flowOf(true))
+        val page = HostPage(over(known), pageFiles.of(id), bridge)
         tell("WebView ${WebViewCompat.getCurrentWebViewPackage(app)?.versionName}")
         scope.launch { page.ui.follow(link, files) }
-        rule.scenario.onActivity {
-            it.setContent {
-                SwarmedTheme { HostPageScreen(onScreen, isSeen = true, around = Color.White) }
-            }
-        }
+        return OnePage(page, PageOnScreen(page, AndroidWeb(app), flowOf(true)))
+    }
+
+    /** Shows [page], and [beside] beneath it, as the app's own screens do with the two of them. */
+    private fun shows(
+        page: OnePage,
+        beside: OnePage?,
+    ) {
+        onMain { beside?.page?.goesAway() }
+        val all = there.value.all.filter { it === beside || it === page }
+        there.value = There(if (page in all) all else all + page, page)
+        rule.scenario.onActivity { it.setContent { SwarmedTheme { Pages() } } }
         untilSeen()
+        // One that waited has been seen before, so that alone does not say that it is back in sight.
+        until(
+            "this page alone is in sight",
+        ) { there.value.all.all { it.page.isSeen == (it === page) } }
         assertNotEquals("the default profile", Profile.DEFAULT_PROFILE_NAME, profile())
     }
 
-    /** Closes the page, as when the app forgets its host. */
-    protected fun closePage() {
-        rule.scenario.onActivity { it.setContent {} }
-        until("the page is closed") { onScreen.inView.value == null }
+    @Composable
+    private fun Pages() {
+        val now by there.collectAsState()
+        Box {
+            for (one in now.all) {
+                val place = if (one === now.shown) Place.Seen else Place.Waits
+                key(one) { HostPageScreen(one.view, place, around = Color.White) }
+            }
+        }
+    }
+
+    /** Closes [page] as the app does when it forgets the host, whether that is shown or waits. */
+    protected fun forget(page: OnePage = shown) {
+        onMain { page.page.endsForGood() }
+        val now = there.value
+        there.value = There(now.all - page, now.shown.takeIf { it !== page })
+        until("the forgotten page is closed") { !page.isInView }
+    }
+
+    /** Shows [page], which waited, once there is no other. */
+    protected fun showLast(page: OnePage) {
+        onMain { page.page.isNow(over(page.page.host.value.host)) }
+        shows(page, beside = null)
     }
 
     /** The name of the profile that the page is in now. */
@@ -162,15 +240,20 @@ open class ShowsThePage(
         return calls.takesBack.value
     }
 
-    /** Touches the middle of the page, as a finger does. */
+    /** Touches the middle of the page, as a finger does once the page has been there for a while. */
     protected fun touch() {
+        SystemClock.sleep(Touches.GUARD.inWholeMilliseconds)
+        touchAtOnce()
+    }
+
+    /** The same right now, with a finger that went down at [began]. */
+    protected fun touchAtOnce(began: Long = SystemClock.uptimeMillis()) {
         val corner = IntArray(2)
         val (across, down) =
             onMain {
                 web.getLocationOnScreen(corner)
                 corner[0] + web.width / 2f to corner[1] + web.height / 2f
             }
-        val began = SystemClock.uptimeMillis()
         for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
             val now = SystemClock.uptimeMillis()
             val event = MotionEvent.obtain(began, now, action, across, down, 0)

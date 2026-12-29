@@ -1,8 +1,5 @@
 package dev.kauneckas.swarmed.pairing
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import dev.kauneckas.swarmed.hosts.KnownHost
 import dev.kauneckas.swarmed.hosts.isFinal
 import dev.kauneckas.swarmed.rust.PairFailed
@@ -44,14 +41,9 @@ sealed interface Step {
      * who leaves here loses nothing.
      */
     class Naming(
-        val host: KnownHost,
-    ) : Step {
-        var name by mutableStateOf(host.name)
-        var colour by mutableStateOf(host.colour)
-
-        /** Whether the phone could not keep what was chosen. */
-        var notKept by mutableStateOf(false)
-    }
+        host: KnownHost,
+    ) : KnownBy(host),
+        Step
 }
 
 /** Why there is no pairing. There is a screen for each. */

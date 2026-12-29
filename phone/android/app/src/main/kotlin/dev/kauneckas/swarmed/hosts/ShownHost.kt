@@ -51,22 +51,25 @@ internal class ShownHost(
 
     /**
      * Ends the link there is, and shows [entry] with one of its own if the phone is paired. Without
-     * a link its phone has nothing to do and [rests], unless somebody else needs it.
+     * a link its phone has nothing to do and rests.
+     *
+     * A host that [isTried] is being paired with just now. Its phone does one thing at a time, so it
+     * is left alone, and the host has no link before it is shown again after that.
      */
     suspend fun show(
         entry: Entry?,
-        rests: Boolean = true,
+        isTried: Boolean,
     ) {
         link?.end()
         link = null
         shows.value =
             when (entry?.stands) {
                 null, EntryStands.Asked -> Shown.Nobody
-                EntryStands.Paired -> paired(entry)
+                EntryStands.Paired -> if (isTried) without(entry, null) else paired(entry)
                 EntryStands.Unpaired -> without(entry, Standing.Over(ReachFailed.NotPaired))
             }
         // After it is shown, since this may wait a moment for the host to hear of it.
-        if (entry != null && link == null && rests) phones.rest(entry.id, entry)
+        if (entry != null && link == null && !isTried) phones.rest(entry.id, entry)
     }
 
     /** Shows the host that is shown as [host] says from now on, and leaves its link alone. */
@@ -137,10 +140,10 @@ internal class ShownHost(
             }
         }
 
-    /** Shows the host without a link, and why there is none. */
+    /** Shows the host without a link, and why there is none, or null if that is not known yet. */
     private fun without(
         entry: Entry,
-        why: Standing,
+        why: Standing?,
     ): Shown =
         Shown.OnHost(
             host = entry.known(),

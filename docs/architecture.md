@@ -280,9 +280,10 @@ stops no phone, and an endpoint that cannot open stops no browser.
 | `swarmed-protocol` | what the two say to each other, for both sides: the first messages and those of pairing, what a host says to a phone later on, the heads of requests and answers, the lines of events, presses, the code's format and the protocol numbers. Knows nothing of iroh |
 | `swarmed-phone` | the phone's side: reaching a host, pairing with it, asking it, hearing its events, and making a lost link again. The server's tests dial the real server with it |
 | `swarmed-phone-ffi` | puts `swarmed-phone` into the app: the same calls and answers, in the forms that UniFFI can carry to Kotlin. Decides nothing |
-| `hosts/` in the app (`phone/android`) | keeps the hosts the phone is paired with, each with a key of its own that the Android Keystore encrypts, and the link to the one that is shown (`KeptHosts`) |
+| `hosts/` in the app (`phone/android`) | keeps the hosts the phone is paired with, each with a key of its own that the Android Keystore encrypts, and the link to the one that is shown. Goes from one host to another, and forgets one as the user unpairs it, whether that host can be reached or not (`KeptHosts`) |
 | `pairing/` in the app | takes a pairing from the code to the host's name and colour (`Pairer`), beside the screens, which draw it and decide nothing. Google's scanner is behind `CodeScanner` |
-| `page/` in the app | what is around [the host's page](#the-page-in-the-app): keeps the files of each host's UI (`PageFiles`), passes on what a page asks of its host (`Bridge`), and decides what the page gets at an address (`Doors.kt`) and where a link leads (`Links.kt`) |
+| `list/` in the app | the list of hosts, which is the app's own screen: where in it the user is, and what they do there: go to another host, rename one, unpair one (`HostList`), beside the screens that draw it |
+| `page/` in the app | what is around [the host's page](#the-page-in-the-app): keeps the page of the shown host, and of the one before it, which waits without a link (`HostPages`), and the files of each host's UI (`PageFiles`), passes on what a page asks of its host (`Bridge`), and decides what the page gets at an address (`Doors.kt`) and where a link leads (`Links.kt`) |
 
 A phone comes over iroh alone and a browser over HTTP alone, so neither can pass as the other. What
 the endpoint connects to and listens on, and what iroh does by default that is turned off, is told
@@ -294,17 +295,22 @@ comments.
 A phone that is in opens a two-way stream for each request. It writes a head, with the door it asks
 at, the method, the path, the length of the body and the press it is, if it is one, and then the
 body. The host answers on the same stream, with a head that has HTTP's status and headers. So one
-request that is slow or refused holds up no other. There are three doors, each with code of its own:
+request that is slow or refused holds up no other. There are four doors, each with code of its own:
 
 | Door | Request | Answer |
 | --- | --- | --- |
 | `file` | `GET /<file>` | a file of `ui/dist`, as over HTTP |
 | `view` | `GET /<id>` | the view or MCP app handed out to that very phone under that id, sandboxed as on the views port; `404` for anything else |
 | `call` | `GET /api`, `POST /api/call/<command>`, `POST /api/press`, `GET /api/events` | what [HTTP answers](#remote-access) at these paths, but for what is told below |
+| `leave` | `POST /` | `{}`, once the phone that asks is off the list of paired devices; then its connections end |
 
-- **Only `call` leads to a command.** The code of the other two can run none: all it can look a path
-  up in is the UI's files, or the documents of that phone. So no path at them can have anything
+- **Only `call` leads to a command.** The code of `file` and `view` can run none: all it can look a
+  path up in is the UI's files, or the documents of that phone. So no path at them can have anything
   done.
+- **A phone can take only itself off the list,** at `leave`. Which one goes is said by its key alone,
+  and a request that brings anything else, a body or a header, is refused. It leaves no trace, where a
+  phone that the user revokes stays known as revoked. The app asks this by itself
+  (`Phone::unpair` in `swarmed-phone`), a page in it cannot, and a browser has no such way.
 - **Who asks is the phone's key,** which its connection proved, looked up in the store for each
   request: once all of it has come, and right before anything is done or given. There is no token,
   no `Host` and no `/api/pair`. A request with an `Origin`, a `Cookie` or an `Authorization` header
