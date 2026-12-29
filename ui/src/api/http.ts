@@ -486,8 +486,8 @@ interface Going {
     inTurn(ask: Ask): Promise<unknown>;
     /** Aborted once the call is given up. */
     given: AbortSignal;
-    /** To be called once its answer was lost and it is being found out what came of it. */
-    sought(): void;
+    /** To be told its name as it is sent, and once its answer was lost and that is looked for. */
+    says: Says;
 }
 
 /** Whether a call failed by the Mac's own word, and not for want of an answer. */
@@ -888,7 +888,7 @@ class Link implements Host {
     private async invoked<T>(
         command: string,
         args: Record<string, unknown> | undefined,
-        { sought, named }: Says,
+        says: Says,
     ): Promise<T> {
         const change = changes(command);
         const { standing } = this.keeper;
@@ -909,12 +909,8 @@ class Link implements Host {
         const body = bodyOf(args, maxBody);
         const press = this.pressOf(command, run);
         const headers = { "Content-Type": "application/json", ...namedBy(press) };
-        const request = (signal: AbortSignal) => {
-            if (press) {
-                named({ command, key: press.key, run: press.run });
-            }
-            return this.request(`/api/call/${command}`, { method: "POST", headers, body, signal });
-        };
+        const request = (signal: AbortSignal) =>
+            this.request(`/api/call/${command}`, { method: "POST", headers, body, signal });
         const given = new AbortController();
         const inTurn = (ask: Ask) => {
             const sent = async (skipped: boolean) => {
@@ -924,7 +920,7 @@ class Link implements Host {
             return ordered ? this.inOrder(sent, given.signal) : sent(false);
         };
         const answer = press
-            ? this.pressed(command, press, { request, inTurn, given: given.signal, sought })
+            ? this.pressed(command, press, { request, inTurn, given: given.signal, says })
             : inTurn((signal) => request(signal).then(resultOf));
         return (await answer) as T;
     }
@@ -942,7 +938,10 @@ class Link implements Host {
      * runs in order after it waits for none of it.
      */
     private async pressed(command: string, press: Press, going: Going): Promise<unknown> {
-        const ask: Ask = (signal) => going.request(signal).then(resultOfPress);
+        const ask: Ask = (signal) => {
+            going.says.named({ command, key: press.key, run: press.run });
+            return going.request(signal).then(resultOfPress);
+        };
         const { findsOut } = this.transport;
         try {
             return await (findsOut ? this.leftOpen(ask, going) : going.inTurn(ask));
@@ -957,7 +956,7 @@ class Link implements Host {
         if (findsOut) {
             throw new AnswerLost(this.askingAfter(command, press));
         }
-        going.sought();
+        going.says.sought();
         return this.settledAfter(command, press);
     }
 
@@ -965,7 +964,7 @@ class Link implements Host {
      * What `ask` answers over a transport that finds out by itself (`Transport.findsOut`). Given up
      * with a dead link, such a call only lets go of its turn, and is still waited for.
      */
-    private async leftOpen(ask: Ask, { inTurn, given, sought }: Going): Promise<unknown> {
+    private async leftOpen(ask: Ask, { inTurn, given, says }: Going): Promise<unknown> {
         const own = new AbortController();
         const sent: { answer?: Promise<unknown> } = {};
         try {
@@ -978,7 +977,7 @@ class Link implements Host {
                 throw error;
             }
         }
-        sought();
+        says.sought();
         const { foundOut, askAgain } = this.limits;
         const stop = afterRunning(2 * foundOut, askAgain, () => own.abort());
         try {

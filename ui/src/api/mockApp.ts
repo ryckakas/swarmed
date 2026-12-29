@@ -13,7 +13,7 @@ import type { Api, AppDraft, AppHost, AppLook, AppOffer, PhoneApp } from "./clie
 //   before the listing came.
 // - `?remote&app&look`: the app kept a look of its host, dark and in plum with large text, in which
 //   the screens stand until the host says its own. With `app=slow` that takes as long as the listing.
-// - `?remote&app&drafts`: the app kept unsent text of a page before (`UNSENT`).
+// - `?remote&app&drafts`: the app kept unsent text of a page before (`unsent`).
 //
 // The phone's Back is `pressBack()` in the console. It says how many layers were open, and closes the
 // one on top; with none the app itself would close. The app's own screen lies over them all.
@@ -31,13 +31,40 @@ const KEPT: Look = {
     stylesheet: ".phone { letter-spacing: 0.02em; }",
 };
 
-/** What a page before this one had not sent, in the form it writes that in (`keptDrafts.ts`). */
-const UNSENT: readonly AppDraft[] = [
-    {
-        place: "1/message/3",
-        text: JSON.stringify({ text: "Could you also look at the rounding, as in", photos: 2 }),
-    },
-];
+/**
+ * What a page before this one had not sent, in the form it writes that in (`keptDrafts.ts`): a
+ * message and its photos, one that was sent and may have arrived, New's words and two comments.
+ */
+function unsent(): AppDraft[] {
+    const press = { command: "session_send", key: "5a".repeat(16), run: "sample", at: Date.now() };
+    const texts = {
+        "1/message/3": { text: "Could you also look at the rounding, as in", photos: 2 },
+        "1/message/6": {
+            text: "And what is a comonad, then?",
+            sent: [{ press, before: 0, shown: true, inBox: true }],
+        },
+        "1/new-task/storefront": { text: "Show the price without tax\nto business customers" },
+        "1/comments/1": {
+            comments: [
+                {
+                    path: "src/auth/login.ts",
+                    line: 12,
+                    side: "new",
+                    code: "    const session = await readSession(request);",
+                    text: "Is this still needed?",
+                },
+                {
+                    path: "src/auth/safe-next.ts",
+                    line: 3,
+                    side: "new",
+                    text: "Say why it is safe.",
+                    unquoted: true,
+                },
+            ],
+        },
+    };
+    return Object.entries(texts).map(([place, text]) => ({ place, text: JSON.stringify(text) }));
+}
 
 /** What the app brings whatever the address asks for. */
 const BRINGS: ReadonlySet<AppOffer> = new Set<AppOffer>(["own-screen", "photos", "drafts"]);
@@ -157,7 +184,7 @@ export function inMockApp(api: Api, search: string): Api {
     }
     const slow = asked === "slow";
     const kept = words.has("look") ? { text: lookText(KEPT), background: null } : undefined;
-    const app = new MockApp(slow ? FIRST_WORD : 0, kept, words.has("drafts") ? UNSENT : []);
+    const app = new MockApp(slow ? FIRST_WORD : 0, kept, words.has("drafts") ? unsent() : []);
     Object.assign(globalThis, { pressBack: app.pressBack, keptDrafts: app.keptDrafts });
     const inApp = { ...api, remote: { ...api.remote, app } };
     if (!slow) {

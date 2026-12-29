@@ -16,6 +16,7 @@ import { createRoot } from "react-dom/client";
 import { api } from "./api";
 import { RemoteGate } from "./components/PairScreen";
 import { Screens } from "./components/Screens";
+import { keepDrafts } from "./keepDrafts";
 import { takeKeptLook } from "./keptLook";
 import { inPhoneApp } from "./phoneApp";
 import { SessionWindow } from "./SessionWindow";
@@ -27,6 +28,8 @@ if (!root) {
 }
 // Before React, which would draw the first frame in the default look.
 takeKeptLook(api.remote?.app, document);
+// And in empty boxes, where the phone app kept what was typed before.
+keepDrafts(api, document);
 // A session's own window loads the same page, with its session in the address. A window in a
 // browser elsewhere is paired with the Mac first (`RemoteGate`); the phone app shows its screens alone.
 const windowOf = sessionOfWindow(window.location.search);

@@ -1,7 +1,9 @@
 import { sendOrQueue } from "../actions";
-import { AnswerGone, AnswerLost } from "../api/client";
+import { AnswerGone, AnswerLost, type NamedPress } from "../api/client";
 import { folderSeenFrom } from "../groups";
-import { type ReviewComment, reviewMessage } from "../review";
+import { commentsGo, marked } from "../onTheirWay";
+import { asMaybeSent, type ReviewComment, reviewMessage } from "../review";
+import { NOTHING_ATTACHED } from "../sending";
 import { useStore } from "../store";
 
 /** The comments made on a task's lines, and what can be done with them. */
@@ -44,15 +46,18 @@ export function useReview(taskId: number): Review {
         if (going.length === 0) {
             return;
         }
+        const onTheirWay = commentsGo(taskId, { comments: going });
+        const named = (press: NamedPress) => onTheirWay.now({ press: marked(press) });
         const message = reviewMessage(going, folderSeenFrom(projects, sessionId, taskId));
-        sendOrQueue(sessionId, message).catch((error: unknown) => {
-            report(error);
-            const maybe = error instanceof AnswerLost || error instanceof AnswerGone;
-            putReviewBack(
-                taskId,
-                maybe ? going.map((one) => ({ ...one, maybeSent: true })) : going,
-            );
-        });
+        sendOrQueue(sessionId, message, NOTHING_ATTACHED, { named }).then(
+            onTheirWay.over,
+            (error: unknown) => {
+                report(error);
+                const maybe = error instanceof AnswerLost || error instanceof AnswerGone;
+                putReviewBack(taskId, maybe ? asMaybeSent(going) : going);
+                onTheirWay.over();
+            },
+        );
     };
     return {
         comments,

@@ -170,6 +170,19 @@ async function keepTrying(api: QueueApi, sessionId: number) {
     trying.delete(sessionId);
 }
 
+/**
+ * Goes on taking `messages` out of the session's queue, which a page before this one took back: they
+ * are in its box, and were not known to have left the queue as that page ended.
+ */
+export async function goOnTakingOut(api: QueueApi, sessionId: number) {
+    try {
+        await inTurn(sessionId, () => tryAgain(api, sessionId));
+    } catch {
+        say(STILL_WAITS);
+        await keepTrying(api, sessionId);
+    }
+}
+
 async function tryAgain(api: QueueApi, sessionId: number) {
     const messages = leaving(sessionId);
     if (findSession(useStore.getState().projects, sessionId) === undefined) {

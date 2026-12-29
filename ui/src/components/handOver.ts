@@ -1,6 +1,6 @@
 import { sendOrQueue } from "../actions";
 import { api } from "../api";
-import { AnswerGone, AnswerLost, NotSent } from "../api/client";
+import { AnswerGone, AnswerLost, type NamedPress, NotSent } from "../api/client";
 import type { SlashCommand } from "../api/types";
 import { noteCommandSent } from "../commandSent";
 import { elementsIn } from "../elements";
@@ -14,6 +14,7 @@ import {
 } from "../lostMessages";
 import { type AppContext, withAppContexts } from "../mcpApps";
 import { mentionedIn } from "../mentions";
+import { marked, messageGoes } from "../onTheirWay";
 import { expandTokens, forgetTokens } from "../pastes";
 import type { PlanRevision } from "../pending";
 import { scrollKey } from "../scrollSpot";
@@ -55,6 +56,7 @@ export function handOver(id: number, draft: Draft, how: Handing): Promise<void> 
     // Once it is handed over: a picture that could not be kept leaves the message unsent.
     let sending: Sending | undefined;
     let isBack = false;
+    const going = messageGoes(id, draft);
     editDraft(id, NO_DRAFT);
     // Sent at once or queued, the message and its reply are at the latest: the transcript
     // goes there, wherever the user had scrolled. A queued one going in later does not.
@@ -77,6 +79,13 @@ export function handOver(id: number, draft: Draft, how: Handing): Promise<void> 
         if (touch && sending) {
             isBack = true;
             messageSought(id, { sending, back: unsent, contexts });
+            going.over();
+        }
+    };
+    const named = (press: NamedPress) => {
+        if (sending) {
+            sending = { ...sending, press: marked(press) };
+            going.now({ sending });
         }
     };
     // Pasted images are kept as the session's files first, and go as their paths.
@@ -85,9 +94,10 @@ export function handOver(id: number, draft: Draft, how: Handing): Promise<void> 
             .then((attached) => {
                 // Kept now: a message that comes back has them as files, not to be kept twice.
                 unsent = { ...draft, files: attached, images: [] };
-                const going = { files: attached, sessions, github, elements };
+                going.now({ draft: unsent });
+                const points = { files: attached, sessions, github, elements };
                 sending = sendingOf(id, message, attached, !atOnce);
-                return sendOrQueue(id, message, going, { atOnce, now, revision, sought });
+                return sendOrQueue(id, message, points, { atOnce, now, revision, sought, named });
             })
             // Pastes and quotes are only forgotten once they are sent: a message that comes
             // back still has their tokens in it.
@@ -95,14 +105,18 @@ export function handOver(id: number, draft: Draft, how: Handing): Promise<void> 
                 if (isBack) {
                     messageFoundOut(api, id, unsent, "there");
                 } else {
+                    going.over();
                     forgetTokens(unsent.text);
                 }
             })
-            .catch((error: unknown) =>
-                isBack
-                    ? staysBack(id, unsent, error)
-                    : comesBack(touch, id, { draft: unsent, contexts, sending }, error),
-            )
+            .catch((error: unknown) => {
+                if (isBack) {
+                    staysBack(id, unsent, error);
+                } else {
+                    comesBack(touch, id, { draft: unsent, contexts, sending }, error);
+                    going.over();
+                }
+            })
     );
 }
 
@@ -148,7 +162,7 @@ function comesBack(touch: boolean, id: number, unsent: Unsent, error: unknown) {
  * What came of a message that is `back` in its box already: it did not go, for `error`, or that is
  * still not known. The box says which, but for a refusal, whose words are the Mac's own.
  */
-function staysBack(id: number, back: Draft, error: unknown) {
+export function staysBack(id: number, back: Draft, error: unknown) {
     const came = cameOf(error);
     const stands = messageFoundOut(api, id, back, came);
     const { report, selectedSessionId } = useStore.getState();
