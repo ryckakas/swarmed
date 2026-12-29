@@ -21,8 +21,8 @@ Swarmed it was built from. Each entry begins with one of these:
   kept: add them again. The host needs a Swarmed that has this too.
 - **It is encrypted on the phone,** apart for each host, and goes once you send it or clear it, or
   unpair the phone. [SECURITY.md](../SECURITY.md#the-phone-app-not-released) has all of it.
-- **The app tells you when it cannot keep your text,** as when the phone is full, and when it can no
-  longer read what it kept.
+- **The app tells you when it cannot keep your text,** as when the phone is full, when it can no
+  longer read what it kept, and when it does not show it for now.
 - **A message is not sent twice** where the app was ended as it went out: the next time it finds out
   first whether the host got it.
 

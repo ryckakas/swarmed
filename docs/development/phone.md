@@ -267,9 +267,13 @@ rules:
 - **Unsent text is the user's, and the page's to read** (`KeptDrafts.kt`). A page that knows the
   offer `drafts` hands over each change, and the next page of the same host gets it back. The app
   compares the names of places, reads no text, and listens to the page that said hello last alone.
+- **Once the app has missed a word of a page it keeps none of its text** (`PageCalls.hears`), and
+  what it had goes: the word may have been that a text was sent. A line above the page says so, and
+  the next page starts afresh.
 - **Unsent text never keeps a page from starting** either, but it is not dropped for that. After a
   page that ended as `DrawsNothing` or `KeepsEnding` the next one is given none, and the one after
-  that is given it again (`PageOnScreen.kt`).
+  that is given it again (`PageOnScreen.kt`). Meanwhile a line above the page says that there is
+  text that is not shown.
 - **No press goes out before the disk has what the page said before it** (`Presses.kt`). The page
   marks a text as being sent before it presses. So one that a later page finds without a mark was
   never sent, and may be sent. The press waits five seconds at most for a disk that neither writes
@@ -279,7 +283,7 @@ rules:
   then, or if a press waits. Else the older file stays.
 - **The disk is written every two seconds at most while somebody types,** and at once where it
   matters. `KeptDrafts` lists when. Whatever else can end the app, or take it from the front, calls
-  `writesNow`.
+  `writesNow`. One write waits at most, whoever asks for it, and it takes what there is by then.
 - **What is around the page is decided in one place,** `colourAround` in `HostPageScreen.kt`: the
   colour behind the page and the system's bars, and whether the signs in those are dark or light. It
   is the page's own only while that page is seen (`Place.Seen` in `Place.kt`), and the app's own
@@ -359,7 +363,9 @@ in the comments there. The rules:
   its bytes again: the copies made on the way are not wiped from memory.
 - **Each kind of secret has a key of its own in the Keystore** (`AndroidKeySafe.Key`), which says
   whether another may take its place once it does not work. That of the hosts' keys is never
-  replaced, since every pairing would be lost with it. That of unsent text is, once in a start.
+  replaced, since every pairing would be lost with it. That of unsent text is, once in a start, and
+  since Android 13 only where Android says that it is the key (`isOfTheKey`). What is loaded by then
+  is written again with the new one.
 - **No key, code, address or word of the user's is in a log, a `toString` or an error.** So what
   holds one is no `data class`, whose `toString` shows all it has.
 - **The library that ships names no folder of the computer that built it.** rustc writes the paths

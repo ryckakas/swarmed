@@ -848,12 +848,19 @@ app gives it to the next page of the same Mac alone.
   Where there is a newer one for the same Mac, it goes once the app shows that Mac.
 - **If it cannot be kept,** as when the phone is full, the app says so above the page, and deletes
   the older file rather than leave a text there that you have sent or cleared. Only where the phone
-  can neither write nor delete does such a text stay until it can again.
+  can neither write nor delete does such a text stay until it can again. One that you have sent can
+  then come up again as not sent. If a page says more at once than the app can take in, the app
+  deletes all that it keeps for this Mac, since what it missed may be that you sent some of it. It
+  keeps nothing more until the page is opened anew, and says that too.
 - **If it cannot be read any more,** as when Android lost the key, the app says that too. The text
-  is lost, the pairing is not, and the file goes as you press OK. Before Android 13, Android does
-  not tell the app whether its Keystore failed for good or only for a moment. So there a short
-  failure can cost the text that is kept for your other hosts, and the app says so as it shows them.
-  The pairings are never touched by it.
+  is lost, the pairing is not, and the file goes as you press OK.
+- **If the key does not encrypt any more,** the app makes a new one, once in a start at most. The
+  text that is kept for your other hosts can be lost with the old one, and the app says so as it
+  shows them. On Android 13 and newer it does that only where Android says that the key is what
+  failed. A few rare failures of the phone's security chip count as that too though they may pass,
+  such as too little memory in it. Before Android 13, Android does not say what failed, so there any
+  short failure can cost that text. Where the key stays, the app says that it cannot keep what you
+  type for now. The pairings are never touched by any of this.
 - **It is never in the app's log,** nor is where you typed it or how long it is.
 
 **Of your conversations the app writes nothing else to the phone,** neither to its disk nor to its
