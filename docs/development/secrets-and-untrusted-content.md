@@ -37,6 +37,12 @@ untrue updates it. These are the rules that keep the promises.
   to that host. No key, code, address or relay is in a log, a `toString`, a saved screen state or a
   file's name there. The app takes a code from the clipboard only as the user presses the button for
   it, and shows it in no text field.
+- **Unsent text in the phone app** (`page/KeptDrafts.kt` there) may hold anything that people type
+  or paste. It is on the phone's disk encrypted alone, with the names of its places and the times,
+  by a key of its own in the Android Keystore, and bound to the host and the pairing. No text, no
+  place and no length of one is in a log, an exception's text, a `toString` or a saved screen state.
+  The page hands over no line of a file that git ignores with a comment on it
+  (`ui/src/keptDrafts.ts`), and in a browser it keeps nothing.
 - **A line of a file git ignores is never quoted to an agent**: such a file may hold secrets, as a
   `.env` does. A comment on one goes with the file and the line's number, without its text
   (`unquoted` in `ui/src/review.ts`). The core says which files these are as it hands over their

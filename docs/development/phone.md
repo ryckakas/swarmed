@@ -264,6 +264,22 @@ rules:
   page goes on without one that it cannot read or draw (`takeKeptLook` in `ui/src/keptLook.ts`), and
   the app drops it where a page ends as `DrawsNothing` or `KeepsEnding`, before it opens the next
   (`PageOnScreen.kt`).
+- **Unsent text is the user's, and the page's to read** (`KeptDrafts.kt`). A page that knows the
+  offer `drafts` hands over each change, and the next page of the same host gets it back. The app
+  compares the names of places, reads no text, and listens to the page that said hello last alone.
+- **Unsent text never keeps a page from starting** either, but it is not dropped for that. After a
+  page that ended as `DrawsNothing` or `KeepsEnding` the next one is given none, and the one after
+  that is given it again (`PageOnScreen.kt`).
+- **No press goes out before the disk has what the page said before it** (`Presses.kt`). The page
+  marks a text as being sent before it presses. So one that a later page finds without a mark was
+  never sent, and may be sent. The press waits five seconds at most for a disk that neither writes
+  nor fails: there alone a text without a mark may have been sent.
+- **A text that stays after it was sent is worse than one that is lost** (`DraftsDisk.kt`): the user
+  would send it again. So where the disk takes nothing, the file goes if something in it is gone by
+  then, or if a press waits. Else the older file stays.
+- **The disk is written every two seconds at most while somebody types,** and at once where it
+  matters. `KeptDrafts` lists when. Whatever else can end the app, or take it from the front, calls
+  `writesNow`.
 - **What is around the page is decided in one place,** `colourAround` in `HostPageScreen.kt`: the
   colour behind the page and the system's bars, and whether the signs in those are dark or light. It
   is the page's own only while that page is seen (`Place.Seen` in `Place.kt`), and the app's own
@@ -271,11 +287,13 @@ rules:
 - **Back never asks WebView's own history.** The page says how many layers it has open, and is told
   to close the top one (`HostPageScreen.kt`, and `takesBack` in `PageCalls.kt`). Only the page that
   is seen is told.
-- **What was typed is lost with its WebView.** So there is a new one only when the last is of no use
-  any more (`PageOnScreen.kt`), and the activity lives through every change of the phone's settings
-  that the manifest names for it (`MainActivity.kt`), and through Back on an Android that would end
-  it there (`Back.kt`). A page that waits keeps its WebView too. One waits at most, and
-  `HostPages.openedAnew` says when a page the user had seen had to be opened anew.
+- **What the page does not hand over is lost with its WebView:** where the user was in it, photos
+  that are not sent and, of a host whose Swarmed is older than that, what was typed. So there is a
+  new one only when the last is of no use any more (`PageOnScreen.kt`), and the activity lives
+  through every change of the phone's settings that the manifest names for it (`MainActivity.kt`),
+  and through Back on an Android that would end it there (`Back.kt`). A page that waits keeps its
+  WebView too. One waits at most, and `HostPages.openedAnew` says when a page the user had seen had
+  to be opened anew, if text was lost with it.
 - **A page never gets files of two versions** before it loads itself again (`PageLoads.kt`), and half
   a version never passes for a whole one: what says that it is whole is written last and deleted
   first (`HostUi.kt`, `VersionFolder.kt`).
@@ -339,6 +357,9 @@ in the comments there. The rules:
 - **The key crosses as bytes only to be kept:** out once when it is new, for the app to keep it
   encrypted, and in once at each start. In between Kotlin holds an object, and nobody asks that for
   its bytes again: the copies made on the way are not wiped from memory.
+- **Each kind of secret has a key of its own in the Keystore** (`AndroidKeySafe.Key`), which says
+  whether another may take its place once it does not work. That of the hosts' keys is never
+  replaced, since every pairing would be lost with it. That of unsent text is, once in a start.
 - **No key, code, address or word of the user's is in a log, a `toString` or an error.** So what
   holds one is no `data class`, whose `toString` shows all it has.
 - **The library that ships names no folder of the computer that built it.** rustc writes the paths
@@ -381,6 +402,9 @@ Use these in code, pages and messages, and no others for the same thing.
 - **Test build**: the phone app as agents, CI and anyone else build it. It has an ID of its own,
   `dev.kauneckas.swarmed.dev`, and is signed with the debug key of the computer that built it. So it
   installs beside the real app and can never replace it.
+- **Unsent text**: what the user typed on a page and did not send: a message, New's words, comments
+  on lines. In the code of the app and of the bridge it is a **draft**, which has nothing to do with
+  a pull request's. The **place** is where on the page it stands, by a name that the page gives it.
 - **Host**: the Swarmed a phone reaches. The desktop app and `swarmed serve` on one data directory
   are one host, since they share the host key. Pages for users say "this Mac".
 - **Remote access**: letting devices in from elsewhere, and the setting for it (`remote_access`).
