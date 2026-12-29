@@ -475,9 +475,10 @@ jobs:
       - name: Start the emulator
         run: phone/start-emulator.sh "$RUNNER_TEMP/device"
 
-      # The limit is for a test that hangs, which nothing else would end for hours.
+      # The limit is for a test that hangs, which nothing else would end for hours. It leaves
+      # room for a slow runner: the same tests take four minutes on one and over five on another.
       - name: Test on the emulator
-        timeout-minutes: 5
+        timeout-minutes: 10
         run: phone/device-test.sh emulator-5554
 
   test:
