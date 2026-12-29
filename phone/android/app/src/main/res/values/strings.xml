@@ -219,13 +219,13 @@
 
     <!-- The list of hosts. It is also what the button on a host's screen says that leads there. -->
     <string name="your_hosts">Your hosts</string>
-    <!-- How a host stands, on one line below its name. -->
+    <!-- How a host stands, below its name. -->
     <string name="host_shown">Shown</string>
-    <string name="host_shown_no_link">Shown, not connected</string>
+    <!-- Why it is not connected: what the host's own screen has as its title, such as "This phone is offline". -->
+    <string name="host_shown_why">Shown. %1$s</string>
     <string name="host_paired">Paired</string>
     <string name="host_opens">Opening</string>
     <string name="host_not_paired">Not paired any more</string>
-    <string name="host_key_unreadable">Its key cannot be read</string>
     <!-- Said by TalkBack after "Double-tap to". -->
     <string name="host_show">show this host</string>
     <string name="hosts_open">open the list of hosts</string>

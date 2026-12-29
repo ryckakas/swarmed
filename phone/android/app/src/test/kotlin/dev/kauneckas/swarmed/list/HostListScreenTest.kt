@@ -8,7 +8,6 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getAllSemanticsNodes
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.assertIsDisplayed
@@ -19,7 +18,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.core.view.descendants
-import dev.kauneckas.swarmed.Network
 import dev.kauneckas.swarmed.ScriptedApp
 import dev.kauneckas.swarmed.ShowsHosts
 import dev.kauneckas.swarmed.app
@@ -35,7 +33,6 @@ import dev.kauneckas.swarmed.press
 import dev.kauneckas.swarmed.pressSpoken
 import dev.kauneckas.swarmed.rust.ReachFailed
 import dev.kauneckas.swarmed.rust.Standing
-import dev.kauneckas.swarmed.rust.Unreached
 import dev.kauneckas.swarmed.text
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -67,10 +64,13 @@ class HostListScreenTest : ShowsHosts() {
                 "Mac, Blue" to "Shown",
                 "Studio, Blue" to "Paired",
             ),
-            rows(),
+            compose.rows(),
         )
         shows(studio)
-        assertEquals(listOf("Not paired any more", "Paired", "Shown"), rows().map { it.second })
+        assertEquals(
+            listOf("Not paired any more", "Paired", "Shown"),
+            compose.rows().map { it.second },
+        )
     }
 
     @Test
@@ -97,7 +97,7 @@ class HostListScreenTest : ShowsHosts() {
         shows(studio)
         draws(studio, "#ffffff")
         opensList()
-        assertEquals(listOf("Studio, Blue" to "Shown"), rows())
+        assertEquals(listOf("Studio, Blue" to "Shown"), compose.rows())
         compose.press("Pair with another host")
         compose.assertOn("Pair with a host")
         compose.back()
@@ -106,57 +106,17 @@ class HostListScreenTest : ShowsHosts() {
         assertEquals(Place.Seen, page(studio).place)
     }
 
-    /** With the largest text on a small phone too, where the longer words have two lines. */
-    @Test
-    @Config(qualifiers = "w320dp-h568dp-port")
-    fun `the shown host says whether it is connected, and nothing moves as that changes`() {
-        for (scale in listOf(1f, 2f)) {
-            RuntimeEnvironment.setFontScale(scale)
-            compose.activityRule.scenario.recreate()
-            val link = MutableStateFlow<Standing?>(null)
-            hosts.knows(mac)
-            hosts.shows(Shown.OnHost(studio, link))
-            opensList()
-            val before = places()
-            val up = on(studio).link.value
-            val fails = Standing.Reaching(ReachFailed.NotReached(Unreached.NoAnswer))
-            for ((now, says) in listOf(null to NO_LINK, up to "Shown", fails to NO_LINK)) {
-                link.value = now
-                compose.waitForIdle()
-                assertEquals(says, rows().last().second)
-                assertEquals("$scale, $says", before, places())
-            }
-            link.value = up
-            compose.app.network.value = Network.None
-            compose.waitForIdle()
-            assertEquals("no network", NO_LINK, rows().last().second)
-            compose.app.network.value = Network.There(1)
-        }
-    }
-
-    @Test
-    fun `a host whose key cannot be read says so where it is shown`() {
-        knows(mac)
-        knows(studio)
-        hosts.shown.value = Shown.KeyUnreadable(studio)
-        compose.waitForIdle()
-        compose.press("Your hosts")
-        assertEquals(listOf("Paired", "Its key cannot be read"), rows().map { it.second })
-        compose.back()
-        compose.assertOn("Studio")
-    }
-
     @Test
     fun `a press on another host has its row say that it opens, and nothing moves`() {
         bothAreThere()
         opensList()
-        val before = places()
+        val before = compose.places()
         hosts.letGo = CompletableDeferred()
         compose.pressSpoken("Studio, Blue")
-        assertEquals(listOf("Shown", "Opening"), rows().map { it.second })
+        assertEquals(listOf("Shown", "Opening"), compose.rows().map { it.second })
         val turns = hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)
         compose.onNode(turns).assertIsDisplayed()
-        assertEquals(before, places())
+        assertEquals(before, compose.places())
         compose.pressSpoken("Mac, Blue")
         compose.pressSpoken("Studio, Blue")
         assertEquals("one at a time", listOf("show"), hosts.log)
@@ -169,7 +129,7 @@ class HostListScreenTest : ShowsHosts() {
         hosts.letGo.complete(Unit)
         opensList()
         compose.onNode(turns).assertDoesNotExist()
-        assertEquals(listOf("Paired", "Shown"), rows().map { it.second })
+        assertEquals(listOf("Paired", "Shown"), compose.rows().map { it.second })
     }
 
     @Test
@@ -228,7 +188,7 @@ class HostListScreenTest : ShowsHosts() {
         hosts.showing = { hosts.knows(host("Studio", 7, stands = Stands.NotPaired)) }
         compose.pressSpoken("Studio, Blue")
         compose.assertOn("Your hosts")
-        assertEquals(listOf("Shown", "Not paired any more"), rows().map { it.second })
+        assertEquals(listOf("Shown", "Not paired any more"), compose.rows().map { it.second })
         hosts.showing = {}
         compose.pressSpoken("Mac, Blue")
         assertEquals("the next press does what it says", Place.Seen, page(mac).place)
@@ -275,10 +235,10 @@ class HostListScreenTest : ShowsHosts() {
             all.forEach(hosts::knows)
             shows(all.first())
             opensList()
-            assertEquals(12, rows().size)
+            assertEquals(12, compose.rows().size)
             for (host in all) {
                 val called = "${host.name.ifEmpty { "A host without a name" }}, Blue"
-                val spoken = rows().map { it.first }.single { called in it.withoutSigns() }
+                val spoken = compose.rows().map { it.first }.single { called in it.withoutSigns() }
                 row(spoken).performScrollTo().assertIsDisplayed()
                 val more = compose.onNodeWithContentDescription("More about $spoken")
                 more.assertIsDisplayed()
@@ -296,7 +256,7 @@ class HostListScreenTest : ShowsHosts() {
         compose.pressSpoken("Studio, Blue")
         compose.activityRule.scenario.recreate()
         compose.assertOn("Your hosts")
-        assertEquals(listOf("Shown", "Opening"), rows().map { it.second })
+        assertEquals(listOf("Shown", "Opening"), compose.rows().map { it.second })
         shows(studio)
         assertFalse(list.isOpen())
     }
@@ -320,27 +280,6 @@ class HostListScreenTest : ShowsHosts() {
     }
 
     private fun row(spoken: String) = compose.onNodeWithContentDescription(spoken)
-
-    private val aRow = SemanticsMatcher.keyIsDefined(SemanticsProperties.StateDescription)
-
-    /** What is read out of each row, from the top to the bottom. */
-    private fun rows(): List<Pair<String, String>> =
-        compose
-            .onAllNodes(aRow)
-            .fetchSemanticsNodes()
-            .sortedBy { it.positionInRoot.y }
-            .map {
-                val name = it.config[SemanticsProperties.ContentDescription].single()
-                name to it.config[SemanticsProperties.StateDescription]
-            }
-
-    /** Where each row begins and ends. */
-    private fun places(): List<Pair<Float, Int>> =
-        compose
-            .onAllNodes(aRow)
-            .fetchSemanticsNodes()
-            .map { it.positionInRoot.y to it.size.height }
-            .sortedBy { it.first }
 
     private fun SemanticsNodeInteraction.label(): String? =
         fetchSemanticsNode().config[SemanticsActions.OnClick].label
@@ -377,7 +316,6 @@ class HostListScreenTest : ShowsHosts() {
         }
 
     private companion object {
-        const val NO_LINK = "Shown, not connected"
         const val FRAMES = 20
         const val LONG = "A name that goes on for as long as any name of a host may be"
     }

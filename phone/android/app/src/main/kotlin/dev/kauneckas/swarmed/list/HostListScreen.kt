@@ -4,7 +4,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -21,9 +20,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -37,7 +36,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.kauneckas.swarmed.HostPicture
-import dev.kauneckas.swarmed.Network
+import dev.kauneckas.swarmed.LinkWords
 import dev.kauneckas.swarmed.OkButton
 import dev.kauneckas.swarmed.Page
 import dev.kauneckas.swarmed.R
@@ -46,13 +45,17 @@ import dev.kauneckas.swarmed.hosts.KnownHost
 import dev.kauneckas.swarmed.hosts.RemovedHost
 import dev.kauneckas.swarmed.hosts.Shown
 import dev.kauneckas.swarmed.hosts.Stands
-import dev.kauneckas.swarmed.rust.Standing
 import dev.kauneckas.swarmed.shownHostName
 import dev.kauneckas.swarmed.spokenHostName
-import kotlinx.coroutines.flow.MutableStateFlow
 
-/** How high a row is at least, with its name and how it stands on a line each. */
+/** How high a row is at least, also one that has less to say. */
 private val ROW = 64.dp
+
+/**
+ * How many times as large as normal the text is where the words below the name need the whole width of
+ * the row. Beside the picture a row would be higher than the screen of a small phone on its side.
+ */
+private const val LARGE_TEXT = 1.5f
 
 /** Where the three dots are that lead to the host's own screen, from the top to the bottom. */
 private val DOTS = listOf(0.15f, 0.5f, 0.85f)
@@ -66,10 +69,10 @@ private val DOTS = listOf(0.15f, 0.5f, 0.85f)
 internal fun HostListScreen(
     list: HostList,
     shown: Shown,
-    network: Network,
+    /** What the app's own screen says of the host that is [shown]. */
+    words: LinkWords?,
     onPair: () -> Unit,
 ) {
-    val isConnected = shown.isConnected(network)
     val all by list.all.collectAsState()
     val removed by list.removed.collectAsState()
     val opening by list.opening.collectAsState()
@@ -82,12 +85,11 @@ internal fun HostListScreen(
             for (host in all) {
                 key(host.id) {
                     val stands =
-                        if (opening ==
-                            host.id
-                        ) {
-                            RowStands.Opens
-                        } else {
-                            host.standsBy(shown, isConnected)
+                        when {
+                            opening == host.id -> RowStands.Opens
+                            shown.host?.id == host.id -> RowStands.Shown(words)
+                            host.stands != Stands.Paired -> RowStands.NotPaired
+                            else -> RowStands.Paired
                         }
                     HostRow(host, stands, list, onPair)
                 }
@@ -97,49 +99,12 @@ internal fun HostListScreen(
     }
 }
 
-/** How a host stands, as its row says it. */
-private enum class RowStands(
-    val words: Int,
-) {
-    Shown(R.string.host_shown),
-
-    /** Why that is so, the host's own screen says. */
-    ShownWithoutLink(R.string.host_shown_no_link),
-    Paired(R.string.host_paired),
-    Opens(R.string.host_opens),
-    NotPaired(R.string.host_not_paired),
-
-    /** Known of the host that is shown alone: no key is opened just to say this. */
-    KeyUnreadable(R.string.host_key_unreadable),
-}
-
-/** Without a network Android says so first, and the link may take a while to find out. */
-@Composable
-private fun Shown.isConnected(network: Network): Boolean {
-    val link by ((this as? Shown.OnHost)?.link ?: noLink).collectAsState()
-    return link is Standing.Up && network != Network.None
-}
-
-private val noLink = MutableStateFlow<Standing?>(null)
-
-private fun KnownHost.standsBy(
-    shown: Shown,
-    isConnected: Boolean,
-): RowStands {
-    val isShown = shown.host?.id == id
-    return when {
-        stands != Stands.Paired -> RowStands.NotPaired
-        isShown && shown is Shown.KeyUnreadable -> RowStands.KeyUnreadable
-        isShown && isConnected -> RowStands.Shown
-        isShown -> RowStands.ShownWithoutLink
-        else -> RowStands.Paired
-    }
-}
-
-private val ofTheShown =
-    setOf(RowStands.Shown, RowStands.ShownWithoutLink, RowStands.KeyUnreadable)
-
-/** It leads to the host, and the dots at its end to what there is to change about it. */
+/**
+ * It leads to the host, and the dots at its end to what there is to change about it.
+ *
+ * What it says is no live region. The words of the host that is shown change with its link, and whoever
+ * has the list read out to them is not to hear each of those while they are at another row.
+ */
 @Composable
 private fun HostRow(
     host: KnownHost,
@@ -147,11 +112,11 @@ private fun HostRow(
     list: HostList,
     onPair: () -> Unit,
 ) {
-    val isRevoked = stands == RowStands.NotPaired
-    val isShown = stands in ofTheShown
-    val isOpening = stands == RowStands.Opens
+    val isRevoked = host.stands != Stands.Paired
+    val isShown = stands is RowStands.Shown
+    val isOpening = stands is RowStands.Opens
     val spoken = spokenHostName(host.name, host.colour)
-    val state = stringResource(stands.words)
+    val state = stands.said()
     val behind = with(MaterialTheme.colorScheme) { if (isShown) surface else background }
     val leads =
         if (isRevoked) {
@@ -177,8 +142,7 @@ private fun HostRow(
                             if (isOpening) progressBarRangeInfo = ProgressBarRangeInfo.Indeterminate
                         },
             ) {
-                HostPicture(host.colour, works = isOpening)
-                NameAndState(host.name, state)
+                WhoAndState(host, state, isOpening)
             }
             More(host) { list.look(host) }
         }
@@ -187,12 +151,41 @@ private fun HostRow(
 }
 
 @Composable
+private fun WhoAndState(
+    host: KnownHost,
+    state: String,
+    isOpening: Boolean,
+) {
+    if (LocalDensity.current.fontScale < LARGE_TEXT) {
+        HostPicture(host.colour, works = isOpening)
+        Column {
+            Name(host.name)
+            HowItStands(state)
+        }
+    } else {
+        Column {
+            BesideEachOther {
+                HostPicture(host.colour, works = isOpening)
+                Name(host.name)
+            }
+            HowItStands(state)
+        }
+    }
+}
+
+@Composable
 private fun InRow(
     modifier: Modifier,
     content: @Composable RowScope.() -> Unit,
+) = BesideEachOther(modifier.heightIn(min = ROW).padding(vertical = 8.dp), content)
+
+@Composable
+private fun BesideEachOther(
+    modifier: Modifier = Modifier,
+    content: @Composable RowScope.() -> Unit,
 ) {
     Row(
-        modifier = modifier.heightIn(min = ROW).padding(vertical = 8.dp),
+        modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
         content = content,
@@ -200,43 +193,12 @@ private fun InRow(
 }
 
 @Composable
-private fun NameAndState(
-    name: String,
-    state: String,
-) {
-    Column {
-        Text(
-            text = shownHostName(name),
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            style = MaterialTheme.typography.titleMedium,
-        )
-        State(state)
-    }
-}
-
-/**
- * It has the room of the longest there is. With the largest text on a small phone that is more than one
- * line, and the rows would move as a link comes and goes.
- */
-@Composable
-private fun State(state: String) {
-    Box {
-        for (each in RowStands.entries) StateLine(stringResource(each.words), Modifier.alpha(0f))
-        StateLine(state)
-    }
-}
-
-@Composable
-private fun StateLine(
-    text: String,
-    modifier: Modifier = Modifier,
-) {
+private fun Name(name: String) {
     Text(
-        text = text,
-        modifier = modifier,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        style = MaterialTheme.typography.bodyMedium,
+        text = shownHostName(name),
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
+        style = MaterialTheme.typography.titleMedium,
     )
 }
 

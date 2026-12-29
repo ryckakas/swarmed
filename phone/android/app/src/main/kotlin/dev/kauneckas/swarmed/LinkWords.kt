@@ -19,6 +19,8 @@ internal class LinkWords(
     /** Whether the phone is at it. */
     val works: Boolean = false,
     val helps: Helps = Helps.Nothing,
+    /** Whether there is a link and the page is there or comes, so that [state] says nothing is amiss. */
+    val isWell: Boolean = false,
 )
 
 /** What the user can do here about a host whose page they do not see. */
@@ -98,7 +100,8 @@ private fun Standing.Up.up(comes: Boolean): LinkWords {
             Way.Direct -> R.string.link_direct
             Way.Relay -> R.string.link_relay
         }
-    return LinkWords(stringResource(state), listOfNotNull(runs, loads), works = comes)
+    val more = listOfNotNull(runs, loads)
+    return LinkWords(stringResource(state), more, works = comes, isWell = true)
 }
 
 @Composable

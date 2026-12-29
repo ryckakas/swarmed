@@ -29,17 +29,18 @@ internal fun ListScreens(
 ) {
     val list = running.list
     val open by list.one.collectAsState()
+    val words = shown.said(network, page)
     BackHandler(onBack = list::back)
     when (val one = open) {
         null -> {
-            HostListScreen(list, shown, network, running.pairer::start)
+            HostListScreen(list, shown, words, running.pairer::start)
         }
 
         else -> {
             key(one) {
                 if (one.unpairing == Unpairing.Not) {
-                    val words = shown.takeIf { it.host?.id == one.host.id }?.said(network, page)
-                    LookedAt(one, list, words, page, running.hosts::tryAgain)
+                    val its = words.takeIf { shown.host?.id == one.host.id }
+                    LookedAt(one, list, its, page, running.hosts::tryAgain)
                 } else {
                     UnpairScreen(one, list)
                 }
