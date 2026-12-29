@@ -115,6 +115,10 @@ notice adds its line under Unreleased.
   you write in the task or press **Resume**. Whether an agent may push without asking you stays
   with its session's mode, and on a pull request from a fork it is still told not to push. See
   [Pull requests](docs/configuration.md#pull-requests).
+- **A phone that unpairs itself is gone from the list of paired devices.** The phone app is not
+  released yet. If you built it yourself and unpair on the phone, the phone goes from Settings →
+  Remote access and from `swarmed device list` by itself, and there is nothing left to revoke. See
+  [Unpairing on the phone](docs/configuration.md#unpairing-on-the-phone).
 
 ### Changed
 

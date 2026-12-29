@@ -70,7 +70,11 @@ How the crates fit together with the core and the server is in
   request, right before anything is done or given, and a new kind of request does the same
   (`crates/serve/src/phone/requests/mod.rs`).
 - **The doors to files and to documents can run nothing.** They are given what they look a path up
-  in, and never the desk or a command.
+  in, and never the desk or a command. The one off the list can do that one thing.
+- **A phone takes only itself off a host's list.** Which one goes is said by the key it has proven.
+  So the request has nothing in it, and one that brings anything is refused
+  (`crates/serve/src/phone/requests/leave.rs`). It is the app's own to ask: no page may
+  (`Wants.kt`), and a browser has no such way.
 - **By iroh a phone is its key, and nothing else says who asks.** `crates/phone` sends none of the
   page's headers, and the host refuses a request that brings an origin, a cookie or a token.
 - **A phone listens only to its own host about where that is found,** over a link that is kept, whose
@@ -86,16 +90,22 @@ How the crates fit together with the core and the server is in
 - **What the app keeps of a host only gets more fields.** The app writes back those it does not know
   (`Entry.kt`), until it forgets the host. A new format number is for a change that an older app
   would misread.
-- **"Not paired" has the app forget a host, and nothing else does:** no other failure, no word that
-  this app does not know, and only over the link that is kept, never as it pairs. `ForgettingTest`
-  goes through every failure there is. A new one keeps everything too.
+- **The app forgets a host for two reasons alone:** the host's "not paired", and the user, who
+  unpairs the phone. No other failure does it, and no word that this app does not know. "Not paired"
+  does it only over the link that is kept, never as the phone pairs. `ForgettingTest` goes through
+  every failure there is. A new one keeps everything too.
 - **Forgetting is one write** of the host's file, which leaves what the user knows the host by and
   what is still to be deleted elsewhere (`Entry.forgotten`). All else follows from that file, at
   once or at the next start, so the app may be killed at any moment (`KeptHosts.kt`,
-  `HostPages.kt`). A new field of the file goes with it by itself. What the app keeps of a host
-  anywhere else has to be deleted by one of these two. The pictures that the camera took are no
-  host's: they go with the page that asked for them (`TakenPhotos.kt`), and a forgotten host's page
-  is closed.
+  `HostPages.kt`). The user's unpairing is the same write, and comes before the host is asked: if it
+  fails, nothing is changed and nobody is asked. A new field of the file goes with it by itself.
+  What the app keeps of a host anywhere else has to be deleted by one of these two. The pictures
+  that the camera took are no host's: they go with the page that asked for them (`TakenPhotos.kt`),
+  and a forgotten host's page is closed.
+- **The app never says that a phone is off a host's list unless the host did.** Only its answer to
+  that request, or its "not paired", says so (`Phone::unpair` in `crates/phone`). After anything
+  else, an older host's "not found" among it, the app says that the host may still list the phone,
+  until the user has read it.
 - **A host that cannot be read is not a forgotten one.** Its file may be a newer app's, or the disk
   may fail just then. So a start deletes what there is of a host elsewhere only if that host was
   forgotten or has no file at all, and nothing where the files cannot be listed
@@ -329,9 +339,13 @@ Use these in code, pages and messages, and no others for the same thing.
   nothing of a Swarmed. It can hand out a build of the UI with made-up answers.
 - **Paired device**: a browser or a phone app the user let in. One list holds both. A browser is
   known by its token, a phone app by its key.
-- **Not paired**: what a phone that the user revoked hears, and no other. The app then deletes what
-  it holds of that host, but for what the user knows it by, so a host says it only when it is sure.
-  Otherwise it says "try again", and the phone keeps everything.
+- **Not paired**: what a phone hears that the user revoked, or that has just taken itself off the
+  list, and no other. The app then deletes what it holds of that host, but for what the user knows
+  it by, so a host says it only when it is sure. Otherwise it says "try again", and the phone keeps
+  everything.
+- **Revoke** and **unpair**: the two ways to end a pairing. The user revokes a phone on the host,
+  which keeps its key to tell it "not paired". They unpair on the phone, which takes itself off the
+  host's list, and the host keeps nothing of it.
 - **Pairing code**: the one-time code a host shows, as a QR code and as text, for a phone app to
   pair by. A browser's is another: eight letters, or an address with them in it.
 - **The code's key**: the key a phone calls with to use the code up, whose seed is in the code. It
@@ -358,8 +372,8 @@ Use these in code, pages and messages, and no others for the same thing.
 - **Host ID**: the public half of the host key, by which a phone finds the host. It lets nobody in
   and is [kept private all the same](../../SECURITY.md#the-phone-app-not-released).
 - **Request**: one thing a phone asks of the host, on a stream of its own, and the answer to it.
-- **Door**: the part of the host that a request is for: the page's files, agents' documents, or what
-  Swarmed does and tells. Each has code of its own.
+- **Door**: the part of the host that a request is for: the page's files, agents' documents, what
+  Swarmed does and tells, or the way off the list of paired devices. Each has code of its own.
 - **Press**: what the user pressed on a device elsewhere, with a name by which it is done only once
   and can be asked after. A paired browser may name its own the same way.
 - **Run**: one Swarmed from its start until it quits. It remembers presses for that long, so a press

@@ -11,6 +11,25 @@ Swarmed it was built from. Each entry begins with one of these:
 - **New APK needed**: the app you have stops working with a newer Swarmed.
 - **New APK worth installing**: the app you have keeps working, without what is new.
 
+## 2026-12-29
+
+**New APK worth installing**: several hosts in one app.
+
+- **Pair with another host while one is shown,** and go from one to the other in the app's list of
+  hosts. There you can also give a host another name and colour.
+- **You see whose screens these are:** with more than one host, the name and the colour of the one
+  that is shown stand above everything else. Press them for the list.
+- **"Phone app" at the end of the Tasks tab** leads to the app's own screen, also while the host
+  answers. The host needs a Swarmed that has this entry.
+- **What you typed is still there when you come back to a host,** unless you went to a third one
+  meanwhile or Android needed the memory. The app tells you when it had to open the screens anew.
+- **Unpair on the phone.** The app deletes what it holds of that host, and the phone takes itself
+  off the host's list of paired devices. If the host does not confirm that, as when it is not
+  reached or its Swarmed is an older one, the app says that it may still list this phone, and where
+  to take it off.
+- **The app is connected to the host it shows alone.** What waits for you on another one you see
+  once you go there.
+
 ## 2026-12-28
 
 **New APK worth installing**: photos in a message.
@@ -70,8 +89,7 @@ not.
   on it goes itself by the app's list of what the page may connect to. What a test build does with
   an older one is in [the README](README.md#build-it-and-install-it).
 
-Photos in a message, agents' views and MCP servers' apps are still to come, and so is a way to pair
-with another host while one's screens show.
+Agents' views and MCP servers' apps are still to come.
 
 ## 2026-12-27
 
