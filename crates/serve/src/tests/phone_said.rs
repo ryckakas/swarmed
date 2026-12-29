@@ -127,7 +127,8 @@ async fn a_phone_gets_in_though_what_it_says_it_is_cannot_be_kept() {
     let refuses = "CREATE TRIGGER refuses BEFORE UPDATE OF app_version ON phone_apps \
                    BEGIN SELECT RAISE(ABORT, 'refuses it'); END";
     store.execute_batch(refuses).expect("does");
-    let link = phone(&key).reach(&host.host(&[&relay.url])).await;
+    let app_of_today = phone(&key);
+    let link = app_of_today.reach(&host.host(&[&relay.url])).await;
     let _link = link.expect("gets in");
     until_in(&host).await;
     assert_eq!(listed(&host), (None, true));
