@@ -19052,7 +19052,7 @@ span.device-badge:hover {
     grid-column: 1 / -1;
 }
 
-.remote-device-update > * {
+.remote-device > .remote-device-update > span {
     grid-area: 1 / 1;
 }
 
