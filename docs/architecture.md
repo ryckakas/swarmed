@@ -280,9 +280,10 @@ stops no phone, and an endpoint that cannot open stops no browser.
 | `swarmed-protocol` | what the two say to each other, for both sides: the first messages and those of pairing, what a host says to a phone later on, the heads of requests and answers, the lines of events, presses, the code's format and the protocol numbers. Knows nothing of iroh |
 | `swarmed-phone` | the phone's side: reaching a host, pairing with it, asking it, hearing its events, and making a lost link again. The server's tests dial the real server with it |
 | `swarmed-phone-ffi` | puts `swarmed-phone` into the app: the same calls and answers, in the forms that UniFFI can carry to Kotlin. Decides nothing |
-| `hosts/` in the app (`phone/android`) | keeps the hosts the phone is paired with, each with a key of its own that the Android Keystore encrypts, and the link to the one that is shown (`KeptHosts`) |
+| `hosts/` in the app (`phone/android`) | keeps the hosts the phone is paired with, each with a key of its own that the Android Keystore encrypts, and the link to the one that is shown. Goes from one host to another, and forgets one as the user unpairs it, whether that host can be reached or not (`KeptHosts`) |
 | `pairing/` in the app | takes a pairing from the code to the host's name and colour (`Pairer`), beside the screens, which draw it and decide nothing. Google's scanner is behind `CodeScanner` |
-| `page/` in the app | what is around [the host's page](#the-page-in-the-app): keeps the files of each host's UI (`PageFiles`), passes on what a page asks of its host (`Bridge`), and decides what the page gets at an address (`Doors.kt`) and where a link leads (`Links.kt`) |
+| `list/` in the app | the list of hosts, which is the app's own screen: where in it the user is, and what they do there: go to another host, rename one, unpair one (`HostList`), beside the screens that draw it |
+| `page/` in the app | what is around [the host's page](#the-page-in-the-app): keeps the page of the shown host, and of the one before it, which waits without a link (`HostPages`), and the files of each host's UI (`PageFiles`), passes on what a page asks of its host (`Bridge`), and decides what the page gets at an address (`Doors.kt`) and where a link leads (`Links.kt`) |
 
 A phone comes over iroh alone and a browser over HTTP alone, so neither can pass as the other. What
 the endpoint connects to and listens on, and what iroh does by default that is turned off, is told

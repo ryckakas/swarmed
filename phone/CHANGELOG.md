@@ -21,8 +21,8 @@ Swarmed it was built from. Each entry begins with one of these:
   that is shown stand above everything else. Press them for the list.
 - **"Phone app" at the end of the Tasks tab** leads to that list, also while the host answers. The
   host needs a Swarmed that has this entry. The button of that name in the line about a lost
-  connection leads to the list too, where the three dots beside the host say why it is not
-  connected.
+  connection leads to the list too, which says beside the host why it is not connected. The three
+  dots there lead to what helps.
 - **What you typed is still there when you come back to a host,** unless you went to a third one
   meanwhile or Android needed the memory. The app tells you when it had to open the screens anew.
 - **Unpair on the phone.** The app deletes what it holds of that host, and the phone takes itself

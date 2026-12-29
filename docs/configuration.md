@@ -2325,8 +2325,9 @@ to another host yourself.
 
 - **Phone app,** at the end of the Tasks tab, opens [the list of hosts](#several-hosts), also while
   the Mac answers. It is the way to pair with another Mac and to unpair. While the connection is
-  lost, the button in that line leads there too. Back, or a press on the host that is shown, leads
-  back to what you typed.
+  lost, the button in that line leads there too, and the list [says the
+  cause](#when-the-mac-is-not-there) beside the host that is shown. Back, or a press on the host
+  that is shown, leads back to what you typed.
 - **Back** closes what is open on top, one thing at a time, and then leaves the app. What you typed
   is still there when you come back by the app's icon. But where something else than the home screen
   opened the app, such as the installer, Back may end it, and what you had not sent is lost.
@@ -2345,14 +2346,16 @@ calls each of them a host, and shows one at a time.
   this phone.
 - **Press the strip for the list, Your hosts.** **Phone app**, at the end of the Tasks tab, opens it
   as well, also with one host alone.
-- **The list** says below each name how that host stands: "Shown", "Shown, not connected", "Paired",
-  or "Not paired any more" where this phone was revoked. Of the host that is shown it also says when
-  the phone cannot read its key. Press a host to go to it. One that has revoked this phone has
-  **Pair again** below it instead. The list is in the order of the names, so nothing in it moves as
-  you go from one host to another.
+- **The list** says below each name how that host stands: "Shown", "Paired", or "Not paired any
+  more" where this phone was revoked. While the one that is shown is not connected, it says the
+  cause as well, such as "Shown. The host does not answer" or "Shown. This phone is offline". It
+  also says when the phone cannot read that one's key. Press a host to go to it. One that has
+  revoked this phone has **Pair again** below it instead. The list is in the order of the names, so
+  nothing in it moves as you go from one host to another.
 - **The three dots beside a host** lead to the name and the colour that it has on this phone, and to
   **[Unpair](#unpairing-on-the-phone)**, also for one that has revoked this phone. For the host that
-  is shown they also say [how the connection stands](#when-the-mac-is-not-there).
+  is shown they also say [what may be behind a lost connection, and what
+  helps](#when-the-mac-is-not-there).
 - **Pair with another host,** at the end of the list, leads through [the same steps](#in-the-app) as
   the first time. The new host is shown afterwards, and the others stay paired.
 - **Two that look alike:** the app proposes a colour that no other host has, as long as there is
@@ -2413,19 +2416,20 @@ tries at once. By itself the app deletes something only when the phone is not pa
 
 | It says | What it means |
 | --- | --- |
-| Connecting to the Mac. | the app is making the connection. If it stays like this, press **Phone app**, then the three dots beside the host that is shown: there the app says more |
+| Connecting to the Mac. | the app is making the connection. If it stays like this, press **Phone app**: the list says the cause beside the host that is shown, once the app knows it |
 | The phone is offline. | the phone has no network. The app connects by itself as soon as it has one |
 | The phone reaches no relay. | every connection begins at a [relay](#the-relays), and the phone reaches none. That says nothing of the Mac |
 | This app is too old for the relay. Update it. | build a newer one and install it over the old one. If the relay is your own, it may be the older one |
-| The app has stopped connecting. | something in the app broke, and it waits for a while before it tries again; or it does not try any more, such as when it and the Swarmed on the Mac do not fit each other. **Try again** may help. **Phone app**, then the three dots beside the host that is shown, leads to more about it |
+| The app has stopped connecting. | something in the app broke, and it waits for a while before it tries again; or it does not try any more, such as when it and the Swarmed on the Mac do not fit each other. **Try again** may help. **Phone app** leads to the cause |
 | No answer from the Mac since 14:02. | the Mac may be asleep, turned off or offline, or Swarmed is closed there |
 
-**Phone app** beside it opens [the list of hosts](#several-hosts). Press the three dots beside the
-host that is shown: there the app says more, with **Try again** where that helps. From the list you
-can also go to another host, or pair again by a new code, with **Pair with another host**. Back, or
-a press on the host that is shown, leads back, and what you typed is still there.
+**Phone app** beside it opens [the list of hosts](#several-hosts), which says the cause beside the
+host that is shown. The three dots there lead to what may be behind it and what helps, with **Try
+again** where there is something to try. From the list you can also go to another host, or pair
+again by a new code, with **Pair with another host**. Back, or a press on the host that is shown,
+leads back, and what you typed is still there.
 
-**There, and on the app's own screen** that takes the place of the Mac's, it says:
+**Behind the three dots, and on the app's own screen** that takes the place of the Mac's, it says:
 
 | It says | What it means, and what helps |
 | --- | --- |
