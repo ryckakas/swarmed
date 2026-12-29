@@ -177,6 +177,10 @@ open class ShowsThePage(
         there.value = There(if (page in all) all else all + page, page)
         rule.scenario.onActivity { it.setContent { SwarmedTheme { Pages() } } }
         untilSeen()
+        // One that waited has been seen before, so that alone does not say that it is back in sight.
+        until(
+            "this page alone is in sight",
+        ) { there.value.all.all { it.page.isSeen == (it === page) } }
         assertNotEquals("the default profile", Profile.DEFAULT_PROFILE_NAME, profile())
     }
 

@@ -67,6 +67,7 @@ const places = {
 let took = null;
 
 async function keep(mark) {
+    took = null;
     const names = Object.keys(places);
     const done = await Promise.allSettled(names.map(async (name) => places[name].put(mark)));
     took = names.filter((_, at) => done[at].status === "fulfilled");
@@ -76,6 +77,8 @@ async function keep(mark) {
 let found = null;
 
 async function find() {
+    // Asked once more, it is not to say what it found before.
+    found = null;
     const looks = Object.entries(places).map(async ([name, { find }]) => {
         const there = await Promise.resolve()
             .then(find)
