@@ -11,7 +11,8 @@
 pub const SPOKEN: &[u32] = &[1];
 
 /// How many of the other side's protocol numbers are kept. A side speaks two at most, but the other
-/// may name any number of them.
+/// may name any number of them. Of one that names more than these, a low number in common may be among
+/// those left out: then [`fit`] says that the two are apart, though they can talk.
 const MOST_NOTED: usize = 8;
 
 /// Which of two sides that do not speak the same protocol numbers is older, and so has to be updated.
