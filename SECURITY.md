@@ -779,15 +779,17 @@ too. So it treats the page as somebody else's code:
   read what another's left there. Swarmed's page keeps numbers there and no names, such as those of
   the repositories and tasks you folded and, while it loads itself again, of the sessions on screen.
 - **What it says of a newer app is shown as its own words.** The page can tell the app what a newer
-  one would add, such as "Photos in a message". The app shows that below its list of hosts, for the
-  host that is shown, and on its own screens that say what has to be updated. The host is always
-  named as the one who says it. The app shows it as text and never as a link, four entries at most
-  and each of 48 letters at most. An entry may have letters, digits, spaces and `' ’ , - ( ) &` in
-  it. One with any other sign, such as a dot, a colon or a slash, or with a letter that only looks
-  like one of these, is left out whole, so no address gets through. The words are kept nowhere,
-  neither on the phone nor in its log: they go with the page. **Plain words can still say
-  anything,** such as where to look for an app that is not Swarmed's. So take a newer app only from
-  [where you got this one](phone/README.md), whatever is said there.
+  one would add, such as "Photos in a message". The app shows that for the host that is shown: below
+  its list of hosts, behind the three dots of that host, and on its own screen that says how the
+  link to it stands. The host is always named as the one who says it. The app shows it as text and
+  never as a link, four entries at most and each of 48 letters at most. An entry may have letters,
+  digits, spaces and `' ’ , - ( ) &` in it. One with any other sign, such as a dot, a colon or a
+  slash, or with a letter that only looks like one of these, is left out whole, so no address gets
+  through. The same goes for one with a word that mixes letters of two scripts, but for those that
+  Chinese, Japanese and Korean are written with, which may stand beside each other and beside Latin
+  ones. The words are kept nowhere, neither on the phone nor in its log: they go with the page.
+  **Plain words can still say anything,** such as where to look for an app that is not Swarmed's. So
+  take a newer app only from [where you got this one](phone/README.md), whatever is said there.
 - **It cannot use the camera, the microphone or your location,** since the app has no permission for
   them. Nor has it one for the photos on the phone.
 - **It gets a photo only by your hand.** After a touch the page can have the app open Android's own

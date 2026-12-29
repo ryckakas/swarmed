@@ -2297,6 +2297,13 @@ Swarmed can tell, has no version there. For an app that named none, `swarmed dev
 **In a script:** `swarmed device list` puts the version, and then what has to be updated, at the end
 of a phone app's line, each after a tab. A browser's line has neither.
 
+**The app says the same of each host,** in its [list of hosts](#several-hosts) and in shorter words,
+or names the version of its Swarmed where neither has to be updated. For the host that is shown it
+goes by the link it has now. For any other it goes by what that host said when it was last reached,
+and claims no more than that. The three dots beside a host lead to the reason, both versions and how
+to update. What each text means is in
+[the app's own page](../phone/README.md#when-you-need-a-newer-app).
+
 What Swarmed keeps for this, and what the app does, is in
 [SECURITY.md](../SECURITY.md#the-phone-app-not-released).
 
