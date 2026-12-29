@@ -2367,10 +2367,11 @@ ends while it is in front of you, the last two or three seconds of your typing c
 - **A comment on a file that git ignores** comes back in the list of your comments, and not at its
   line: the line's own text may be a secret, such as a password, and is not kept.
 - **Some text is too long,** at about 260,000 characters for one box and a million for all of a
-  host. The box then says "This is too long to be kept on the phone: it is gone if Android ends the
-  app."
+  host. It is less for text with many line breaks or quotes, which count twice. The box then says
+  "This is too long to be kept on the phone: it is gone if Android ends the app."
 - **It takes a Swarmed on the Mac that knows of it.** With an older one, what you typed is lost as
-  the app ends, as in a browser.
+  the app ends, as in a browser. What was kept before stays on the phone meanwhile, and is in its
+  box again once the Mac has the newer Swarmed.
 
 #### Several hosts
 
