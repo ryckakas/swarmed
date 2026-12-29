@@ -26,6 +26,18 @@ Swarmed it was built from. Each entry begins with one of these:
 - **A message is not sent twice** where the app was ended as it went out: the next time it finds out
   first whether the host got it.
 
+**New APK worth installing**: the app says in time what has to be updated.
+
+- **Each host in the list has its Swarmed's version,** or which of the two has to be updated: this app
+  or the Swarmed there. It says so while the two still work together, before an update of one of them
+  would end that. Of a host that is not shown it says what was so when it was last reached.
+- **The three dots beside the host lead to the reason,** both versions and how to update. So do the
+  app's words where one of the two is too old already. What each of them means is in
+  [When you need a newer app](README.md#when-you-need-a-newer-app).
+- **What a newer app would add stands below the list,** where the shown host's screens say so, with
+  the host's name. It is four short entries at most, of words alone: one with an address or any other
+  sign in it is left out.
+
 **New APK worth installing**: several hosts in one app.
 
 - **Pair with another host while one is shown,** and go from one to the other in the app's list of

@@ -379,14 +379,15 @@ async fn versions_that_do_not_fit_say_which_side_is_older() {
     let newer = Does::Says(hello(&Hello::Welcome(welcome(&[91, 90]))));
     let older = Does::Says(hello(&Hello::Welcome(welcome(&[0]))));
     let (newer, older) = tokio::join!(met(newer), met(older));
-    let does_not_fit = |older| ReachError::VersionsDoNotFit {
+    let does_not_fit = |older, host_speaks: &[u32]| ReachError::VersionsDoNotFit {
         older,
         host_version: "0.4.40".into(),
+        host_speaks: host_speaks.to_vec(),
     };
     let error = newer.reached.expect_err("a newer host");
-    assert_eq!(error, does_not_fit(Side::App));
+    assert_eq!(error, does_not_fit(Side::App, &[91, 90]));
     let error = older.reached.expect_err("an older host");
-    assert_eq!(error, does_not_fit(Side::Host));
+    assert_eq!(error, does_not_fit(Side::Host, &[0]));
 
     // The host hears of it too, with the app's version for its list of devices.
     let answer = newer.seen.answer.expect("the phone still answers");

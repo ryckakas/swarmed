@@ -1,29 +1,30 @@
 package dev.kauneckas.swarmed.page
 
-import dev.kauneckas.swarmed.hosts.shownName
+import dev.kauneckas.swarmed.hosts.cutTo
+import dev.kauneckas.swarmed.hosts.inOneLine
 
 /**
- * What a page [said] for a screen of the app's own, as at most [MOST_LINES] lines that can be shown:
- * each of at most [LINE_LENGTH] letters, and without what shows nothing or changes how the text beside
- * it is read. An address in it is words like any other: nothing may make a link of it.
+ * What a page [said] for a screen of the app's own, as at most [MOST_LINES] entries that can be shown
+ * there, each of at most [LINE_LENGTH] letters and in one line.
+ *
+ * **An entry is words and nothing else** ([isWords]). One that has any other sign is left out whole, so
+ * that no address and no markup gets there. It is never mended: what is left of an address without its
+ * signs may still be read as one. Every place that shows such an entry goes by this one rule.
  */
-internal fun plainLines(said: String): List<String> =
+internal fun plainLines(said: String): List<String> {
     // Cut first, so that it takes no time to look through whatever a page says.
-    said
-        .take(MOST_LINES * LINE_LENGTH * 2)
-        .lineSequence()
-        .map(::plainLine)
-        .filter(String::isNotEmpty)
+    val lines = said.take(MOST_READ).lines()
+    // How the last one goes on is not known then, nor whether it is words.
+    val whole = if (said.length > MOST_READ) lines.dropLast(1) else lines
+    return whole
+        .asSequence()
+        .map(::inOneLine)
+        .filter(::isWords)
+        .map { it.cutTo(LINE_LENGTH) }
         .take(MOST_LINES)
         .toList()
-
-/** Word by word, by the rule for a host's name, which is as strict and too short for a line. */
-private fun plainLine(said: String): String {
-    val words = said.split(' ').map(::shownName).filter(String::isNotEmpty)
-    val line = words.joinToString(" ")
-    val letters = line.codePointCount(0, line.length)
-    return line.substring(0, line.offsetByCodePoints(0, minOf(LINE_LENGTH, letters))).trimEnd()
 }
 
-internal const val MOST_LINES = 8
-internal const val LINE_LENGTH = 100
+internal const val MOST_LINES = 4
+internal const val LINE_LENGTH = 48
+private const val MOST_READ = 2_000

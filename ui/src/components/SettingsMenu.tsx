@@ -3,12 +3,12 @@ import { styleOf } from "../look";
 import {
     findSettings,
     menuGroups,
+    placeLabel,
     type SettingEntry,
     type SettingsTab,
     settingsIndex,
     shownTabs,
     tabKeys,
-    tabLabel,
 } from "../settingsMenu";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
@@ -144,7 +144,7 @@ function FindSetting({ phoneApp }: { phoneApp: boolean }) {
                         <li className="settings-found-none">No setting matches</li>
                     )}
                     {found.map((entry) => (
-                        <li key={`${entry.tab}/${entry.usageTab ?? ""}/${entry.label}`}>
+                        <li key={`${entry.tab}/${entry.part ?? ""}/${entry.label}`}>
                             <button
                                 type="button"
                                 className="settings-found-entry"
@@ -152,7 +152,7 @@ function FindSetting({ phoneApp }: { phoneApp: boolean }) {
                             >
                                 <span className="settings-found-label">{entry.label}</span>
                                 <span className="settings-found-tab">
-                                    {tabLabel(entry.tab, words)}
+                                    {placeLabel(entry, words)}
                                 </span>
                             </button>
                         </li>
@@ -164,25 +164,24 @@ function FindSetting({ phoneApp }: { phoneApp: boolean }) {
 }
 
 /**
- * Shows a setting found (`settingsIndex`): the settings open on its tab, and the part of Storage
- * and activity it is in, and once they are drawn the keyboard goes to it (`reachSetting`).
+ * Shows a setting found (`settingsIndex`): the settings open on its tab and the part of it that it
+ * is in, and once they are drawn the keyboard goes to it (`reachSetting`).
  */
 export function goToSetting(entry: SettingEntry): void {
-    const { showSettings, showUsageTab } = useStore.getState();
-    if (entry.usageTab) {
-        showUsageTab(entry.usageTab);
-    }
-    showSettings(true, entry.tab);
+    useStore.getState().showSettings(true, entry.tab, entry.part);
     requestAnimationFrame(() => reachSetting(entry));
 }
 
 /**
  * Scrolls the panel to a setting found, by the name it is shown under, and puts the keyboard
- * on its control, or on its tab where it has none: the list it was chosen from is gone.
+ * on its control, or where it has none, as a whole part, on the part's tab or the tab itself: the
+ * list it was chosen from is gone.
  */
 function reachSetting(entry: SettingEntry) {
     const panel = document.getElementById("settings-panel");
-    const named = [...(panel?.querySelectorAll<HTMLElement>(".settings-label, h3, h4") ?? [])].find(
+    // Never in a part drawn out of sight: another agent's has settings of the same names.
+    const shown = "#settings-panel :is(.settings-label, h3, h4):not([hidden] *)";
+    const named = [...document.querySelectorAll<HTMLElement>(shown)].find(
         (element) => element.textContent?.trim() === entry.label,
     );
     const row = named?.closest<HTMLElement>(
@@ -194,7 +193,8 @@ function reachSetting(entry: SettingEntry) {
     const control =
         row?.querySelector<HTMLElement>("[role='radio'][tabindex='0']") ??
         row?.querySelector<HTMLElement>("input, select, textarea, button");
-    (control ?? document.getElementById(`settings-tab-${entry.tab}`))?.focus();
+    const part = panel?.querySelector<HTMLElement>("[role='tab'][aria-selected='true']");
+    (control ?? part ?? document.getElementById(`settings-tab-${entry.tab}`))?.focus();
 }
 
 /** Each tab's icon, drawn as the app's other icons are: strokes on a 16 by 16 grid. */

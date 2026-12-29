@@ -110,7 +110,10 @@ class PageCallsTest : StartsPages() {
                     UP to "up",
                     Standing.Over(ReachFailed.NotPaired) to "stopped",
                     UP to "up",
-                    Standing.Over(ReachFailed.VersionsDoNotFit(Side.App, "9.9.9")) to "stopped",
+                    Standing.Over(
+                        ReachFailed.VersionsDoNotFit(Side.App, "9.9.9", listOf(3u, 2u)),
+                    ) to
+                        "stopped",
                     UP to "up",
                     Standing.Stopped to "down",
                     UP to "up",

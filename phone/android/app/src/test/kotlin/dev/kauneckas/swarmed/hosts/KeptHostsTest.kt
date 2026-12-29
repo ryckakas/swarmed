@@ -293,7 +293,7 @@ class KeptHostsTest : StartsHosts() {
     fun `makes a new link when told to, and not under a try`() =
         started { app ->
             app.pairs(studio)
-            val tooOld = Standing.Over(ReachFailed.VersionsDoNotFit(Side.Host, "0.1.0"))
+            val tooOld = Standing.Over(ReachFailed.VersionsDoNotFit(Side.Host, "0.1.0", listOf(0u)))
             for (ending in listOf(tooOld, Broke("kept.rs:1"))) {
                 app.rust.links
                     .single()

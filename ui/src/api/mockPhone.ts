@@ -27,6 +27,9 @@ import type {
  * - `expired`: the code's time runs out after `CODE_ENDS`.
  * - `paired`: two phones beside the browsers, one connected directly and one through a relay. The
  *   code waits for its five minutes.
+ * - `versions`: phones with apps of every age beside the browsers: the two that have to be updated in
+ *   time, one of which is connected, the two that cannot connect, one that is as new as this Mac's
+ *   Swarmed, and one that has not connected yet. All else is as with `paired`.
  * - `own`: the user names relays of their own, as many as a phone takes and some with a long address.
  *   This Mac is still at a default one, and at the first of theirs after `MOVES_AFTER`. A pairing
  *   that is open then ends as it does when the list is changed, so that this can be seen too.
@@ -40,6 +43,7 @@ export const PHONE_SAMPLES = [
     "asks",
     "expired",
     "paired",
+    "versions",
     "own",
     "unusable",
 ] as const;
@@ -70,12 +74,40 @@ export function samplePhones(asked: PhoneSample | null, seconds: number): Paired
         paired_at: seconds - 2 * 86_400,
         last_seen_at: seconds - 3 * 3600,
     };
+    if (asked === "versions") {
+        return phonesOfEveryAge(phone, seconds);
+    }
     if (asked !== "paired") {
         return [phone];
     }
     return [
         { ...phone, connected: "direct" },
         { ...phone, id: 4, name: "Galaxy S26", last_seen_at: seconds, connected: "relay" },
+    ];
+}
+
+/** Phones like `phone` with an app of each age, `seconds` being now. */
+function phonesOfEveryAge(phone: PairedDevice, seconds: number): PairedDevice[] {
+    const now = { last_seen_at: seconds, connected: "direct" } as const;
+    return [
+        { ...phone, ...now, app: { version: "0.4.41" } },
+        {
+            ...phone,
+            ...now,
+            id: 4,
+            name: "Galaxy S26",
+            connected: "relay",
+            app: { version: "0.4.29", mark: "app_behind" },
+        },
+        {
+            ...phone,
+            id: 5,
+            name: "Fairphone 6",
+            app: { version: "0.3.8", mark: "app_too_old" },
+        },
+        { ...phone, id: 6, name: "Pixel Fold", app: { version: "0.5.2", mark: "host_behind" } },
+        { ...phone, id: 7, name: "Xperia 1", app: { version: "0.7.0", mark: "host_too_old" } },
+        { ...phone, id: 8, name: "Tablet", last_seen_at: null },
     ];
 }
 
@@ -157,7 +189,7 @@ const SAID = {
     connecting: "Connecting to a relay. The code appears here once a relay answers.",
     waits: "The code is for your own phone alone: show it to nobody. A phone that is paired with this Mac already only takes over its relays by the code. Nothing is asked here then.",
     asks: "Anyone can choose that name, so go by the number alone. It has to be on your own phone right now. If your phone shows another number, or none, refuse: then somebody else has used the code.",
-    paired: "The phone is paired. If you lose it, revoke it under Paired devices at once.",
+    paired: "The phone is paired. If you lose it, revoke it under Paired phones at once.",
     refused: "No phone was paired: you said no, so the phone was refused. The code is used up.",
     expired: "No phone was paired: no phone used the code in time.",
     unanswered: "No phone was paired: a phone scanned the code, and nobody said yes in time.",

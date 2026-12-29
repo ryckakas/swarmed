@@ -4,28 +4,43 @@ import type { Layout, Palette, Settings, Style, Theme } from "../api/types";
 import { DEFAULT_PALETTE, DEFAULT_STYLE, PALETTES, STYLES } from "../appearance";
 import { layoutChoices, styleSample, withCurrent } from "../appearanceChoices";
 import { steppedChoice } from "../choices";
+import { settingsParts } from "../settingsMenu";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
 import { JsonEditor } from "./JsonEditor";
 import { TEXT_SCALES, THEMES } from "./options";
 import { Segmented } from "./Segmented";
+import { SettingsParts } from "./SettingsParts";
 import { StylesheetSettings } from "./StylesheetSettings";
 import { Switch } from "./Switch";
 
 /**
- * How the app looks: the colours, the palette, the icons and words, the text size, the layout
- * and the menu bar icon, each applied as it is chosen, and the user's own stylesheet. The menu
+ * How the app looks, in parts: its colours, icons and words, with the menu bar icon; the text size
+ * and the layout; and the user's own stylesheet. Each choice is applied as it is made. The menu
  * bar icon's hint says what it shows to anyone who sees the screen. A palette is shown in
  * its own colours, a style by its own labels and a layout by a drawing of its rows; the one
  * the app starts with says so. A text size edited by hand into the settings file is offered as
  * a choice of its own, so choosing another never loses sight of it.
  */
 export function AppearanceSettings({ settings }: { settings: Settings }) {
-    const words = useWords();
-    const change = useStore((state) => state.changeSettings);
-    const scale = String(settings.text_scale);
     return (
-        <section className="appearance" aria-label="Appearance">
+        <SettingsParts tab="appearance" parts={settingsParts(useWords()).appearance}>
+            {(part) => (
+                <section className="appearance" aria-label="Appearance">
+                    {part === "colours" && <ColoursAndIcons settings={settings} />}
+                    {part === "layout" && <SizeAndLayout settings={settings} />}
+                    {part === "stylesheet" && <StylesheetSettings on={settings.user_stylesheet} />}
+                </section>
+            )}
+        </SettingsParts>
+    );
+}
+
+/** The colours, the palette, the icons and words, and the icon in the menu bar. */
+function ColoursAndIcons({ settings }: { settings: Settings }) {
+    const change = useStore((state) => state.changeSettings);
+    return (
+        <>
             <div className="settings-row">
                 <Said label="Colours" hint="Light or dark, or as the system is" />
                 <Segmented
@@ -64,6 +79,28 @@ export function AppearanceSettings({ settings }: { settings: Settings }) {
                 </ChoiceCards>
             </div>
             <div className="settings-row">
+                <Said
+                    label="Menu bar icon"
+                    hint="What waits for you and what runs, listed in the menu bar with session titles, for anyone who sees the screen. On macOS."
+                />
+                <Switch
+                    label="Show the menu bar icon"
+                    checked={settings.menu_bar_icon}
+                    onChange={(menu_bar_icon) => void change(api, { menu_bar_icon })}
+                />
+            </div>
+        </>
+    );
+}
+
+/** How large things are, and how they are laid out. */
+function SizeAndLayout({ settings }: { settings: Settings }) {
+    const words = useWords();
+    const change = useStore((state) => state.changeSettings);
+    const scale = String(settings.text_scale);
+    return (
+        <>
+            <div className="settings-row">
                 <Said label="Text size" hint="On top of what the layout starts from." />
                 <Segmented
                     label="Text size"
@@ -87,19 +124,7 @@ export function AppearanceSettings({ settings }: { settings: Settings }) {
                 </ChoiceCards>
                 {settings.layout === "custom" && <LayoutEditor />}
             </div>
-            <div className="settings-row">
-                <Said
-                    label="Menu bar icon"
-                    hint="What waits for you and what runs, listed in the menu bar with session titles, for anyone who sees the screen. On macOS."
-                />
-                <Switch
-                    label="Show the menu bar icon"
-                    checked={settings.menu_bar_icon}
-                    onChange={(menu_bar_icon) => void change(api, { menu_bar_icon })}
-                />
-            </div>
-            <StylesheetSettings on={settings.user_stylesheet} />
-        </section>
+        </>
     );
 }
 

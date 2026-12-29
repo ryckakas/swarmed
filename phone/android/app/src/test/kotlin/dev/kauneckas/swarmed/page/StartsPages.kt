@@ -38,7 +38,7 @@ val PRESS = Press(KEY, RUN)
 /** One of many presses, by its number. */
 fun press(number: Any) = Press("press-number-$number".padEnd(KEY.length, '-'), RUN)
 
-val UP = Standing.Up(Welcome("0.4.41", null), Way.Relay)
+val UP = Standing.Up(Welcome("0.4.41", listOf(1u), null), Way.Relay)
 
 fun json(
     status: Int,

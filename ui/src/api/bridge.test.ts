@@ -6,6 +6,8 @@ import { PIECE, UNDER_WAY } from "./bridgeMessages";
 const FINGERPRINT = "bb".repeat(32);
 const NAMED = { "Swarmed-Press": "7788".repeat(8), "Swarmed-Run": "9900".repeat(4) };
 const PRESS = { method: "POST", headers: NAMED, body: "{}" };
+/** What a newer app would add for unsent text. */
+const BRINGS = "Unsent text that stays when Android ends the app";
 
 /** A page in an app that answers by `script`. */
 function inApp(script?: Script) {
@@ -55,6 +57,17 @@ describe("the first word", () => {
         const { app } = inApp({ hello: null });
         app.says({ ...HELLO, offers: ["views", "photos", "drafts"] });
         expect(app.toldOf("newer")).toEqual([]);
+    });
+
+    it("names what a newer app brings in words that the app shows", async () => {
+        const { app } = await greeted({ hello: { ...HELLO, offers: [] } });
+        const texts = app.toldOf("newer").map((said) => String(said.text));
+        const lines = texts.flatMap((text) => text.split("\n"));
+        expect(lines.length).toBeGreaterThan(0);
+        expect(lines.length).toBeLessThanOrEqual(4);
+        for (const line of lines) {
+            expect(line).toMatch(/^[\p{L}\d '’,\-()&]{1,48}$/u);
+        }
     });
 
     it("never has sent what was given up before it", async () => {
@@ -130,7 +143,6 @@ describe("the look", () => {
 describe("drafts", () => {
     const KEPT = { place: "1/message/12", text: "the roses" };
     const KEEPS = { ...HELLO, offers: ["drafts"] };
-    const BRINGS = "Unsent text that stays when Android ends the app";
 
     it("are there with the app's first word, and for those who are told of that", () => {
         const { app, transport } = inApp({ hello: null });
@@ -571,7 +583,7 @@ describe("the app's own screen", () => {
         const app = await own([]);
         expect(app.toldOf("own-screen")).toEqual([]);
         expect(added(app).join()).not.toMatch(/screen/i);
-        expect((await own(["views", "photos", "drafts"])).toldOf("newer")).toEqual([]);
+        expect((await own(["photos", "drafts"])).toldOf("newer")).toEqual([]);
     });
 });
 
@@ -638,13 +650,15 @@ describe("what the app is beside the link", () => {
         expect(phone?.host()).toBe(phone?.host());
     });
 
-    it("is told what a newer one would bring, and nothing of what it brings itself", async () => {
-        const { app } = await greeted({ hello: { ...HELLO, offers: ["photos"] } });
-        expect(added(app)).toContain("Unsent text that stays when Android ends the app");
-        expect(added(app)).not.toContain("Photos in a message");
-        const offers = ["photos", "views", "drafts", "wings"];
-        const all = await greeted({ hello: { ...HELLO, offers } });
-        expect(all.app.toldOf("newer")).toEqual([]);
+    it.each([
+        [["views"], ["Photos in a message", BRINGS]],
+        [["photos"], [BRINGS]],
+        // An app without agents' views is not told that a newer one shows them: none does yet.
+        [["photos", "drafts"], []],
+        [["photos", "views", "drafts", "wings"], []],
+    ])("with %j to offer is told what a newer one would bring", async (offers, newer) => {
+        const { app } = await greeted({ hello: { ...HELLO, offers } });
+        expect(added(app)).toEqual(newer);
     });
 
     it("hears of every change of the layers, and hands on each Back", async () => {

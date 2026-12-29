@@ -126,7 +126,7 @@ private fun PageHere.behind(): PageBehind =
                 }
             }
         val newer = calls?.let { key(it) { it.newer.collectAsState().value } }
-        PageBehind(sight, stands, newer.orEmpty(), view::tryAgain)
+        PageBehind(sight, stands, page.id, newer.orEmpty(), view::tryAgain)
     }
 
 @Composable

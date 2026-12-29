@@ -257,7 +257,8 @@ pub use pasted::MAX_IMAGE_MB;
 pub use paths::{ChromeCaches, Paths};
 pub use peers::{Delivery, MAX_DEPTH, MAX_SPAWNED, PeerSpawn, PeerTask, Reachable, WORKER_LIMITS};
 pub use phone_app::{
-    CONNECTED_FOR, KEY_BYTES, PhoneCaller, PhoneConnection, PhoneHostKey, PhoneWay,
+    CONNECTED_FOR, KEY_BYTES, PhoneAppMark, PhoneAppSaid, PhoneCaller, PhoneConnection,
+    PhoneHostKey, PhoneWay,
 };
 pub use phone_pairing::{PhonePairing, PhonePairingStage, PhonePairingTimes, PhoneUnserved};
 pub use phone_relays::PHONE_RELAYS;

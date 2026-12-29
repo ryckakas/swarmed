@@ -269,7 +269,7 @@ stops no phone, and an endpoint that cannot open stops no browser.
 
 | Part | Does |
 | --- | --- |
-| `phone_app.rs` in the core | decides: whether the endpoint is to be open (`Core::phone_endpoint_wanted`), who may call (`Core::phone_caller`), which phone a key is (`Core::phone_app`), and whether a front end shows anything of the app (`Core::phone_app_shown`). Keeps the host key, the paired phones, how each is connected, and the keys of revoked ones |
+| `phone_app.rs` in the core | decides: whether the endpoint is to be open (`Core::phone_endpoint_wanted`), who may call (`Core::phone_caller`), which phone a key is (`Core::phone_app`), and whether a front end shows anything of the app (`Core::phone_app_shown`). Keeps the host key, the paired phones, how each is connected, what its app last said of its version, and the keys of revoked ones. Works out from that which of the two has to be updated (`PhoneAppMark`), anew at each look |
 | `phone_pairing.rs` in the core | all of pairing: makes the one-time code and the number, takes what a phone claims, and lets a phone in on the user's yes alone (`Core::phone_pairing_answer`). A front end starts a pairing, looks at how it stands and answers |
 | `phone_relays.rs` in the core | which relays phones find this Mac at (`Core::phone_relays`): the user's own list, `remote_relays`, or the default ones. The one place that judges an address |
 | `phone_settings.rs` in the core | the phone app as Settings shows it: how it stands (`Core::phone_status`), and the pairing a window has open, which it looks at for the window and tells that window alone about (`Core::phone_pairing_open`) |

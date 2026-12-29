@@ -26,8 +26,9 @@
 //! - **Seen, at most once a minute** ([`Core::paired_device`]): every request a server checks
 //!   would otherwise write to the database. Settings lists each device with when it was last
 //!   seen, and revokes it ([`Core::pairing_revoke`]); a revoked token is unknown from the next
-//!   request on, in every process. A phone app is listed with how it is connected too, while it is
-//!   (`phone_app.rs`).
+//!   request on, in every process. A phone app is listed with how it is connected too, while it is,
+//!   and with its version and whether it or this Swarmed has to be updated, once it has said what it
+//!   is (`phone_app.rs`).
 //! - **Two kinds of device, one list** ([`DeviceKind`]). A phone app is paired by its key and
 //!   kept in a table of its own (`phone_app.rs`). [`Core::paired_devices`] lists both kinds and
 //!   [`Core::pairing_revoke`] takes the id of either; [`Core::paired_device`] finds browsers
@@ -36,7 +37,8 @@
 //!   no token.
 //! - A device paired or revoked here publishes [`AgentEvent::ConfigChanged`] of kind
 //!   [`DEVICES_CHANGED`] on session id 0, so that Settings reads the list again. So does a phone
-//!   app that connects here, whose way changes, or whose connection ends.
+//!   app that connects here, whose way changes, whose connection ends, or which says that it is
+//!   another version than before.
 //! - **Not reachable through `configure`**, not even as a proposal (`configure.rs`), and the
 //!   command line refuses to pair or revoke in an agent's shell.
 
@@ -52,7 +54,7 @@ use sha2::{Digest, Sha256};
 use crate::account_usage::seconds_now;
 use crate::agent::AgentEvent;
 use crate::error::{Error, Result};
-use crate::phone_app::PhoneWay;
+use crate::phone_app::{PhoneAppSaid, PhoneWay};
 use crate::store::Store;
 use crate::{Core, remote_access};
 
@@ -129,6 +131,10 @@ pub struct PairedDevice {
     /// Which way it is connected now; none while it is not. A browser never has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub connected: Option<PhoneWay>,
+    /// What a phone app said of itself as it last connected; none before it did. A browser never has
+    /// one: its page comes from this Swarmed, and so fits.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub app: Option<PhoneAppSaid>,
 }
 
 /// SHA-256 of `secret`, in lowercase hex.
@@ -317,6 +323,7 @@ fn device_from_row(row: &Row<'_>) -> rusqlite::Result<PairedDevice> {
         paired_at: row.get(2)?,
         last_seen_at: row.get(3)?,
         connected: None,
+        app: None,
     })
 }
 

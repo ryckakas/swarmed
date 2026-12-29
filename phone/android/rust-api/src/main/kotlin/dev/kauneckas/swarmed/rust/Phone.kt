@@ -179,6 +179,8 @@ enum class Way {
 data class Welcome(
     /** The host's Swarmed version, as `0.4.41`, or empty if it said none. */
     val version: String,
+    /** The protocol numbers that it speaks, the newest first. The app keeps them for [Rust.fit]. */
+    val speaks: List<UInt>,
     /** The fingerprint of the host's UI, or null if it has none: 64 hexadecimal digits. */
     val ui: String?,
 )
@@ -196,6 +198,8 @@ sealed interface ReachFailed {
         val older: Side,
         /** The Swarmed version of the host, as `0.4.41`, or empty if it said none. */
         val hostVersion: String,
+        /** As [Welcome.speaks]. */
+        val hostSpeaks: List<UInt>,
     ) : ReachFailed
 
     /** The host said nothing. The app keeps everything. */
@@ -206,6 +210,28 @@ sealed interface ReachFailed {
 
 /** One of the two sides of a connection. */
 enum class Side { App, Host }
+
+/**
+ * How this app and a host fit together by the protocol numbers they speak. After [Broke] nobody knows,
+ * and there is nothing to be said of it.
+ */
+sealed interface Fit {
+    /** Neither has to be updated. */
+    data object Fits : Fit
+
+    /**
+     * The two work together, and stop once the other side is updated often enough: so the [older] one
+     * has to be updated in time.
+     */
+    data class Behind(
+        val older: Side,
+    ) : Fit
+
+    /** The two do not work together before the [older] one is updated. */
+    data class Apart(
+        val older: Side,
+    ) : Fit
+}
 
 /** How far the phone came towards a host that it heard no word from. */
 enum class Unreached {

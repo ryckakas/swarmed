@@ -179,7 +179,7 @@ class UnpairScreenTest : ShowsHosts() {
         asks(mac)
         compose.press("Unpair")
         compose.assertOn("Your hosts")
-        compose.onNode(hasStateDescription("Shown")).assertExists()
+        compose.onNode(hasStateDescription(SHOWN)).assertExists()
         assertEquals(Place.Behind, page(studio).place)
         compose.back()
         assertEquals(Place.Seen, page(studio).place)

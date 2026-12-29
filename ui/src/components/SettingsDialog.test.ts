@@ -3,9 +3,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createMockApi } from "../api/mock";
 import type { PhoneStatus, Settings } from "../api/types";
 import { drawnWords } from "../drawnWords";
-import { SETTINGS_TABS, type SettingsTab } from "../settingsMenu";
+import { SETTINGS_TABS, type SettingsPart, type SettingsTab, settingsParts } from "../settingsMenu";
 import { useStore } from "../store";
 import { drawnAgain, forgotten } from "../testHooks";
+import { wordsFor } from "../wording";
 import { CommandPaletteDialog } from "./CommandPaletteDialog";
 import { SettingsDialog } from "./SettingsDialog";
 
@@ -69,12 +70,17 @@ function typed(part: typeof SettingsDialog, label: string, text: string): string
 const own = (html: string, text: string) =>
     text === "" ? html : html.replaceAll(`"${text}"`, "").replaceAll(`“${text}”`, "");
 
-/** Settings opened anew on `tab`, as they are drawn. */
-function opened(tab: SettingsTab): string {
+/** Settings opened anew on `tab`, at `part` where one is named, as they are drawn. */
+function opened(tab: SettingsTab, part?: string): string {
     forgotten();
     initial.settingsTab = tab;
+    initial.settingsParts = part === undefined ? {} : { [tab]: part };
     return drawn(SettingsDialog);
 }
+
+/** The names of the parts drawn across the top of the panel. */
+const partsIn = (html: string) =>
+    [...html.matchAll(/class="settings-part-tab"[^>]*>(.*?)<\/button>/g)].map(([, name]) => name);
 
 /** The names of the rows drawn, in their order. */
 const rows = (html: string) =>
@@ -113,17 +119,25 @@ describe("with default settings and no phone app paired", () => {
     ])("no tab of Settings holds anything of the phone app, its status %s", (_, phone) => {
         for (const remote_access of [false, true]) {
             Object.assign(initial, { phone, settings: { ...settings, remote_access } });
+            const parts: Partial<Record<SettingsTab, readonly SettingsPart[]>> = {
+                ...settingsParts(wordsFor("plain")),
+            };
             for (const [tab] of SETTINGS_TABS) {
-                const html = opened(tab);
-                // Its panel is drawn, not only the menu beside it.
-                expect(html, tab).toMatch(/role="tabpanel"[^>]*><(section|div|p|h3)/);
-                expect(html, tab).not.toMatch(OF_THE_PHONE_APP);
+                // Each part there can be, one that is not there now among them.
+                for (const [part] of parts[tab] ?? [["", ""]]) {
+                    const html = opened(tab, part);
+                    // Its panel is drawn, not only the menu beside it.
+                    expect(html, tab).toMatch(/role="tabpanel"[^>]*><(section|div|p|h3)/);
+                    expect(html, `${tab} ${part}`).not.toMatch(OF_THE_PHONE_APP);
+                }
             }
         }
     });
 
-    it("names the rows of Remote access as before", () => {
-        expect(rows(opened("remote"))).toEqual([
+    it("names the rows of Remote access as before, in no parts", () => {
+        const html = opened("remote");
+        expect(partsIn(html)).toEqual([]);
+        expect(rows(html)).toEqual([
             "Remote access",
             "Terminals and the task&#x27;s browser",
             "Where it listens",
@@ -156,18 +170,33 @@ describe("with default settings and no phone app paired", () => {
 describe("once the phone app is on or a phone is paired", () => {
     beforeEach(() => void Object.assign(initial, { phone: SHOWN }));
 
-    it("has its rows among the others, in their order", () => {
-        expect(rows(opened("remote"))).toEqual([
+    it("has a part of its own beside the one for browsers", () => {
+        const browsers = opened("remote");
+        expect(partsIn(browsers)).toEqual(["General", "Phone app"]);
+        expect(rows(browsers)).toEqual([
             "Remote access",
             "Terminals and the task&#x27;s browser",
-            "Phone app",
             "Where it listens",
-            "How phones reach this Mac",
             "Pair a browser",
+            "Paired browsers",
+        ]);
+        expect(rows(opened("remote", "phone"))).toEqual([
+            "Phone app",
+            "How phones reach this Mac",
             "Pair the phone app",
             "Keep this Mac awake for the phone app",
-            "Paired devices",
+            "Paired phones",
         ]);
+    });
+
+    it("says in its part that remote access is off, where the switch for that is", () => {
+        const said = "Turn it on under General.";
+        const with_ = (remote_access: boolean) => {
+            initial.settings = { ...settings, remote_access };
+            return opened("remote", "phone");
+        };
+        expect(with_(false)).toContain(said);
+        expect(with_(true)).not.toContain(said);
     });
 
     it("finds its rows by their names, in Settings and in the palette", () => {
@@ -184,7 +213,7 @@ describe("once the phone app is on or a phone is paired", () => {
     });
 
     it("stays until Settings are opened again when nothing may show it any more", () => {
-        opened("remote");
+        opened("remote", "phone");
         initial.phone = { ...SHOWN, shown: false };
         expect(rows(drawn(SettingsDialog))).toContain("Phone app");
         expect(typed(SettingsDialog, "Find a setting", "phone app")).toContain(
@@ -198,7 +227,7 @@ describe("once the phone app is on or a phone is paired", () => {
 
     it("comes up in open Settings once it may be shown", () => {
         initial.phone = null;
-        expect(opened("remote")).not.toMatch(OF_THE_PHONE_APP);
+        expect(opened("remote", "phone")).not.toMatch(OF_THE_PHONE_APP);
         initial.phone = SHOWN;
         expect(rows(drawn(SettingsDialog))).toContain("Phone app");
     });
@@ -215,7 +244,7 @@ describe("once the phone app is on or a phone is paired", () => {
         "says in the app's words how phones reach this Mac: %s",
         (_, connection, said) => {
             initial.phone = { ...SHOWN, connection, said };
-            const html = opened("remote");
+            const html = opened("remote", "phone");
             const [, row = ""] = html.split("How phones reach this Mac");
             const busy = connection === "connecting";
             expect(row).toContain(`role="status" aria-busy="${busy}">${said}</p>`);
@@ -238,7 +267,7 @@ describe("once the phone app is on or a phone is paired", () => {
             relays: RELAYS.map((address) => ({ address, in_use: address === relay })),
         });
         initial.phone = at(null);
-        const none = reach(opened("remote"));
+        const none = reach(opened("remote", "phone"));
         expect(relays(none)).toEqual(RELAYS.map((address) => ["false", "In use", address]));
         initial.phone = at("https://two.example/");
         const second = reach(drawn(SettingsDialog));
@@ -252,9 +281,9 @@ describe("once the phone app is on or a phone is paired", () => {
         const long = `https://${"long.".repeat(30)}example/`;
         const room = (html: string) => /style="min-height:(\d+)lh" role="status"/.exec(html)?.[1];
         initial.phone = SHOWN;
-        expect(room(opened("remote"))).toBe("4");
+        expect(room(opened("remote", "phone"))).toBe("4");
         initial.phone = { ...SHOWN, connection: { relay: { relay: long } } };
-        const needed = room(opened("remote"));
+        const needed = room(opened("remote", "phone"));
         expect(Number(needed)).toBeGreaterThan(4);
         initial.phone = { ...SHOWN, connection: { relay: { relay: RELAYS[0] ?? "" } } };
         expect(room(drawn(SettingsDialog))).toBe(needed);
@@ -262,7 +291,7 @@ describe("once the phone app is on or a phone is paired", () => {
 
     it("lists none where none can be used, and says where they are named all the same", () => {
         initial.phone = { ...SHOWN, relays: [], relays_named: true };
-        const row = reach(opened("remote"));
+        const row = reach(opened("remote", "phone"));
         expect(relays(row)).toEqual([]);
         expect(row).toContain("remote_relays in /data/settings.toml");
     });
@@ -270,7 +299,7 @@ describe("once the phone app is on or a phone is paired", () => {
     it("turns it on only with remote access, off at any time, and pairs only with both", () => {
         const stands = (remote_access: boolean, remote_phone: boolean) => {
             initial.settings = { ...settings, remote_access, remote_phone };
-            opened("remote");
+            opened("remote", "phone");
             const pair = parts.drawn.find(
                 ({ tag, does }) => tag === "button" && does.children === "Pair the phone app",
             );
@@ -291,7 +320,7 @@ describe("once the phone app is on or a phone is paired", () => {
         initial.changeSettings = change;
         const awake = (stands: Partial<Settings>) => {
             initial.settings = { ...settings, ...stands };
-            opened("remote");
+            opened("remote", "phone");
             const { checked, disabled, title, onChange } =
                 parts.drawn.find(
                     ({ does }) =>
@@ -317,7 +346,7 @@ describe("once the phone app is on or a phone is paired", () => {
     });
 
     it("says when the Mac still sleeps, with the lid closed among it", () => {
-        const [, row = ""] = opened("remote").split('settings-label">Keep this Mac awake');
+        const [, row = ""] = opened("remote", "phone").split('settings-label">Keep this Mac awake');
         const said = drawnWords(row);
         expect(said).toContain("while remote access and the phone app are on, a phone is paired");
         expect(said).toContain("On battery it sleeps as ever.");

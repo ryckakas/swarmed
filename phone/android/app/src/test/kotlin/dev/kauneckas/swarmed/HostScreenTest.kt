@@ -197,9 +197,11 @@ class HostScreenTest {
             if (standing == ::stillReaching) compose.passes(11.seconds)
             val app = standing(tooOld(Side.App))
             assertSays(app, "Update this app", "$RUNS 0.9.1. This app is version $ours")
+            assertSays(app, "Build a newer app on a computer and install it over this one.")
             assertSays(app, "Nothing was deleted. After the update the app connects by itself.")
             val host = standing(tooOld(Side.Host))
             assertSays(host, "Update Swarmed on the host", "$RUNS 0.9.1, which is too old")
+            assertSays(host, "Swarmed.app on that computer installs a new version when you quit it")
             assertSays(host, "this app, version $ours", "Nothing was deleted. After the update")
             assertButtons(TRY, HOSTS)
             assertFalse(isTurning())
@@ -453,7 +455,7 @@ class HostScreenTest {
         way: Way,
         version: String = "0.4.40",
         page: String? = A_PAGE,
-    ) = Standing.Up(Welcome(version, page), way)
+    ) = Standing.Up(Welcome(version, listOf(1u), page), way)
 
     private fun reaching(how: Unreached) = Standing.Reaching(ReachFailed.NotReached(how))
 
@@ -464,7 +466,7 @@ class HostScreenTest {
     private fun tooOld(
         side: Side,
         hostVersion: String = "0.9.1",
-    ) = ReachFailed.VersionsDoNotFit(side, hostVersion)
+    ) = ReachFailed.VersionsDoNotFit(side, hostVersion, listOf(9u))
 
     private companion object {
         const val TRY = "Try again"

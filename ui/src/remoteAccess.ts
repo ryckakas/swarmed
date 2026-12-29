@@ -1,5 +1,5 @@
 import type { RemoteLink } from "./api/client";
-import type { PairedDevice, PhoneStatus, RemoteStatus, Settings } from "./api/types";
+import type { PairedDevice, PhoneAppMark, PhoneStatus, RemoteStatus, Settings } from "./api/types";
 import { whenSaid } from "./schedules";
 
 // Remote access as the window shows it: pairing a browser elsewhere with a one-time code, the
@@ -120,6 +120,46 @@ export function listensSaid(port: number, viewsPort: number | null): string {
 /** How a phone app is connected now, in the words `swarmed device list` has for it too. */
 const CONNECTED = { direct: "Connected directly", relay: "Connected through a relay" } as const;
 
+/**
+ * Which of a phone app and this Swarmed has to be updated, in the words `swarmed device list` has for
+ * it too.
+ */
+const TO_UPDATE: Record<PhoneAppMark, string> = {
+    app_too_old: "Too old for this Swarmed, so it cannot connect. Install a newer phone app on it.",
+    app_behind:
+        "Works now, but will stop working with a later update of Swarmed. Install a newer phone app on it in time.",
+    host_too_old: "Newer than this Swarmed, so it cannot connect. Update Swarmed here.",
+    host_behind:
+        "Works now, but a later phone app will not work with this Swarmed. Update Swarmed here in time.",
+};
+
+/**
+ * Said after it while the phone is not connected: it may have a newer app by now. One that is too old
+ * or too new never gets in, so it only tried to.
+ */
+function whenLastHeard(mark: PhoneAppMark): string {
+    return mark === "app_behind" || mark === "host_behind"
+        ? "As of its last connection."
+        : "As of its last try to connect.";
+}
+
+/** The same in the few words that a phone app's own line has room for. */
+const TO_UPDATE_IN_SHORT: Record<PhoneAppMark, string> = {
+    app_too_old: "Too old",
+    app_behind: "Update in time",
+    host_too_old: "Swarmed too old",
+    host_behind: "Update Swarmed in time",
+};
+
+/** What has to be updated for a device to connect, now or later; `null` where nothing has. */
+export function toUpdateSaid({ app, connected }: PairedDevice): string | null {
+    if (app?.mark === undefined) {
+        return null;
+    }
+    const said = TO_UPDATE[app.mark];
+    return connected === undefined ? `${said} ${whenLastHeard(app.mark)}` : said;
+}
+
 /** What each kind of device is called in the list. */
 const KINDS: Record<PairedDevice["kind"], string> = { browser: "Browser", phone_app: "Phone app" };
 
@@ -128,14 +168,29 @@ export function hasPhoneApp(devices: readonly PairedDevice[] | null): boolean {
     return devices?.some((device) => device.kind === "phone_app") ?? false;
 }
 
+/** One thing that a device's line says; with `mark` what has to be updated, in short. */
+export interface DevicePart {
+    said: string;
+    mark?: PhoneAppMark;
+}
+
 /**
- * When a device was paired and when it last reached the Mac, or how it is connected now, on one
- * line, after what it is where the list says that (`kinds`).
+ * What a device's line says, in this order: what it is where the list says that (`kinds`), a phone
+ * app with its version; what has to be updated; when it was paired; and when it last reached the
+ * Mac, or how it is connected now. The line is cut at its end, so what matters most comes first.
  */
-export function deviceSaid(device: PairedDevice, now: Date, kinds: boolean): string {
-    const paired = `Paired ${whenSaid(device.paired_at, now)}`;
-    const said = `${paired} · ${seenSaid(device, now)}`;
-    return kinds ? `${KINDS[device.kind]} · ${said}` : said;
+export function deviceParts(device: PairedDevice, now: Date, kinds: boolean): DevicePart[] {
+    const mark = device.app?.mark;
+    return [
+        ...(kinds ? [{ said: kindSaid(device) }] : []),
+        ...(mark === undefined ? [] : [{ said: TO_UPDATE_IN_SHORT[mark], mark }]),
+        { said: `Paired ${whenSaid(device.paired_at, now)}` },
+        { said: seenSaid(device, now) },
+    ];
+}
+
+function kindSaid({ kind, app }: PairedDevice): string {
+    return app === undefined || app.version === "" ? KINDS[kind] : `${KINDS[kind]} ${app.version}`;
 }
 
 function seenSaid({ connected, last_seen_at }: PairedDevice, now: Date): string {
@@ -145,9 +200,40 @@ function seenSaid({ connected, last_seen_at }: PairedDevice, now: Date): string 
     return last_seen_at === null ? "never seen since" : `last seen ${whenSaid(last_seen_at, now)}`;
 }
 
-/** What a revoke does, for the devices there are: with a phone app among them, to that too. */
-export function revokingSaid(phoneApp: boolean): string {
-    return phoneApp
+/** Which devices a list in Settings holds: all, or with a part for the phone app those of a kind. */
+export type DevicesListed = "all" | "browsers" | "phones";
+
+export const DEVICES_LABELS: Record<DevicesListed, string> = {
+    all: "Paired devices",
+    browsers: "Paired browsers",
+    phones: "Paired phones",
+};
+
+/** What such a list says while it is empty. */
+export const NONE_PAIRED: Record<DevicesListed, string> = {
+    all: "No device is paired.",
+    browsers: "No browser is paired.",
+    phones: "No phone is paired.",
+};
+
+/** The devices of `devices` that such a list holds; `null` while they are not read. */
+export function devicesListed(
+    devices: PairedDevice[] | null,
+    listed: DevicesListed,
+): PairedDevice[] | null {
+    if (listed === "all") {
+        return devices;
+    }
+    const kind: PairedDevice["kind"] = listed === "phones" ? "phone_app" : "browser";
+    return devices?.filter((device) => device.kind === kind) ?? null;
+}
+
+/** What a revoke does to the devices of a list, `mixed` where all are in one with a phone app. */
+export function revokingSaid(listed: DevicesListed, mixed: boolean): string {
+    if (listed === "phones") {
+        return "Revoking a phone shuts it out at once: the app hears that it is not paired any more.";
+    }
+    return mixed
         ? "Revoking a device shuts it out at once: a browser's open page asks to be paired again, and a phone app hears that it is not paired any more."
         : "Revoking a device shuts it out at once: its open page asks to be paired again.";
 }

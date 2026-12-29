@@ -8,7 +8,7 @@
 //! Claude Code is asked at every start, and answers that from its copy of a minute ago. An
 //! answer in several events is whole once its last one came, or once nothing more of it
 //! followed its first: the events of one answer are recorded one after the other, at once, and
-//! an account without what the last one holds gives none.
+//! one whose last part is in a shape not known here has no last event.
 
 use std::time::Duration;
 

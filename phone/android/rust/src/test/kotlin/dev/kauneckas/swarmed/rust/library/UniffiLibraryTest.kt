@@ -4,6 +4,7 @@ import android.content.ContextWrapper
 import dev.kauneckas.swarmed.rust.AskFailed
 import dev.kauneckas.swarmed.rust.CameOf
 import dev.kauneckas.swarmed.rust.CodeRead
+import dev.kauneckas.swarmed.rust.Fit
 import dev.kauneckas.swarmed.rust.Host
 import dev.kauneckas.swarmed.rust.HostRead
 import dev.kauneckas.swarmed.rust.KeyRead
@@ -13,6 +14,7 @@ import dev.kauneckas.swarmed.rust.Press
 import dev.kauneckas.swarmed.rust.RelaysTold
 import dev.kauneckas.swarmed.rust.Request
 import dev.kauneckas.swarmed.rust.Rust
+import dev.kauneckas.swarmed.rust.Side
 import dev.kauneckas.swarmed.rust.Standing
 import dev.kauneckas.swarmed.rust.Unpaired
 import dev.kauneckas.swarmed.rust.generated.Broken
@@ -70,6 +72,20 @@ class UniffiLibraryTest {
         assertEquals(HostRead.BadId, rust.host(ByteArray(31), listOf(NOBODY)))
         assertEquals(HostRead.BadRelay, rust.host(ID, listOf("http://127.0.0.1:1/")))
         assertEquals(HostRead.NoRelay, rust.host(ID, emptyList()))
+    }
+
+    /** Whatever this version speaks: no host speaks 0, and none the highest number there is. */
+    @Test
+    fun `numbers say which of the two has to be updated`() {
+        assertEquals(Fit.Apart(Side.Host), rust.fit(listOf(0u)))
+        assertEquals(Fit.Apart(Side.Host), rust.fit(emptyList()))
+        assertEquals(Fit.Apart(Side.App), rust.fit(listOf(UInt.MAX_VALUE)))
+        val spoken = (1u..99u).filter { rust.fit(listOf(it)) !is Fit.Apart }
+        assertEquals(Fit.Fits, rust.fit(spoken))
+        assertEquals(Fit.Fits, rust.fit(listOf(spoken.max())))
+        val next = spoken.max() + 1u
+        assertEquals(Fit.Behind(Side.App), rust.fit(listOf(next, spoken.max())))
+        assertEquals(Fit.Apart(Side.App), rust.fit(listOf(next + 1u, next)))
     }
 
     @Test

@@ -33,7 +33,7 @@ internal fun ListScreens(
     BackHandler(onBack = list::back)
     when (val one = open) {
         null -> {
-            HostListScreen(list, shown, words, running.pairer::start)
+            HostListScreen(list, shown, words, page, running.pairer::start)
         }
 
         else -> {
@@ -49,7 +49,10 @@ internal fun ListScreens(
     }
 }
 
-/** Of the host that is shown it also says how the link stands, for whoever came to look for that. */
+/**
+ * Of the host that is shown it also says how the link stands, for whoever came to look for that. Above
+ * it is which of the two has to be updated, which changes far less often.
+ */
 @Composable
 private fun LookedAt(
     one: OneHost,
@@ -59,6 +62,9 @@ private fun LookedAt(
     onTry: suspend () -> Unit,
 ) {
     val tries = rememberTries(onTry)
+    val all by list.all.collectAsState()
+    // As it is by now. What the screen was opened with is of before.
+    val host = all.find { it.id == one.host.id }
     OneHostScreen(
         one = one,
         list = list,
@@ -66,9 +72,10 @@ private fun LookedAt(
             if (words?.helps == Helps.Trying) TryButton(tries, page.triesBy(tries), first = false)
         },
         link = {
+            if (host != null) ToUpdate(host, list, words)
             if (words != null) {
                 Told(words.state, words.more)
-                NewerApp(page.newer)
+                NewerApp(page.newerOf(host))
             }
         },
     )

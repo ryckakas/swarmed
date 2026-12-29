@@ -13,6 +13,9 @@ pub(crate) enum Mood {
     Older,
     /// The same, as a Swarmed that has left this app behind.
     Newer,
+    /// It speaks the number that the app does and a newer one, as a Swarmed that leaves this app behind
+    /// at its next break.
+    Ahead,
     /// It turns every call away, as a real host does that of a phone it never knew.
     Refuses,
     /// It says "try again" to whoever calls.
@@ -39,6 +42,7 @@ impl Mood {
             "usual" => Some(Self::Usual),
             "older" => Some(Self::Older),
             "newer" => Some(Self::Newer),
+            "ahead" => Some(Self::Ahead),
             "refuse" => Some(Self::Refuses),
             "later" => Some(Self::Later),
             "huge" => Some(Self::Huge),
@@ -54,6 +58,9 @@ impl Mood {
             Self::Usual => "All is as usual again.",
             Self::Older => "This host is too old for the app from now on.",
             Self::Newer => "This host is too new for the app from now on.",
+            Self::Ahead => {
+                "This host is one break ahead of the app from now on, which still works with it."
+            }
             Self::Refuses => "Every call is refused from now on.",
             Self::Later => "Every phone is told to try again later from now on.",
             Self::Huge => {
@@ -90,6 +97,7 @@ impl Mood {
         let (version, speaks) = match self {
             Self::Older => ("0.0.1", vec![0]),
             Self::Newer => ("99.0.0", vec![u32::MAX]),
+            Self::Ahead => ("98.0.0", vec![SPOKEN[0] + 1, SPOKEN[0]]),
             Self::Usual | Self::Refuses | Self::Later | Self::Huge | Self::Slow | Self::Keeps => {
                 (VERSION, SPOKEN.to_vec())
             }

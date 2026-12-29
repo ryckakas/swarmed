@@ -9,8 +9,8 @@ import { ProviderMark } from "./ProviderMark";
 import { Skeleton } from "./Skeleton";
 
 /**
- * Keys for the providers that agents other than Claude Code talk to, and each repository's own
- * secrets. Write-only by design: a value is never read back, only replaced or removed.
+ * Keys for the providers that agents other than Claude Code talk to. Write-only by design, as are
+ * the repositories' secrets: a value is never read back, only replaced or removed.
  */
 export function ApiKeys() {
     const report = useStore((state) => state.report);
@@ -22,20 +22,16 @@ export function ApiKeys() {
     }, []);
 
     return (
-        <>
-            <section className="settings-group" aria-label="API keys">
-                <h3>API keys</h3>
-                <p className="settings-hint">
-                    Kept in the macOS Keychain and given to agents other than Claude Code when a
-                    session starts. Claude Code keeps using your Claude login. A stored key cannot
-                    be shown again, only replaced or removed.
-                </p>
-                {keys.map((key) => (
-                    <KeyRow key={key.name} info={key} onChange={read} />
-                ))}
-            </section>
-            <RepositorySecrets />
-        </>
+        <section className="settings-group" aria-label="API keys">
+            <p className="settings-hint">
+                Kept in the macOS Keychain and given to agents other than Claude Code when a session
+                starts. Claude Code keeps using your Claude login. A stored key cannot be shown
+                again, only replaced or removed.
+            </p>
+            {keys.map((key) => (
+                <KeyRow key={key.name} info={key} onChange={read} />
+            ))}
+        </section>
     );
 }
 
@@ -85,7 +81,7 @@ function KeyRow({ info, onChange }: { info: ApiKeyInfo; onChange(): void }) {
  * agent of the repository's tasks as a variable of its name, from the agent's next start. Read
  * again whenever they change (`secretsChanged`): here, or by a secret kept in a card.
  */
-function RepositorySecrets() {
+export function RepositorySecrets() {
     const projects = useStore((state) => state.projects);
     const repositories = repositoriesOf(projects);
     const [picked, setPicked] = useState<string | null>(null);
@@ -116,7 +112,6 @@ function RepositorySecrets() {
 
     return (
         <section className="settings-group" aria-label="Repository secrets">
-            <h3>Repository secrets</h3>
             <p className="settings-hint">
                 Kept in the macOS Keychain and given to every agent of a repository's tasks, as a
                 variable of its name, when the agent starts. Every command an agent runs there can

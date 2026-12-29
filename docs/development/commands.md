@@ -333,10 +333,11 @@ It prints a code as text, to paste into the app, and takes these words, each wit
 | `unpair` | tells every paired phone that it is not paired any more |
 | `code` | shows another code, in place of the one before |
 | `older`, `newer` | is a host too old, or too new, for the app from then on |
+| `ahead` | is a host one break ahead of the app from then on, which still works with it |
 | `refuse` | refuses every call from then on, as a real host does that of a phone it never knew |
 | `later` | tells every phone from then on to try again later |
 | `keep` | is a host from then on that is too old to let a phone take itself off the list |
-| `usual` | ends each of these five, `huge` and `slow` |
+| `usual` | ends each of these six, `huge` and `slow` |
 | `ask` | has a made-up session ask for permission |
 | `drop` | ends every link, so that the phones come again |
 | `early` | does the same as a phone next asks for the overview, which is among the first it reads |

@@ -96,6 +96,7 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 const WORDS: &str = "Type yes or no to a phone that asks, unpair to tell every phone that it is \
                      not paired any more, or code for another code. To see what the app says of \
                      another kind of host, type older or newer for one whose version does not fit, \
+                     ahead for one that works but leaves the app behind at its next break, \
                      refuse for one that takes no call, later for one that cannot say now, or \
                      keep for one that is too old to let a phone take itself off the list. Type \
                      usual to end that.";

@@ -12,8 +12,10 @@ import dev.kauneckas.swarmed.hosts.RemovedHosts
 import dev.kauneckas.swarmed.hosts.Saved
 import dev.kauneckas.swarmed.hosts.Shown
 import dev.kauneckas.swarmed.hosts.Stands
+import dev.kauneckas.swarmed.hosts.madeUpFit
 import dev.kauneckas.swarmed.rust.Code
 import dev.kauneckas.swarmed.rust.CodeRead
+import dev.kauneckas.swarmed.rust.Fit
 import dev.kauneckas.swarmed.rust.Host
 import dev.kauneckas.swarmed.rust.HostRead
 import dev.kauneckas.swarmed.rust.Kept
@@ -38,6 +40,8 @@ class ScriptedRust(
     override val version = "1.2.3"
 
     override fun code(text: String): CodeRead = reads(text)
+
+    override fun fit(speaks: List<UInt>): Fit = madeUpFit(speaks)
 
     override fun newKey(): KeyRead = error(NOT_HERE)
 

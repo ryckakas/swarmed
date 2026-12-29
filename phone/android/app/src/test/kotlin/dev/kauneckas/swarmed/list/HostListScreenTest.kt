@@ -61,14 +61,14 @@ class HostListScreenTest : ShowsHosts() {
         assertEquals(
             listOf(
                 "Attic, Green" to "Not paired any more",
-                "Mac, Blue" to "Shown",
+                "Mac, Blue" to SHOWN,
                 "Studio, Blue" to "Paired",
             ),
             compose.rows(),
         )
         shows(studio)
         assertEquals(
-            listOf("Not paired any more", "Paired", "Shown"),
+            listOf("Not paired any more", "Paired", SHOWN),
             compose.rows().map { it.second },
         )
     }
@@ -97,7 +97,7 @@ class HostListScreenTest : ShowsHosts() {
         shows(studio)
         draws(studio, "#ffffff")
         opensList()
-        assertEquals(listOf("Studio, Blue" to "Shown"), compose.rows())
+        assertEquals(listOf("Studio, Blue" to SHOWN), compose.rows())
         compose.press("Pair with another host")
         compose.assertOn("Pair with a host")
         compose.back()
@@ -113,7 +113,7 @@ class HostListScreenTest : ShowsHosts() {
         val before = compose.places()
         hosts.letGo = CompletableDeferred()
         compose.pressSpoken("Studio, Blue")
-        assertEquals(listOf("Shown", "Opening"), compose.rows().map { it.second })
+        assertEquals(listOf(SHOWN, "Opening"), compose.rows().map { it.second })
         val turns = hasProgressBarRangeInfo(ProgressBarRangeInfo.Indeterminate)
         compose.onNode(turns).assertIsDisplayed()
         assertEquals(before, compose.places())
@@ -129,7 +129,7 @@ class HostListScreenTest : ShowsHosts() {
         hosts.letGo.complete(Unit)
         opensList()
         compose.onNode(turns).assertDoesNotExist()
-        assertEquals(listOf("Paired", "Shown"), compose.rows().map { it.second })
+        assertEquals(listOf("Paired", SHOWN), compose.rows().map { it.second })
     }
 
     @Test
@@ -188,7 +188,7 @@ class HostListScreenTest : ShowsHosts() {
         hosts.showing = { hosts.knows(host("Studio", 7, stands = Stands.NotPaired)) }
         compose.pressSpoken("Studio, Blue")
         compose.assertOn("Your hosts")
-        assertEquals(listOf("Shown", "Not paired any more"), compose.rows().map { it.second })
+        assertEquals(listOf(SHOWN, "Not paired any more"), compose.rows().map { it.second })
         hosts.showing = {}
         compose.pressSpoken("Mac, Blue")
         assertEquals("the next press does what it says", Place.Seen, page(mac).place)
@@ -256,7 +256,7 @@ class HostListScreenTest : ShowsHosts() {
         compose.pressSpoken("Studio, Blue")
         compose.activityRule.scenario.recreate()
         compose.assertOn("Your hosts")
-        assertEquals(listOf("Shown", "Opening"), compose.rows().map { it.second })
+        assertEquals(listOf(SHOWN, "Opening"), compose.rows().map { it.second })
         shows(studio)
         assertFalse(list.isOpen())
     }

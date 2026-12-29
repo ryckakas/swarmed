@@ -18,7 +18,7 @@ In the data directory:
 
 | File | Holds |
 | --- | --- |
-| `swarmed.db` | projects, [groups](#groups-of-repositories) with the repositories each names, tasks, sessions and everything said in them, the [accounts](#accounts), each repository's source of issues and whom you are signed in to Linear and Jira as, never the tokens ([Signing in to Linear and Jira](#signing-in-to-linear-and-jira)), and the devices paired for [remote access](#remote-access), a browser by a hash of its token alone and a [phone app](#the-phone-app-not-released) by the public half of its key (SQLite) |
+| `swarmed.db` | projects, [groups](#groups-of-repositories) with the repositories each names, tasks, sessions and everything said in them, the [accounts](#accounts), each repository's source of issues and whom you are signed in to Linear and Jira as, never the tokens ([Signing in to Linear and Jira](#signing-in-to-linear-and-jira)), and the devices paired for [remote access](#remote-access), a browser by a hash of its token alone and a [phone app](#the-phone-app-not-released) by the public half of its key, with the version and the protocol numbers its app named last (SQLite) |
 | `settings.toml` | the settings, the rules every agent is given among them |
 | `projects/<project>.toml` | a project's configuration, below |
 | `projects/<project>.environments.toml` | its environments, readable by you alone |
@@ -2142,7 +2142,9 @@ lead nowhere. So **the first time you turn it on by hand,** in one of two ways:
   few seconds.
 - Or run [the command that pairs a phone](#pairing-a-phone-app), which sets it too.
 
-**From then on it is in Settings → Remote access,** for as long as it is on or a phone is paired:
+**From then on Settings → Remote access has two parts,** as tabs across its top: **General**, with
+all there is for browsers, and **Phone app**, for as long as that is on or a phone is paired. Under
+Phone app are:
 
 | Row | What it is for |
 | --- | --- |
@@ -2150,10 +2152,11 @@ lead nowhere. So **the first time you turn it on by hand,** in one of two ways:
 | How phones reach this Mac | the relay they reach it by, or since when none can and why. Under it [the relays](#the-relays) they look for it at, with a mark at the one in use |
 | Pair the phone app | [pairing one](#pairing-a-phone-app), while remote access and the phone app are on |
 | Keep this Mac awake for the phone app | [keeps it from going to sleep by itself](#keeping-this-mac-awake), so that a phone reaches it. It can be turned on only while remote access and the phone app are on, and off at any time |
-| Paired devices | the phones among the browsers: what each device is, how a phone is connected, and Revoke |
+| Paired phones | the phones, how each is connected, [whether its app or Swarmed has to be updated](#whether-a-phone-app-and-swarmed-fit), and Revoke. The browsers stay under General, as Paired browsers |
 
-The button that pairs a browser is called **Pair a browser** then, instead of **Pair a device**.
-Once the phone app is off and no phone is paired, all of this is gone again when you close Settings.
+The button that pairs a browser, under General, is called **Pair a browser** then, instead of **Pair
+a device**. Once the phone app is off and no phone is paired, all of this is gone again when you
+close Settings.
 
 The setting is `remote_phone`. Swarmed does not write it into the file while it is off. It counts
 only while [remote access](#remote-access) is on (`remote_access`). While `settings.toml` cannot be
@@ -2186,8 +2189,8 @@ In Settings, or with a command, as where no window is open. Both show a code for
 then ask you to compare a number, and pair the phone only on your yes. What to do on the phone
 meanwhile is under [In the app](#in-the-app).
 
-**In Settings:** press **Pair the phone app** in Settings → Remote access. It is there once the
-phone app is [turned on](#turning-it-on).
+**In Settings:** press **Pair the phone app** in Settings → Remote access → Phone app. It is there
+once the phone app is [turned on](#turning-it-on).
 
 1. **It shows the code** once a relay answers, as a QR code and as text, with how long it is still
    good for. The code can be used once, within five minutes and only while the dialog is open. It is
@@ -2197,7 +2200,7 @@ phone app is [turned on](#turning-it-on).
    another number, or none, somebody else has used the code: press **Refuse**. Both buttons are
    there only while a number is shown, and take no press in their first moment, which may have been
    meant for something else.
-3. **It says that the phone is paired.** From then on the phone is under Paired devices.
+3. **It says that the phone is paired.** From then on the phone is under Paired phones.
 
 While no phone can reach this Mac, the dialog says why, and goes on by itself once one can. A
 pairing that ended without a phone says why too, and **New code** starts another.
@@ -2251,19 +2254,65 @@ other end pairs nobody and says why, with exit code 1:
 **A phone that is paired already** only takes over the relays the code names. Nothing is asked then,
 and the code goes on waiting: close the dialog, or press Ctrl-C.
 
-**A phone you lost:** **Revoke** in Settings → Remote access, or `swarmed device revoke ID`. It gets
-into nothing here from then on. The app deletes what it holds of this Mac as it hears of that: at
-once if it is connected, otherwise when it next gets through to this Mac, which it may never do. An
-app that shows another host is not connected to this one.
+**A phone you lost:** **Revoke** in Settings → Remote access → Phone app, or `swarmed device revoke
+ID`. It gets into nothing here from then on. The app deletes what it holds of this Mac as it hears
+of that: at once if it is connected, otherwise when it next gets through to this Mac, which it may
+never do. An app that shows another host is not connected to this one.
 
 **A phone you no longer use** can go the same way, or [unpair on the
 phone](#unpairing-on-the-phone): then it takes itself off the list here.
 
-**In the list,** once a phone app is paired, Settings and `swarmed device list` say of each device
-whether it is a browser or a phone app. For a phone app that is connected they say how, "Connected
-directly" or "Connected through a relay", in place of when it was last seen.
+**In the list,** once a phone app is paired, `swarmed device list` says of each device whether it is a
+browser or a phone app. Settings has the phones in a list of their own, **Paired phones**. For a phone
+app that is connected both say how, "Connected directly" or "Connected through a relay", in place of
+when it was last seen. Once it has connected, they name the version of its app too, and say
+[whether it or Swarmed has to be updated](#whether-a-phone-app-and-swarmed-fit).
 
 What the number protects you from, who can do what with a code, and what is kept of a pairing, is in
+[SECURITY.md](../SECURITY.md#the-phone-app-not-released).
+
+### Whether a phone app and Swarmed fit
+
+The phone app and Swarmed are updated each on its own, so one of them can be too old for the other.
+As they connect, each tells the other its version and which numbers of the phone app's protocol it
+speaks. They can talk while they have a number in common. A change that would break one of them gets
+a new number, and both keep speaking the one before it until the next such change, so that there is
+time to update. Only a number with a security hole goes at once.
+
+Settings → Remote access → Phone app, under **Paired phones**, and `swarmed device list` say it of
+each phone app that has connected at least once, also of one that was turned away for its version.
+The command prints the whole sentence in the phone's line. In Settings a few words stand there,
+right after the version, and the sentence stands below the list, after the phone's name:
+
+| In the phone's line in Settings | The sentence | What to do |
+| --- | --- | --- |
+| nothing after the version | none | nothing: the two fit |
+| Update in time | "Works now, but will stop working with a later update of Swarmed. Install a newer phone app on it in time." | [build a newer app](../phone/README.md#build-it-and-install-it) and install it over the old one. The phone stays paired |
+| Too old | "Too old for this Swarmed, so it cannot connect. Install a newer phone app on it." | the same, now: the phone gets in again once its app is newer |
+| Update Swarmed in time | "Works now, but a later phone app will not work with this Swarmed. Update Swarmed here in time." | update the Swarmed that says it before you put a newer app on the phone. On a Mac, [Install](../README.md#install) says how. On another server that runs `swarmed serve`, [build it from the repository](development/commands.md#building-from-source) after `pnpm build`: what `cargo install swarmed` builds [has no page to serve](#serving-with-no-window) |
+| Swarmed too old | "Newer than this Swarmed, so it cannot connect. Update Swarmed here." | the same, now: the phone gets in again once Swarmed is newer |
+
+**"As of its last connection."** stands after the sentence while the phone is not connected. For one
+that cannot connect it is **"As of its last try to connect."** The app may be another by now, and
+Swarmed learns that only as the phone connects again. After an update of Swarmed itself it is right
+at once: Swarmed compares the numbers anew each time you look.
+
+**The two versions alone do not tell.** They are often different without anything being wrong, and
+then nothing is said. A phone app that has not connected since it was paired, or not since this
+Swarmed can tell, has no version there. For an app that named none, `swarmed device list` says
+"no version".
+
+**In a script:** `swarmed device list` puts the version, and then what has to be updated, at the end
+of a phone app's line, each after a tab. A browser's line has neither.
+
+**The app says the same of each host,** in its [list of hosts](#several-hosts) and in shorter words,
+or names the version of its Swarmed where neither has to be updated. For the host that is shown it
+goes by the link it has now. For any other it goes by what that host said when it was last reached,
+and claims no more than that. The three dots beside a host lead to the reason, both versions and how
+to update. What each text means is in
+[the app's own page](../phone/README.md#when-you-need-a-newer-app).
+
+What Swarmed keeps for this, and what the app does, is in
 [SECURITY.md](../SECURITY.md#the-phone-app-not-released).
 
 ### In the app
@@ -2385,11 +2434,12 @@ calls each of them a host, and shows one at a time.
 - **Press the strip for the list, Your hosts.** **Phone app**, at the end of the Tasks tab, opens it
   as well, also with one host alone.
 - **The list** says below each name how that host stands: "Shown", "Paired", or "Not paired any
-  more" where this phone was revoked. While the one that is shown is not connected, it says the
-  cause as well, such as "Shown. The host does not answer" or "Shown. This phone is offline". It
-  also says when the phone cannot read that one's key. Press a host to go to it. One that has
-  revoked this phone has **Pair again** below it instead. The list is in the order of the names, so
-  nothing in it moves as you go from one host to another.
+  more" where this phone was revoked, and after the first two the version of its Swarmed or
+  [which of the two has to be updated](#whether-a-phone-app-and-swarmed-fit). While the one that is
+  shown is not connected, it says the cause instead, such as "Shown. The host does not answer" or
+  "Shown. This phone is offline". It also says when the phone cannot read that one's key. Press a
+  host to go to it. One that has revoked this phone has **Pair again** below it instead. The list is
+  in the order of the names, so nothing in it moves as you go from one host to another.
 - **The three dots beside a host** lead to the name and the colour that it has on this phone, and to
   **[Unpair](#unpairing-on-the-phone)**, also for one that has revoked this phone. For the host that
   is shown they also say [what may be behind a lost connection, and what
@@ -2542,8 +2592,8 @@ thing: a phone can take [itself](#unpairing-on-the-phone) off it.
 **A Mac that sleeps is reached by no phone,** and its agents stop until it wakes. Left alone, most
 Macs go to sleep by themselves after a while. To keep yours awake while you are out, without
 changing the system's settings, turn on **Keep this Mac awake for the phone app** in
-Settings → Remote access. It is off by default. It works on a Mac alone: on another system, where
-only `swarmed serve` runs, the setting does nothing.
+Settings → Remote access → Phone app. It is off by default. It works on a Mac alone: on another
+system, where only `swarmed serve` runs, the setting does nothing.
 
 This Mac then does not go to sleep by itself while all of these are so:
 
@@ -2583,7 +2633,7 @@ remote_relays = ["https://relay.example.com", "https://relay-2.example.com"]
 ```
 
 - **Your list takes the place of the default one.** To keep one of n0's relays beside your own, name
-  it too: Settings → Remote access lists them.
+  it too: Settings → Remote access → Phone app lists them.
 - **An address** begins with `https://` and is at most 200 bytes long. It has no user name and no
   password in it, since every phone is told it.
 - **Eight count at most,** the first eight that can be used.
@@ -2628,9 +2678,9 @@ more. It has to scan [a new code](#pairing-a-phone-app). It stays the same phone
 only takes over the relays, and you are not asked again.
 
 **To spare yourself that,** open the app on every phone before you change the list, and leave it
-open until Settings → Remote access marks a relay of the new list as in use. Phones that are
-connected are told the new ones. A phone that is paired with several Macs hears it only from the one
-it shows, so have it show this one.
+open until Settings → Remote access → Phone app marks a relay of the new list as in use. Phones that
+are connected are told the new ones. A phone that is paired with several Macs hears it only from the
+one it shows, so have it show this one.
 
 **Until a new relay has answered,** do not quit Swarmed, and turn off neither remote access nor the
 phone app. If the list is wrong, correct it instead. Swarmed looks for no old relay when it starts,

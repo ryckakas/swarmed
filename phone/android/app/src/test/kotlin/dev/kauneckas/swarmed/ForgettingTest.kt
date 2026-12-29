@@ -225,6 +225,19 @@ class ForgettingTest : StartsApp() {
 
     private fun Phone.entry(): Entry = Entry.read(File(root, "hosts/${id()}.json").readText())
 
+    /**
+     * All that there is, but for what the host last said of its version. That may be another by now, and
+     * is there.
+     */
+    private fun Phone.allButSaid(): Map<String, String> =
+        all().mapValues { (path, text) ->
+            if (path.startsWith("hosts/")) {
+                "${JSONObject(text).apply { assertNotNull(path, remove("said")) }}"
+            } else {
+                text
+            }
+        }
+
     /** Does [does] with an app that has all of a host, and holds that all of it is still there. */
     private fun nothingGoes(
         what: String,
@@ -232,13 +245,13 @@ class ForgettingTest : StartsApp() {
     ) = runTest {
         val root = "phone ${temporary.root.list()?.size}"
         val app = paired(root)
-        val before = app.phone.copy("$root before").all()
+        val before = app.phone.copy("$root before").allButSaid()
         does(app)
         runCurrent()
-        assertEquals(what, before, app.phone.all())
+        assertEquals(what, before, app.phone.allButSaid())
         assertEquals(what, Stands.Paired, app.onHost.host.stands)
         val next = start(app.phone)
-        assertEquals("$what, at the next start", before, next.phone.all())
+        assertEquals("$what, at the next start", before, next.phone.allButSaid())
         assertEquals(what, Standing.Reaching(null), next.onHost.link.value)
         next.comes()
         assertEquals(what, "a draft", next.web.profiles[next.view.profile])

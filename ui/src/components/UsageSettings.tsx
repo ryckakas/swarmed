@@ -1,9 +1,8 @@
-import { type KeyboardEvent, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { api } from "../api";
 import type { Costs, Coverage, LimitWarnings, Settings, TurnStats } from "../api/types";
 import { placeName } from "../chats";
-import { steppedChoice } from "../choices";
-import { shownUsageTab, type UsageTab, usageTabs } from "../settingsMenu";
+import { usageParts } from "../settingsMenu";
 import { useStore } from "../store";
 import {
     coverageSaid,
@@ -20,42 +19,36 @@ import { CleanupSettings, useWhenEnded } from "./CleanupSettings";
 import { DiskSettings, useDisk } from "./DiskSettings";
 import { LIMIT_WARNINGS } from "./options";
 import { Segmented } from "./Segmented";
+import { SettingsParts } from "./SettingsParts";
 import { Switch } from "./Switch";
 import { PartHead, UsageFold } from "./UsageFold";
 
 /**
- * Storage and activity, in five parts each a tab of its own: the usage warnings, the cost, the
- * activity, what is on disk and the clean-up. Cost and the activity show once there are figures
- * for them. The part on screen is kept in the store, beside the settings' tab. What is on disk
- * is measured each time its part shows, and again when a clean-up ends, whichever part is on
- * screen then.
+ * Storage and activity, in five parts: the usage warnings, the cost, the activity, what is on disk
+ * and the clean-up. Cost and the activity show once there are figures for them. What is on disk is
+ * measured each time its part shows, and again when a clean-up ends, whichever part is on screen
+ * then.
  */
 export function UsageSettings({ settings }: { settings: Settings }) {
     const words = useWords();
-    const chosen = useStore((state) => state.usageTab);
     const run = useStore((state) => state.cleaning);
     const costs = useCosts();
     const stats = useStats();
     const disk = useDisk();
     useWhenEnded(run, disk.measure);
-    const tabs = usageTabs(words, { cost: costs !== null, activity: (stats?.length ?? 0) > 0 });
-    const tab = shownUsageTab(chosen, tabs);
+    const parts = usageParts(words, { cost: costs !== null, activity: (stats?.length ?? 0) > 0 });
     return (
-        <div className="usage-settings">
-            <UsageTabs tabs={tabs} tab={tab} />
-            <div
-                className="usage-panel"
-                role="tabpanel"
-                id="usage-panel"
-                aria-labelledby={`usage-tab-${tab}`}
-            >
-                {tab === "warnings" && <UsageWarnings settings={settings} />}
-                {tab === "cost" && costs && <CostFigures costs={costs} />}
-                {tab === "activity" && stats && <ActivityCharts stats={stats} />}
-                {tab === "disk" && <DiskSettings disk={disk} />}
-                {tab === "cleanup" && <CleanupSettings />}
-            </div>
-        </div>
+        <SettingsParts tab="usage" parts={parts} anew>
+            {(part) => (
+                <div className="usage-panel">
+                    {part === "warnings" && <UsageWarnings settings={settings} />}
+                    {part === "cost" && costs && <CostFigures costs={costs} />}
+                    {part === "activity" && stats && <ActivityCharts stats={stats} />}
+                    {part === "disk" && <DiskSettings disk={disk} />}
+                    {part === "cleanup" && <CleanupSettings />}
+                </div>
+            )}
+        </SettingsParts>
     );
 }
 
@@ -76,54 +69,6 @@ function useStats(): TurnStats[] | null {
         api.analytics().then(setStats, () => undefined);
     }, []);
     return stats;
-}
-
-/**
- * The parts' tabs across the top, under the part's title: left and right move between them,
- * Home and End to the ends, and only the chosen one is a Tab stop. It stays put while the part
- * under it scrolls.
- */
-function UsageTabs({ tabs, tab }: { tabs: [UsageTab, string][]; tab: UsageTab }) {
-    const showUsageTab = useStore((state) => state.showUsageTab);
-    const ids = tabs.map(([id]) => id);
-    const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
-        // Up and down belong to the settings' own tabs; only these move along the row.
-        const key = event.key === "ArrowUp" || event.key === "ArrowDown" ? "" : event.key;
-        const next = ids.find((id) => id === steppedChoice(ids, tab, key));
-        if (next === undefined) {
-            return;
-        }
-        event.preventDefault();
-        showUsageTab(next);
-        document.getElementById(`usage-tab-${next}`)?.focus();
-    };
-    return (
-        <div className="usage-tabs">
-            <span className="usage-tabs-title">Storage and activity</span>
-            <div
-                className="usage-tab-list"
-                role="tablist"
-                aria-label="Storage and activity"
-                onKeyDown={onKeyDown}
-            >
-                {tabs.map(([id, label]) => (
-                    <button
-                        key={id}
-                        type="button"
-                        role="tab"
-                        id={`usage-tab-${id}`}
-                        className="usage-tab"
-                        aria-selected={id === tab}
-                        aria-controls="usage-panel"
-                        tabIndex={id === tab ? 0 : -1}
-                        onClick={() => showUsageTab(id)}
-                    >
-                        {label}
-                    </button>
-                ))}
-            </div>
-        </div>
-    );
 }
 
 /**

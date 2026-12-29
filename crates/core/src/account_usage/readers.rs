@@ -180,12 +180,12 @@ impl UsageReader for ClaudeReader {
         Ok(ask)
     }
 
-    /// Claude Code's one answer is recorded as two events: the limits, then the extra usage,
-    /// each only if the account has it (`usage_figures` in `agent/claude.rs`).
+    /// Claude Code's one answer is recorded as two events: the limits, then the extra usage or
+    /// that there is none, each only in a shape known (`usage_figures` in `agent/claude.rs`).
     fn answer(&self, event: &AgentEvent) -> Answer {
         match event {
             AgentEvent::UsageLimits { .. } => Answer::Part,
-            AgentEvent::ExtraUsage { .. } => Answer::Whole,
+            AgentEvent::ExtraUsage { .. } | AgentEvent::NoExtraUsage => Answer::Whole,
             _ => Answer::Nothing,
         }
     }

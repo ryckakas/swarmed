@@ -202,7 +202,7 @@ import { type ScheduleAsk, whyPaused } from "./schedules";
 import { type ScrollSpot, withoutPlaces } from "./scrollSpot";
 import type { PhoneSearch } from "./searching";
 import { type Draft, joined, NO_DRAFT, putBack, withDraft } from "./sending";
-import type { SettingsTab, UsageTab } from "./settingsMenu";
+import type { SettingsTab } from "./settingsMenu";
 import { heard, readFrom, type SetupSeen } from "./setup";
 import {
     type SideChats,
@@ -1164,13 +1164,12 @@ interface State {
     askToRename(sessionId: number): void;
     /** Whether the settings are on screen. */
     settingsOpen: boolean;
-    /** The part of the settings that is on screen, or was last. */
+    /** The tab of the settings that is on screen, or was last. */
     settingsTab: SettingsTab;
-    /** Shows or hides the settings; opening can name the part to show. */
-    showSettings(open: boolean, tab?: SettingsTab): void;
-    /** The part of Storage and activity on screen, or shown last. */
-    usageTab: UsageTab;
-    showUsageTab(tab: UsageTab): void;
+    /** The part of each tab that is on screen, or was last; none for one still at its first. */
+    settingsParts: Partial<Record<SettingsTab, string>>;
+    /** Shows or hides the settings; opening can name the tab to show, and the part of it. */
+    showSettings(open: boolean, tab?: SettingsTab, part?: string): void;
     /**
      * The titles being typed and not saved, by session, from the first change on: a field that
      * was only opened holds nothing. In memory only, and forgotten with the session, as its draft
@@ -3715,10 +3714,13 @@ export const useStore = create<State>((set, get) => ({
     },
     settingsOpen: false,
     settingsTab: "appearance",
-    showSettings: (open, tab) =>
-        set((state) => ({ settingsOpen: open, settingsTab: tab ?? state.settingsTab })),
-    usageTab: "warnings",
-    showUsageTab: (usageTab) => set({ usageTab }),
+    settingsParts: {},
+    showSettings: (open, tab, part) =>
+        set((state) => ({
+            settingsOpen: open,
+            settingsTab: tab ?? state.settingsTab,
+            settingsParts: partsWith(state.settingsParts, tab, part),
+        })),
     titleDrafts: {},
     editTitle: (sessionId, draft) =>
         set((state) => ({ titleDrafts: withEntry(state.titleDrafts, sessionId, draft) })),
@@ -4740,6 +4742,15 @@ function heardOfBeside(api: Api, published: SessionEvent): boolean {
         await useStore.getState().placeBeside(api, published.session_id, event.session_id);
     })();
     return true;
+}
+
+/** The parts the settings' tabs are at, `tab` now at `part` where both are named. */
+function partsWith(
+    parts: State["settingsParts"],
+    tab: SettingsTab | undefined,
+    part: string | undefined,
+): State["settingsParts"] {
+    return tab === undefined || part === undefined ? parts : { ...parts, [tab]: part };
 }
 
 /**

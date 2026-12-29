@@ -7,7 +7,6 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -118,18 +117,21 @@ class AllHostsTest : StartsHosts() {
         }
 
     @Test
-    fun `nothing is told again as a link comes and goes`() =
+    fun `a link that comes up has it told once what the host said, and when`() =
         started { app ->
             app.pairs(studio)
             val told = mutableListOf<List<KnownHost>>()
             backgroundScope.launch { app.hosts.all.toList(told) }
             runCurrent()
+            assertEquals(listOf(null to null), told.map { it.single().said to it.single().reached })
             app.rust.links
                 .single()
                 .says(up)
             runCurrent()
-            assertFalse(told.isEmpty())
-            assertEquals(1, told.size)
+            assertEquals(2, told.size)
+            val host = told.last().single()
+            assertEquals(HostSaid("0.4.40", listOf(1u)), host.said)
+            assertEquals(now, host.reached)
         }
 
     private fun Started.stand() = hosts.all.value.map { it.name to it.stands }

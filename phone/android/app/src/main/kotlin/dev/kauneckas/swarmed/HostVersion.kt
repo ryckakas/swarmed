@@ -42,3 +42,10 @@ internal fun Side.toUpdate(): Int =
         Side.App -> R.string.app_too_old_heading
         Side.Host -> R.string.host_too_old_heading
     }
+
+/** How that is done, for a user who has never done it. */
+internal fun Side.howToUpdate(): Int =
+    when (this) {
+        Side.App -> R.string.update_app_how
+        Side.Host -> R.string.update_host_how
+    }

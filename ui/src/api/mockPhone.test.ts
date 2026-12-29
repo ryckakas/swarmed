@@ -120,6 +120,23 @@ describe("the sample's phone app", () => {
         expect(new Set(devices.map(({ id }) => id)).size).toBe(devices.length);
     });
 
+    it("lists phones of every age, with each mark once, one with none and one never heard", async () => {
+        const devices = await createMockApi("?phone=versions").pairingDevices();
+        const phones = devices.filter(({ kind }) => kind === "phone_app");
+        expect(phones.map(({ app }) => app && (app.mark ?? "none"))).toEqual([
+            "none",
+            "app_behind",
+            "app_too_old",
+            "host_behind",
+            "host_too_old",
+            undefined,
+        ]);
+        // One that is turned away is not connected.
+        const away = phones.filter(({ app }) => app?.mark?.endsWith("_too_old"));
+        expect(away.map(({ connected }) => connected)).toEqual([undefined, undefined]);
+        expect(new Set(devices.map(({ id }) => id)).size).toBe(devices.length);
+    });
+
     it("cuts every phone off while it is off, and keeps them paired", async () => {
         const api = createMockApi("?phone=paired");
         await api.setSettings({ ...(await api.settings()), remote_phone: false });

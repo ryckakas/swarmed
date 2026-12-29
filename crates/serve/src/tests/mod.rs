@@ -28,6 +28,7 @@ mod phone_pairing;
 mod phone_quiet;
 mod phone_raw;
 mod phone_relays;
+mod phone_said;
 mod phone_shell;
 mod phone_strangers;
 mod phone_world;

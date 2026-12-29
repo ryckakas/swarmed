@@ -106,6 +106,13 @@ fun AppRule.buttons(): List<SemanticsNodeInteraction> {
     return nodes.indices.sortedBy { nodes[it].positionInRoot.y }.map { all[it] }
 }
 
+/** All that is written on the screen, each paragraph for itself. */
+fun AppRule.paragraphs(): List<String> =
+    onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text))
+        .fetchSemanticsNodes()
+        .sortedBy { it.positionInRoot.y }
+        .flatMap { node -> node.config[SemanticsProperties.Text].map { it.text } }
+
 /** What it says, or what is read out of it where that is something else. */
 fun SemanticsNodeInteraction.text(): String {
     val says = fetchSemanticsNode().config

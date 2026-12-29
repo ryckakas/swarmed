@@ -110,7 +110,7 @@ class SmallPhoneTest {
         val unfit = misfits.map(PageStands::Unfit)
         for (stands in unfit + PageStands.Not.entries + PageStands.Comes) {
             for (ui in listOf(null, "a".repeat(64))) {
-                val up = Standing.Up(Welcome("0.9.1", ui), Way.Relay)
+                val up = Standing.Up(Welcome("0.9.1", listOf(1u), ui), Way.Relay)
                 assertBegins("$stands") { Drawn(up, page = PageBehind(stands = stands)) }
             }
         }
@@ -239,9 +239,13 @@ class SmallPhoneTest {
 
         val standings: List<Standing?> =
             listOf(null, Standing.Reaching(null), Standing.Stopped, Broke("link.rs:12")) +
-                Way.entries.map { Standing.Up(Welcome("0.9.1", ui = null), it) } +
+                Way.entries.map { Standing.Up(Welcome("0.9.1", listOf(1u), ui = null), it) } +
                 Unreached.entries.map { Standing.Reaching(ReachFailed.NotReached(it)) } +
-                Side.entries.map { Standing.Over(ReachFailed.VersionsDoNotFit(it, "0.9.1")) } +
+                Side.entries.map {
+                    Standing.Over(
+                        ReachFailed.VersionsDoNotFit(it, "0.9.1", listOf(9u)),
+                    )
+                } +
                 listOf(ReachFailed.NotPaired, ReachFailed.TryAgain).map { Standing.Over(it) }
     }
 }

@@ -141,6 +141,13 @@ Both sides keep to these rules:
   does not know it passes it over.
 - **`own-screen` asks for the app's own screen,** as the user does with a press. It goes out only to
   an app that offers it. The page stays behind that screen as it is.
+- **`newer` says what a newer app would add,** to be shown as the host's words on the app's own
+  screens. Its `text` is at most 4 entries, one to a line, each of at most 48 letters: more than 4 are
+  left out, and a longer one is cut. An entry is words alone: letters and digits of any script with
+  the marks that belong to them, spaces and `' ’ , - ( ) &`. One with any other sign is left out
+  whole, and so is one with a letter that looks like a dot, a slash or a colon, or with letters of two
+  scripts in a word that are not written together. The last `newer` counts, and an empty one takes
+  it back. The app stores nothing of it.
 - **`ui` names a newer UI only once a new page would get that one,** or the page would load again
   and again.
 - **What cannot be read breaks nothing.** An `ask`, an `answer` or a `piece` with an `id` and a

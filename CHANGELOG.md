@@ -121,9 +121,20 @@ notice adds its line under Unreleased.
   Remote access and from `swarmed device list` by itself, and there is nothing left to revoke. If
   this Mac does not hear of it, as when it is asleep, the app says so, and you revoke the phone as
   before. See [Unpairing on the phone](docs/configuration.md#unpairing-on-the-phone).
+- **See which phone app is too old, before it stops working.** The phone app is not released yet. If
+  you built it yourself, Settings → Remote access → Phone app and `swarmed device list` now name the
+  version of the app on each phone, and say whether that app or Swarmed has to be updated: at once, or
+  in time before a later update keeps the phone out. See
+  [Whether a phone app and Swarmed fit](docs/configuration.md#whether-a-phone-app-and-swarmed-fit).
 
 ### Changed
 
+- **Settings' long pages are split into tabs.** Sessions, Agents, Appearance, Shortcuts, Skills, MCP
+  servers and API keys now have their parts as tabs across the top, as Storage and activity had, so
+  that you no longer scroll past one group to reach the next. Every agent has a tab of its own, with
+  a tick once it is ready to use. **Find a setting** and the command palette say which tab a setting
+  is under, and open it there. If you turned on the phone app, which is not released yet, it has a
+  tab of its own in Remote access, with the phones you paired.
 - **The app needs macOS 11 (Big Sur) or later.** A library it is built with uses a part of macOS
   that older versions do not have.
 - **A comment on a line is kept as you type it.** There is no Save any more: **Done** only closes the
@@ -167,9 +178,17 @@ notice adds its line under Unreleased.
   reach it from any network. The app is not released, and this code is off: it connects to nothing
   and listens on nothing until you turn it on yourself to pair a phone.
   [SECURITY.md](SECURITY.md#the-phone-app-not-released) says what it does then.
+- **Paired devices have the whole width in Settings.** In Settings → Remote access the list stands
+  below its label now, with one line for each device under its name. A name or a line that is too
+  long is cut, and shown whole as you hover over it. If you turned on the phone app, this is so for
+  Paired phones, and Paired browsers look as before.
 
 ### Fixed
 
+- **Extra usage of another subscription no longer stays on show.** After signing in to a Claude
+  subscription without extra usage, the coins, the context card and `swarmed limits` kept the
+  amount and the monthly cap of the one before. Both now go as soon as Claude Code says that the
+  account has none, which it does when it starts for a session and when you press the coins.
 - **Back works after you moved about inside an agent's view.** On the phone screens, when a view had
   gone to another place in itself, as one with tabs of its own may, and you then closed it, or the
   conversation, with its arrow, the next Back did nothing. It now closes what is open. In Safari

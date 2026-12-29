@@ -198,7 +198,7 @@ class ScreensFitTest {
             "If that was a mistake" to
                 on(Standing.Over(ReachFailed.NotPaired), Stands.AskedAnew),
             "Nothing was deleted" to
-                on(Standing.Over(ReachFailed.VersionsDoNotFit(Side.Host, "0.9.1"))),
+                on(Standing.Over(ReachFailed.VersionsDoNotFit(Side.Host, "0.9.1", listOf(0u)))),
             "The app tries again by itself" to on(Broke("link.rs:12")),
             "Nothing was deleted" to Shown.KeyUnreadable(ScriptedHosts.host("Studio")),
         )

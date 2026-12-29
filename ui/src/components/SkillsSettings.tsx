@@ -2,11 +2,13 @@ import { type FormEvent, useEffect, useState } from "react";
 import { api } from "../api";
 import type { Skill } from "../api/types";
 import { iconForAgent } from "../providerIcons";
+import { settingsParts } from "../settingsMenu";
 import { SKILL_ORIGINS, skillCount, skillsOf } from "../skills";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
 import { capitalized, withArticle } from "../wording";
 import { ProviderMark } from "./ProviderMark";
+import { SettingsParts } from "./SettingsParts";
 
 /** A skill of Swarmed's own as the form holds it while it is being written. */
 interface Draft {
@@ -20,8 +22,9 @@ interface Draft {
 const NEW: Draft = { editing: null, name: "", description: "", body: "" };
 
 /**
- * Skills: the ones kept in Swarmed, which every session is offered, and each agent's own,
- * which sessions on other agents are offered unless they are kept back.
+ * Skills, in two parts: the ones kept in Swarmed, which every session is offered, and each agent's
+ * own, which sessions on other agents are offered unless they are kept back. A skill half written
+ * stays while the other part is shown.
  */
 export function SkillsSettings() {
     const words = useWords();
@@ -68,15 +71,8 @@ export function SkillsSettings() {
     const share = (skill: Skill, shared: boolean) =>
         api.skillShare(skill.origin, skill.name, shared).then(setSkills).catch(report);
 
-    return (
-        <section className="settings-group" aria-label={capitalized(words.terms.skills)}>
-            <h3>{capitalized(words.terms.skills)}</h3>
-            <p className="settings-hint">
-                A skill is a set of instructions for one kind of task. Every agent keeps its own and
-                knows nothing of the others'. Swarmed reads them all and offers each session the
-                ones its agent lacks: they are named to the agent when it starts, and handed over
-                when it asks. Nothing is copied into an agent's own folders.
-            </p>
+    const ownSkills = (
+        <>
             {own.map((skill) => (
                 <div key={skill.name} className="settings-row">
                     <div>
@@ -106,43 +102,73 @@ export function SkillsSettings() {
                 go with its tasks: a session is offered the ones in its worktree that its agent does
                 not read by itself.
             </p>
-            {SKILL_ORIGINS.map((group) => (
-                <details key={group.origin} className="mcp-group">
-                    <summary>
-                        <span className="mcp-group-fold" aria-hidden="true">
-                            ›
+        </>
+    );
+    return (
+        <SettingsParts tab="skills" parts={settingsParts(words).skills}>
+            {(part) => (
+                <section className="settings-group" aria-label={capitalized(words.terms.skills)}>
+                    <p className="settings-hint">
+                        A skill is a set of instructions for one kind of task. Every agent keeps its
+                        own and knows nothing of the others'. Swarmed reads them all and offers each
+                        session the ones its agent lacks: they are named to the agent when it
+                        starts, and handed over when it asks. Nothing is copied into an agent's own
+                        folders.
+                    </p>
+                    {part === "own"
+                        ? ownSkills
+                        : SKILL_ORIGINS.map((group) => (
+                              <AgentSkills
+                                  key={group.origin}
+                                  group={group}
+                                  skills={skillsOf(skills, group.origin)}
+                                  onShare={(skill, shared) => void share(skill, shared)}
+                              />
+                          ))}
+                </section>
+            )}
+        </SettingsParts>
+    );
+}
+
+interface AgentSkillsProps {
+    group: (typeof SKILL_ORIGINS)[number];
+    skills: Skill[];
+    onShare(skill: Skill, shared: boolean): void;
+}
+
+/** One agent's own skills: a heading with their number, which unfolds into the list. */
+function AgentSkills({ group, skills, onShare }: AgentSkillsProps) {
+    const words = useWords();
+    return (
+        <details className="mcp-group">
+            <summary>
+                <span className="mcp-group-fold" aria-hidden="true">
+                    ›
+                </span>
+                <ProviderMark icon={iconForAgent(group.agent)} />
+                <span className="mcp-group-name">{group.name}</span>
+                <span className="mcp-group-count">{skillCount(skills)}</span>
+            </summary>
+            <p className="settings-hint">{group.about}</p>
+            <ul className="mcp-list">
+                {skills.map((skill) => (
+                    <li key={skill.name} className="skill-row">
+                        <label title={`Offer it to sessions on other ${words.terms.agents}`}>
+                            <input
+                                type="checkbox"
+                                checked={skill.shared}
+                                onChange={(event) => onShare(skill, event.target.checked)}
+                            />
+                            <span className="mono">{skill.name}</span>
+                        </label>
+                        <span className="skill-about" title={skill.description}>
+                            {skill.description}
                         </span>
-                        <ProviderMark icon={iconForAgent(group.agent)} />
-                        <span className="mcp-group-name">{group.name}</span>
-                        <span className="mcp-group-count">
-                            {skillCount(skillsOf(skills, group.origin))}
-                        </span>
-                    </summary>
-                    <p className="settings-hint">{group.about}</p>
-                    <ul className="mcp-list">
-                        {skillsOf(skills, group.origin).map((skill) => (
-                            <li key={skill.name} className="skill-row">
-                                <label
-                                    title={`Offer it to sessions on other ${words.terms.agents}`}
-                                >
-                                    <input
-                                        type="checkbox"
-                                        checked={skill.shared}
-                                        onChange={(event) =>
-                                            void share(skill, event.target.checked)
-                                        }
-                                    />
-                                    <span className="mono">{skill.name}</span>
-                                </label>
-                                <span className="skill-about" title={skill.description}>
-                                    {skill.description}
-                                </span>
-                            </li>
-                        ))}
-                    </ul>
-                </details>
-            ))}
-        </section>
+                    </li>
+                ))}
+            </ul>
+        </details>
     );
 }
 

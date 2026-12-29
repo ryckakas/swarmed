@@ -4,6 +4,7 @@ import dev.kauneckas.swarmed.rust.AskFailed
 import dev.kauneckas.swarmed.rust.Broke
 import dev.kauneckas.swarmed.rust.CameOf
 import dev.kauneckas.swarmed.rust.CodeRead
+import dev.kauneckas.swarmed.rust.Fit
 import dev.kauneckas.swarmed.rust.HostRead
 import dev.kauneckas.swarmed.rust.KeyRead
 import dev.kauneckas.swarmed.rust.PairFailed
@@ -30,6 +31,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Test
 import dev.kauneckas.swarmed.rust.generated.Answer as RustAnswer
 import dev.kauneckas.swarmed.rust.generated.CameOf as RustCameOf
+import dev.kauneckas.swarmed.rust.generated.Fit as RustFit
 import dev.kauneckas.swarmed.rust.generated.Host as RustHost
 import dev.kauneckas.swarmed.rust.generated.RelaysTold as RustRelaysTold
 import dev.kauneckas.swarmed.rust.generated.Side as RustSide
@@ -97,8 +99,8 @@ class ToldTest {
     fun `how a link stands`() =
         everyCaseOf(
             RustStanding.Reaching(null) to Standing.Reaching(null),
-            RustStanding.Up(RustWelcome("0.4.0", "ab"), RustWay.RELAY) to
-                Standing.Up(Welcome("0.4.0", "ab"), Way.Relay),
+            RustStanding.Up(RustWelcome("0.4.0", listOf(2u, 1u), "ab"), RustWay.RELAY) to
+                Standing.Up(Welcome("0.4.0", listOf(2u, 1u), "ab"), Way.Relay),
             RustStanding.Over(ReachError.NotPaired) to Standing.Over(ReachFailed.NotPaired),
             RustStanding.Stopped to Standing.Stopped,
             RustStanding.Broke(PLACE) to Broke(PLACE),
@@ -123,13 +125,22 @@ class ToldTest {
         everyCaseOf(
             ReachError.NotPaired to ReachFailed.NotPaired,
             ReachError.TryAgain to ReachFailed.TryAgain,
-            ReachError.VersionsDoNotFit(RustSide.APP, "0.4.0") to
-                ReachFailed.VersionsDoNotFit(Side.App, "0.4.0"),
+            ReachError.VersionsDoNotFit(RustSide.APP, "0.4.0", listOf(3u, 2u)) to
+                ReachFailed.VersionsDoNotFit(Side.App, "0.4.0", listOf(3u, 2u)),
             ReachError.NotReached(RustUnreached.PHONE) to ReachFailed.NotReached(Unreached.Phone),
         ) { it.told() }
         val last = RustStanding.Reaching(ReachError.TryAgain)
         assertEquals(Standing.Reaching(ReachFailed.TryAgain), last.told())
     }
+
+    @Test
+    fun `how a host fits, and which side has to be updated`() =
+        everyCaseOf(
+            RustFit.Fits to Fit.Fits,
+            RustFit.Behind(RustSide.APP) to Fit.Behind(Side.App),
+            RustFit.Apart(RustSide.HOST) to Fit.Apart(Side.Host),
+            RustFit.Broke(PLACE) to Broke(PLACE),
+        ) { it.told() }
 
     @Test
     fun `which side is older, how far the phone came, and which way a link goes`() {

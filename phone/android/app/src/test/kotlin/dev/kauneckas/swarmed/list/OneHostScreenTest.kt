@@ -169,7 +169,8 @@ class OneHostScreenTest : ShowsHosts() {
                 .fetchSemanticsNodes()
                 .isNotEmpty()
         }
-        compose.onNodeWithText("A newer app adds", substring = true).assertExists()
+        val says = "This host says that a newer app would add"
+        compose.onNodeWithText(says, substring = true).assertExists()
     }
 
     @Test

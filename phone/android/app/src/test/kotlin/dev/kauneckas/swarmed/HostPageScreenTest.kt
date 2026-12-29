@@ -241,16 +241,18 @@ class HostPageScreenTest {
     }
 
     @Test
-    fun `what the page says that a newer app adds is the end of its host's own screen, as text`() {
+    fun `what the page says that a newer app would add ends its host's own screen, as text`() {
         now(ui.up)
         draws()
-        page.says("""{"type":"newer","text":"Pictures in a message\nhttps://get.example"}""")
+        page.says(
+            """{"type":"newer","text":"Photos in a message\nhttps://get.example\nAgents' views"}""",
+        )
         asksForTheAppsOwn()
         compose.pressSpoken("More about Studio, Blue")
-        val adds = compose.onNodeWithText("A newer app adds", substring = true)
+        val adds = compose.onNodeWithText(NEWER, substring = true)
         adds.assertExists()
         val words = adds.fetchSemanticsNode().config[SemanticsProperties.Text].map { it.text }
-        val lines = listOf("A newer app adds", "Pictures in a message", "https://get.example")
+        val lines = listOf(NEWER, "Photos in a message", "Agents' views")
         assertEquals(lines, words)
         adds.assertHasNoClickAction()
         val state = compose.onNodeWithText("Connected through a relay")
@@ -498,6 +500,7 @@ class HostPageScreenTest {
 
     private companion object {
         const val NOT_READ_OUT = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        const val NEWER = "This host says that a newer app would add"
         const val LIGHT = 0xfff1e8ee.toInt()
         const val DARK = 0xff1a1420.toInt()
         const val PLUM = 0xff201828.toInt()
