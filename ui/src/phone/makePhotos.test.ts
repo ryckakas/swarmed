@@ -547,8 +547,11 @@ describe("the browser's own chooser", () => {
             createElement: () => new Field(fields),
             body: { append: (field: Field) => void fields.add(field) },
         });
+        vi.stubGlobal("window", new EventTarget());
         return fields;
     }
+
+    const isChoosing = () => useStore.getState().choosingPhotos;
 
     const opened = (fields: Set<Field>) => {
         const [field, ...others] = fields;
@@ -578,8 +581,10 @@ describe("the browser's own chooser", () => {
             capture: "environment",
             opened: true,
         });
+        expect(isChoosing()).toBe(true);
         opened(fields).dispatchEvent(new Event("cancel"));
         expect(fields.size).toBe(0);
+        expect(isChoosing()).toBe(false);
     });
 
     it("hands on what was picked to whoever opened it, and leaves nothing in the page", () => {
@@ -591,5 +596,15 @@ describe("the browser's own chooser", () => {
         field.dispatchEvent(new Event("change"));
         expect(picked).toEqual(["1.jpg", "2.jpg"]);
         expect(fields.size).toBe(0);
+        expect(isChoosing()).toBe(false);
+    });
+
+    it("counts as open until whoever opened it has the photos", () => {
+        const fields = page();
+        const during: boolean[] = [];
+        choosePhotos("gallery", () => during.push(isChoosing()));
+        opened(fields).dispatchEvent(new Event("change"));
+        expect(during).toEqual([true]);
+        expect(isChoosing()).toBe(false);
     });
 });

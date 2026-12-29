@@ -130,7 +130,8 @@
     [data-says="asked"],
     [data-says="gone"],
     [data-says="not_done"],
-    [data-says="missing"]
+    [data-says="missing"],
+    [data-says="kept"]
 ) {
     color: var(--pollen);
 }

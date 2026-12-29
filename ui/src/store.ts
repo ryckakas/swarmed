@@ -381,7 +381,8 @@ interface State {
     draftProject: string | null;
     /**
      * What each session's message box holds and has not sent, by the session's id. Only in
-     * memory: it lasts as long as the window, and nothing typed and unsent is written anywhere.
+     * memory: it lasts as long as the window, and nothing typed and unsent is written anywhere,
+     * but for what the phone app keeps on the phone, encrypted (`keepDrafts.ts`).
      */
     drafts: Record<number, Draft>;
     /** Plans the user chose to discuss, tied to their exact pending requests, in memory only. */
@@ -1417,6 +1418,8 @@ interface State {
      * (`newerUi.ts`): the page loads again by itself once nothing in it is unsent.
      */
     uiNewer: boolean;
+    /** Whether the phone's photo chooser or camera is open for this page (`phone/choosing.ts`). */
+    choosingPhotos: boolean;
     /** The installed app's version; `null` until it is read. */
     version: string | null;
     /** Where updating Swarmed stands, as the app last said. */
@@ -3876,6 +3879,7 @@ export const useStore = create<State>((set, get) => ({
     banner: null,
     showBanner: (banner) => set({ banner }),
     uiNewer: false,
+    choosingPhotos: false,
     version: null,
     update: { state: "unknown" },
     rewinding: null,
