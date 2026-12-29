@@ -110,8 +110,11 @@ internal class PageOnScreen(
             if (!opens) how.value = latest.whyNot() ?: PageStands.Comes
             opens
         }
-        // In the background Android may end each renderer as soon as it is there.
-        combine(inFront, page.waits) { inFront, waits -> inFront && !waits }.first { it }
+        do {
+            // In the background Android may end each renderer as soon as it is there.
+            combine(inFront, page.waits) { inFront, waits -> inFront && !waits }.first { it }
+            // That is heard a moment after it was so, and another host may be shown by then.
+        } while (page.waits.value)
         return page.inView {
             val loads = page.loads()
             val now = InView(loads, web.open(screen, page.profile, loads))

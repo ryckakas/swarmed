@@ -42,7 +42,7 @@ class PhotoChooserTest {
     fun opens() {
         // As it is made it forgets the folder of the test before, which androidx keeps for a process.
         checkNotNull(screen.contentResolver.acquireContentProviderClient(own)).close()
-        chooser = PhotoChooser(screen, screens)
+        chooser = shown()
     }
 
     @Test
@@ -245,7 +245,7 @@ class PhotoChooserTest {
         writes(address)
         screens.ends()
         assertEquals("until there is a page again", 1, left().size)
-        chooser = PhotoChooser(screen, screens)
+        chooser = shown()
         assertNothingLeft()
         assertSaid(LOST)
         takes()
@@ -266,7 +266,7 @@ class PhotoChooserTest {
         takes()
         chooser.close()
         assertNothingLeft()
-        chooser = PhotoChooser(screen, screens)
+        chooser = shown()
         assertSaid(null)
         takes()
     }
@@ -344,6 +344,19 @@ class PhotoChooserTest {
     }
 
     @Test
+    fun `one that is made for a page that waits takes the key from nobody, and nor does its end`() {
+        val waits = PhotoChooser(screen, screens)
+        takes()
+        waits.letsGo()
+        takes()
+        waits.close()
+        val photos = asks(PhotosWanted.One)
+        screens.ends(with = Intent().setData(photo(1)))
+        assertEquals(listOf(photo(1)), photos.got)
+        assertSaid(null)
+    }
+
+    @Test
     fun `an open choice is answered with nothing as another host is shown, for good`() {
         for (wanted in PhotosWanted.entries) {
             val page = asks(wanted)
@@ -387,15 +400,15 @@ class PhotoChooserTest {
             screens = screens.restarted()
             // It ended with the app, and with it went all that it knew of the picture.
             before.close()
-            if (isLate) chooser = PhotoChooser(screen, screens)
+            if (isLate) chooser = shown()
             writes(address)
             screens.ends()
-            if (!isLate) chooser = PhotoChooser(screen, screens)
+            if (!isLate) chooser = shown()
             assertNothingLeft()
             assertSaid(LOST)
             takes()
             chooser.close()
-            chooser = PhotoChooser(screen, screens)
+            chooser = shown()
         }
     }
 
@@ -407,7 +420,7 @@ class PhotoChooserTest {
         asks(PhotosWanted.Taken)
         chooser.close()
         screens.ends(with = Intent().setData(photo(1)))
-        chooser = PhotoChooser(screen, screens)
+        chooser = shown()
         chooser.close()
         val names =
             listOf(
@@ -434,12 +447,15 @@ class PhotoChooserTest {
         assertTrue("$gone", gone.exceptionOrNull() is FileNotFoundException)
     }
 
+    /** The chooser of a page whose host is shown. */
+    private fun shown() = PhotoChooser(screen, screens).also { it.takesKey() }
+
     private fun asks(wanted: PhotosWanted?) = Waits().also { chooser.asks(wanted, it) }
 
     /** Has another page come, and gives the chooser of the one before, which nobody told yet. */
     private fun follows(): PhotoChooser {
         val before = chooser
-        chooser = PhotoChooser(screen, screens)
+        chooser = shown()
         return before
     }
 

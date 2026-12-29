@@ -15,6 +15,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.onCompletion
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -94,6 +95,14 @@ class SwitchingTest {
             )
         private val views = mutableMapOf<HostPage, Pair<PageOnScreen, Job>>()
 
+        /** Runs once, right after a page has heard that it may be opened. */
+        var asOneMayOpen: (() -> Unit)? = null
+
+        private val inFront =
+            watch.inFront.onCompletion {
+                asOneMayOpen?.also { asOneMayOpen = null }?.invoke()
+            }
+
         val shown get() = checkNotNull(pages.alive.value.shown)
         val waits get() =
             pages.alive.value.all
@@ -109,7 +118,7 @@ class SwitchingTest {
             for (page in alive.all) {
                 val (view, _) =
                     views.getOrPut(page) {
-                        val view = PageOnScreen(page, web, watch.inFront)
+                        val view = PageOnScreen(page, web, inFront)
                         val screen = RuntimeEnvironment.getApplication()
                         view to test.backgroundScope.launch { view.run(screen) }
                     }
@@ -176,6 +185,24 @@ class SwitchingTest {
                     .what,
             )
             assertEquals(Place.Waits, app.view(den).place)
+        }
+
+    @Test
+    fun `a page that has to wait just as it may be opened gets its WebView once it is shown`() =
+        with { app ->
+            val (studio, den) = app.there
+            app.watch.inFront.value = false
+            app.shows(studio)
+            val page = app.shown
+            app.asOneMayOpen = page::goesAway
+            app.watch.inFront.value = true
+            runCurrent()
+            assertNull("it did come to that", app.asOneMayOpen)
+            app.sees(den)
+            assertEquals(listOf(page), app.waits)
+            assertEquals(listOf(den.profile), app.web.opened.map { it.profile })
+            app.sees(studio)
+            assertEquals(listOf(den, studio).map { it.profile }, app.web.opened.map { it.profile })
         }
 
     @Test

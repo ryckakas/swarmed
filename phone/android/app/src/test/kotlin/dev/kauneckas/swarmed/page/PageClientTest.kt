@@ -43,7 +43,7 @@ class PageClientTest : StartsPages() {
     private val screen: Activity = Robolectric.buildActivity(Activity::class.java).setup().get()
     private val view = WebView(screen)
     private val screens = ScriptedScreens()
-    private val photos = PhotoChooser(screen, screens)
+    private val photos = PhotoChooser(screen, screens).also { it.takesKey() }
     private var gone = 0
 
     @Test

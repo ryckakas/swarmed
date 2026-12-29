@@ -105,6 +105,7 @@ internal class PageView(
         val waits = place == Place.Waits
         this.place = place
         web.isSeen(place == Place.Seen)
+        if (!waits) photos.takesKey()
         if (waits != waited) rests(waits)
     }
 
@@ -115,7 +116,6 @@ internal class PageView(
             web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_WAIVED, true)
             web.visibility = View.INVISIBLE
         } else {
-            photos.takesKey()
             web.onResume()
             web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
             web.visibility = View.VISIBLE

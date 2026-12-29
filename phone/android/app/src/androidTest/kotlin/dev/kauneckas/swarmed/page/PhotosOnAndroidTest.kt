@@ -13,8 +13,11 @@ import android.provider.MediaStore
 import androidx.core.content.IntentCompat
 import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import dev.kauneckas.swarmed.hosts.HostId
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -121,6 +124,22 @@ class PhotosOnAndroidTest : ShowsThePage() {
         until("the app is in front") { rule.scenario.state == Lifecycle.State.RESUMED }
         val picture = drawn()
         assertEquals(listOf(measure(picture)), takes(picture))
+    }
+
+    @Test
+    fun the_shown_page_gets_photos_after_a_web_view_was_made_for_one_that_waits() {
+        val profile = PageFiles.nameOf(HostId(ByteArray(32) { 2 }))
+        val android = AndroidWeb(app)
+        assertTrue(runBlocking { android.shutOff() })
+        lateinit var waits: HostView
+        rule.scenario.onActivity {
+            waits = android.open(it, profile, shown.page.loads())
+            waits.isAt(Place.Waits)
+        }
+        val pictures = List(2) { drawn() }
+        assertEquals(listOf(measure(pictures[0])), takes(pictures[0]))
+        onMain { waits.close() }
+        assertEquals(listOf(measure(pictures[1])), takes(pictures[1]))
     }
 
     @Test

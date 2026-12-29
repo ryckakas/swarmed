@@ -63,12 +63,10 @@ internal class PhotoChooser(
     /** What opens the other screens, or null as long as this has not the key. */
     private var launcher: ActivityResultLauncher<Intent>? = null
 
-    // The last of these, since a result that waited already comes while the key is taken.
-    init {
-        takesKey()
-    }
-
-    /** The page's host is shown. */
+    /**
+     * The page's host is shown. A result that waited already comes right in here. Not as this is made:
+     * by then the page may be one that waits, and would take the key from the one that is shown.
+     */
     fun takesKey() {
         if (launcher != null) return
         holders[registry]?.letsGo()
