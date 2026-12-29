@@ -850,7 +850,10 @@ app gives it to the next page of the same Mac alone.
   the older file rather than leave a text there that you have sent or cleared. Only where the phone
   can neither write nor delete does such a text stay until it can again.
 - **If it cannot be read any more,** as when Android lost the key, the app says that too. The text
-  is lost, the pairing is not, and the file goes as you press OK.
+  is lost, the pairing is not, and the file goes as you press OK. Before Android 13, Android does
+  not tell the app whether its Keystore failed for good or only for a moment. So there a short
+  failure can cost the text that is kept for your other hosts, and the app says so as it shows them.
+  The pairings are never touched by it.
 - **It is never in the app's log,** nor is where you typed it or how long it is.
 
 **Of your conversations the app writes nothing else to the phone,** neither to its disk nor to its
