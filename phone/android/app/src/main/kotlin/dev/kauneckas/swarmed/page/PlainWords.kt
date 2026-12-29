@@ -129,7 +129,7 @@ private val ofEveryScript = setOf(0x2bb, 0x2bc, 0x30fc, 0xff70)
 private val arabicZeros = setOf(0x660, 0x6f0)
 
 /** The zero of the ten digits that this one is of. */
-private fun zeroOf(digit: Int): Int = digit - Character.digit(digit, 10)
+private fun zeroOf(digit: Int): Int = digit - Character.getNumericValue(digit)
 
 /**
  * The marks that Unicode counts to no script and that words need. It is a list of those that may stand, and
