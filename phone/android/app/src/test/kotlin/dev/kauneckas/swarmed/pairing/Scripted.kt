@@ -55,6 +55,7 @@ class ScriptedRust(
 class ScriptedHosts : Hosts {
     val log = mutableListOf<String>()
     override val shown = MutableStateFlow<Shown>(Shown.Nobody)
+    override val all = MutableStateFlow(emptyList<KnownHost>())
 
     /** What the phone hears from the host. The test says it, and until then the host is called. */
     var hears = CompletableDeferred<Pair>()
@@ -79,6 +80,17 @@ class ScriptedHosts : Hosts {
 
     /** What [profilesLeft] names. */
     val left = mutableSetOf<String>()
+
+    /** Shows this one, which is in [all] by then with what is known of it now. */
+    fun shows(now: Shown.OnHost) {
+        knows(now.host)
+        shown.value = now
+    }
+
+    /** Has [host] be in [all] as it is now, in place of what was known of it before. */
+    fun knows(host: KnownHost) {
+        all.value = all.value.filter { it.id != host.id } + host
+    }
 
     override suspend fun namesInUse(): Set<String>? = inUse
 

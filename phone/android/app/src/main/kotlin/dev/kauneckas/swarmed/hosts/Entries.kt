@@ -1,9 +1,13 @@
 package dev.kauneckas.swarmed.hosts
 
+import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.abs
 import kotlin.time.Duration.Companion.days
 
-/** Every host that has a file, as the files have them. It reads the disk and is for one at a time. */
+/**
+ * Every host that has a file, as the files have them. It reads the disk and but for [now] is for one at
+ * a time.
+ */
 internal class Entries(
     private val files: HostFiles,
 ) {
@@ -11,6 +15,11 @@ internal class Entries(
 
     /** The hosts whose entry is newer than their file. */
     private val unsaved = mutableSetOf<HostId>()
+
+    private val screens = AllHosts()
+
+    /** What [known] gives, for the screens. */
+    val now: StateFlow<List<KnownHost>> = screens.now
 
     /**
      * Reads the files, and ends each try to pair that began more than a week before [now]: the yes
@@ -20,6 +29,7 @@ internal class Entries(
         files.read().associateByTo(all) { it.id }
         val old = all.values.filter { abs(now - it.askedAt) > WEEK }
         old.forEach { endTry(it.id) }
+        screens.are(known())
     }
 
     operator fun get(id: HostId): Entry? = all[id]
@@ -36,6 +46,7 @@ internal class Entries(
         if (written) {
             all[entry.id] = entry
             unsaved -= entry.id
+            screens.are(known())
         }
         return written
     }
@@ -47,6 +58,7 @@ internal class Entries(
     fun hold(entry: Entry): Boolean {
         all[entry.id] = entry
         unsaved += entry.id
+        screens.are(known())
         return save(entry)
     }
 

@@ -70,6 +70,8 @@ class KeptHosts internal constructor(
 
     override val shown: StateFlow<Shown> = screen.now
 
+    override val all: StateFlow<List<KnownHost>> = entries.now
+
     init {
         val anew =
             Anew(screen.now, wanted) { ended ->

@@ -19,6 +19,14 @@ interface Hosts {
     val shown: StateFlow<Shown>
 
     /**
+     * Every host that the phone knows, also one that said that the phone is not paired any more, by
+     * name. Which of them is shown changes nothing here. Empty as long as they are being read.
+     *
+     * It is ahead of [shown]: what that says of how a host stands is in here by then.
+     */
+    val all: StateFlow<List<KnownHost>>
+
+    /**
      * The names ([HostId.hashed]) of all hosts for which the app may still keep something: of each that
      * has a file, also one that cannot be read, but for those that said that the phone is not paired.
      * Null if the files cannot be listed. That a host cannot be read says nothing of its pairing.
@@ -82,7 +90,7 @@ sealed interface Shown {
 }
 
 /** A host that the phone is paired with, or was until its user revoked the phone. */
-class KnownHost(
+data class KnownHost(
     val id: HostId,
     /** What the user calls it. Empty if neither they nor the host gave it a name. */
     val name: String,
