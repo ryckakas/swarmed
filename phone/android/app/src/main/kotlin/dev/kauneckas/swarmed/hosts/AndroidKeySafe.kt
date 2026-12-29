@@ -3,11 +3,15 @@ package dev.kauneckas.swarmed.hosts
 import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
+import android.security.keystore.UserNotAuthenticatedException
 import android.util.Log
+import androidx.annotation.RequiresApi
 import java.io.IOException
 import java.security.GeneralSecurityException
+import java.security.InvalidKeyException
 import java.security.KeyStore
 import java.security.ProviderException
+import java.security.UnrecoverableKeyException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import javax.crypto.Cipher
@@ -60,7 +64,7 @@ class AndroidKeySafe(
     ): ByteArray? {
         var why: Exception? = null
         val sealed = orNull({ why = it }) { sealed(kept() ?: made(), secret, boundTo) }
-        val mayBeTheKey = key.isReplaceable && why?.isOfTheSystem() == false
+        val mayBeTheKey = key.isReplaceable && why?.isOfTheKey() == true
         return if (sealed == null && mayBeTheKey) again(secret, boundTo) else sealed
     }
 
@@ -162,12 +166,27 @@ class AndroidKeySafe(
 }
 
 /**
- * Whether Android says that the Keystore failed and not the key, or only for now. Another key would then
- * do no better, and what the old one has encrypted would be lost for nothing. Before Android 13 it does
- * not say so.
+ * Whether Android says that it is the key that does not work. Whatever else fails, another key would do
+ * no better, and what the old one has encrypted would be lost for nothing.
+ *
+ * - **Before Android 13** it does not say what it was, so each failure counts as the key's.
+ * - **Since then** its own [KeyStoreException][android.security.KeyStoreException] says whether it was the
+ *   system, or only for now. A few that it lists beside those of the key are not the key's either, such
+ *   as too little memory in the phone's security chip: an app cannot tell them apart.
+ * - **Without that one** it is the key's only where Android calls the key useless. That the phone is
+ *   locked, or that the Keystore is busy or not there, comes without it too.
  */
-private fun Exception.isOfTheSystem(): Boolean =
-    Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-        generateSequence<Throwable>(this) { it.cause }
-            .filterIsInstance<android.security.KeyStoreException>()
-            .any { it.isSystemError || it.isTransientFailure }
+internal fun Exception.isOfTheKey(): Boolean {
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
+    val all = generateSequence<Throwable>(this) { it.cause }.toList()
+    val said = all.filterIsInstance<android.security.KeyStoreException>()
+    return when {
+        said.isNotEmpty() -> said.none { it.isOfTheSystem() }
+        all.any { it is UserNotAuthenticatedException || it is ProviderException } -> false
+        else -> all.any { it is InvalidKeyException || it is UnrecoverableKeyException }
+    }
+}
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private fun android.security.KeyStoreException.isOfTheSystem(): Boolean =
+    isSystemError || isTransientFailure || requiresUserAuthentication()
