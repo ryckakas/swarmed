@@ -167,6 +167,7 @@ private fun KeptDrafts.lines(): List<Lines.OfText> =
         val lost by disk.isLost.collectAsState()
         val keeps by disk.keeps.collectAsState()
         val unheard by isUnheard.collectAsState()
+        val heldBack by isHeldBack.collectAsState()
         val knowsNotKept = {
             disk.knowsNotKept()
             knowsUnheard()
@@ -176,6 +177,7 @@ private fun KeptDrafts.lines(): List<Lines.OfText> =
             Lines
                 .OfText(R.string.line_text_not_kept, knowsNotKept)
                 .takeIf { keeps == DraftsDisk.Keeps.No || unheard },
+            Lines.OfText(R.string.line_text_held_back, ::knowsHeldBack).takeIf { heldBack },
         )
     }
 

@@ -84,6 +84,13 @@ class KeptDraftsTest : StartsUi() {
         runCurrent()
     }
 
+    /** The next page, which takes care of what is typed. */
+    private fun takesOver(app: App): KeptDrafts.Hand {
+        val next = app.drafts.meets()
+        next.takesOver()
+        return next
+    }
+
     /** The disk takes nothing new from now on, but deletes what it is told to. */
     private fun fills() {
         val file = File(hostFolder, "drafts-${sha256("a profile".toByteArray())}.new/x")
@@ -244,6 +251,62 @@ class KeptDraftsTest : StartsUi() {
                     .associate { it.place to it.text },
             )
             assertEquals(both, found())
+        }
+
+    /** Only a page that takes care of what is typed would show it. */
+    @Test
+    fun `that something is held back is known once the page would show it, as long as it is`() =
+        with { app ->
+            app.page.takesOver()
+            app.drafts.withholds()
+            takesOver(app)
+            assertFalse("nothing is kept", app.drafts.isHeldBack.value)
+
+            val page = takesOver(app)
+            for (place in listOf(MESSAGE, NEW, "3", "4")) page.has(place, "Please")
+            assertFalse("it was typed there", app.drafts.isHeldBack.value)
+            app.drafts.withholds()
+            assertFalse("the page still has it", app.drafts.isHeldBack.value)
+            val next = app.drafts.meets()
+            assertFalse(app.drafts.isHeldBack.value)
+            next.takesOver()
+            next.has("5", "Please")
+            // Another text, the same one, none, and one that is not kept.
+            next.has(MESSAGE, "Please water")
+            next.has(NEW, "Please")
+            next.has("3", null)
+            assertTrue("one is left", app.drafts.isHeldBack.value)
+            next.has("4", "a".repeat(262_145))
+            assertFalse(app.drafts.isHeldBack.value)
+
+            app.drafts.withholds()
+            takesOver(app)
+            assertTrue(app.drafts.isHeldBack.value)
+            val last = app.drafts.meets()
+            assertEquals(3, last.given.size)
+            assertFalse("the next page has it", app.drafts.isHeldBack.value)
+        }
+
+    @Test
+    fun `once the user knows it, or it is gone, nothing is held back`() =
+        with { app ->
+            says(app, MESSAGE, "Please")
+
+            fun holds(): KeptDrafts.Hand {
+                app.drafts.withholds()
+                return takesOver(app)
+            }
+            val misses = { holds().missed() }
+            val ends = listOf(app.drafts::knowsHeldBack, misses, app.drafts::letGo)
+            for (end in ends) {
+                val page = holds()
+                assertTrue(app.drafts.isHeldBack.value)
+                end()
+                page.takesOver()
+                assertFalse(app.drafts.isHeldBack.value)
+                app.drafts.meets().has(MESSAGE, "Please")
+                runCurrent()
+            }
         }
 
     @Test

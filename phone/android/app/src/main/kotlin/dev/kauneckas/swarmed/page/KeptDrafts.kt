@@ -42,7 +42,7 @@ internal class KeptDrafts(
     /** The time, in milliseconds since 1970. */
     private val clock: () -> Long,
 ) {
-    /** Held while [now] or [waiting] is changed, and never while the disk is written. */
+    /** Held while [now], [heldBack] or [waiting] is changed, and never while the disk is written. */
     private val changing = Any()
 
     /** What there is, by its place. */
@@ -70,6 +70,16 @@ internal class KeptDrafts(
 
     @Volatile
     private var isWithheld = false
+
+    /** Where there is something that the last page was not given, and has said nothing of since. */
+    private var heldBack = emptySet<String>()
+    private val holds = MutableStateFlow(false)
+
+    /**
+     * Whether something is kept that the page would show and was not given, until the user
+     * [knowsHeldBack]. Of a page that does not show what is kept anyway it is not said.
+     */
+    val isHeldBack: StateFlow<Boolean> = holds.asStateFlow()
 
     /**
      * Whether the last page takes care of what is typed in it: it has said that it hands over each
@@ -106,6 +116,7 @@ internal class KeptDrafts(
         /** The page has taken over what it was given, and hands over each change from now on. */
         fun takesOver() {
             takesCare = true
+            synchronized(changing) { holdsBack(heldBack) }
         }
 
         /**
@@ -128,18 +139,31 @@ internal class KeptDrafts(
 
     /** A page has said hello, and those before it are not listened to any more. */
     fun meets(): Hand {
-        val given = if (isWithheld) emptyList() else now.values.toList()
+        val isNotGiven = isWithheld
         isWithheld = false
         unheard.value = false
-        return Hand(given).also { hand = it }
+        synchronized(changing) {
+            val next = Hand(if (isNotGiven) emptyList() else now.values.toList())
+            hand = next
+            holdsBack(if (isNotGiven) now.keys else emptySet())
+            return next
+        }
     }
 
     /**
      * The next page is given nothing, since one that was given all this never came to be seen. What there
-     * is stays, for the page after that.
+     * is stays, for the page after that, and the user is told ([isHeldBack]).
      */
     fun withholds() {
         isWithheld = true
+    }
+
+    /** The user has read that something is held back. */
+    fun knowsHeldBack() = synchronized(changing) { holdsBack(emptySet()) }
+
+    private fun holdsBack(places: Set<String>) {
+        heldBack = places
+        holds.value = isInHand && places.isNotEmpty()
     }
 
     /**
@@ -188,8 +212,7 @@ internal class KeptDrafts(
     /** Nothing is written any more from now on, whatever a page still says. It waits for the disk. */
     fun letGo() {
         disk.letGo()
-        synchronized(changing) { now = emptyMap() }
-        hand = null
+        isGone()
     }
 
     private fun change(
@@ -198,6 +221,7 @@ internal class KeptDrafts(
     ) {
         val canWait =
             synchronized(changing) {
+                if (place in heldBack) holdsBack(heldBack - place)
                 val before = now[place]
                 val others = now.values.filter { it !== before }
                 val next = text?.takeIf { Draft.fits(place, it, others) }
@@ -220,11 +244,17 @@ internal class KeptDrafts(
     }
 
     private fun startsOver() {
-        hand = null
-        synchronized(changing) { now = emptyMap() }
+        isGone()
         unheard.value = true
         writesNow()
     }
+
+    private fun isGone() =
+        synchronized(changing) {
+            hand = null
+            now = emptyMap()
+            holdsBack(emptySet())
+        }
 
     /** Returns once [PAUSE] is over since the last write, whatever that was for. */
     private suspend fun rests() {

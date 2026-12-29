@@ -266,6 +266,37 @@ class AbovePageTest : ShowsHosts() {
     }
 
     @Test
+    fun `that text is held back is said until the OK, or until something else is typed there`() {
+        bothAreThere()
+        val said =
+            "Text you typed before is not shown now. It is back the next time the app starts, " +
+                "except where you type something else."
+        val place = "1/message/12"
+        keeps { meets().has(place, "Please") }
+        // There is no Keystore here, which is said too.
+        compose.waitUntil { isThere("The phone cannot keep") }
+        compose.press("OK")
+        val ends = listOf<(KeptDrafts.Hand) -> Unit>({ compose.press("OK") }, { it.has(place, "") })
+        for (end in ends) {
+            lateinit var page: KeptDrafts.Hand
+            keeps {
+                withholds()
+                page = meets()
+                page.takesOver()
+            }
+            line(said).assertIsDisplayed()
+            shows(studio)
+            line(said).assertDoesNotExist()
+            shows(mac)
+            line(said).assertIsDisplayed()
+            end(page)
+            compose.waitForIdle()
+            line(said).assertDoesNotExist()
+            assertEquals(STRIP, top(mac))
+        }
+    }
+
+    @Test
     fun `that what was typed cannot be read any more is said until the OK, and then it goes`() {
         val folder = File(compose.activity.noBackupFilesDir, "pages/${PageFiles.nameOf(mac.id)}")
         val file = File(folder, "drafts-${sha256(mac.profile.toByteArray())}")
