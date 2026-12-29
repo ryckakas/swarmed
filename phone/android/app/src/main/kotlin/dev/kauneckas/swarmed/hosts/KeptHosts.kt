@@ -50,7 +50,8 @@ import java.util.UUID
  *   then is it asked to take the phone off its list, once, by the phone that still has the key: it is
  *   gone from the app whatever comes of that. Its file has a note before the host is asked, which goes
  *   only once the host said so, the user has read it, or the phone is paired with it anew
- *   ([RemovedHosts]). So an app that is killed at any moment tells rather too much than too little.
+ *   ([RemovedHosts]). Where a try left a key too, the host's word does not end it. So an app that is
+ *   killed at any moment tells rather too much than too little.
  * - **One thing at a time in here,** and none is broken off halfway when who asked for it goes. Only
  *   that call is made beside it, since it may take ten seconds.
  *
@@ -315,7 +316,7 @@ class KeptHosts internal constructor(
             if (!wanted.value.isUp) return null
             val host = phones.rust.host(entry.id.bytes(), entry.relays) as? HostRead.Found
             val by = host?.let { phones.by(entry.id, entry.key) } as? PhoneFor.One
-            return by?.let { Asks(it.phone, host.host) }
+            return by?.let { Asks(it.phone, host.host, isAll = entry.askedKey == null) }
         }
 
         /** Asks once. The phone and its key go after that, whatever the host said. */
@@ -336,7 +337,7 @@ class KeptHosts internal constructor(
                 // If the phone pairs with the host anew, that has closed this one. What is said of the
                 // old key then says nothing of the new one.
                 if (entry != null && phones.isOf(id, asks.phone)) {
-                    val isOff = said is Unpaired.OffTheList
+                    val isOff = said is Unpaired.OffTheList && asks.isAll
                     entries.hold(if (isOff) entry.settled() else entry.notConfirmed())
                     phones.rest(id, entries[id])
                 }
@@ -348,6 +349,11 @@ class KeptHosts internal constructor(
     private class Asks(
         val phone: Phone,
         val host: Host,
+        /**
+         * Whether the host can know the phone by no other key. It says only of the one that it is asked
+         * by that this is off its list, and may have had a yes for that of a try.
+         */
+        val isAll: Boolean,
     )
 
     private inner class Try(

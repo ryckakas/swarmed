@@ -223,6 +223,27 @@ class UnpairingTest : StartsHosts() {
             assertEquals(stays("may_be_listed"), studio.fields())
         }
 
+    /** The host takes off the phone with the key that it asked by, and says nothing of the other. */
+    @Test
+    fun `off the list by one key says nothing of that of a try, which the host may know too`() =
+        started { first ->
+            two(first)
+            safe.opens = false
+            val app = Started(this)
+            app.tries(studio).failed(PairFailed.NotKnown)
+            safe.opens = true
+            app.hosts.tryAgain()
+            runCurrent()
+            assertNotNull(studio.kept()?.askedKey)
+            app.rust.unpairs = { Unpaired.OffTheList }
+            unpairs(app)
+            assertTrue("${app.rust.calls}", app.rust.calls.any { "unpairs" in it })
+            assertEquals(mayBeListed, app.told)
+            assertEquals(stays("may_be_listed"), studio.fields())
+            app.hosts.removed.isRead(studio.id())
+            assertEquals(nothing, app.told)
+        }
+
     /** The disk did not let the app forget it yet. */
     @Test
     fun `one that is not paired and not yet forgotten is not asked either`() =

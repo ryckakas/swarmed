@@ -96,7 +96,8 @@ interface ProfilesLeft {
 interface RemovedHosts {
     /**
      * By name. A host is in there until it said that the phone is off its list, the user has read of it,
-     * or the phone is paired with it anew: also after another start of the app.
+     * or the phone is paired with it anew: also after another start of the app. What the host says is
+     * not enough where a try to pair with it was open, to which its user may have said yes unheard.
      */
     val now: StateFlow<List<RemovedHost>>
 
