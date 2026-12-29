@@ -188,23 +188,30 @@ function canPay(raw: Record<string, unknown>, on: boolean): boolean | null {
     return typeof raw.overageEnabled === "boolean" ? raw.overageEnabled : null;
 }
 
+/** The usage after a report after a turn, heard at `at`. */
+function heardReport(
+    usage: AccountUsage,
+    event: Extract<AgentEvent, { type: "rate_limit" }>,
+    at: number,
+): AccountUsage {
+    const raw = isRecord(event.raw) ? event.raw : {};
+    const on = raw.isUsingOverage === true || raw.overageInUse === true;
+    // As in the core: a report of a window still within says nothing of a limit that
+    // extra usage pays for until it resets.
+    const reached = event.status !== "allowed" && event.status !== "allowed_warning";
+    const holds = usage.billed?.on === true && (usage.billed.resets_at ?? 0) > at;
+    const billed =
+        on || reached || !holds ? { on, resets_at: event.resets_at, heard_at: at } : usage.billed;
+    const can = canPay(raw, on);
+    const pays = can === null ? usage.pays : { can, heard_at: at, asked: false };
+    return take({ ...usage, billed, pays }, reported(event.raw, at), false);
+}
+
 /** The usage after a report of the sample agent's; `null` for an event that is none. */
 export function heardUsage(usage: AccountUsage, event: AgentEvent): AccountUsage | null {
     const at = seconds();
     if (event.type === "rate_limit") {
-        const raw = isRecord(event.raw) ? event.raw : {};
-        const on = raw.isUsingOverage === true || raw.overageInUse === true;
-        // As in the core: a report of a window still within says nothing of a limit that
-        // extra usage pays for until it resets.
-        const reached = event.status !== "allowed" && event.status !== "allowed_warning";
-        const holds = usage.billed?.on === true && (usage.billed.resets_at ?? 0) > at;
-        const billed =
-            on || reached || !holds
-                ? { on, resets_at: event.resets_at, heard_at: at }
-                : usage.billed;
-        const can = canPay(raw, on);
-        const pays = can === null ? usage.pays : { can, heard_at: at, asked: false };
-        return take({ ...usage, billed, pays }, reported(event.raw, at), false);
+        return heardReport(usage, event, at);
     }
     if (event.type === "usage_limits") {
         const windows = event.limits.map((limit) => asked(limit, at));
@@ -214,6 +221,9 @@ export function heardUsage(usage: AccountUsage, event: AgentEvent): AccountUsage
         const { type: _, ...figures } = event;
         const pays = paysAsked(usage.pays, event.enabled && !event.limit_reached, at);
         return { ...usage, extra: { ...figures, heard_at: at }, pays };
+    }
+    if (event.type === "no_extra_usage") {
+        return { ...usage, extra: null, billed: null, pays: paysAsked(usage.pays, false, at) };
     }
     return null;
 }

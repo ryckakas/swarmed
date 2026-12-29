@@ -185,6 +185,7 @@ impl SessionStatus {
             | AgentEvent::TurnTokens { .. }
             | AgentEvent::RateLimit { .. }
             | AgentEvent::ExtraUsage { .. }
+            | AgentEvent::NoExtraUsage
             | AgentEvent::UsageLimits { .. }
             | AgentEvent::Forked { .. }
             | AgentEvent::TakenIn { .. }

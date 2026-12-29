@@ -998,6 +998,10 @@ pub enum AgentEvent {
         /// Whether the cap is reached, so that extra usage pays for nothing more.
         limit_reached: bool,
     },
+    /// The account has no extra usage, or it is off with no amount to show: said where Claude
+    /// Code was asked and answered so, in place of [`Self::ExtraUsage`]. An amount heard before
+    /// no longer holds, as after signing in to another subscription.
+    NoExtraUsage,
     /// The plan's usage limits as Claude Code's `/usage` lists them: how much of each is used
     /// and when it resets. Asked of Claude Code with [`Self::ExtraUsage`].
     UsageLimits {
@@ -1393,8 +1397,8 @@ pub enum AgentCommand {
     /// no such screens ignores this.
     Show(ScreenKind),
     /// Report the account's usage as it is now, as [`AgentEvent::UsageLimits`] and
-    /// [`AgentEvent::ExtraUsage`], and nothing in the conversation. An agent that reports no
-    /// usage ignores this.
+    /// [`AgentEvent::ExtraUsage`] or [`AgentEvent::NoExtraUsage`], and nothing in the
+    /// conversation. An agent that reports no usage ignores this.
     AskUsage,
     /// Turn Remote Control on or off: let the session be reached from claude.ai and the
     /// Claude app, reported as [`AgentEvent::RemoteControl`]. An agent that has no such thing

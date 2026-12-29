@@ -71,6 +71,12 @@ describe("the mock's account usage", () => {
         expect(heardUsage(sampleAccountUsage(), { type: "text", text: "hi" })).toBeNull();
     });
 
+    it("drops the extra usage once an answer says there is none, as the core does", () => {
+        const none = heardUsage(sampleAccountUsage(), { type: "no_extra_usage" });
+        expect(none).toMatchObject({ extra: null, billed: null, pays: { can: false } });
+        expect(none?.windows).toEqual(sampleAccountUsage().windows);
+    });
+
     it("keeps a report's refusal of extra usage through an answer, as the core does", () => {
         const report = (overageStatus: string): AgentEvent => ({
             type: "rate_limit",

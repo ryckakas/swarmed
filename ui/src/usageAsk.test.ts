@@ -201,8 +201,9 @@ describe("usageFigures", () => {
                     decimals: 2,
                     limit_reached: false,
                 },
+                { type: "no_extra_usage" },
             ]),
-        ).toBe(2);
+        ).toBe(3);
         expect(usageFigures([])).toBe(0);
     });
 });

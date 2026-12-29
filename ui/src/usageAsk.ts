@@ -18,6 +18,7 @@ export function usageFigures(events: AgentEvent[]): number {
         (event) =>
             event.type === "usage_limits" ||
             event.type === "extra_usage" ||
+            event.type === "no_extra_usage" ||
             event.type === "agent_usage",
     ).length;
 }
