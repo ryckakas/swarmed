@@ -70,6 +70,12 @@ internal class Entry private constructor(
     /** When a link to the host was last seen to be up, in milliseconds since 1970, or null. */
     val answeredAt: Long? = fields.optLong(ANSWERED_AT).takeIf { it > 0 }
 
+    /** What the host said of its version last, or null if this app never heard it. */
+    val said: HostSaid? = fields.said()
+
+    /** The later of [answeredAt] and the time of [said], to which it takes no link. */
+    val reachedAt: Long? = listOfNotNull(answeredAt, fields.saidAt()).maxOrNull()
+
     /**
      * Whether all is gone that [forgotten] leaves out. An app from before it was written kept the rest
      * of a host that said that the phone is not paired.
@@ -152,8 +158,19 @@ internal class Entry private constructor(
     /** Shown last, which the highest [number] says. */
     fun shownAs(number: Long): Entry = with { put(SHOWN, number) }
 
-    /** With a link that was up [at] this time. */
-    fun answered(at: Long): Entry = with { put(ANSWERED_AT, at) }
+    /**
+     * With what was heard of the host [at] this time: that its link [was up][wasUp], and what it [said]
+     * of its version, if anything.
+     */
+    fun heard(
+        at: Long,
+        said: HostSaid?,
+        wasUp: Boolean,
+    ): Entry =
+        with {
+            if (wasUp) put(ANSWERED_AT, at)
+            if (said != null) putSaid(said, at)
+        }
 
     /** Found at [relays] from now on, as the host itself said. */
     fun foundAt(relays: List<String>): Entry = with { put(RELAYS, JSONArray(relays)) }
@@ -227,6 +244,8 @@ internal fun Entry.known(): KnownHost =
             },
         profile = profile ?: id.hashed(),
         pairing = pairing,
+        said = said,
+        reached = reachedAt,
     )
 
 /** For the screens, once the user removed it. */

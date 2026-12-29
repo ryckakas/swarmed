@@ -11,8 +11,8 @@ use iroh::test_utils::run_relay_server;
 use iroh::tls::CaTlsConfig;
 use serde_json::{Value, json};
 use swarmed_phone::{
-    Answer, AskError, CameOf, Code, Ended, Events, Host, Kept, Link, Pair, PairError, Phone,
-    PhoneKey, Press, ReachError, Request, Side, Standing, Unpaired, Unreached,
+    Answer, AskError, CameOf, Code, Ended, Events, Fit, Host, Kept, Link, Pair, PairError, Phone,
+    PhoneKey, Press, ReachError, Request, Side, Standing, Unpaired, Unreached, fit,
 };
 use swarmed_protocol::{Door, Method, VIEWS_ADDRESS};
 use tokio::time::timeout;
@@ -167,15 +167,16 @@ async fn without_folders_nothing_is_there() {
 #[tokio::test(flavor = "multi_thread")]
 async fn it_can_be_a_host_whose_version_does_not_fit() {
     let paired = Paired::with(None).await;
-    for (word, older, version) in [
-        ("older", Side::Host, "0.0.1"),
-        ("newer", Side::App, "99.0.0"),
+    for (word, older, version, speaks) in [
+        ("older", Side::Host, "0.0.1", 0),
+        ("newer", Side::App, "99.0.0", u32::MAX),
     ] {
         let host_version = || version.to_owned();
         let reached = paired.no_link_after(word).await;
         let fits_not = ReachError::VersionsDoNotFit {
             older,
             host_version: host_version(),
+            host_speaks: vec![speaks],
         };
         assert_eq!(reached, fits_not);
 
@@ -190,6 +191,15 @@ async fn it_can_be_a_host_whose_version_does_not_fit() {
     }
     paired.stand_in.hears("usual");
     paired.link().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn it_can_be_a_host_one_break_ahead_that_works_all_the_same() {
+    let paired = Paired::with(None).await;
+    paired.stand_in.hears("ahead");
+    let link = paired.link().await;
+    assert_eq!(link.welcome().version, "98.0.0");
+    assert_eq!(fit(&link.welcome().speaks), Fit::Behind(Side::App));
 }
 
 #[tokio::test(flavor = "multi_thread")]

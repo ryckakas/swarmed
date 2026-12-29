@@ -226,6 +226,8 @@ pub enum Way {
 pub struct Welcome {
     /// The host's Swarmed version, as `0.4.41`, or empty if it said none.
     pub version: String,
+    /// The protocol numbers that the host speaks, for the app to keep ([`fit`](crate::fit)).
+    pub speaks: Vec<u32>,
     /// The fingerprint of the host's UI: 64 hexadecimal digits in small letters, or none.
     pub ui: Option<String>,
 }
@@ -243,6 +245,8 @@ pub enum ReachError {
         older: Side,
         /// The Swarmed version of the host, as `0.4.41`, or empty if it said none.
         host_version: String,
+        /// The protocol numbers that the host speaks, for the app to keep ([`fit`](crate::fit)).
+        host_speaks: Vec<u32>,
     },
     /// The host said nothing.
     NotReached {
@@ -268,6 +272,29 @@ pub enum Side {
     App,
     /// The host.
     Host,
+}
+
+/// How this app and a host fit together by the protocol numbers they speak.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum Fit {
+    /// Neither has to be updated.
+    Fits,
+    /// The two work together, and stop once the other side is updated often enough: so this one has
+    /// to be updated in time.
+    Behind {
+        /// Which of the two.
+        older: Side,
+    },
+    /// The two do not work together before this side is updated.
+    Apart {
+        /// Which of the two.
+        older: Side,
+    },
+    /// Finding out broke off with a bug.
+    Broke {
+        /// The file and the line, such as `fits.rs:88`.
+        place: String,
+    },
 }
 
 /// How far the phone came towards a host that it heard no word from.
@@ -446,13 +473,16 @@ impl From<swarmed_phone::Way> for Way {
 
 impl From<swarmed_phone::Welcome> for Welcome {
     fn from(welcome: swarmed_phone::Welcome) -> Self {
-        // The numbers are for `crates/phone` alone, which has agreed on one by now.
         let swarmed_phone::Welcome {
             version,
-            speaks: _,
+            speaks,
             ui,
         } = welcome;
-        Self { version, ui }
+        Self {
+            version,
+            speaks,
+            ui,
+        }
     }
 }
 
@@ -464,9 +494,11 @@ impl From<swarmed_phone::ReachError> for ReachError {
             swarmed_phone::ReachError::VersionsDoNotFit {
                 older,
                 host_version,
+                host_speaks,
             } => Self::VersionsDoNotFit {
                 older: older.into(),
                 host_version,
+                host_speaks,
             },
             swarmed_phone::ReachError::NotReached(how) => Self::NotReached { how: how.into() },
         }
@@ -478,6 +510,20 @@ impl From<swarmed_phone::Side> for Side {
         match side {
             swarmed_phone::Side::App => Self::App,
             swarmed_phone::Side::Host => Self::Host,
+        }
+    }
+}
+
+impl From<swarmed_phone::Fit> for Fit {
+    fn from(fit: swarmed_phone::Fit) -> Self {
+        match fit {
+            swarmed_phone::Fit::Fits => Self::Fits,
+            swarmed_phone::Fit::Behind(older) => Self::Behind {
+                older: older.into(),
+            },
+            swarmed_phone::Fit::Apart(older) => Self::Apart {
+                older: older.into(),
+            },
         }
     }
 }
@@ -508,6 +554,12 @@ impl From<Place> for CameOfError {
 }
 
 impl From<Place> for PairError {
+    fn from(Place(place): Place) -> Self {
+        Self::Broke { place }
+    }
+}
+
+impl From<Place> for Fit {
     fn from(Place(place): Place) -> Self {
         Self::Broke { place }
     }

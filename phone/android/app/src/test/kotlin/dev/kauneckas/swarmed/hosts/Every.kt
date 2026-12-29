@@ -4,6 +4,7 @@ import dev.kauneckas.swarmed.rust.Answer
 import dev.kauneckas.swarmed.rust.AskFailed
 import dev.kauneckas.swarmed.rust.Broke
 import dev.kauneckas.swarmed.rust.CameOf
+import dev.kauneckas.swarmed.rust.Fit
 import dev.kauneckas.swarmed.rust.PairFailed
 import dev.kauneckas.swarmed.rust.ReachFailed
 import dev.kauneckas.swarmed.rust.Side
@@ -21,8 +22,8 @@ val everyReachFailed: List<ReachFailed> =
     listOf(
         ReachFailed.NotPaired,
         ReachFailed.TryAgain,
-        ReachFailed.VersionsDoNotFit(Side.App, "9.0.0"),
-        ReachFailed.VersionsDoNotFit(Side.Host, "not paired"),
+        ReachFailed.VersionsDoNotFit(Side.App, "9.0.0", listOf(3u, 2u)),
+        ReachFailed.VersionsDoNotFit(Side.Host, "not paired", listOf(0u)),
     ).plus(Unreached.entries.map(ReachFailed::NotReached)).each(4) {
         when (it) {
             is ReachFailed.NotPaired -> 0
@@ -36,7 +37,7 @@ val everyStanding: List<Standing> =
     listOf(Standing.Reaching(null), Standing.Stopped, Broke("kept.rs"))
         .plus(everyReachFailed.map(Standing::Reaching))
         .plus(everyReachFailed.map(Standing::Over))
-        .plus(Way.entries.map { Standing.Up(Welcome("not paired", null), it) })
+        .plus(Way.entries.map { Standing.Up(Welcome("not paired", listOf(1u), null), it) })
         .each(5) {
             when (it) {
                 is Standing.Reaching -> 0
@@ -46,6 +47,30 @@ val everyStanding: List<Standing> =
                 is Broke -> 4
             }
         }
+
+val everyFit: List<Fit> =
+    listOf(Fit.Fits, Broke("fits.rs:1"))
+        .plus(Side.entries.map(Fit::Behind))
+        .plus(Side.entries.map(Fit::Apart))
+        .each(4) {
+            when (it) {
+                is Fit.Fits -> 0
+                is Fit.Behind -> 1
+                is Fit.Apart -> 2
+                is Broke -> 3
+            }
+        }
+
+/** Numbers for which [madeUpFit] says this. No host has such ones. */
+fun Fit.speaks(): List<UInt> = listOf(MADE_UP + everyFit.indexOf(this).toUInt())
+
+/** Of all other numbers that nobody has to be updated. */
+fun madeUpFit(speaks: List<UInt>): Fit {
+    val place = speaks.firstOrNull()?.takeIf { it >= MADE_UP }?.minus(MADE_UP)
+    return place?.let { everyFit[it.toInt()] } ?: Fit.Fits
+}
+
+private const val MADE_UP = 100u
 
 val everyAskFailed: List<AskFailed> =
     listOf(

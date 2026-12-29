@@ -525,9 +525,11 @@ impl From<ReachError> for PairError {
         match error {
             ReachError::NotPaired | ReachError::NotReached(Unreached::Refused) => Self::NotKnown,
             ReachError::TryAgain => Self::TryAgain,
+            // The app keeps nothing of a host that it is not paired with.
             ReachError::VersionsDoNotFit {
                 older,
                 host_version,
+                host_speaks: _,
             } => Self::VersionsDoNotFit {
                 older,
                 host_version,

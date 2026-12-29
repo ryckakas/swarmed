@@ -102,7 +102,8 @@ async fn a_phone_with_no_other_way_is_connected_through_the_relay_until_its_last
     until_way(&host, id, Some(PhoneWay::Relay)).await;
     let second = first.again().await;
     tokio::time::sleep(Duration::from_millis(500)).await;
-    assert_eq!(told(&mut events), 1, "the second is no news");
+    // What its app is, and that it is in.
+    assert_eq!(told(&mut events), 2, "the second is no news");
 
     second.connection.close(0_u32.into(), b"");
     tokio::time::sleep(Duration::from_millis(500)).await;

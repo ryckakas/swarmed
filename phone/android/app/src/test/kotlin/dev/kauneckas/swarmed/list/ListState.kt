@@ -3,12 +3,16 @@ package dev.kauneckas.swarmed.list
 import dev.kauneckas.swarmed.ScriptedApp
 import dev.kauneckas.swarmed.hosts.HostColour
 import dev.kauneckas.swarmed.hosts.HostId
+import dev.kauneckas.swarmed.hosts.HostSaid
 import dev.kauneckas.swarmed.hosts.KnownHost
 import dev.kauneckas.swarmed.hosts.RemovedHost
 import dev.kauneckas.swarmed.hosts.Shown
 import dev.kauneckas.swarmed.hosts.Stands
+import dev.kauneckas.swarmed.hosts.speaks
 import dev.kauneckas.swarmed.pairing.ScriptedHosts
 import dev.kauneckas.swarmed.rust.Broke
+import dev.kauneckas.swarmed.rust.Fit
+import dev.kauneckas.swarmed.rust.Side
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /** A screen that there is because the phone knows several hosts, for the tests of what has room. */
@@ -61,7 +65,12 @@ val listStates =
         },
     )
 
-private val shownHost = ScriptedHosts.host("Studio")
+/** The longest of the words on its version are those for a host that has to be updated in time. */
+private val shownHost =
+    ScriptedHosts.host("Studio").copy(
+        said = HostSaid("0.4.41", Fit.Behind(Side.Host).speaks()),
+        reached = 1_700_000_000_000,
+    )
 private val gone = RemovedHost(id(3), "A computer in the attic", HostColour.Berry, isAsked = false)
 
 /** Several that may still list the phone, of which the app's screens say so in the longest words. */

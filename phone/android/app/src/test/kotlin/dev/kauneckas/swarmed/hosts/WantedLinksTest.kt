@@ -30,7 +30,7 @@ import kotlin.time.Duration.Companion.seconds
 class WantedLinksTest : StartsHosts() {
     private val Started.link get() = rust.links.single()
     private val broke = Broke("kept.rs:1")
-    private val unfit = Standing.Over(ReachFailed.VersionsDoNotFit(Side.Host, "0.1.0"))
+    private val unfit = Standing.Over(ReachFailed.VersionsDoNotFit(Side.Host, "0.1.0", listOf(0u)))
 
     private fun TestScope.wants(
         isUp: Boolean = true,

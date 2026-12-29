@@ -113,7 +113,7 @@ open class SwarmedApp(
                 scope = onTheScreen(),
             )
         val pages = pagesOf(kept)
-        return Running(kept, pairer, pages, HostList(kept, pages, onTheScreen()))
+        return Running(kept, pairer, pages, HostList(kept, pages, onTheScreen(), rust::fit))
     }
 
     private fun pagesOf(hosts: Hosts) =

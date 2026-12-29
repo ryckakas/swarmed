@@ -120,6 +120,11 @@ notice adds its line under Unreleased.
   Remote access and from `swarmed device list` by itself, and there is nothing left to revoke. If
   this Mac does not hear of it, as when it is asleep, the app says so, and you revoke the phone as
   before. See [Unpairing on the phone](docs/configuration.md#unpairing-on-the-phone).
+- **See which phone app is too old, before it stops working.** The phone app is not released yet. If
+  you built it yourself, Settings → Remote access → Phone app and `swarmed device list` now name the
+  version of the app on each phone, and say whether that app or Swarmed has to be updated: at once, or
+  in time before a later update keeps the phone out. See
+  [Whether a phone app and Swarmed fit](docs/configuration.md#whether-a-phone-app-and-swarmed-fit).
 
 ### Changed
 
@@ -172,6 +177,10 @@ notice adds its line under Unreleased.
   reach it from any network. The app is not released, and this code is off: it connects to nothing
   and listens on nothing until you turn it on yourself to pair a phone.
   [SECURITY.md](SECURITY.md#the-phone-app-not-released) says what it does then.
+- **Paired devices have the whole width in Settings.** In Settings → Remote access the list stands
+  below its label now, with one line for each device under its name. A name or a line that is too
+  long is cut, and shown whole as you hover over it. If you turned on the phone app, this is so for
+  Paired phones, and Paired browsers look as before.
 
 ### Fixed
 

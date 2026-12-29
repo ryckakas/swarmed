@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useId, useRef, useState } from "react";
 import { api } from "../api";
 import type { PairedDevice, PairingStart, RemoteStatus, Settings } from "../api/types";
 import {
     countdown,
     DEVICES_LABELS,
     type DevicesListed,
-    deviceSaid,
+    deviceParts,
     devicesListed,
     hasPhoneApp,
     listensSaid,
@@ -15,6 +15,7 @@ import {
     revokingSaid,
     secondsLeft,
     shellSwitchLocked,
+    toUpdateSaid,
     viewsPortOf,
 } from "../remoteAccess";
 import { remoteParts } from "../settingsMenu";
@@ -328,6 +329,120 @@ function useDevices(): Paired {
     return { list, revoke };
 }
 
+/** How a list draws a device: with what each is (`kinds`), and in one line each (`wide`). */
+interface DeviceDrawn {
+    device: PairedDevice;
+    now: Date;
+    kinds: boolean;
+    wide: boolean;
+}
+
+/** What a device's line says. One that is cut where there is no room for it is whole on hover. */
+function DeviceLine({ device, now, kinds, wide }: DeviceDrawn) {
+    const parts = deviceParts(device, now, kinds);
+    const whole = wide ? parts.map(({ said }) => said).join(" · ") : undefined;
+    return (
+        <span className="settings-hint" title={whole}>
+            {parts.map(({ said, mark }, at) => (
+                <Fragment key={said}>
+                    {at > 0 && " · "}
+                    {mark === undefined ? (
+                        said
+                    ) : (
+                        <span className="remote-device-mark" data-mark={mark}>
+                            {said}
+                        </span>
+                    )}
+                </Fragment>
+            ))}
+        </span>
+    );
+}
+
+/**
+ * What the marks in the list mean and what to do, a sentence for each device that has one, in the
+ * list's order and with the id that its row names (`idOf`). The name before it is drawn as in the
+ * list: the phone chose it, so it is not to read like words of Swarmed's.
+ *
+ * It comes and goes as phones connect, so it stands last in its part, below the last Revoke, where
+ * it moves no control. Nothing may come after it.
+ */
+function ToUpdate(props: { devices: PairedDevice[]; idOf(device: PairedDevice): string }) {
+    const { devices, idOf } = props;
+    const marked = devices.flatMap((device) => {
+        const said = toUpdateSaid(device);
+        return said === null ? [] : [{ device, said }];
+    });
+    if (marked.length === 0) {
+        return null;
+    }
+    return (
+        <div className="remote-devices-update">
+            {marked.map(({ device, said }) => (
+                <p key={device.id} id={idOf(device)} className="settings-hint">
+                    <bdi className="remote-device-name">{device.name}</bdi>: {said}
+                </p>
+            ))}
+        </div>
+    );
+}
+
+/** The list while it is read: with `wide` in rows as high as those to come. */
+function DevicesAwaited({ wide }: { wide: boolean }) {
+    const row = wide ? (
+        <>
+            <span className="remote-device-name">
+                <Skeleton width="10em" />
+            </span>
+            <span className="settings-hint">
+                <Skeleton width="24em" />
+            </span>
+        </>
+    ) : (
+        <>
+            <Skeleton width="10em" />
+            <Skeleton width="18em" />
+        </>
+    );
+    return (
+        <ul className="remote-devices" aria-busy="true">
+            {[0, 1].map((at) => (
+                <li key={at} className="remote-device">
+                    {row}
+                </li>
+            ))}
+        </ul>
+    );
+}
+
+/**
+ * One device. What has to be updated is said below the list, by this id (`updateId`) where there is
+ * something: for a screen reader it belongs to the row, and to Revoke, which alone takes the
+ * keyboard.
+ */
+function DeviceRow(props: DeviceDrawn & { updateId: string; onRevoke(id: number): void }) {
+    const { updateId, onRevoke, ...drawn } = props;
+    const { device, wide } = drawn;
+    const update = toUpdateSaid(device) === null ? undefined : updateId;
+    return (
+        <li className="remote-device" aria-describedby={update}>
+            <span className="remote-device-name" title={wide ? device.name : undefined}>
+                {device.name}
+            </span>
+            <DeviceLine {...drawn} />
+            <button
+                type="button"
+                className="button button-danger"
+                aria-label={`Revoke ${device.name}`}
+                aria-describedby={update}
+                onClick={() => onRevoke(device.id)}
+            >
+                Revoke
+            </button>
+        </li>
+    );
+}
+
 interface DevicesProps {
     listed: DevicesListed;
     /** All that are paired, whichever are listed. */
@@ -337,48 +452,49 @@ interface DevicesProps {
 
 /**
  * The devices paired that are `listed`, each with when it was paired and last seen, and Revoke; with
- * a phone app among them, also with what each is and how a phone is connected.
+ * a phone app among them, also with what each is, how a phone is connected, and whether its app or
+ * this Swarmed has to be updated.
+ *
+ * Where phones can be listed, the list has the whole width below its label (`wide`): a phone's line
+ * needs it, and every row is one height. Browsers alone stand beside the label, on as many lines as
+ * they take. Both that and the words above the list go by `listed`, not by what is in it: so no
+ * Revoke moves as the list is read, or as a phone is paired or connects.
  */
-function Devices({ listed, devices: paired, onRevoke }: DevicesProps) {
+export function Devices({ listed, devices: paired, onRevoke }: DevicesProps) {
     const now = new Date();
     const devices = devicesListed(paired, listed);
     const kinds = hasPhoneApp(devices);
+    const wide = listed !== "browsers";
+    const id = useId();
+    const idOf = (device: PairedDevice) => `${id}-${device.id}`;
     return (
-        <div className="settings-row remote-devices-row">
+        <div className="settings-row remote-devices-row" data-wide={wide}>
             <div>
                 <p className="settings-label">{DEVICES_LABELS[listed]}</p>
-                <p className="settings-hint">{revokingSaid(listed, kinds)}</p>
+                {/* Never `mixed`: phones have a list of their own as soon as Settings shows them. */}
+                <p className="settings-hint">{revokingSaid(listed, false)}</p>
             </div>
             {devices === null ? (
-                <ul className="remote-devices" aria-busy="true">
-                    {[0, 1].map((row) => (
-                        <li key={row} className="remote-device">
-                            <Skeleton width="10em" />
-                            <Skeleton width="18em" />
-                        </li>
-                    ))}
-                </ul>
+                <DevicesAwaited wide={wide} />
             ) : (
                 <ul className="remote-devices">
                     {devices.length === 0 && (
                         <li className="settings-hint">{NONE_PAIRED[listed]}</li>
                     )}
                     {devices.map((device) => (
-                        <li key={device.id} className="remote-device">
-                            <span className="remote-device-name">{device.name}</span>
-                            <span className="settings-hint">{deviceSaid(device, now, kinds)}</span>
-                            <button
-                                type="button"
-                                className="button button-danger"
-                                aria-label={`Revoke ${device.name}`}
-                                onClick={() => onRevoke(device.id)}
-                            >
-                                Revoke
-                            </button>
-                        </li>
+                        <DeviceRow
+                            key={device.id}
+                            device={device}
+                            now={now}
+                            kinds={kinds}
+                            wide={wide}
+                            updateId={idOf(device)}
+                            onRevoke={onRevoke}
+                        />
                     ))}
                 </ul>
             )}
+            {devices !== null && <ToUpdate devices={devices} idOf={idOf} />}
         </div>
     );
 }

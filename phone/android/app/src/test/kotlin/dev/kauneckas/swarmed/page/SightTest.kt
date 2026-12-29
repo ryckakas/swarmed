@@ -118,7 +118,7 @@ class SightTest {
 
     @Test
     fun `after versions that did not fit the page comes back once a link is up`() {
-        val over = Standing.Over(ReachFailed.VersionsDoNotFit(Side.Host, "0.3.0"))
+        val over = Standing.Over(ReachFailed.VersionsDoNotFit(Side.Host, "0.3.0", listOf(0u)))
         assertEquals(
             listOf(true, false, false, false, true),
             pages(

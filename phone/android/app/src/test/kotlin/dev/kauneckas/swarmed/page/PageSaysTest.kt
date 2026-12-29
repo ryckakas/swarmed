@@ -180,23 +180,4 @@ class PageSaysTest {
         assertEquals(Side.Host, older(listOf(0)))
         assertEquals(Side.Host, older(emptyList()))
     }
-
-    @Test
-    fun `lines for the user are few, short and plain`() {
-        assertEquals(
-            listOf("A louder doorbell", "Photos in a message"),
-            plainLines("A louder doorbell\nPhotos in a message"),
-        )
-        for (nothing in listOf('\u0000', '\u0007', '\t', '\u200b', '\u202e')) {
-            val said = listOf("", "  one$nothing two$nothing ", "$nothing", "$nothing three")
-            for (ends in listOf("\n", "\r\n", "\r")) {
-                assertEquals(listOf("one two", "three"), plainLines(said.joinToString(ends)))
-            }
-        }
-        assertEquals(List(MOST_LINES) { "$it" }, plainLines(List(99) { "$it" }.joinToString("\n")))
-        val long = plainLines("word 🌹 ".repeat(500_000)).single()
-        assertTrue(long.codePointCount(0, long.length) in 90..LINE_LENGTH)
-        assertEquals(emptyList<String>(), plainLines("\n \n\u0000"))
-        assertTrue(plainLines("🌹".repeat(300_000)).single().all { it.isSurrogate() })
-    }
 }

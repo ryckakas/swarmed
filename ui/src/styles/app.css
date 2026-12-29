@@ -19010,6 +19010,13 @@ span.device-badge:hover {
     align-items: flex-start;
 }
 
+/* Where phones can be listed, below what is said of them: a phone's line needs the whole width. */
+.remote-devices-row[data-wide="true"] {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-2);
+}
+
 .remote-devices {
     display: flex;
     flex-direction: column;
@@ -19025,8 +19032,24 @@ span.device-badge:hover {
     column-gap: var(--space-3);
 }
 
+.remote-device-name {
+    color: var(--text);
+}
+
 .remote-device > .settings-hint {
     grid-column: 1;
+}
+
+/* One line each, so that every row is one height. */
+[data-wide="true"] > .remote-devices > .remote-device {
+    grid-template-columns: minmax(0, 1fr) auto;
+}
+
+[data-wide="true"] .remote-device > .remote-device-name,
+[data-wide="true"] .remote-device > .settings-hint {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .remote-device > .button {
@@ -19034,6 +19057,15 @@ span.device-badge:hover {
     grid-row: 1 / span 2;
 }
 
-.remote-device-name {
-    color: var(--text);
+.remote-device-mark[data-mark$="_behind"] {
+    color: var(--pollen);
+}
+
+.remote-device-mark[data-mark$="_too_old"] {
+    color: var(--clay);
+}
+
+/* A name in it can be one long word. */
+.remote-devices-update {
+    overflow-wrap: anywhere;
 }

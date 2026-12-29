@@ -40,6 +40,7 @@ import dev.kauneckas.swarmed.HostPicture
 import dev.kauneckas.swarmed.LinkWords
 import dev.kauneckas.swarmed.OkButton
 import dev.kauneckas.swarmed.Page
+import dev.kauneckas.swarmed.PageBehind
 import dev.kauneckas.swarmed.R
 import dev.kauneckas.swarmed.SecondButton
 import dev.kauneckas.swarmed.hosts.KnownHost
@@ -75,6 +76,7 @@ internal fun HostListScreen(
     shown: Shown,
     /** What the app's own screen says of the host that is [shown]. */
     words: LinkWords?,
+    page: PageBehind,
     onPair: () -> Unit,
 ) {
     val all by list.all.collectAsState()
@@ -90,15 +92,28 @@ internal fun HostListScreen(
                 key(host.id) {
                     val stands =
                         when {
-                            opening == host.id -> RowStands.Opens
-                            shown.host?.id == host.id -> RowStands.Shown(words)
-                            host.stands != Stands.Paired -> RowStands.NotPaired
-                            else -> RowStands.Paired
+                            opening == host.id -> {
+                                RowStands.Opens
+                            }
+
+                            shown.host?.id == host.id -> {
+                                RowStands.Shown(words, list.fits(words?.said))
+                            }
+
+                            host.stands != Stands.Paired -> {
+                                RowStands.NotPaired
+                            }
+
+                            else -> {
+                                RowStands.Paired(list.fits(host.said))
+                            }
                         }
                     HostRow(host, stands, list, onPair)
                 }
             }
             for (host in removed) key(host.id) { RemovedRow(host) { list.knows(host.id) } }
+            // The last of all, so that no row moves as it comes and goes.
+            shown.host?.let { NewerLine(it, page.newerOf(it)) }
         }
     }
 }

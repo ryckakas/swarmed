@@ -93,6 +93,7 @@ private fun relayRefuses() =
             ),
         works = true,
         helps = Helps.Trying,
+        saysUpdate = true,
     )
 
 @Composable
@@ -108,7 +109,7 @@ private fun noAnswer(answered: Long?): LinkWords {
 
 /** In the way that the phone writes a time, and with the day unless it is today. */
 @Composable
-private fun lastAnswered(at: Long): String {
+internal fun lastAnswered(at: Long): String {
     val day = DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH
     val isToday = DateUtils.isToday(at)
     val how = DateUtils.FORMAT_SHOW_TIME or (if (isToday) 0 else day)
@@ -134,8 +135,14 @@ internal fun ReachFailed.atTheEnd(stands: Stands): LinkWords =
         is ReachFailed.VersionsDoNotFit -> {
             LinkWords(
                 state = stringResource(older.toUpdate()),
-                more = listOf(versionsDoNotFit(older, hostVersion), older.afterTheUpdate()),
+                more =
+                    listOf(
+                        versionsDoNotFit(older, hostVersion),
+                        stringResource(older.howToUpdate()),
+                        older.afterTheUpdate(),
+                    ),
                 helps = Helps.Trying,
+                saysUpdate = true,
             )
         }
 

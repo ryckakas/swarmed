@@ -403,7 +403,10 @@ function remoteEntries(phoneApp: boolean): SettingEntry[] {
             ],
             [PHONE_LABELS.pair, "code, QR code, number"],
             [PHONE_LABELS.awake, "sleep, caffeinate, power adapter, battery, lid closed, energy"],
-            [DEVICES_LABELS.phones, "paired devices, revoke, last seen, lost"],
+            [
+                DEVICES_LABELS.phones,
+                "paired devices, revoke, last seen, lost, app version, too old, update",
+            ],
         ]),
     ];
 }

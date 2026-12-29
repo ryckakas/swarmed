@@ -95,10 +95,12 @@
          of the app. Also said of a host that the phone is paired with. -->
     <string name="app_too_old">The host runs Swarmed %1$s. This app is version %2$s, which is too old for it.</string>
     <string name="app_too_old_no_version">This app is version %1$s, which is too old for the Swarmed on the host.</string>
+    <string name="update_app_how">Build a newer app on a computer and install it over this one. Your hosts stay. phone/README.md in Swarmed\'s repository says how.</string>
     <string name="pair_app_too_old_do">Nothing was deleted. After the update the same code works, if its time is not over.</string>
     <string name="host_too_old_heading">Update Swarmed on the host</string>
     <string name="host_too_old">The host runs Swarmed %1$s, which is too old for this app, version %2$s.</string>
     <string name="host_too_old_no_version">The Swarmed on the host is too old for this app, version %1$s.</string>
+    <string name="update_host_how">Swarmed.app on that computer installs a new version when you quit it, or at once from its About. Running the install script again does it too. If that computer runs “swarmed serve” without the app, build the newer version there from Swarmed\'s repository and start it again.</string>
     <string name="pair_host_too_old_do">Nothing was deleted. After the update try the same code again, if its time is not over.</string>
     <string name="stopped_heading">You stopped the pairing</string>
     <string name="stopped_body">The same code still works, if its time is not over.</string>
@@ -175,7 +177,7 @@
     <string name="link_broke_why">That is a mistake in the app, at %1$s. Nothing was deleted.</string>
     <string name="link_broke_do">The app tries again by itself after a while. If it stays like this, close the app in the list of recent apps and open it again.</string>
     <!-- Above a few lines of the host's own words. -->
-    <string name="newer_adds">A newer app adds</string>
+    <string name="newer_adds">This host says that a newer app would add</string>
 
     <!-- The host's own screens, which the app shows once the link is up. Until they are there, how the
          link stands is above the first of these; the others stand in its place. -->
@@ -224,6 +226,7 @@
     <!-- Why it is not connected: what the host's own screen has as its title, such as "This phone is offline". -->
     <string name="host_shown_why">Shown. %1$s</string>
     <string name="host_paired">Paired</string>
+    <string name="host_paired_what">Paired. %1$s</string>
     <string name="host_opens">Opening</string>
     <string name="host_not_paired">Not paired any more</string>
     <!-- Said by TalkBack after "Double-tap to". -->
@@ -231,6 +234,25 @@
     <string name="hosts_open">open the list of hosts</string>
     <!-- Read out for the three dots beside a host. -->
     <string name="host_more">More about %1$s</string>
+    <!-- What follows “Shown.” in the row of a host that is connected, or “Paired.” in that of another. -->
+    <string name="row_version">Swarmed %1$s</string>
+    <string name="row_version_last">Swarmed %1$s when last reached</string>
+    <string name="row_app_behind">Works now. Update this app in time</string>
+    <string name="row_host_behind">Works now. Update Swarmed there in time</string>
+    <string name="row_host_was_behind">Was due for an update when last reached</string>
+    <string name="row_host_was_too_old">Was too old when last reached</string>
+    <!-- The screen of one host. “It last answered at …” may stand between the reason and the versions. -->
+    <string name="app_behind_heading">Update this app in time</string>
+    <string name="app_behind">It works with this host now. A later update of Swarmed there will end that.</string>
+    <string name="app_was_behind">It works with the Swarmed that the host had when it last answered. A later update there ends that.</string>
+    <string name="app_was_too_old">It is too old for the Swarmed that the host had when it last answered.</string>
+    <string name="host_behind_heading">Update Swarmed on the host in time</string>
+    <string name="host_behind">It works with this app now. A later version of this app will end that.</string>
+    <string name="host_was_behind">The Swarmed that the host had when it last answered works with this app. If it was not updated since, a later version of this app will end that.</string>
+    <string name="host_was_too_old">The Swarmed that the host had when it last answered is too old for this app. It may have been updated since.</string>
+    <string name="versions_then">It ran Swarmed %1$s then. This app is version %2$s.</string>
+    <string name="app_is_version">This app is version %1$s.</string>
+    <string name="host_newer_adds">%1$s says that a newer app would add: %2$s</string>
     <string name="another_host">Pair with another host</string>
     <string name="unpair">Unpair</string>
     <string name="unpairing">Unpairing</string>

@@ -6,8 +6,8 @@ use std::sync::Arc;
 use swarmed_core::agent::AgentEvent;
 use swarmed_core::{
     CODE_LENGTH, CODE_LIFETIME, Core, DEVICES_CHANGED, DeviceKind, Error, MAX_TRIES,
-    NewTaskOptions, PairedDevice, PairingStart, PhoneWay, REMOTE_PORT, SEEN_EVERY, SessionOptions,
-    hooks,
+    NewTaskOptions, PairedDevice, PairingStart, PhoneAppMark, PhoneAppSaid, PhoneWay, REMOTE_PORT,
+    SEEN_EVERY, SessionOptions, hooks,
 };
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
@@ -265,6 +265,16 @@ async fn a_device_is_seen_at_most_once_a_minute() {
     assert_eq!(kept(), Some(at));
 }
 
+/// This mark, and what is written of an app of `version` that has it, which calls it `word`.
+fn marked(
+    version: &str,
+    mark: PhoneAppMark,
+    word: &str,
+) -> (Option<PhoneAppMark>, serde_json::Value) {
+    let written = serde_json::json!({ "version": version, "mark": word });
+    (Some(mark), written)
+}
+
 #[tokio::test]
 async fn what_front_ends_read_is_written_with_these_names() {
     let fx = fixture();
@@ -286,8 +296,10 @@ async fn what_front_ends_read_is_written_with_these_names() {
         paired_at: 2,
         last_seen_at: None,
         connected: None,
+        app: None,
     };
-    // How it is connected is left out while it is not, as always for a browser.
+    // How it is connected is left out while it is not, and what its app said until it was heard, as
+    // both always are for a browser.
     assert_eq!(
         serde_json::to_value(&device).expect("writes"),
         serde_json::json!({ "id": 3, "name": "Phone", "kind": "browser", "paired_at": 2,
@@ -304,6 +316,23 @@ async fn what_front_ends_read_is_written_with_these_names() {
             serde_json::json!({ "id": 3, "name": "Phone", "kind": "phone_app", "paired_at": 2,
                 "last_seen_at": null, "connected": word })
         );
+    }
+    let version = "0.4.41";
+    for (mark, app) in [
+        (None, serde_json::json!({ "version": version })),
+        marked(version, PhoneAppMark::AppTooOld, "app_too_old"),
+        marked(version, PhoneAppMark::AppBehind, "app_behind"),
+        marked(version, PhoneAppMark::HostTooOld, "host_too_old"),
+        marked(version, PhoneAppMark::HostBehind, "host_behind"),
+    ] {
+        let version = version.to_string();
+        let phone = PairedDevice {
+            kind: DeviceKind::PhoneApp,
+            app: Some(PhoneAppSaid { version, mark }),
+            ..device.clone()
+        };
+        let written = serde_json::to_value(&phone).expect("writes");
+        assert_eq!(written["app"], app);
     }
 
     let status = core.remote_status();

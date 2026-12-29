@@ -68,7 +68,7 @@ class LinkAfterPairingTest {
             pairer.paste(Pasted.Text("a code"))
             assertTrue((pairer.step.value as Step.Over).canTryAgain)
 
-            val up = Standing.Up(Welcome("0.4.40", null), Way.Relay)
+            val up = Standing.Up(Welcome("0.4.40", listOf(1u), null), Way.Relay)
             made.links.single().says(up)
             assertEquals(up, (hosts.shown.value as Shown.OnHost).link.value)
         }

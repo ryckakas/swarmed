@@ -12,7 +12,7 @@ use iroh::endpoint::{
 };
 use iroh::{Endpoint, RelayUrl, Watcher};
 use swarmed_protocol::{
-    ALPN, Answer, CloseCode, Hello, Numbers, Older, PairingWord, SPOKEN, Welcome, frame, older,
+    ALPN, Answer, CloseCode, Hello, Numbers, PairingWord, SPOKEN, Welcome, frame, noted, older,
 };
 use tokio::sync::{Mutex, MutexGuard, watch};
 use tokio::time::timeout;
@@ -23,7 +23,7 @@ use crate::host::Host;
 use crate::key::PhoneKey;
 use crate::link::{self, Link};
 use crate::names::LooksUp;
-use crate::phone::{ReachError, Side, Unreached};
+use crate::phone::{ReachError, Unreached};
 use crate::relay::Relay;
 use crate::words::Words;
 
@@ -438,11 +438,9 @@ impl Caller {
         let _closed = timeout(self.limits.farewell, call.connection.closed()).await;
         link::close(&call.connection, CloseCode::VersionsDoNotFit);
         Err(ReachError::VersionsDoNotFit {
-            older: match older(SPOKEN, &numbers.speaks) {
-                Older::Ours => Side::App,
-                Older::Theirs => Side::Host,
-            },
+            older: older(SPOKEN, &numbers.speaks).into(),
             host_version: numbers.version,
+            host_speaks: noted(&numbers.speaks),
         })
     }
 
@@ -458,6 +456,10 @@ impl Caller {
         };
         let number = self.agree(&mut call, numbers).await?;
         call.all_said();
+        let welcome = Welcome {
+            speaks: noted(&welcome.speaks),
+            ..welcome
+        };
         Ok(Link::new(
             call.connection,
             welcome,

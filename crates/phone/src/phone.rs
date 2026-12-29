@@ -3,6 +3,8 @@
 use std::fmt;
 use std::sync::Arc;
 
+use swarmed_protocol::Older;
+
 use crate::call::{Caller, Limits};
 use crate::host::Host;
 use crate::key::PhoneKey;
@@ -37,6 +39,8 @@ pub enum ReachError {
         older: Side,
         /// The Swarmed version of the host, as `0.4.41`, or empty if it said none.
         host_version: String,
+        /// The protocol numbers that the host speaks, for the app to keep ([`fit`](crate::fit)).
+        host_speaks: Vec<u32>,
     },
     /// The host did not come to say anything. It may be asleep, offline, on a major version of iroh
     /// this app cannot talk to, or not take this phone. The pairing stands.
@@ -76,6 +80,16 @@ pub enum Unreached {
     Refused,
     /// The host connected, and then said nothing.
     Silent,
+}
+
+/// By the app's own numbers beside a host's.
+impl From<Older> for Side {
+    fn from(older: Older) -> Self {
+        match older {
+            Older::Ours => Self::App,
+            Older::Theirs => Self::Host,
+        }
+    }
 }
 
 impl Phone {

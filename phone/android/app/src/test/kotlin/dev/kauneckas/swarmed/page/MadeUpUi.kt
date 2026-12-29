@@ -41,7 +41,7 @@ class MadeUpUi(
 
     val fingerprint: String = sha256(list.toByteArray() + files.getValue(ROOT_PAGE))
 
-    val up = Standing.Up(Welcome("0.4.41", fingerprint), Way.Relay)
+    val up = Standing.Up(Welcome("0.4.41", listOf(1u), fingerprint), Way.Relay)
 
     fun answers(path: String): Answer =
         when (val name = path.removePrefix("/")) {

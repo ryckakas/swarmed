@@ -125,7 +125,7 @@ class HostPagesTest {
         with { app ->
             shows("Studio", 1)
             now(UP)
-            now(Standing.Over(ReachFailed.VersionsDoNotFit(Side.App, "0.9.1")))
+            now(Standing.Over(ReachFailed.VersionsDoNotFit(Side.App, "0.9.1", listOf(3u, 2u))))
             assertEquals(Seen(OWN), app.sees())
             now(UP)
             assertEquals(Seen(PAGE), app.sees())

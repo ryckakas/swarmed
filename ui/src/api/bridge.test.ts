@@ -41,7 +41,7 @@ describe("the first word", () => {
         expect(app.told).toEqual([{ type: "hello", speaks: [1] }]);
         app.says(HELLO);
         expect(app.told.slice(1)).toEqual([
-            { type: "newer", text: "Agents' views and MCP apps\nPhotos in a message" },
+            { type: "newer", text: "Photos in a message" },
             { type: "layers", open: 2 },
             { type: "ask", id: 1, method: "GET", path: "/api", headers: {}, pieces: 0 },
             { type: "ask", id: 2, method: "GET", path: "/api/events", headers: {}, pieces: 0 },
@@ -52,6 +52,17 @@ describe("the first word", () => {
         const { app } = inApp({ hello: null });
         app.says({ ...HELLO, offers: ["views", "photos"] });
         expect(app.toldOf("newer")).toEqual([]);
+    });
+
+    it("names what a newer app brings in words that the app shows", async () => {
+        const { app } = await greeted({ hello: { ...HELLO, offers: [] } });
+        const texts = app.toldOf("newer").map((said) => String(said.text));
+        const lines = texts.flatMap((text) => text.split("\n"));
+        expect(lines.length).toBeGreaterThan(0);
+        expect(lines.length).toBeLessThanOrEqual(4);
+        for (const line of lines) {
+            expect(line).toMatch(/^[\p{L}\d '’,\-()&]{1,48}$/u);
+        }
     });
 
     it("never has sent what was given up before it", async () => {
@@ -515,8 +526,7 @@ describe("the app's own screen", () => {
     it("is neither asked of an older app, nor told as something a newer one would add", async () => {
         const app = await own([]);
         expect(app.toldOf("own-screen")).toEqual([]);
-        const added = "Agents' views and MCP apps\nPhotos in a message";
-        expect(app.toldOf("newer")).toEqual([{ type: "newer", text: added }]);
+        expect(app.toldOf("newer")).toEqual([{ type: "newer", text: "Photos in a message" }]);
         expect((await own(["views", "photos"])).toldOf("newer")).toEqual([]);
     });
 });
@@ -585,7 +595,9 @@ describe("what the app is beside the link", () => {
     });
 
     it.each([
-        [["photos"], [{ type: "newer", text: "Agents' views and MCP apps" }]],
+        [["views"], [{ type: "newer", text: "Photos in a message" }]],
+        // An app without agents' views is not told that a newer one shows them: none does yet.
+        [["photos"], []],
         [["photos", "views", "wings"], []],
     ])("with %j to offer is told what a newer one would bring", async (offers, newer) => {
         const { app } = await greeted({ hello: { ...HELLO, offers } });
