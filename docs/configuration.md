@@ -2315,17 +2315,18 @@ from and what helps. It takes the place of the Mac's screens:
 - until the Mac's screens are there for the first time, as right after pairing;
 - when the Mac's screens [cannot be shown](#when-the-macs-screens-do-not-open).
 
-In the first three cases the Mac's screens come by themselves as soon as the Mac is reached.
+In the first three cases the Mac's screens come by themselves as soon as the Mac is reached. The
+button **Your hosts** on the app's screen leads to [the list of hosts](#several-hosts).
 
 **Once the Mac was reached, its screens stay,** with what you typed, also when the connection is
 lost. A line at the top then says so. They go only when the phone is not paired any more, when the
-app and the Swarmed on the Mac do not fit together any more, or when you go to the app's own screen
-or to another host yourself.
+app and the Swarmed on the Mac do not fit together any more, or when you go to the list of hosts or
+to another host yourself.
 
-- **Phone app,** at the end of the Tasks tab, opens the app's own screen, also while the Mac
-  answers. It is the way to pair with another Mac and to unpair. While the connection is lost, the
-  button in that line leads there too. **To the host's screens** there, or Back, leads back to what
-  you typed.
+- **Phone app,** at the end of the Tasks tab, opens [the list of hosts](#several-hosts), also while
+  the Mac answers. It is the way to pair with another Mac and to unpair. While the connection is
+  lost, the button in that line leads there too. Back, or a press on the host that is shown, leads
+  back to what you typed.
 - **Back** closes what is open on top, one thing at a time, and then leaves the app. What you typed
   is still there when you come back by the app's icon. But where something else than the home screen
   opened the app, such as the installer, Back may end it, and what you had not sent is lost.
@@ -2338,21 +2339,25 @@ or to another host yourself.
 The app can be paired with several Macs, or with a Mac and a server that runs `swarmed serve`. It
 calls each of them a host, and shows one at a time.
 
-- **A strip at the top names the host** whose screens you see, in its colour, so that you know whose
-  agent asks you something. The app draws it itself, above everything that comes from the Mac. It is
-  there once the app's list has more than one host, also when one of them has revoked this phone.
-- **Press the strip for the list of hosts.** From **Phone app**, at the end of the Tasks tab, you
-  get to it as well, also with one host alone.
-- **The list** says how each host stands: which one is shown, which has revoked this phone, with
-  **Pair again** beside it, and of which the phone cannot read its key. Press a host to go to it,
-  unless it has revoked this phone. There you also change the name and the colour that a host has on
-  this phone, and [unpair](#unpairing-on-the-phone). It is in the order of the names, so nothing in
-  it moves as you go from one host to another.
+- **A strip at the top names the host** whose screens you see, beside a dot in its colour, so that
+  you know whose agent asks you something. The app draws it itself, above everything that comes from
+  the Mac. It is there once the app's list has more than one host, also when one of them has revoked
+  this phone.
+- **Press the strip for the list, Your hosts.** **Phone app**, at the end of the Tasks tab, opens it
+  as well, also with one host alone.
+- **The list** says below each name how that host stands: "Shown", "Shown, not connected", "Paired",
+  or "Not paired any more" where this phone was revoked. Of the host that is shown it also says when
+  the phone cannot read its key. Press a host to go to it. One that has revoked this phone has
+  **Pair again** below it instead. The list is in the order of the names, so nothing in it moves as
+  you go from one host to another.
+- **The three dots beside a host** lead to the name and the colour that it has on this phone, and to
+  **[Unpair](#unpairing-on-the-phone)**, also for one that has revoked this phone. For the host that
+  is shown they also say [how the connection stands](#when-the-mac-is-not-there).
 - **Pair with another host,** at the end of the list, leads through [the same steps](#in-the-app) as
   the first time. The new host is shown afterwards, and the others stay paired.
 - **Two that look alike:** the app proposes a colour that no other host has, as long as there is
-  one. If another host has both the name and the colour you chose, it says so. You can keep them all
-  the same.
+  one. If you choose both the name and the colour of another, it says "Another host has this name
+  and this colour already." You can keep them all the same.
 
 **The app is connected to the host it shows, and to no other.** So an agent that waits for you on
 another one shows only once you go there. And what a host has to tell the phone, such as that you
@@ -2362,28 +2367,31 @@ while it shows that host.
 **What you typed stays when you go to another host and come back,** and so does the place you were
 at. The app asks nothing before it goes. It keeps the screens of the host you were at last, and of
 no other beside the shown one's. So they are opened anew if you went to a third host meanwhile, or
-if Android needed the memory. The app then says so once, and that text you had not sent is not there
-any more.
+if Android needed the memory. The app then says above them, until you press **OK** or go to another
+host: "These screens were opened anew. Text that you typed here before and did not send is gone."
 
 **What you pressed just before you went** may have reached the Mac or not. Its screens find that out
 as you come back, as [after a lost connection](#on-a-phone).
 
-**A host's screens take no touch in their first half second,** each time they come up. So the finger
-that chose the host cannot allow something there.
+**A host's screens take no touch in their first half second,** each time they come up, and again
+when they move, as when a line of the app's above them comes or goes. So a finger that was meant for
+something else cannot allow something there.
 
 #### Unpairing on the phone
 
-The app's list of hosts also ends a pairing. It asks you once whether you are sure. Then the app
-deletes what it holds of that Mac, whether the Mac can be reached or not, and asks the Mac to take
-the phone off its list of paired devices, which takes about ten seconds at most. If it was the host
-that the app showed, the one you looked at last before it is shown next. After the last one the app
-is as it was before the first pairing, but for the note below where there is one.
+In [the list of hosts](#several-hosts), press the three dots beside the host, then **Unpair**. The
+app asks "Unpair this host?" and says what is lost. If you press **Unpair** there too, it deletes
+what it holds of that Mac, whether the Mac can be reached or not, and asks the Mac to take the phone
+off its list of paired devices, which takes about ten seconds at most. Meanwhile the list says
+"Studio is asked to take this phone off its list." If it was the host that the app showed, the one
+you looked at last before it is shown next. After the last one the app is as it was before the first
+pairing, but for the note below where there is one.
 
 | What happens | What it means, and what to do |
 | --- | --- |
 | The host is gone from the app, which says nothing more | the Mac has taken the phone off its list, or had revoked it before. There is nothing left to do |
-| "Studio may still list this phone. Take it off there in Settings → Remote access." | the Mac did not confirm it: it was not reached, or its Swarmed is too old for that; or the phone was offline, could not read its key, or the app was left or ended meanwhile. Or it did, but an earlier try to pair was still open, and you may have said yes to that without the app hearing of it. The phone cannot get in any more, but may still be on the list there: press **Revoke** beside it, or run `swarmed device revoke ID`. The app says this until you press **OK**, also after a new start |
-| The app says that the phone has no room to save it | nothing was changed, and the phone is still paired. Make room on the phone, then unpair again |
+| "Studio may still list this phone. Take it off there in Settings → Remote access." | the Mac did not confirm it: it was not reached, or its Swarmed is too old for that; or the phone was offline, could not read its key, or the app was left or ended meanwhile. Or it did, but an earlier try to pair was still open, and you may have said yes to that without the app hearing of it. The phone cannot get in any more, but may still be on the list there: press **Revoke** beside it, or run `swarmed device revoke ID`. The app says this in the list until you press **OK** there, also after a new start. Above the Mac's screens a shorter line, "Studio may still list this phone.", leads to it |
+| "This phone has no room to save that" | nothing was changed, and the phone is still paired. Make room on the phone, then unpair again |
 
 **What the phone had begun on the Mac goes on,** as after revoking it: an agent that you gave work
 to keeps working.
@@ -2405,18 +2413,19 @@ tries at once. By itself the app deletes something only when the phone is not pa
 
 | It says | What it means |
 | --- | --- |
-| Connecting to the Mac. | the app is making the connection. If it stays like this, **Phone app** says more |
+| Connecting to the Mac. | the app is making the connection. If it stays like this, press **Phone app**, then the three dots beside the host that is shown: there the app says more |
 | The phone is offline. | the phone has no network. The app connects by itself as soon as it has one |
 | The phone reaches no relay. | every connection begins at a [relay](#the-relays), and the phone reaches none. That says nothing of the Mac |
 | This app is too old for the relay. Update it. | build a newer one and install it over the old one. If the relay is your own, it may be the older one |
-| The app has stopped connecting. | something in the app broke, and it waits for a while before it tries again; or it does not try any more, such as when it and the Swarmed on the Mac do not fit each other. **Try again** may help, and **Phone app** says more |
+| The app has stopped connecting. | something in the app broke, and it waits for a while before it tries again; or it does not try any more, such as when it and the Swarmed on the Mac do not fit each other. **Try again** may help. **Phone app**, then the three dots beside the host that is shown, leads to more about it |
 | No answer from the Mac since 14:02. | the Mac may be asleep, turned off or offline, or Swarmed is closed there |
 
-**Phone app** beside it opens the app's own screen, which says more, and from which you can pair
-again or go to [another host](#several-hosts). **To the host's screens** there, or Back, leads back,
-and what you typed is still there.
+**Phone app** beside it opens [the list of hosts](#several-hosts). Press the three dots beside the
+host that is shown: there the app says more, with **Try again** where that helps. From the list you
+can also go to another host, or pair again by a new code, with **Pair with another host**. Back, or
+a press on the host that is shown, leads back, and what you typed is still there.
 
-**On the app's own screen** it says:
+**There, and on the app's own screen** that takes the place of the Mac's, it says:
 
 | It says | What it means, and what helps |
 | --- | --- |
@@ -2439,7 +2448,8 @@ and what you typed is still there.
 
 #### When the Mac's screens do not open
 
-The Mac is there then, and the app's own screen says why its screens are not, and what helps:
+The Mac is there then, and the app's own screen in their place says why they are not, and what
+helps:
 
 | It says | What helps |
 | --- | --- |

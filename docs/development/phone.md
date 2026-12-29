@@ -15,8 +15,9 @@ How to build, check and install it is in
   Jetpack Compose. It has four modules:
   - **`:app`** is the app itself: its screens, and what decides anything in Kotlin. Its package
     `hosts` keeps the hosts and the phone's keys for them, `pairing` takes a pairing from the code
-    to the host's name, and `page` is all that is around a host's page: its files on the phone, the
-    bridge to the host, where its addresses and links lead, and the photos that the user gives it.
+    to the host's name, `list` is the list of hosts and what the user does there, and `page` is all
+    that is around a host's page: its files on the phone, the bridge to the host, where its
+    addresses and links lead, and the photos that the user gives it.
   - **`:rust-api`** is the Rust part as `:app` sees it, written by hand.
   - **`:rust`** is what stands behind that: it runs cargo, has the native libraries, and maps the
     code that UniFFI writes to `:rust-api`.
@@ -222,16 +223,25 @@ rules:
   nothing else decides it. A failed try changes neither: at a start the two change places twice at
   most, and once a link was up only the host's "not paired", versions that do not fit or the user's
   press take the page away. It lives on behind the app's own screen, unseen by TalkBack and without
-  the keyboard. Whether that screen is open is one state for the whole app (`OwnScreen.kt`): Back,
-  choosing a host and a finished pairing close it, and that another host is shown does not.
+  the keyboard. The one that the user opens there is the list of hosts. Whether it is open is one
+  state for the whole app (`OwnScreen.kt`): Back, choosing a host and a finished pairing close it,
+  and that another host is shown does not. `HostList` holds where in it the user is, and closes it
+  on another host only once that one's page is there.
 - **A page that waits while another host is shown has no link,** and nothing is asked of its host
   (`HostPage.kt`). It rests by `WebView.onPause`, and never by `pauseTimers`, which would stop the
   page that is shown too (`PageView.kt`). It is not stopped by that: its scripts go on, slowly.
 - **A page takes no touch in its first half second in sight,** since it comes up right where the
-  user has just pressed something else. `Touches.kt` alone sees to that, and goes by when the finger
-  went down, not by when it is lifted.
-- **What the app has above a page goes into `above` of `PageFrame`** (`Frame.kt`), never beside it,
-  so that the room for the system's bars and the keyboard is taken off once.
+  user has just pressed something else, nor in the half second after its top has moved in the
+  window, as when a line above it comes or goes. A change of its height alone does nothing.
+  `Touches.kt` alone sees to that. It goes by when the finger went down, not by when it is lifted,
+  and ends one that is down as the page moves.
+- **What the app has above a page is `AbovePage.kt`,** which alone says how high it is. It goes into
+  `above` of `PageFrame` (`Frame.kt`), never beside it, so that the room for the system's bars and
+  the keyboard is taken off once.
+- **The strip above a page names the host of the very page that is drawn,** and never another one.
+  The page is never asked for it.
+- **What the user knows a host by is chosen in one way,** `KnownBy` in `pairing/`, after a pairing
+  as on the host's own screen in the list. It also says when two hosts look alike.
 - **A page is there to be seen from its first `layers` on, and by nothing else** (`PageLoads.kt`): what
   else it says it may say while it is still empty. One that never says it ends as `DrawsNothing`,
   where it can be tried again (`PageOnScreen.kt`).

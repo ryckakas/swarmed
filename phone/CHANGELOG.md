@@ -16,11 +16,13 @@ Swarmed it was built from. Each entry begins with one of these:
 **New APK worth installing**: several hosts in one app.
 
 - **Pair with another host while one is shown,** and go from one to the other in the app's list of
-  hosts. There you can also give a host another name and colour.
+  hosts. The three dots beside a host lead to its name and its colour, and to unpairing.
 - **You see whose screens these are:** with more than one host, the name and the colour of the one
   that is shown stand above everything else. Press them for the list.
-- **"Phone app" at the end of the Tasks tab** leads to the app's own screen, also while the host
-  answers. The host needs a Swarmed that has this entry.
+- **"Phone app" at the end of the Tasks tab** leads to that list, also while the host answers. The
+  host needs a Swarmed that has this entry. The button of that name in the line about a lost
+  connection leads to the list too, where the three dots beside the host say why it is not
+  connected.
 - **What you typed is still there when you come back to a host,** unless you went to a third one
   meanwhile or Android needed the memory. The app tells you when it had to open the screens anew.
 - **Unpair on the phone.** The app deletes what it holds of that host, and the phone takes itself
