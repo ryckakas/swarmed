@@ -179,7 +179,9 @@ export function goToSetting(entry: SettingEntry): void {
  */
 function reachSetting(entry: SettingEntry) {
     const panel = document.getElementById("settings-panel");
-    const named = [...(panel?.querySelectorAll<HTMLElement>(".settings-label, h3, h4") ?? [])].find(
+    // Never in a part drawn out of sight: another agent's has settings of the same names.
+    const shown = "#settings-panel :is(.settings-label, h3, h4):not([hidden] *)";
+    const named = [...document.querySelectorAll<HTMLElement>(shown)].find(
         (element) => element.textContent?.trim() === entry.label,
     );
     const row = named?.closest<HTMLElement>(

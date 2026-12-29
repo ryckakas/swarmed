@@ -58,8 +58,7 @@ function inputOf(draft: Draft): McpServerInput {
 /**
  * MCP servers, in two parts: the ones set up here, and each agent's own, which are only shown.
  * Every agent Swarmed runs is given all of them that it lacks. Secrets are typed in and never
- * shown again. The part of those set up here stays drawn, out of sight, while the other is shown: a
- * step of a built-in server goes on in it, and a server half typed is still there.
+ * shown again.
  */
 export function McpSettings() {
     const words = useWords();
@@ -121,7 +120,7 @@ export function McpSettings() {
                         servers set up here are kept in the macOS Keychain and cannot be shown
                         again.
                     </p>
-                    <div hidden={part !== "own"}>{ownServers}</div>
+                    {part === "own" && ownServers}
                     {part === "agents" &&
                         AGENT_GROUPS.map((group) => (
                             <AgentServers

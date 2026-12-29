@@ -38,7 +38,7 @@ export function UsageSettings({ settings }: { settings: Settings }) {
     useWhenEnded(run, disk.measure);
     const parts = usageParts(words, { cost: costs !== null, activity: (stats?.length ?? 0) > 0 });
     return (
-        <SettingsParts tab="usage" parts={parts}>
+        <SettingsParts tab="usage" parts={parts} anew>
             {(part) => (
                 <div className="usage-panel">
                     {part === "warnings" && <UsageWarnings settings={settings} />}

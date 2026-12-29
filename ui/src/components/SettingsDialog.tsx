@@ -194,10 +194,7 @@ function TerminalSettings() {
     );
 }
 
-/**
- * API keys, the repositories' secrets and the issue trackers' sign-ins, each a part of its own. The
- * sign-ins stay drawn, out of sight, while another is shown: one can wait for the browser there.
- */
+/** API keys, the repositories' secrets and the issue trackers' sign-ins, each a part of its own. */
 function Keys() {
     return (
         <SettingsParts tab="keys" parts={settingsParts(useWords()).keys}>
@@ -205,9 +202,7 @@ function Keys() {
                 <>
                     {part === "providers" && <ApiKeys />}
                     {part === "repositories" && <RepositorySecrets />}
-                    <div hidden={part !== "trackers"}>
-                        <IssueTrackers />
-                    </div>
+                    {part === "trackers" && <IssueTrackers />}
                 </>
             )}
         </SettingsParts>

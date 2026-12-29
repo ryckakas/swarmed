@@ -46,7 +46,7 @@ export function AgentsSettings({ settings }: { settings: Settings }) {
         // The agent and model menus elsewhere read the agents again.
         useStore.getState().agentsChanged();
     };
-    // Kept here, so that an install still says that it runs once its part is shown again.
+    // Kept here, as an agent's tab says that its install runs, whichever part is shown.
     const install = (id: string) => {
         setInstalling((all) => [...all, id]);
         useStore.getState().forgetHookLine(hookKey("", id));
@@ -73,8 +73,6 @@ export function AgentsSettings({ settings }: { settings: Settings }) {
                 const one = ofPart(part);
                 return (
                     <section
-                        // Each agent's own, so that nothing typed or asked for one shows on another.
-                        key={part}
                         className="settings-group"
                         aria-label={capitalized(words.terms.agents)}
                     >

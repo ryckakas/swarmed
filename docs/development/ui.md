@@ -17,9 +17,9 @@ The front end is React and TypeScript, in `ui/`. These are the rules a change to
 - **A settings' tab holds one group of settings, or parts:** what belongs apart stands in a part of
   its own (`settingsParts` in `settingsMenu.ts`, drawn by `components/SettingsParts.tsx`), a tab
   across the panel's top, never under a second heading further down. Every entry of "Find a setting"
-  names its part, so that a hit opens it. Only the part on screen is drawn: what has to outlive a
-  look at another one, such as an install that runs or a sign-in that waits, is kept in the
-  component around them, or the part stays drawn and `hidden`.
+  names its part, so that a hit opens it. A part once shown stays drawn, out of sight, so a look at
+  another ends nothing in it, neither what is half typed nor what runs. One that has to start anew
+  each time says so (`anew`).
 - **References under a message follow one pattern** (`mentions.ts`, `githubMentions.ts`,
   `attach.rs`): a menu opened by a sign, a token in the text, a fixed list under the words that
   front ends read back. A new kind reuses it. Sending asks the network nothing.

@@ -1,4 +1,4 @@
-import type { KeyboardEvent, ReactNode } from "react";
+import { type KeyboardEvent, type ReactNode, useState } from "react";
 import { steppedChoice } from "../choices";
 import { type SettingsPart, type SettingsTab, shownPart, tabLabel } from "../settingsMenu";
 import { useStore } from "../store";
@@ -10,7 +10,9 @@ interface PartsProps<Id extends string> {
     parts: readonly SettingsPart<Id>[];
     /** What stands before a part's name in its tab, such as an agent's mark. */
     mark?(part: Id): ReactNode;
-    /** What a part holds. Only the one on screen is drawn. */
+    /** Whether a part starts anew each time it is shown, as one that measures when it opens does. */
+    anew?: boolean;
+    /** What a part holds, asked for once it is shown. */
     children(part: Id): ReactNode;
 }
 
@@ -19,14 +21,15 @@ interface PartsProps<Id extends string> {
  * panel, over the one chosen: left and right move between them, Home and End to the ends, and only
  * the chosen one is a Tab stop. The tabs stay put while the part under them scrolls, and go on in
  * a second line where one is too short, so that none is out of sight. Which part is on screen is
- * kept in the store. What the parts share, such as something half typed, belongs in the component
- * around this one, which stays as another part is shown. A tab with a single part has no such row.
+ * kept in the store. A tab with a single part has no such row.
  */
-export function SettingsParts<Id extends string>({ tab, parts, mark, children }: PartsProps<Id>) {
+export function SettingsParts<Id extends string>(props: PartsProps<Id>) {
+    const { tab, parts, mark, anew = false, children } = props;
     const words = useWords();
     const chosen = useStore((state) => state.settingsParts[tab]);
     const showSettings = useStore((state) => state.showSettings);
     const shown = shownPart(chosen, parts);
+    const seen = useSeen(parts, shown);
     if (shown === undefined || parts.length === 1) {
         return shown === undefined ? null : children(shown);
     }
@@ -74,10 +77,27 @@ export function SettingsParts<Id extends string>({ tab, parts, mark, children }:
                 id="settings-part"
                 aria-labelledby={`settings-part-${ids.indexOf(shown)}`}
             >
-                {children(shown)}
+                {(anew ? [shown] : seen).map((id) => (
+                    <div key={id} hidden={id !== shown}>
+                        {children(id)}
+                    </div>
+                ))}
             </div>
         </>
     );
+}
+
+/**
+ * The parts to draw: the one on screen, and out of sight those that were, so that a look at another
+ * part ends nothing in one, neither what is half typed nor what runs or waits there. One not shown
+ * yet is not among them, so that it reads nothing.
+ */
+function useSeen<Id extends string>(parts: readonly SettingsPart<Id>[], shown: Id | undefined) {
+    const [seen, setSeen] = useState<readonly Id[]>([]);
+    if (shown !== undefined && !seen.includes(shown)) {
+        setSeen([...seen, shown]);
+    }
+    return parts.map(([id]) => id).filter((id) => id === shown || seen.includes(id));
 }
 
 /** The room of a row of `count` parts and the head of the first, while they are read. */

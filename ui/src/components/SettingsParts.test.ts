@@ -1,11 +1,15 @@
 import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AgentInfo, AgentSetup } from "../api/types";
 import { useStore } from "../store";
+import { drawnAgain, forgotten } from "../testHooks";
 import { listedAgents } from "./AgentsSettings";
 import { SettingsParts } from "./SettingsParts";
 
+vi.mock("react", async (original) => ({
+    ...(await original<typeof import("react")>()),
+    ...(await import("../testHooks")).hooks,
+}));
 // The row's own key handler, which no page is there to press.
 type Does = Record<string, unknown>;
 const parts = vi.hoisted(() => ({ drawn: [] as Does[] }));
@@ -23,20 +27,31 @@ vi.mock("react/jsx-dev-runtime", async (original) => {
 // A store drawn on the server is its initial state.
 const initial = useStore.getInitialState();
 const before = { ...initial };
-afterEach(() => void Object.assign(initial, before));
+afterEach(() => {
+    forgotten();
+    Object.assign(initial, before);
+});
 
 const THREE = [
     ["one", "One"],
     ["two", "Two"],
     ["three", "Three"],
 ] as const;
+type Given = readonly (readonly [string, string])[];
 
-function drawn(chosen: string | undefined, given: readonly (readonly [string, string])[] = THREE) {
+/** The parts drawn with `chosen` on screen, after those drawn before it. */
+function then(chosen: string | undefined, given = THREE as Given, anew = false) {
     parts.drawn = [];
     initial.settingsParts = chosen === undefined ? {} : { sessions: chosen };
     const children = (part: string) => `holds ${part}`;
-    const props = { tab: "sessions", parts: given, children } as const;
-    return renderToStaticMarkup(createElement(SettingsParts, props));
+    const props = { tab: "sessions", parts: given, anew, children } as const;
+    return drawnAgain(createElement(SettingsParts, props));
+}
+
+/** The same, as the settings open there. */
+function drawn(chosen: string | undefined, given?: Given) {
+    forgotten();
+    return then(chosen, given);
 }
 
 describe("SettingsParts", () => {
@@ -52,6 +67,24 @@ describe("SettingsParts", () => {
     it("starts at the first, also where the one chosen is gone", () => {
         expect(drawn(undefined)).toContain("holds one");
         expect(drawn("gone")).toContain("holds one");
+    });
+
+    it("keeps a part once shown out of sight, and draws none that was not", () => {
+        drawn("one");
+        then("two");
+        const html = then("two");
+        expect(html).toContain('<div hidden="">holds one</div><div>holds two</div>');
+        expect(html).not.toContain("holds three");
+        // One that is gone from the row goes with all it held.
+        expect(then("two", THREE.slice(1))).not.toContain("holds one");
+    });
+
+    it("keeps none where each starts anew", () => {
+        drawn("one");
+        then("two", THREE, true);
+        const html = then("two", THREE, true);
+        expect(html).toContain("holds two");
+        expect(html).not.toContain("holds one");
     });
 
     it("has no row of tabs for a single part, and nothing for none", () => {

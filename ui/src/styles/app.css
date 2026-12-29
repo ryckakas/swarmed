@@ -14670,6 +14670,8 @@ button.issue-task:focus-visible {
     overflow-y: auto;
     /* A longer part takes no width from what stands there, so its tabs stay on their lines. */
     scrollbar-gutter: stable;
+    /* What is scrolled to stops under the parts' tabs, on two lines at the most as a rule. */
+    scroll-padding-top: calc(2 * max(36px, var(--row-min, 0px)));
     padding: 0 var(--space-6) var(--space-4);
 }
 
