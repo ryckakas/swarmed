@@ -66,7 +66,7 @@ private class Words {
         val before = script ?: its
         script = its
         val isOneWord = before == its || besideEachOther.containsAll(setOf(before, its))
-        return isOneWord && lookAlikes.none { next in it }
+        return isOneWord && lookLikeSigns.none { next in it }
     }
 
     private fun isDigit(next: Int): Boolean {
@@ -84,7 +84,7 @@ private class Words {
             } else {
                 its == UnicodeScript.of(letter) && marks <= MOST_OF_ITS_OWN
             }
-        return belongs && lookAlikes.none { next in it }
+        return belongs && lookLikeSigns.none { next in it }
     }
 
     private fun isSign(next: Int): Boolean {
@@ -119,7 +119,7 @@ private val ofEveryScript = setOf(0x2bb, 0x2bc, 0x30fc, 0xff70)
 private val arabicDigits = listOf(0x660..0x669, 0x6f0..0x6f9)
 
 /** By Unicode's own list of what is taken for something else, `confusables.txt`. */
-private val lookAlikes =
+private val lookLikeSigns =
     listOf(
         // Latin: an l with a dot behind it, clicks like strokes, and a dot that is a letter.
         0x13f..0x140,
