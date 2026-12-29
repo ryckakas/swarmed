@@ -19013,27 +19013,38 @@ span.device-badge:hover {
     }
 }
 
+/* The devices paired, below what is said of them: a line of the list needs the whole width. */
 .remote-devices-row {
-    align-items: flex-start;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-2);
 }
 
 .remote-devices {
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
-    min-width: 50%;
     list-style: none;
 }
 
 .remote-device {
     display: grid;
-    grid-template-columns: 1fr auto;
+    grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
     column-gap: var(--space-3);
 }
 
+.remote-device-name {
+    color: var(--text);
+}
+
+/* One line each, so that every row is one height. */
+.remote-device > .remote-device-name,
 .remote-device > .settings-hint {
     grid-column: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
 
 .remote-device > .button {
@@ -19041,29 +19052,15 @@ span.device-badge:hover {
     grid-row: 1 / span 2;
 }
 
-.remote-device-name {
-    color: var(--text);
-}
-
-/* What has to be updated of a phone app. It lies over all it may come to say, which is never seen
-   and keeps the room for it. */
-.remote-device > .remote-device-update {
-    display: grid;
-    grid-column: 1 / -1;
-}
-
-.remote-device > .remote-device-update > span {
-    grid-area: 1 / 1;
-}
-
-.remote-device-update > .remote-device-room {
-    visibility: hidden;
-}
-
-.settings .remote-device-update[data-mark$="_behind"] {
+.remote-device-mark[data-mark$="_behind"] {
     color: var(--pollen);
 }
 
-.settings .remote-device-update[data-mark$="_too_old"] {
+.remote-device-mark[data-mark$="_too_old"] {
     color: var(--clay);
+}
+
+/* A name in it can be one long word. */
+.remote-devices-update {
+    overflow-wrap: anywhere;
 }

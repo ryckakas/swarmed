@@ -2275,19 +2275,21 @@ a new number, and both keep speaking the one before it until the next such chang
 time to update. Only a number with a security hole goes at once.
 
 Settings and `swarmed device list` say it of each phone app that has connected at least once, also
-of one that was turned away for its version:
+of one that was turned away for its version. The command prints the whole sentence in the phone's
+line. In Settings a few words stand there, right after the version, and the sentence stands below
+the list, after the phone's name:
 
-| It says | What to do |
-| --- | --- |
-| nothing after the version | nothing: the two fit |
-| "Works now, but will stop working with a later update of Swarmed. Install a newer phone app on it in time." | [build a newer app](../phone/README.md#build-it-and-install-it) and install it over the old one. The phone stays paired |
-| "Too old for this Swarmed, so it cannot connect. Install a newer phone app on it." | the same, now: the phone gets in again once its app is newer |
-| "Works now, but a later phone app will not work with this Swarmed. Update Swarmed here in time." | update the Swarmed that says it, on the Mac or on the server that runs `swarmed serve`, before you put a newer app on the phone. [Install](../README.md#install) says how |
-| "Newer than this Swarmed, so it cannot connect. Update Swarmed here." | the same, now: the phone gets in again once Swarmed is newer |
+| In the phone's line in Settings | The sentence | What to do |
+| --- | --- | --- |
+| nothing after the version | none | nothing: the two fit |
+| Update in time | "Works now, but will stop working with a later update of Swarmed. Install a newer phone app on it in time." | [build a newer app](../phone/README.md#build-it-and-install-it) and install it over the old one. The phone stays paired |
+| Too old | "Too old for this Swarmed, so it cannot connect. Install a newer phone app on it." | the same, now: the phone gets in again once its app is newer |
+| Update Swarmed in time | "Works now, but a later phone app will not work with this Swarmed. Update Swarmed here in time." | update the Swarmed that says it, on the Mac or on the server that runs `swarmed serve`, before you put a newer app on the phone. [Install](../README.md#install) says how |
+| Swarmed too old | "Newer than this Swarmed, so it cannot connect. Update Swarmed here." | the same, now: the phone gets in again once Swarmed is newer |
 
-**"As of its last connection."** stands after it while the phone is not connected. The app may be
-another by now, and Swarmed learns that only as the phone connects again. After an update of Swarmed
-itself it is right at once: Swarmed compares the numbers anew each time you look.
+**"As of its last connection."** stands after the sentence while the phone is not connected. The app
+may be another by now, and Swarmed learns that only as the phone connects again. After an update of
+Swarmed itself it is right at once: Swarmed compares the numbers anew each time you look.
 
 **The two versions alone do not tell.** They are often different without anything being wrong, and
 then nothing is said. A phone app that has not connected since it was paired, or not since this
@@ -2390,11 +2392,12 @@ calls each of them a host, and shows one at a time.
 - **Press the strip for the list, Your hosts.** **Phone app**, at the end of the Tasks tab, opens it
   as well, also with one host alone.
 - **The list** says below each name how that host stands: "Shown", "Paired", or "Not paired any
-  more" where this phone was revoked. While the one that is shown is not connected, it says the
-  cause as well, such as "Shown. The host does not answer" or "Shown. This phone is offline". It
-  also says when the phone cannot read that one's key. Press a host to go to it. One that has
-  revoked this phone has **Pair again** below it instead. The list is in the order of the names, so
-  nothing in it moves as you go from one host to another.
+  more" where this phone was revoked, and after the first two the version of its Swarmed or
+  [which of the two has to be updated](#whether-a-phone-app-and-swarmed-fit). While the one that is
+  shown is not connected, it says the cause instead, such as "Shown. The host does not answer" or
+  "Shown. This phone is offline". It also says when the phone cannot read that one's key. Press a
+  host to go to it. One that has revoked this phone has **Pair again** below it instead. The list is
+  in the order of the names, so nothing in it moves as you go from one host to another.
 - **The three dots beside a host** lead to the name and the colour that it has on this phone, and to
   **[Unpair](#unpairing-on-the-phone)**, also for one that has revoked this phone. For the host that
   is shown they also say [what may be behind a lost connection, and what

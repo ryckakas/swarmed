@@ -125,6 +125,7 @@ notice adds its line under Unreleased.
   the app on each phone, and say whether that app or Swarmed has to be updated: at once, or in time
   before a later update keeps the phone out. See
   [Whether a phone app and Swarmed fit](docs/configuration.md#whether-a-phone-app-and-swarmed-fit).
+  In Settings the list of paired devices now stands below its name, over the whole width.
 
 ### Changed
 

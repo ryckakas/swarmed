@@ -4,7 +4,7 @@ import type { PairedDevice, PhoneAppMark, PhoneStatus, RemoteStatus } from "./ap
 import {
     countdown,
     deviceNameGuess,
-    deviceSaid,
+    deviceParts,
     hasPhoneApp,
     inertProps,
     keepAwakeLocked,
@@ -25,7 +25,6 @@ import {
     shellSwitchLocked,
     shellsServed,
     showsAgainOnLink,
-    TO_UPDATE_AT_MOST,
     toUpdateSaid,
     typedCode,
     viewsPortOf,
@@ -182,7 +181,11 @@ describe("the port for agents' views", () => {
     });
 });
 
-describe("deviceSaid", () => {
+describe("a device's line", () => {
+    const deviceSaid = (...given: Parameters<typeof deviceParts>) =>
+        deviceParts(...given)
+            .map(({ said }) => said)
+            .join(" · ");
     const now = new Date(2026, 11, 22, 12, 0);
     const at = (date: Date) => Math.floor(date.getTime() / 1000);
     const device: PairedDevice = {
@@ -224,6 +227,30 @@ describe("deviceSaid", () => {
             /^Phone app · Paired /,
         );
     });
+
+    it.each([
+        ["app_too_old", "Too old"],
+        ["app_behind", "Update in time"],
+        ["host_too_old", "Swarmed too old"],
+        ["host_behind", "Update Swarmed in time"],
+    ] as const)("says for %s in short what to update, right after the version", (mark, short) => {
+        const app = { version: "0.4.41", mark };
+        const phone: PairedDevice = { ...device, kind: "phone_app", app };
+        const [what, update, paired, seen, ...more] = deviceParts(phone, now, true);
+        expect(what).toEqual({ said: "Phone app 0.4.41" });
+        expect(update).toEqual({ said: short, mark });
+        expect(paired?.said).toMatch(/^Paired /);
+        expect(seen?.said).toBe("never seen since");
+        expect(more).toEqual([]);
+    });
+
+    it("has no mark for a browser, a phone never heard and one that fits", () => {
+        const phone: PairedDevice = { ...device, kind: "phone_app" };
+        for (const fits of [device, phone, { ...phone, app: { version: "0.4.41" } }]) {
+            const marks = deviceParts(fits, now, true).filter(({ mark }) => mark !== undefined);
+            expect(marks).toEqual([]);
+        }
+    });
 });
 
 describe("toUpdateSaid", () => {
@@ -256,8 +283,6 @@ describe("toUpdateSaid", () => {
         expect(away).toMatch(/\. As of its last connection\.$/);
         const here = toUpdateSaid({ ...marked(mark), connected: "relay" });
         expect(`${here} As of its last connection.`).toBe(away);
-        // So that the row's height is never another.
-        expect(TO_UPDATE_AT_MOST).toContain(away);
     });
 });
 

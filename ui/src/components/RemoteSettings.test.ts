@@ -1,0 +1,100 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import type { PairedDevice, PhoneAppMark } from "../api/types";
+import { Devices } from "./RemoteSettings";
+
+const BROWSER: PairedDevice = {
+    id: 1,
+    name: "iPhone",
+    kind: "browser",
+    paired_at: 0,
+    last_seen_at: null,
+};
+const PHONE: PairedDevice = { ...BROWSER, id: 2, name: "Pixel", kind: "phone_app" };
+
+function marked(id: number, name: string, mark: PhoneAppMark): PairedDevice {
+    return { ...PHONE, id, name, app: { version: "0.4.41", mark } };
+}
+
+function drawn(devices: PairedDevice[] | null, phoneApp = true): string {
+    return renderToStaticMarkup(
+        createElement(Devices, { devices, phoneApp, onRevoke: () => undefined }),
+    );
+}
+
+/** The sentences below the list by their ids, with all that is in them. */
+function sentences(html: string): Map<string, string> {
+    const found = html.matchAll(/<p id="([^"]+)"[^>]*>(.*?)<\/p>/g);
+    return new Map([...found].map(([, id = "", said = ""]) => [id, said]));
+}
+
+describe("the list of paired devices", () => {
+    it("says below it what each mark means, in the list's order, after the last Revoke", () => {
+        const html = drawn([
+            BROWSER,
+            marked(3, "Old", "app_too_old"),
+            PHONE,
+            marked(4, "Behind", "app_behind"),
+            { ...marked(5, "Ahead", "host_behind"), connected: "relay" },
+            marked(6, "Far ahead", "host_too_old"),
+        ]);
+        expect([...sentences(html).values()]).toEqual([
+            "<bdi>Old</bdi>: Too old for this Swarmed, so it cannot connect. Install a newer phone app on it. As of its last connection.",
+            "<bdi>Behind</bdi>: Works now, but will stop working with a later update of Swarmed. Install a newer phone app on it in time. As of its last connection.",
+            "<bdi>Ahead</bdi>: Works now, but a later phone app will not work with this Swarmed. Update Swarmed here in time.",
+            "<bdi>Far ahead</bdi>: Newer than this Swarmed, so it cannot connect. Update Swarmed here. As of its last connection.",
+        ]);
+        expect(html.indexOf("<p id=")).toBeGreaterThan(html.lastIndexOf("</button>"));
+    });
+
+    it("has each marked row name its own sentence for a screen reader, and no other row one", () => {
+        const html = drawn([
+            BROWSER,
+            marked(3, "Old", "app_too_old"),
+            PHONE,
+            marked(4, "Behind", "app_behind"),
+        ]);
+        const said = sentences(html);
+        const rows = html.split("<li").slice(1);
+        const named = rows.map((row) => /^[^>]* aria-describedby="([^"]+)"/.exec(row)?.[1]);
+        expect(named.map((id) => id && (said.get(id)?.split(":")[0] ?? "nothing"))).toEqual([
+            undefined,
+            "<bdi>Old</bdi>",
+            undefined,
+            "<bdi>Behind</bdi>",
+        ]);
+        expect(html).not.toMatch(/aria-live|role="(status|alert)"/);
+    });
+
+    it("has nothing below it while nothing has to be updated", () => {
+        const fits = { ...PHONE, app: { version: "0.4.41" } };
+        for (const devices of [[], [BROWSER], [BROWSER, PHONE, fits]]) {
+            expect(drawn(devices)).toMatch(/<\/ul><\/div>$/);
+        }
+        expect(drawn(null)).toMatch(/<\/ul><\/div>$/);
+    });
+
+    it("has all that a row may cut to read on hover, and only the mark in the mark's colour", () => {
+        const html = drawn([marked(3, "A long name", "app_behind")]);
+        expect(html).toContain('title="A long name"');
+        expect(html).toMatch(
+            /title="Phone app 0\.4\.41 · Update in time · Paired [^"]+ · never seen since"/,
+        );
+        expect(html.match(/<span [^>]*data-mark="app_behind">[^<]*<\/span>/g)).toEqual([
+            '<span class="remote-device-mark" data-mark="app_behind">Update in time</span>',
+        ]);
+    });
+
+    it("has the same words above it whatever is listed, so that they never move it", () => {
+        const above = (html: string) => html.slice(0, html.indexOf("<ul"));
+        for (const phoneApp of [false, true]) {
+            const [first, ...others] = [null, [], [BROWSER], [BROWSER, PHONE]].map((devices) =>
+                above(drawn(devices, phoneApp)),
+            );
+            expect(new Set(others)).toEqual(new Set([first]));
+        }
+        expect(above(drawn([], true))).toMatch(/phone app/);
+        expect(above(drawn([], false))).not.toMatch(/phone app/);
+    });
+});
