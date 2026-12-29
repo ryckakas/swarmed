@@ -494,10 +494,9 @@ mod tests {
 
     #[test]
     fn what_has_to_be_updated_is_said_in_the_window_as_in_the_command() {
-        for mark in MARKS {
-            for said in [to_update(mark), when_last_heard(mark)] {
-                assert!(REMOTE_ACCESS_TS.contains(&format!("\"{said}\"")), "{said}");
-            }
+        let said = MARKS.map(|mark| [to_update(mark), when_last_heard(mark)]);
+        for said in said.as_flattened() {
+            assert!(REMOTE_ACCESS_TS.contains(&format!("\"{said}\"")), "{said}");
         }
     }
 
