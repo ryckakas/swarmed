@@ -258,9 +258,15 @@ open class ShowsThePage(
         return calls.takesBack.value
     }
 
+    /**
+     * Waits until each touch and each key is meant for the page that is in sight: the app keeps some out
+     * for as long as this. A space is among them, where no keyboard's app takes it.
+     */
+    protected fun untilMeant() = SystemClock.sleep(Touches.GUARD.inWholeMilliseconds)
+
     /** Touches the middle of the page, as a finger does once the page has been there for a while. */
     protected fun touch() {
-        SystemClock.sleep(Touches.GUARD.inWholeMilliseconds)
+        untilMeant()
         touchAtOnce()
     }
 
