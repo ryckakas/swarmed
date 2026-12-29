@@ -60,8 +60,8 @@ interface Hosts {
      * that the phone's key is gone, and another host is shown if this one was: the one that the app would
      * show at a start. The host is asked after that to take the phone off its list ([removed]).
      *
-     * If not, everything is as before and the host was asked nothing: the disk did not take it, or the
-     * phone is being paired with that host just now.
+     * If not, the disk did not take it: everything is as before, and the host was asked nothing. While
+     * the phone is being paired with that host this waits for the end of that, whatever it is.
      */
     suspend fun unpair(host: HostId): Boolean
 

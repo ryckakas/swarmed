@@ -7,6 +7,7 @@ import dev.kauneckas.swarmed.rust.Standing
 import dev.kauneckas.swarmed.rust.Unpaired
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
@@ -27,6 +28,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 
 /** What becomes of a host that the user removes, and what they hear of it. */
@@ -419,13 +421,50 @@ class UnpairingTest : StartsHosts() {
         }
 
     @Test
-    fun `a host that is being paired with is not taken from that`() =
+    fun `a host that is being paired with is removed once that has ended, however it does`() {
+        val ends: List<suspend (Attempt) -> Unit> =
+            listOf(
+                { it.failed(PairFailed.Stopped) },
+                { it.failed(PairFailed.Used) },
+                { assertTrue(it.paired() is Saved.Yes) },
+            )
+        for (end in ends) {
+            started { app ->
+                two(app)
+                val attempt = app.tries(studio)
+                val isGone = async { app.hosts.unpair(studio.id()) }
+                advanceTimeBy(1.hours)
+                assertFalse("it waits", isGone.isCompleted)
+                assertEquals(EntryStands.Paired, studio.kept()?.stands)
+                assertEquals(listOf("Mac", "Studio"), app.names.sorted())
+                assertEquals("its phone is left alone", emptyList<String>(), app.rust.calls)
+                // Whoever waits keeps nobody out.
+                assertTrue(app.hosts.describe(mac.id(), "Mini", HostColour.Berry) is Saved.Yes)
+                end(attempt)
+                assertTrue(isGone.await())
+                runCurrent()
+                assertEquals(listOf("Mini"), app.names)
+                assertNull(studio.kept()?.key)
+                folder.deleteRecursively()
+            }
+        }
+    }
+
+    @Test
+    fun `it waits for the last of several tries, and says no where the disk is full`() =
         started { app ->
             two(app)
-            val attempt = app.tries(studio)
-            assertFalse(app.hosts.unpair(studio.id()))
-            assertEquals(EntryStands.Paired, studio.kept()?.stands)
-            attempt.failed(PairFailed.Stopped)
+            val first = app.tries(studio)
+            val second = app.tries(studio)
+            val isGone = async { app.hosts.unpair(studio.id()) }
+            first.failed(PairFailed.Stopped)
+            runCurrent()
+            assertFalse(isGone.isCompleted)
+            val disk = studio.blocked()
+            second.failed(PairFailed.Stopped)
+            assertFalse(isGone.await())
+            assertEquals(listOf("Mac", "Studio"), app.names.sorted())
+            disk.freed()
             unpairs(app)
             assertEquals(listOf("Mac"), app.names)
         }

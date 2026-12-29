@@ -75,8 +75,7 @@ class KeptHosts internal constructor(
     private val screen: ShownHost =
         ShownHost(phones, scope, wanted, Hears())
 
-    /** The last try with each host, until it has ended. */
-    private val tries = mutableMapOf<HostId, Try>()
+    private val tries = Tries<Try>()
 
     /** The hosts that said "not paired", which the disk did not let the app forget yet. */
     private val unforgotten = mutableSetOf<HostId>()
@@ -170,12 +169,21 @@ class KeptHosts internal constructor(
             }
         }
 
-    override suspend fun unpair(host: HostId): Boolean =
-        alone {
-            val entry = there[host]
-            // The screens end a try before. The phone that is to ask the host would end it too.
-            if (entry == null || host in tries) entry == null else removing.begins(entry)
+    override suspend fun unpair(host: HostId): Boolean {
+        var isGone: Boolean? = null
+        while (isGone == null) {
+            // The phone that is to ask the host would break off a try with it. The screens end one before
+            // they come here, but it may take a moment to let go of the phone. Not waited for within
+            // [alone], where it has to come to end.
+            tries.haveEnded(host)
+            isGone =
+                alone {
+                    val entry = there[host]
+                    if (host in tries) null else entry == null || removing.begins(entry)
+                }
         }
+        return isGone
+    }
 
     override suspend fun describe(
         host: HostId,
@@ -388,7 +396,7 @@ class KeptHosts internal constructor(
                 val described = if (entry.isKnown) entry else named(entry)
                 val profile = UUID.randomUUID().toString()
                 val paired = described.paired(sealed, relays, there.nextShown(), profile)
-                tries.remove(id, this)
+                tries.ends(id, this)
                 if (entries.save(paired)) {
                     unforgotten -= id
                     shows(paired)
@@ -403,7 +411,7 @@ class KeptHosts internal constructor(
         override suspend fun failed(why: PairFailed) =
             alone {
                 // A later try with the same host uses the same phone and key, and goes on.
-                if (tries.remove(id, this)) {
+                if (tries.ends(id, this)) {
                     if (why.isFinal()) entries.endTry(id)
                     after()
                 }

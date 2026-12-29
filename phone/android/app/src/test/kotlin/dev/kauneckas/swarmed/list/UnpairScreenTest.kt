@@ -93,6 +93,7 @@ class UnpairScreenTest : ShowsHosts() {
         val before = compose.buttons().map { it.bounds() }
         compose.press("Unpair")
         compose.onNode(hasStateDescription("Unpairing")).assertIsDisplayed()
+        compose.onNodeWithText("has no room", substring = true).assertDoesNotExist()
         compose.press("Unpair")
         compose.press("Cancel")
         compose.back()

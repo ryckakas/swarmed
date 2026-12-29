@@ -2,8 +2,11 @@ package dev.kauneckas.swarmed
 
 import android.app.Application
 import dev.kauneckas.swarmed.hosts.HostId
+import dev.kauneckas.swarmed.hosts.Ready
 import dev.kauneckas.swarmed.list.HostList
+import dev.kauneckas.swarmed.list.Unpairing
 import dev.kauneckas.swarmed.page.HostPages
+import dev.kauneckas.swarmed.rust.PairFailed
 import dev.kauneckas.swarmed.rust.ReachFailed
 import dev.kauneckas.swarmed.rust.Standing
 import dev.kauneckas.swarmed.rust.Unpaired
@@ -14,16 +17,19 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import kotlin.time.Duration.Companion.minutes
 
 /** The list over the hosts and the pages of the app itself: from one to another, and what is left. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -138,6 +144,27 @@ class HostListTest : StartsApp() {
             runCurrent()
             assertEquals(emptyList<Any>(), again.told())
             assertEquals(emptyList<Any>(), list(start(next.phone)).told())
+        }
+
+    @Test
+    fun `a host that is still being paired with is unpaired after that, and room is no matter`() =
+        runTest {
+            val app = two()
+            val list = list(app)
+            val attempt = (app.hosts.ready(studio) as Ready.Go).attempt
+            list.look(list.all.value.single { it.id == studio.id() })
+            val one = checkNotNull(list.one.value)
+            list.unpair()
+            list.unpairNow()
+            advanceTimeBy(1.minutes)
+            assertEquals(Unpairing.GoesOn, one.unpairing)
+            assertSame(one, list.one.value)
+
+            attempt.failed(PairFailed.Stopped)
+            runCurrent()
+            assertEquals("it never said more", Unpairing.GoesOn, one.unpairing)
+            assertNull("back in the list", list.one.value)
+            assertEquals(listOf("Mac"), list.all.value.map { it.name })
         }
 
     private fun HostList.told() = removed.value.map { it.name to it.isAsked }
