@@ -1,5 +1,15 @@
 package dev.kauneckas.swarmed.page
 
+import android.view.KeyEvent
+import android.view.KeyEvent.KEYCODE_A
+import android.view.KeyEvent.KEYCODE_BACK
+import android.view.KeyEvent.KEYCODE_DEL
+import android.view.KeyEvent.KEYCODE_DPAD_CENTER
+import android.view.KeyEvent.KEYCODE_DPAD_DOWN
+import android.view.KeyEvent.KEYCODE_ENTER
+import android.view.KeyEvent.KEYCODE_NUMPAD_ENTER
+import android.view.KeyEvent.KEYCODE_SPACE
+import android.view.KeyEvent.KEYCODE_TAB
 import android.view.MotionEvent
 import android.view.MotionEvent.ACTION_CANCEL
 import android.view.MotionEvent.ACTION_DOWN
@@ -7,6 +17,7 @@ import android.view.MotionEvent.ACTION_MOVE
 import android.view.MotionEvent.ACTION_POINTER_DOWN
 import android.view.MotionEvent.ACTION_UP
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -122,6 +133,44 @@ class TouchesTest {
         assertEquals(TAP, got)
     }
 
+    @Test
+    fun `a key that presses something is kept out until the page was in sight for half a second`() {
+        for (key in PRESSES) {
+            val page = Touches({ now }) { true }
+            val chose = now
+            assertTrue("not in sight", page.keepsOut(key, since = chose))
+            page.isSeen(true)
+            assertTrue("held since before", page.keepsOut(key, since = chose))
+            now += GUARD - 1
+            val second = now
+            assertTrue("pressed twice", page.keepsOut(key, since = second))
+            now += 5_000
+            assertTrue("still held", page.keepsOut(key, since = chose))
+            assertTrue("lifted late", page.keepsOut(key, since = second))
+            assertFalse(page.keepsOut(key, since = now))
+            page.isSeen(false)
+            assertTrue("out of sight", page.keepsOut(key, since = now))
+        }
+    }
+
+    @Test
+    fun `no key is lost to a page that moves, and none that presses nothing ever`() {
+        for (key in OTHERS) assertFalse("$key", touches.keepsOut(key, since = now))
+        touches.isSeen(true)
+        for (key in OTHERS) assertFalse("$key", touches.keepsOut(key, since = now))
+        now += GUARD
+        touches.isAt(48)
+        touches.isAt(96)
+        for (key in PRESSES + OTHERS) assertFalse("$key", touches.keepsOut(key, since = now))
+        taps()
+        assertEquals("a finger is another matter", emptyList<Int>(), got)
+    }
+
+    private fun Touches.keepsOut(
+        key: Int,
+        since: Long,
+    ) = keepsOut(KeyEvent(since, now, KeyEvent.ACTION_DOWN, key, 0))
+
     private fun taps() {
         for (action in TAP) does(action, since = now)
     }
@@ -139,5 +188,8 @@ class TouchesTest {
     private companion object {
         val GUARD = Touches.GUARD.inWholeMilliseconds
         val TAP = listOf(ACTION_DOWN, ACTION_UP)
+        val PRESSES =
+            listOf(KEYCODE_ENTER, KEYCODE_NUMPAD_ENTER, KEYCODE_DPAD_CENTER, KEYCODE_SPACE)
+        val OTHERS = listOf(KEYCODE_BACK, KEYCODE_TAB, KEYCODE_DPAD_DOWN, KEYCODE_DEL, KEYCODE_A)
     }
 }

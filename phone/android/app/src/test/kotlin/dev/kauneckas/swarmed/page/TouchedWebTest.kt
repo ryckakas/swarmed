@@ -2,6 +2,7 @@ package dev.kauneckas.swarmed.page
 
 import android.content.Context
 import android.os.SystemClock
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.MotionEvent.ACTION_CANCEL
 import android.view.MotionEvent.ACTION_DOWN
@@ -25,6 +26,7 @@ import dev.kauneckas.swarmed.PageFrame
 import dev.kauneckas.swarmed.ScriptedApp
 import dev.kauneckas.swarmed.passes
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -101,6 +103,27 @@ class TouchedWebTest {
         assertTrue("$before", room() < before)
         touches(ACTION_DOWN, ACTION_UP)
         assertEquals(TAP, got)
+    }
+
+    @Test
+    fun `Enter that led to the page presses nothing there, however long it is held`() {
+        web.isSeen(false)
+        val chose = SystemClock.uptimeMillis()
+        web.isSeen(true)
+        assertFalse(gets(KeyEvent.KEYCODE_ENTER, since = chose))
+        assertTrue(gets(KeyEvent.KEYCODE_TAB))
+        passes(GUARD)
+        assertFalse(gets(KeyEvent.KEYCODE_ENTER, since = chose))
+        assertTrue(gets(KeyEvent.KEYCODE_ENTER))
+    }
+
+    /** By what is said back: without its own code a WebView does nothing with a key here. */
+    private fun gets(
+        key: Int,
+        since: Long = SystemClock.uptimeMillis(),
+    ): Boolean {
+        val now = SystemClock.uptimeMillis()
+        return !web.dispatchKeyEvent(KeyEvent(since, now, KeyEvent.ACTION_DOWN, key, 0))
     }
 
     /** Stands for the page's own content, which there is none of here. */
