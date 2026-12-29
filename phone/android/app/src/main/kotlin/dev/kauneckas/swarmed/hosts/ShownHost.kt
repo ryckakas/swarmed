@@ -200,11 +200,10 @@ internal class ShownHost(
                 val said = now.said()?.takeIf { it != before?.said() }
                 if (now == Standing.Over(ReachFailed.NotPaired)) {
                     hears.notPaired(standing)
-                } else if (before is Standing.Up != now is Standing.Up) {
+                } else if (before is Standing.Up != now is Standing.Up || said != null) {
                     // As it comes and as it goes. In between the user sees that it is up.
-                    last.value = hears.answered(id, said)
-                } else if (said != null) {
-                    last.value = hears.said(id, said)
+                    val wasUp = before is Standing.Up || now is Standing.Up
+                    last.value = hears.heard(id, said, wasUp)
                 }
             }
 
@@ -224,7 +223,7 @@ internal class ShownHost(
             kept.end()
             // Later, since whoever ends it is at the host's file just now.
             val up = standing.value as? Standing.Up ?: return
-            scope.launch { hears.answered(id, up.said()) }
+            scope.launch { hears.heard(id, up.said(), wasUp = true) }
         }
     }
 }
@@ -235,18 +234,13 @@ internal interface HearsOfHost {
     suspend fun notPaired(link: StateFlow<Standing?>)
 
     /**
-     * The link to this host is up, or was until now. Gives the time that is kept for that, together with
-     * what the host [said] of its version, if it did just then.
+     * This host answered just now. Its link is up, or [was][wasUp] until now, and it [said] something of
+     * its version, or one of the two. Gives the time that is kept for it.
      */
-    suspend fun answered(
+    suspend fun heard(
         id: HostId,
         said: HostSaid?,
-    ): Long
-
-    /** The same where this host [said] that and no link came up or went by it. */
-    suspend fun said(
-        id: HostId,
-        said: HostSaid,
+        wasUp: Boolean,
     ): Long
 
     /** Asked as a link to this host begins: what keeps the relays that the host names over it. */

@@ -246,29 +246,21 @@ class KeptHosts internal constructor(
                 if (id != null && screen.shows(link) && !forgets(id)) later.begins()
             }
 
-        override suspend fun answered(
+        /**
+         * The app goes by it from now on, also where the disk does not take it yet: the list would else
+         * tell of an older version than the user has just seen.
+         */
+        override suspend fun heard(
             id: HostId,
             said: HostSaid?,
-        ): Long = alone { notes(id) { now -> answered(now, said) } }
-
-        override suspend fun said(
-            id: HostId,
-            said: HostSaid,
-        ): Long = alone { notes(id) { now -> heard(said, now) } }
-
-        /**
-         * Goes by what the host said last from now on, also where the disk does not take it yet: the
-         * list would else tell of an older version than the user has just seen. Gives the time of it.
-         */
-        private fun notes(
-            id: HostId,
-            what: Entry.(Long) -> Entry,
-        ): Long {
-            val now = clock()
-            val entry = there[id]?.takeIf { it.stands == EntryStands.Paired }
-            if (entry != null) entries.hold(entry.what(now))
-            return now
-        }
+            wasUp: Boolean,
+        ): Long =
+            alone {
+                val now = clock()
+                val entry = there[id]?.takeIf { it.stands == EntryStands.Paired }
+                if (entry != null) entries.hold(entry.heard(now, said, wasUp))
+                now
+            }
 
         /**
          * What keeps the relays that the host names over a link which begins now.

@@ -135,7 +135,14 @@ class HostSaidTest : StartsHosts() {
             assertEquals(null to null, app.knows(mac))
         }
 
-    private val written = paired().answered(at = 5, said).heard(said, at = 9).written()
+    private val written =
+        paired()
+            .heard(
+                at = 5,
+                said,
+                wasUp = true,
+            ).heard(at = 9, said, wasUp = false)
+            .written()
 
     private fun paired() =
         Entry
@@ -154,7 +161,8 @@ class HostSaidTest : StartsHosts() {
 
         val newer = reads { getJSONObject("said").put("later", "words") }
         assertEquals(said, newer.said)
-        val next = JSONObject(newer.answered(at = 11, HostSaid("0.5.0", emptyList())).written())
+        val next =
+            JSONObject(newer.heard(at = 11, HostSaid("0.5.0", emptyList()), wasUp = true).written())
         val expected = """{"version":"0.5.0","speaks":[],"at":11,"later":"words"}"""
         assertEquals(JSONObject(expected).toMap(), next.getJSONObject("said").toMap())
         assertEquals(HostSaid("0.5.0", emptyList()), Entry.read("$next").said)
@@ -181,7 +189,7 @@ class HostSaidTest : StartsHosts() {
             assertEquals("Studio", entry.known().name)
             assertEquals(Stands.Paired, entry.known().stands)
             // The next link says it anew.
-            assertEquals(said, entry.answered(at = 12, said).said)
+            assertEquals(said, entry.heard(at = 12, said, wasUp = true).said)
         }
         assertEquals(listOf(UInt.MAX_VALUE), reads(speaks("[4294967295]")).said?.speaks)
     }

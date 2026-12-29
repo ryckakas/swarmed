@@ -158,21 +158,19 @@ internal class Entry private constructor(
     /** Shown last, which the highest [number] says. */
     fun shownAs(number: Long): Entry = with { put(SHOWN, number) }
 
-    /** With a link that was up [at] this time, and with what the host [said] just then, if anything. */
-    fun answered(
+    /**
+     * With what was heard of the host [at] this time: that its link [was up][wasUp], and what it [said]
+     * of its version, if anything.
+     */
+    fun heard(
         at: Long,
-        said: HostSaid? = null,
+        said: HostSaid?,
+        wasUp: Boolean,
     ): Entry =
         with {
-            put(ANSWERED_AT, at)
+            if (wasUp) put(ANSWERED_AT, at)
             if (said != null) putSaid(said, at)
         }
-
-    /** With what the host [said] of its version [at] this time, without a link that came up. */
-    fun heard(
-        said: HostSaid,
-        at: Long,
-    ): Entry = with { putSaid(said, at) }
 
     /** Found at [relays] from now on, as the host itself said. */
     fun foundAt(relays: List<String>): Entry = with { put(RELAYS, JSONArray(relays)) }

@@ -50,7 +50,8 @@ class NamedRelaysTest : StartsHosts() {
             assertSame(shown, app.onHost)
             assertEquals(up, shown.link.value)
             assertSame(link, app.rust.links.single())
-            before.put("relays", JSONArray(elsewhere)).put("answered_at", now)
+            before.put("answered_at", now).putSaid(up.welcome.said(), now)
+            before.put("relays", JSONArray(elsewhere))
             assertEquals(before.toString(), studio.kept()?.written())
             assertEquals(other, mac.kept()?.written())
 
@@ -208,7 +209,8 @@ class NamedRelaysTest : StartsHosts() {
             disk.freed()
             advanceTimeBy(2.minutes)
             val after = JSONObject(checkNotNull(before)).put("relays", JSONArray(elsewhere))
-            assertEquals("and nothing else is", after.toString(), studio.kept()?.written())
+            after.put("answered_at", now).putSaid(HostSaid("0.1.0", listOf(0u)), now)
+            assertEquals("and what was heard of it", after.toString(), studio.kept()?.written())
             assertSame(next, app.rust.links.single())
 
             folder.deleteRecursively()
