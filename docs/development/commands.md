@@ -343,7 +343,7 @@ It prints a code as text, to paste into the app, and takes these words, each wit
 | `many` | has a thousand texts come to the first conversation at once |
 | `update` | goes over to the UI of `--next-ui`, as when a host is updated, and back the next time |
 | `huge` | answers every call from then on with just under 64 MB, and sends the first script of the UI as large |
-| `slow` | does at once what is pressed from then on, and answers it 20 seconds later, so that the app can be ended in between |
+| `slow` | does at once what is pressed from then on, and answers it 20 seconds later, so that the app can be ended in between. What came of a press it says after 6 seconds |
 
 It says of each phone whether it is connected directly or through a relay, when it is gone, and when
 it has taken itself off the list. It also says which commands were pressed in the app, which came

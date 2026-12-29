@@ -21,6 +21,7 @@ pub(crate) enum Mood {
     /// of its UI.
     Huge,
     /// It does what is pressed at once and answers it late, so that the app can be ended in between.
+    /// What came of a press it says late too.
     Slow,
     /// It has no way for a phone to take itself off the list, as a Swarmed from before there was one.
     Keeps,
@@ -60,7 +61,8 @@ impl Mood {
                  UI, which a phone asks for only if it does not have this UI yet."
             }
             Self::Slow => {
-                "What is pressed is done at once and answered 20 seconds later from now on."
+                "What is pressed is done at once and answered 20 seconds later from now on. What came \
+                 of it is said 6 seconds after a phone asks."
             }
             Self::Keeps => {
                 "A phone that would take itself off the list hears that nothing is here from now \

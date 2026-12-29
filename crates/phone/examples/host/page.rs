@@ -50,6 +50,10 @@ const PING_EVERY: Duration = Duration::from_secs(15);
 /// and have Android end it.
 const SLOW: Duration = Duration::from_secs(20);
 
+/// How long it then takes to say what came of a press: long enough to read what the page says
+/// meanwhile.
+const FINDS_OUT: Duration = Duration::from_secs(6);
+
 /// The commands that are answered from what goes on or is sent, and not from a file.
 const LIVE: [&str; 8] = [
     "overview",
@@ -384,7 +388,7 @@ impl Visit {
             }
             (Method::Get, "/api", _) => self.listing(),
             (Method::Get, "/api/events", _) => return Ok(Given::Events),
-            (Method::Post, PRESS_PATH, _) => self.came_of(head.press)?,
+            (Method::Post, PRESS_PATH, _) => self.came_of(head.press).await?,
             (Method::Unknown, ..) => return Err(other_way("GET and POST")),
             _ => return Err(Reply::nothing_here()),
         };
@@ -405,9 +409,12 @@ impl Visit {
         Reply::json(200, &listing)
     }
 
-    fn came_of(&self, press: Option<Press>) -> Result<Reply, Reply> {
+    async fn came_of(&self, press: Option<Press>) -> Result<Reply, Reply> {
         let press = press.filter(Press::key_fits);
         let press = press.ok_or_else(presses::unreadable)?;
+        if self.mood == Mood::Slow {
+            sleep(FINDS_OUT).await;
+        }
         let came = self.page.presses.came_of(self.phone, &press);
         Ok(Reply::json(200, &json!(came)))
     }
