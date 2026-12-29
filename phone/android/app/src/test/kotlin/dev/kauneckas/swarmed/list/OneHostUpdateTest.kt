@@ -217,7 +217,7 @@ class OneHostUpdateTest : ShowsHosts() {
         const val NOW = 1_800_000_000_000
         const val APP_HOW =
             "Build a newer app on a computer and install it over this one. Your hosts stay. " +
-                "How is in phone/README.md in Swarmed's repository."
+                "phone/README.md in Swarmed's repository says how."
         const val HOST_HOW =
             "Swarmed.app on that computer installs a new version when you quit it, or at once " +
                 "from its About. Running the install script again does it too. If that computer " +

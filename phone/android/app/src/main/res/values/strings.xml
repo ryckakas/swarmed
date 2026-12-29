@@ -95,7 +95,7 @@
          of the app. Also said of a host that the phone is paired with. -->
     <string name="app_too_old">The host runs Swarmed %1$s. This app is version %2$s, which is too old for it.</string>
     <string name="app_too_old_no_version">This app is version %1$s, which is too old for the Swarmed on the host.</string>
-    <string name="update_app_how">Build a newer app on a computer and install it over this one. Your hosts stay. How is in phone/README.md in Swarmed\'s repository.</string>
+    <string name="update_app_how">Build a newer app on a computer and install it over this one. Your hosts stay. phone/README.md in Swarmed\'s repository says how.</string>
     <string name="pair_app_too_old_do">Nothing was deleted. After the update the same code works, if its time is not over.</string>
     <string name="host_too_old_heading">Update Swarmed on the host</string>
     <string name="host_too_old">The host runs Swarmed %1$s, which is too old for this app, version %2$s.</string>
