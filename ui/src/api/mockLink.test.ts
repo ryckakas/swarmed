@@ -89,6 +89,22 @@ describe("the sample's link to its Mac", () => {
         },
     );
 
+    it("names what is pressed, and has nothing of a page before this one", async () => {
+        const { api, link } = sample("?remote");
+        const named = vi.fn();
+        link.whenNamed(api.sessionSend(IDLE, "Hello"), named);
+        link.whenNamed(api.overview(), named);
+        await vi.advanceTimersByTimeAsync(0);
+        expect(named).toHaveBeenCalledOnce();
+        const [press] = named.mock.calls[0] ?? [];
+        expect(press).toEqual({
+            command: "session_send",
+            key: expect.any(String),
+            run: expect.any(String),
+        });
+        await expect(link.askAfter(press)).rejects.toThrow(NotSent);
+    });
+
     it.each([
         ["lose answer unsaid", 1],
         ["lose press unsaid", 0],

@@ -33,12 +33,16 @@ import kotlin.time.Duration.Companion.seconds
  *   file as it arrives.
  * - **A version stays as long as a page uses it.** Beside those there are only the newest whole one
  *   and the one that is being fetched.
- * - **The user's [look] lies beside the versions,** for whichever of them the next page is of.
+ * - **The user's [look] and [drafts] lie beside the versions,** for whichever of them the next page is
+ *   of.
  */
 class HostUi internal constructor(
     /** Where the versions are. */
     folder: File,
     private val disk: CoroutineDispatcher,
+    kept: DraftsFile,
+    /** The time, in milliseconds since 1970. */
+    clock: () -> Long,
 ) {
     /** Something says that another try is worth it. */
     private val wakes = Channel<Unit>(Channel.CONFLATED)
@@ -47,10 +51,14 @@ class HostUi internal constructor(
 
     /** What the pages of this host are drawn in before they have heard of it. */
     internal val look = KeptLook(File(folder, "look"), scope)
+
+    /** What was typed on them and not sent. */
+    internal val drafts = KeptDrafts(DraftsDisk(kept, scope), scope, clock)
     private val loaded =
         scope.launch {
             // First, since a page may open as soon as there are versions.
             look.load()
+            drafts.load()
             versions.load()
         }
 
@@ -100,11 +108,12 @@ class HostUi internal constructor(
     /**
      * The app has this host no more, and its folder is about to be deleted. Nothing in here may touch
      * that any more: the same host may be paired anew, with a UI of its own there. A page that is still
-     * open may say something yet, such as its [look]. It may wait for the disk.
+     * open may say something yet, such as its [look] or what is typed there. It may wait for the disk.
      */
     internal fun letGo() {
         scope.cancel()
         look.letGo()
+        drafts.letGo()
     }
 
     private fun unlinked() {

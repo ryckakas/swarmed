@@ -1,12 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { parseDiff } from "./diff";
 import {
+    asMaybeSent,
     boxHolds,
     commentKey,
     commentsByPlace,
     commentsOn,
     diffComment,
     madeOn,
+    onceNotSent,
+    onceSent,
     type ReviewComment,
     reviewMessage,
     withComment,
@@ -97,6 +100,24 @@ describe("a comment the agent may have already", () => {
 
     it("is told to the agent as any other", () => {
         expect(reviewMessage([lost])).toBe(reviewMessage([comment("a.ts", 3, "why?")]));
+    });
+});
+
+describe("comments that may have been sent", () => {
+    const sent = [comment("a.ts", 3, "why?"), comment("b.ts", 1, "rename")];
+    const back = asMaybeSent(sent);
+
+    it("go once they were, but for one that was changed since", () => {
+        expect(back.every(({ maybeSent }) => maybeSent)).toBe(true);
+        expect(onceSent(back, sent)).toEqual([]);
+        const changed = comment("a.ts", 3, "why so?");
+        const other = comment("a.ts", 9, "why?");
+        expect(onceSent([changed, other, ...back.slice(1)], sent)).toEqual([changed, other]);
+    });
+
+    it("are like any other once they were not, and leave those of another message marked", () => {
+        const other = comment("c.ts", 1, "sent before", { maybeSent: true });
+        expect(onceNotSent([...back, other], sent)).toEqual([...sent, other]);
     });
 });
 

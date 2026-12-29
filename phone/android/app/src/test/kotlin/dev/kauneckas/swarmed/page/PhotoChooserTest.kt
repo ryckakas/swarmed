@@ -154,6 +154,22 @@ class PhotoChooserTest {
         assertSaid(null)
     }
 
+    /** Android may end this app behind the other. */
+    @Test
+    fun `it is said before another app is opened, and only then`() {
+        val said = mutableListOf<Int>()
+        chooser.close()
+        chooser = PhotoChooser(screen, screens) { said += screens.opened.size }
+        chooser.takesKey()
+        asks(null)
+        assertEquals(emptyList<Int>(), said)
+        for (wanted in PhotosWanted.entries) {
+            asks(wanted)
+            screens.ends(Activity.RESULT_CANCELED)
+        }
+        assertEquals("each time before", PhotosWanted.entries.indices.toList(), said)
+    }
+
     @Test
     fun `while one choice is open another gets nothing, and the first goes on`() {
         val first = asks(PhotosWanted.Taken)

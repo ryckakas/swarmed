@@ -1,4 +1,4 @@
-import type { RemoteLink } from "./api/client";
+import type { NamedPress, RemoteLink } from "./api/client";
 import { Sought } from "./api/presses";
 
 // For tests of what follows a call whose answer is lost on the way: a link that knows the calls
@@ -7,6 +7,8 @@ import { Sought } from "./api/presses";
 /** A call under way: the test says that its answer was lost, and what it came to. */
 export interface Going<T> {
     answer: Promise<T>;
+    /** It goes out now, as that. */
+    name(press: NamedPress): void;
     lose(): void;
     give(answer: T): void;
     refuse(error: unknown): void;
@@ -14,11 +16,14 @@ export interface Going<T> {
 
 export function losing() {
     const sought = new Sought();
-    const remote = { whenSought: (call, told) => sought.when(call, told) } as RemoteLink;
+    const remote = {
+        whenSought: (call, told) => sought.when(call, told),
+        whenNamed: (call, told) => sought.whenNamed(call, told),
+    } as RemoteLink;
     function call<T>(): Going<T> {
         const going = {} as Going<T>;
-        going.answer = sought.run<T>((lose) => {
-            going.lose = lose;
+        going.answer = sought.run<T>((lose, name) => {
+            Object.assign(going, { lose, name });
             return new Promise((give, refuse) => Object.assign(going, { give, refuse }));
         });
         return going;

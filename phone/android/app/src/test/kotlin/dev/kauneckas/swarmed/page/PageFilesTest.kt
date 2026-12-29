@@ -282,8 +282,8 @@ class PageFilesTest {
         runTest {
             val app = start()
             val other = HostId(ByteArray(32) { 9 })
-            assertSame(app.ui, app.files.of(StartedApp.HOST))
-            assertNotSame(app.ui, app.files.of(other))
+            assertSame(app.ui, app.files.of(MadeUpFiles.host(StartedApp.HOST)))
+            assertNotSame(app.ui, app.files.of(MadeUpFiles.host(other)))
             keeps(one)
             val strange =
                 File(

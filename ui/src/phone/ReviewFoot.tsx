@@ -2,6 +2,7 @@ import { useContext, useState } from "react";
 import { HostAway, NeedsHost } from "../components/NeedsHost";
 import { SafePresses } from "../components/SafePresses";
 import { useReview } from "../components/useReview";
+import { TOO_MUCH, useUnkept } from "../keptNotes";
 import { FOLLOWING, scrollKey } from "../scrollSpot";
 import { useStore } from "../store";
 import type { Source } from "../useChanges";
@@ -37,6 +38,7 @@ export function ReviewFoot({ sessionId, taskId, source, asked = false }: Props) 
     const said = unsentSaid(useLots(sessionId), taskId);
     const away = useContext(HostAway);
     const [listing, setListing] = useState(false);
+    const unkept = useUnkept({ kind: "comments", taskId });
     const some = comments.length > 0;
     const sendAll = () => {
         const { keepScroll, showOnPhone } = useStore.getState();
@@ -53,7 +55,7 @@ export function ReviewFoot({ sessionId, taskId, source, asked = false }: Props) 
                         <span className="phone-review-room" aria-hidden="true">
                             {MAYBE_SENT}
                         </span>
-                        {some && <span>{noteSaid(away && !asked, maybeSent)}</span>}
+                        {some && <span>{noteSaid(away && !asked, maybeSent, unkept)}</span>}
                     </p>
                     {said === null ? (
                         <p className="phone-review-none">Tap a line in a file to comment on it.</p>
@@ -87,10 +89,16 @@ export function ReviewFoot({ sessionId, taskId, source, asked = false }: Props) 
     );
 }
 
-/** What stands over the buttons: why Send is off, or that some were sent already, perhaps. */
-function noteSaid(away: boolean, maybeSent: boolean): string | null {
+/**
+ * What stands over the buttons: why Send is off, that some were sent already, perhaps, or that the
+ * phone does not keep them.
+ */
+function noteSaid(away: boolean, maybeSent: boolean, unkept: boolean): string | null {
     if (away) {
         return "You can send them when the Mac can be reached.";
     }
-    return maybeSent ? MAYBE_SENT : null;
+    if (maybeSent) {
+        return MAYBE_SENT;
+    }
+    return unkept ? TOO_MUCH : null;
 }

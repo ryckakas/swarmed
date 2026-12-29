@@ -1,4 +1,4 @@
-import type { Api } from "./api/client";
+import type { Api, NamedPress } from "./api/client";
 import type { SessionStatus } from "./api/types";
 import type { Drawing } from "./drawing";
 import type { PastedImage, PhotoInMaking } from "./images";
@@ -55,6 +55,8 @@ export interface Goes {
     now?: boolean;
     /** Called once the Mac's answer was lost, and is being asked for (`RemoteLink.whenSought`). */
     sought?: () => void;
+    /** Called with the name it goes out by, right before it does (`RemoteLink.whenNamed`). */
+    named?: (press: NamedPress) => void;
 }
 
 /** Sends a message to a session, or puts it in the session's queue while its agent is busy. */
@@ -64,7 +66,7 @@ export async function delivered(
     id: number,
     text: string,
     attached: Attached = NOTHING_ATTACHED,
-    { atOnce = false, now = false, sought }: Goes = {},
+    { atOnce = false, now = false, sought, named }: Goes = {},
 ): Promise<void> {
     const { files, sessions, github, elements } = attached;
     const says = [id, text, files, sessions, github, elements] as const;
@@ -78,6 +80,9 @@ export async function delivered(
     }
     if (sought) {
         api.remote?.whenSought(call, sought);
+    }
+    if (named) {
+        api.remote?.whenNamed(call, named);
     }
     await call;
 }

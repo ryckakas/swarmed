@@ -320,7 +320,7 @@ async fn gone_while_at_work(goes: Goes) -> (CloseCode, bool, CameOf) {
     let _first = events.next().await.expect("listens");
     let held = HeldUp::new(&home.desk).await;
     let press = press(&home.desk, "under-way-as-it-goes");
-    let mut command = works(&at_work, &press).await;
+    let mut command = works(&home.desk, &at_work, &press).await;
 
     goes.from(&home, &other).await;
     let ended = closed_with(ending).await;
@@ -330,13 +330,17 @@ async fn gone_while_at_work(goes: Goes) -> (CloseCode, bool, CameOf) {
     (ended, answered, home.came_of(&press).await)
 }
 
-/// Has `phone` hand out a document as `press`, and waits until that has begun.
-async fn works(phone: &RawPhone, press: &Press) -> Exchange {
+/// Has `phone` hand out a document as `press`, its first, and waits until that has begun: the host
+/// notes that somewhat later than it has read the request, and a phone that is gone by then has no
+/// press to be noted.
+async fn works(desk: &Desk, phone: &RawPhone, press: &Press) -> Exchange {
     let view = json!({ "document": DOCUMENT }).to_string();
     let head = pressed("view_put", view.len(), press);
     let mut command = phone.begins(&head).await;
     command.says(view.as_bytes()).await;
     command.is_taken().await;
+    let begun = || (desk.presses().devices() == 1).then_some(());
+    until("the press to begin", begun).await;
     command
 }
 
@@ -364,7 +368,8 @@ async fn a_phone_whose_commands_hold_every_place_it_has_can_still_leave() {
     let home = home.await;
     let (phone, ending) = home.phone().await;
     let _held = HeldUp::new(&home.desk).await;
-    let _command = works(&phone, &press(&home.desk, "holds-the-only-place")).await;
+    let press = press(&home.desk, "holds-the-only-place");
+    let _command = works(&home.desk, &phone, &press).await;
     is_off(&phone.asks(&leave()).await);
     assert_eq!(closed_with(ending).await, CloseCode::NotPaired);
 }

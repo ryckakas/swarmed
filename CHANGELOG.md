@@ -21,7 +21,8 @@ notice adds its line under Unreleased.
   from the gallery or the camera. They are made smaller on the phone, so that a dozen fit into one
   message, and only the picture is sent: where and when it was taken stays on the phone. A picture
   you copied can be pasted into the box as well. If the link to the Mac drops, the photos stay in
-  the box. See [On a phone](docs/configuration.md#on-a-phone).
+  the box. And if Swarmed is updated on the Mac while you choose or take one, the page waits for it
+  before it loads itself again. See [On a phone](docs/configuration.md#on-a-phone).
 - **Use an agent's view over your phone's whole screen.** On the phone screens, a view an agent
   shows and an MCP server's app now have **Full screen** at their top. Close it with the arrow or
   Back, and it is in its place in the conversation again, with all you did in it still there. If the

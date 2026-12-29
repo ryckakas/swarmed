@@ -1,5 +1,7 @@
 package dev.kauneckas.swarmed.page
 
+import dev.kauneckas.swarmed.hosts.HostId
+import dev.kauneckas.swarmed.hosts.MadeUpSafe
 import dev.kauneckas.swarmed.hosts.Shown
 import dev.kauneckas.swarmed.madeUpBridge
 import dev.kauneckas.swarmed.rust.Heard
@@ -61,8 +63,16 @@ class ManyPagesTest {
     private val shown = MutableStateFlow(Shown.OnHost(Bridged.host("Studio"), stands, link))
 
     /** Its folder is not there, so nothing is written. */
-    private val look = KeptLook(File("nowhere/look"), CoroutineScope(Job()))
-    private val ui = PageCalls.ItsUi("a", MutableStateFlow(null), look)
+    private val nowhere = File("nowhere")
+    private val disk = CoroutineScope(Job())
+    private val look = KeptLook(File(nowhere, "look"), disk)
+    private val drafts =
+        KeptDrafts(
+            DraftsDisk(DraftsFile(nowhere, HostId(ByteArray(32)), "", MadeUpSafe()), disk),
+            disk,
+            System::currentTimeMillis,
+        )
+    private val ui = PageCalls.ItsUi("a", MutableStateFlow(null), look, drafts)
 
     @Test
     fun `pages come and go while they press, and each press is made once`() =

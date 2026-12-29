@@ -6,6 +6,8 @@ import { PIECE, UNDER_WAY } from "./bridgeMessages";
 const FINGERPRINT = "bb".repeat(32);
 const NAMED = { "Swarmed-Press": "7788".repeat(8), "Swarmed-Run": "9900".repeat(4) };
 const PRESS = { method: "POST", headers: NAMED, body: "{}" };
+/** What a newer app would add for unsent text. */
+const BRINGS = "Unsent text that stays when Android ends the app";
 
 /** A page in an app that answers by `script`. */
 function inApp(script?: Script) {
@@ -24,6 +26,9 @@ async function greeted(script?: Script) {
     return one;
 }
 
+/** What the app was told that a newer one would add, line by line. */
+const added = (app: TestApp) => app.toldOf("newer").flatMap(({ text }) => text.split("\n"));
+
 /** `asked`, with a rejection noted at once, as an assertion after a while would come too late. */
 function noted<T>(asked: Promise<T>): Promise<T> {
     asked.catch(() => undefined);
@@ -41,7 +46,7 @@ describe("the first word", () => {
         expect(app.told).toEqual([{ type: "hello", speaks: [1] }]);
         app.says(HELLO);
         expect(app.told.slice(1)).toEqual([
-            { type: "newer", text: "Photos in a message" },
+            { type: "newer", text: expect.any(String) },
             { type: "layers", open: 2 },
             { type: "ask", id: 1, method: "GET", path: "/api", headers: {}, pieces: 0 },
             { type: "ask", id: 2, method: "GET", path: "/api/events", headers: {}, pieces: 0 },
@@ -50,7 +55,7 @@ describe("the first word", () => {
 
     it("names nothing for an app that brings all, and never that one keeps no look", () => {
         const { app } = inApp({ hello: null });
-        app.says({ ...HELLO, offers: ["views", "photos"] });
+        app.says({ ...HELLO, offers: ["views", "photos", "drafts"] });
         expect(app.toldOf("newer")).toEqual([]);
     });
 
@@ -132,6 +137,57 @@ describe("the look", () => {
         transport.app?.keepLook(KEPT);
         expect(app.toldOf("look")).toEqual([]);
         expect(transport.app?.look()).toBeNull();
+    });
+});
+
+describe("drafts", () => {
+    const KEPT = { place: "1/message/12", text: "the roses" };
+    const KEEPS = { ...HELLO, offers: ["drafts"] };
+
+    it("are there with the app's first word, and for those who are told of that", () => {
+        const { app, transport } = inApp({ hello: null });
+        expect(transport.app?.drafts()).toEqual([]);
+        const seen = vi.fn(() => transport.app?.drafts());
+        transport.app?.onSaid(seen);
+        app.says({ ...KEEPS, drafts: [KEPT, { place: 7, text: "" }, "broken", { place: "1" }] });
+        expect(seen).toHaveReturnedWith([KEPT]);
+    });
+
+    it("are taken over, handed over and taken away as the page says", async () => {
+        const { app, transport } = await greeted({ hello: KEEPS });
+        transport.app?.takeDrafts();
+        transport.app?.keepDraft(KEPT.place, KEPT.text);
+        transport.app?.keepDraft(KEPT.place, null);
+        expect(app.told.slice(-3)).toEqual([
+            { type: "drafts" },
+            { type: "draft", ...KEPT },
+            { type: "draft", place: KEPT.place },
+        ]);
+    });
+
+    it("are never said to an app that does not keep them, which is told what it lacks", async () => {
+        const { app, transport } = await greeted();
+        transport.app?.takeDrafts();
+        transport.app?.keepDraft(KEPT.place, KEPT.text);
+        expect(app.toldOf("drafts")).toEqual([]);
+        expect(app.toldOf("draft")).toEqual([]);
+        expect(added(app)).toContain(BRINGS);
+        const keeps = await greeted({ hello: KEEPS });
+        expect(added(keeps.app)).not.toContain(BRINGS);
+    });
+
+    it("can be handed over right before a press goes out, and before no other ask", async () => {
+        const { app, transport } = await greeted({ hello: KEEPS });
+        transport.app?.onPress(() => transport.app?.keepDraft(KEPT.place, KEPT.text));
+        void transport.fetch("/api/call/session_events", { method: "POST", body: "{}" });
+        void transport.fetch("/api/press", { method: "POST", headers: NAMED });
+        expect(app.toldOf("draft")).toEqual([]);
+        void transport.fetch("/api/call/session_send", PRESS);
+        expect(app.told.slice(-3)).toEqual([
+            { type: "draft", ...KEPT },
+            expect.objectContaining({ type: "ask", path: "/api/call/session_send" }),
+            { type: "piece", id: 3, text: "{}", last: true },
+        ]);
     });
 });
 
@@ -526,8 +582,8 @@ describe("the app's own screen", () => {
     it("is neither asked of an older app, nor told as something a newer one would add", async () => {
         const app = await own([]);
         expect(app.toldOf("own-screen")).toEqual([]);
-        expect(app.toldOf("newer")).toEqual([{ type: "newer", text: "Photos in a message" }]);
-        expect((await own(["views", "photos"])).toldOf("newer")).toEqual([]);
+        expect(added(app).join()).not.toMatch(/screen/i);
+        expect((await own(["photos", "drafts"])).toldOf("newer")).toEqual([]);
     });
 });
 
@@ -595,13 +651,14 @@ describe("what the app is beside the link", () => {
     });
 
     it.each([
-        [["views"], [{ type: "newer", text: "Photos in a message" }]],
+        [["views"], ["Photos in a message", BRINGS]],
+        [["photos"], [BRINGS]],
         // An app without agents' views is not told that a newer one shows them: none does yet.
-        [["photos"], []],
-        [["photos", "views", "wings"], []],
+        [["photos", "drafts"], []],
+        [["photos", "views", "drafts", "wings"], []],
     ])("with %j to offer is told what a newer one would bring", async (offers, newer) => {
         const { app } = await greeted({ hello: { ...HELLO, offers } });
-        expect(app.toldOf("newer")).toEqual(newer);
+        expect(added(app)).toEqual(newer);
     });
 
     it("hears of every change of the layers, and hands on each Back", async () => {

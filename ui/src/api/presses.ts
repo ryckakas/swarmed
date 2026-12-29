@@ -1,4 +1,4 @@
-import { AnswerGone, AnswerLost, NotSent } from "./client";
+import { AnswerGone, AnswerLost, type NamedPress, NotSent } from "./client";
 import { changes, type LinkLimits } from "./linkStanding";
 
 // A press: what the user pressed in a window elsewhere, which the Mac does once and never twice
@@ -287,37 +287,62 @@ export function refusalOf(body: unknown, otherwise: string): string {
     return error === undefined ? otherwise : String(error);
 }
 
+/** Something said of a call once, for those who listen before it and after. */
+class Word<Said> {
+    private said: { it: Said } | null = null;
+    private readonly told = new Set<(it: Said) => void>();
+
+    readonly say = (it: Said) => {
+        this.said = { it };
+        for (const told of this.told) {
+            told(it);
+        }
+        this.told.clear();
+    };
+
+    hear(told: (it: Said) => void) {
+        if (this.said === null) {
+            this.told.add(told);
+        } else {
+            told(this.said.it);
+        }
+    }
+}
+
+/** What a call under way says of itself: the name it goes out by, and that its answer was lost. */
+export interface Says {
+    named: (press: NamedPress) => void;
+    sought: () => void;
+}
+
 /**
- * The calls under way whose answer may get lost, by the promise their caller holds, for
- * `RemoteLink.whenSought`.
+ * What the calls under way said of themselves, by the promise their caller holds, for
+ * `RemoteLink.whenSought` and `RemoteLink.whenNamed`.
  */
 export class Sought {
     private readonly calls = new WeakMap<
         Promise<unknown>,
-        { told: Set<() => void>; is: boolean }
+        { named: Word<NamedPress>; sought: Word<void> }
     >();
 
-    /** Makes `call`, which is handed what says that its answer was lost and is being looked for. */
-    run<T>(call: (sought: () => void) => Promise<T>): Promise<T> {
-        const one = { told: new Set<() => void>(), is: false };
-        const answer = call(() => {
-            one.is = true;
-            for (const told of one.told) {
-                told();
-            }
-            one.told.clear();
-        });
+    /**
+     * Makes `call`, which is handed what says that its answer was lost and is being looked for, and
+     * what says its name.
+     */
+    run<T>(call: (sought: Says["sought"], named: Says["named"]) => Promise<T>): Promise<T> {
+        const one = { named: new Word<NamedPress>(), sought: new Word<void>() };
+        const answer = call(one.sought.say, one.named.say);
         this.calls.set(answer, one);
         return answer;
     }
 
     /** Calls `told` once the answer to `call` is being looked for: at once where it is already. */
     when(call: Promise<unknown>, told: () => void) {
-        const one = this.calls.get(call);
-        if (one?.is) {
-            told();
-        } else {
-            one?.told.add(told);
-        }
+        this.calls.get(call)?.sought.hear(told);
+    }
+
+    /** Calls `told` with the name `call` goes out by, right before it does: at once where it has. */
+    whenNamed(call: Promise<unknown>, told: (press: NamedPress) => void) {
+        this.calls.get(call)?.named.hear(told);
     }
 }

@@ -1,5 +1,7 @@
 import { useState } from "react";
+import { handOverDrafts } from "../keepDrafts";
 import type { Draft } from "../sending";
+import { choosing } from "./choosing";
 import { keepFocus } from "./keepFocus";
 import { callLimit, type DraftPlace, photoMaker } from "./makePhotos";
 import { photosSaid } from "./photos";
@@ -24,6 +26,9 @@ function chooserGone() {
  * The field is the page's, not a component's, and listens by itself: the user can be in the camera
  * for minutes, and what drew the button may be gone by then. An older browser does not say that the
  * chooser was closed with nothing picked (Chrome before 113), so the next one takes its place.
+ *
+ * Android may end the phone app behind its camera, which takes the most memory of all: so what is
+ * typed is handed over first (`keepDrafts.ts`).
  */
 export function choosePhotos(source: Source, onPicked: (photos: File[]) => void) {
     chooserGone();
@@ -36,12 +41,22 @@ export function choosePhotos(source: Source, onPicked: (photos: File[]) => void)
     } else {
         field.multiple = true;
     }
+    handOverDrafts();
+    const chosen = choosing();
     field.addEventListener("change", () => {
         const picked = [...(field.files ?? [])];
         chooserGone();
-        onPicked(picked);
+        try {
+            onPicked(picked);
+        } finally {
+            // Only now, as the draft has them: a page that waits for this alone loads itself anew.
+            chosen();
+        }
     });
-    field.addEventListener("cancel", chooserGone);
+    field.addEventListener("cancel", () => {
+        chooserGone();
+        chosen();
+    });
     document.body.append(field);
     chooser = field;
     field.click();

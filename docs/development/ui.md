@@ -325,6 +325,18 @@ any width.
 - **Unsent text and per-session UI state are in the store** (`ui/src/store.ts`): drafts, recall,
   scroll spots and the like, in memory only. Never in a component, which goes when another
   session opens, and never on disk. A new kind goes with its session in `forgotten` and `closed`.
+- **The one exception is what the phone app keeps**, as Android ends apps in the background whenever
+  it likes: messages, New's words and comments on lines are handed to it over the bridge
+  (`keepDrafts.ts`), and it keeps them encrypted on the phone, for that host alone. The page itself
+  still stores nothing, in no store of the browser, and in a browser nothing is handed to anybody.
+  - **A new kind of unsent text is lost with the app** until it has a form in `keptDrafts.ts` and a
+    source in `keptSources.ts`. Its form is of format 1, to which fields are only ever added: a page
+    of another version reads it, newer or older. What may be a secret and nobody typed there, as the
+    line of a file that git ignores, is left out of it.
+  - **What may have been sent is marked before it goes out.** A press leaves the phone only after
+    what the page said before it is on its disk, so a new way to send kept text notes it in
+    `onTheirWay.ts` as it leaves its box, and with its press by `whenNamed`. The next page asks the
+    host what came of that press (`askAfter`), and never sends it by itself.
 - **What is to outlive a new reading of a conversation goes by its row's number** (`rowNumbers.ts`),
   never by an item's key, which is a place in the list the window holds now: after a lost link the
   list is read again, without the events that are never stored.
@@ -343,7 +355,8 @@ any width.
 - **A new kind of unsent text counts in `unsentPlaces`** (`ui/src/unsent.ts`) and goes in
   `withoutUnsent` (`store.ts`). A page in a paired browser loads itself again once the Mac serves
   a newer UI (`newerUi.ts`), and what does not count is lost then; what counts and is never
-  dropped keeps the page waiting for good.
+  dropped keeps the page waiting for good. In the phone app it waits only for what is not kept, and
+  for what is on the screen (`unsentWaits.ts`), which the line that says so goes by as well.
 - **Whatever sends into a session queues while its agent is busy** (`sendOrQueue` in
   `ui/src/actions.ts`): sent straight in, it would take away a request the agent waits on. What
   appears by itself takes the keyboard only while nothing has it (`focus.ts`).
@@ -368,7 +381,9 @@ touch screen, in the browser's device toolbar. `?remote&link=offline` and `?remo
 them without the Mac, with `&app` also `connecting`, `no-relay`, `app-too-old` and `stopped`, and the
 words in `ui/src/api/mockLink.ts` lose the link for a while.
 `?remote&app` shows them inside the phone app, and `?remote&app=slow` holds the listing back a few
-seconds; with `&look` they start in a look that the app kept, until the host says the sample's own.
+seconds; with `&look` they start in a look that the app kept, until the host says the sample's own,
+and with `&drafts` text is back that was typed before and not sent, some of it maybe sent.
+`keptDrafts()` in the console is what the app has of what is typed.
 `pressBack()` in the console is the phone's Back there (`ui/src/api/mockApp.ts`). What gives way to
 the on-screen keyboard shows as the page is made lower with a field focused: from 770 to 477 px at
 412 wide, and from 279 to 51 at 914, as in Chrome on a phone. The keyboard itself and the phone's

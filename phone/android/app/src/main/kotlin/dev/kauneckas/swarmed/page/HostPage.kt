@@ -54,8 +54,13 @@ class HostPage internal constructor(
     internal val waits: StateFlow<Boolean> = away.asStateFlow()
 
     /** Whether the user has seen the page in the WebView that it was in last. */
-    internal var wasSeen = false
-        private set
+    private var wasSeen = false
+
+    /**
+     * Whether what the user may have typed there goes with that WebView. It does not where the page has
+     * the app keep it: the next page has it back.
+     */
+    internal val losesText: Boolean get() = wasSeen && !ui.drafts.isInHand
 
     /** Whether the user sees the page now, which the screen that it is on says. */
     @Volatile
@@ -65,15 +70,15 @@ class HostPage internal constructor(
             if (value) wasSeen = true
         }
 
-    /** Whether what the user has seen is in no WebView any more, and so what they typed there is not. */
-    internal val isGone: Boolean get() = wasSeen && open.value == 0
+    /** Whether the page is in no WebView any more, and what they typed there is gone with the last. */
+    internal val hasLostText: Boolean get() = losesText && open.value == 0
 
     /** Whether the app has forgotten the host, so that nobody ever sees the page again. */
     internal var isForgotten = false
         private set
 
     /** For a WebView that is about to show the page. */
-    fun loads() = PageLoads(ui::open) { page, post -> way.page(page, ui.look, wishes, post) }
+    fun loads() = PageLoads(ui::open) { page, post -> way.page(page, ui, wishes, post) }
 
     /** The user asked for the app's own screen on the page. One that is not seen says so for nobody. */
     internal fun leave() {
@@ -116,8 +121,18 @@ class HostPage internal constructor(
         watch: Watch,
     ) = coroutineScope {
         launch { watch.inFront.collectLatest { if (it) staysAWhile() } }
+        launch { mayBeTypedOn(watch) }
         combine(link, watch.network, ui.opens, late, own.isOpen, Sight::Known)
             .collect { seen.value = seen.value.next(it) }
+    }
+
+    /** Until this is cancelled, as another host is shown. */
+    private suspend fun mayBeTypedOn(watch: Watch) {
+        try {
+            watch.inFront.collect(ui.drafts::isInUse)
+        } finally {
+            ui.drafts.isInUse(typing = false)
+        }
     }
 
     /** In steps, so that the time that the user is away does not count. */

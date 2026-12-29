@@ -119,12 +119,20 @@ open class SwarmedApp(
     private fun pagesOf(hosts: Hosts) =
         HostPages(
             hosts = hosts,
-            // As the hosts, left out of every backup. What is in it any host hands out again.
-            files = PageFiles(File(noBackupFilesDir, "pages"), besideTheScreen),
+            files = files(),
             web = web,
             bridge = Bridge(version, watch.network),
             watch = watch,
             scope = onTheScreen(),
+        )
+
+    private fun files() =
+        PageFiles(
+            // As the hosts, left out of every backup: what the user typed is in there.
+            folder = File(noBackupFilesDir, "pages"),
+            disk = besideTheScreen,
+            safe = AndroidKeySafe(AndroidKeySafe.Key.Drafts),
+            clock = System::currentTimeMillis,
         )
 
     /** On Android's main thread, for as long as the app runs. */
@@ -134,7 +142,7 @@ open class SwarmedApp(
         KeptHosts(
             // Android takes nothing of this folder into a backup or to a new phone.
             directory = File(noBackupFilesDir, "hosts"),
-            phones = Phones(rust, AndroidKeySafe(), version),
+            phones = Phones(rust, AndroidKeySafe(AndroidKeySafe.Key.Hosts), version),
             clock = System::currentTimeMillis,
             scope = CoroutineScope(SupervisorJob() + besideTheScreen),
             wanted = watch.wanted,

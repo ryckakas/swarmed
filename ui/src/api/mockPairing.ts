@@ -4,7 +4,7 @@ import { AWAY, CallsUnderWay, overLimit, tooLargeSaid } from "./http";
 import { toDevice } from "./mockDeviceRule";
 import type { MockLink } from "./mockLink";
 import { MockPhone, phoneApi, phoneAsked, samplePhones } from "./mockPhone";
-import { Sought } from "./presses";
+import { type Says, Sought } from "./presses";
 import type { AgentEvent, PairedDevice, PairingStart, RemoteStatus, Settings } from "./types";
 
 // Remote access in the sample: where the Mac listens, a one-time code with its QR code, and the
@@ -458,6 +458,8 @@ export function asRemote(
         onUiChanged: (listener) => ui.onChanged(listener),
         settled: () => calls.settled(),
         whenSought: (call, told) => sought.when(call, told),
+        whenNamed: (call, told) => sought.whenNamed(call, told),
+        askAfter: link.askAfter,
     };
     link.opened(search);
     const away: Partial<Record<string, unknown>> = { ...AWAY, onEventsLagged: link.onLagged };
@@ -477,10 +479,12 @@ export function asRemote(
         }
         if (served.includes(commandOf(method))) {
             const answer = withinLimit(call as Answer);
-            const over = (args: unknown[], lost: () => void) =>
-                calls.run(() => link.call(commandOf(method), () => answer(...args), lost));
+            const over = (args: unknown[], says: Says) =>
+                calls.run(() => link.call(commandOf(method), () => answer(...args), says));
             // The promise the caller gets is the one it is told of its lost answer by.
-            return [method, (...args: unknown[]) => sought.run((lost) => over(args, lost))];
+            const made = (...args: unknown[]) =>
+                sought.run((lost, named) => over(args, { sought: lost, named }));
+            return [method, made];
         }
         return [method, () => Promise.reject(ON_THE_MAC)];
     });
@@ -497,7 +501,14 @@ function sampleLink(
     served: readonly string[],
 ): Omit<
     RemoteLink,
-    "onUiChanged" | "settled" | "standing" | "onStanding" | "retry" | "whenSought"
+    | "onUiChanged"
+    | "settled"
+    | "standing"
+    | "onStanding"
+    | "retry"
+    | "whenSought"
+    | "whenNamed"
+    | "askAfter"
 > {
     let holds = paired;
     const listeners = new Set<(paired: boolean) => void>();

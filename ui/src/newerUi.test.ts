@@ -2,11 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { bridgeTransport } from "./api/bridge";
 import type { RemoteLink } from "./api/client";
 import { CallsUnderWay, createHttpApi } from "./api/http";
+import { keepDrafts } from "./keepDrafts";
+import { useKept } from "./keptNotes";
 import { followNewerUi, reloadPage } from "./newerUi";
 import { typeOwn, unanswered } from "./questions";
 import { NO_DRAFT } from "./sending";
 import { useStore } from "./store";
-import { TestApp, testPage } from "./testApp";
+import { HELLO, TestApp, testPage } from "./testApp";
 
 const QUESTIONS = [{ question: "Which?", header: "", options: [], multi: false }];
 const store = () => useStore.getState();
@@ -54,6 +56,7 @@ describe("followNewerUi", () => {
         load.mockClear();
         useStore.setState({
             uiNewer: false,
+            choosingPhotos: false,
             drafts: {},
             recalls: {},
             halfAnswers: {},
@@ -191,6 +194,76 @@ describe("followNewerUi", () => {
         store().editDraft(4, { text: "" });
         await settle();
         expect(load).toHaveBeenCalledTimes(1);
+    });
+
+    it("waits while a photo is chosen, though nothing is unsent so far", async () => {
+        const { update } = following();
+        useStore.setState({ choosingPhotos: true });
+        update();
+        await settle();
+        expect(load).not.toHaveBeenCalled();
+        useStore.setState({ choosingPhotos: false });
+        await settle();
+        expect(load).toHaveBeenCalledTimes(1);
+    });
+
+    describe("where the phone app keeps what is typed", () => {
+        let letGo: () => void = () => undefined;
+        const keeping = async () => {
+            const app = new TestApp({
+                hello: { ...HELLO, offers: ["drafts"] },
+                serve: () => ({ body: { version: "0.9.0", commands: [] } }),
+            });
+            const api = createHttpApi(bridgeTransport(app, testPage().page));
+            letGo = keepDrafts(
+                api,
+                Object.assign(new EventTarget(), { visibilityState: "visible" as const }),
+            );
+            stop = api.remote ? followNewerUi(api.remote, load) : stop;
+            await settle();
+            return { app, update: () => app.says({ type: "ui", fingerprint: "bb".repeat(32) }) };
+        };
+        afterEach(() => {
+            letGo();
+            useStore.setState({ drafts: {}, selectedSessionId: null });
+        });
+
+        it("loads with text in another session, once the app has the last of it", async () => {
+            const { app, update } = await keeping();
+            store().editDraft(4, { text: "half a thought" });
+            load.mockImplementationOnce(() =>
+                expect(app.toldOf("draft").map(({ text }) => text)).toEqual([
+                    JSON.stringify({ text: "half a thought" }),
+                ]),
+            );
+            update();
+            await settle();
+            expect(load).toHaveBeenCalledTimes(1);
+        });
+
+        it("waits for the text on the screen, and loads as that is left", async () => {
+            const { update } = await keeping();
+            useStore.setState({ selectedSessionId: 4 });
+            store().editDraft(4, { text: "half a thought" });
+            update();
+            await settle();
+            expect(load).not.toHaveBeenCalled();
+            useStore.setState({ selectedSessionId: null });
+            await settle();
+            expect(load).toHaveBeenCalledTimes(1);
+        });
+
+        it("waits for one that is found too long only as it is handed over", async () => {
+            const { update } = await keeping();
+            store().editDraft(4, { text: "x".repeat(300_000) });
+            update();
+            expect(useKept.getState().unkept.size).toBe(1);
+            await settle();
+            expect(load).not.toHaveBeenCalled();
+            store().editDraft(4, { text: "short" });
+            await settle();
+            expect(load).toHaveBeenCalledTimes(1);
+        });
     });
 
     it("loads nothing once it is stopped, as when pairing is lost", async () => {

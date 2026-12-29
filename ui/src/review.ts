@@ -78,6 +78,26 @@ export function withCommentsBack(now: ReviewComment[], back: ReviewComment[]): R
     }, now);
 }
 
+/** `comments`, marked as ones the agent may have already. */
+export function asMaybeSent(comments: ReviewComment[]): ReviewComment[] {
+    return comments.map((comment) => ({ ...comment, maybeSent: true }));
+}
+
+/** `now` once it is known that `sent` arrived: without them, but for one that was changed since. */
+export function onceSent(now: ReviewComment[], sent: ReviewComment[]): ReviewComment[] {
+    return now.filter(
+        (comment) => !sent.some((one) => onOneLine(one, comment) && one.text === comment.text),
+    );
+}
+
+/** `now` once it is known that `sent` did not arrive: with none of them marked any more. */
+export function onceNotSent(now: ReviewComment[], sent: ReviewComment[]): ReviewComment[] {
+    return now.map((comment) => {
+        const { maybeSent: _, ...unmarked } = comment;
+        return sent.some((one) => onOneLine(one, comment)) ? unmarked : comment;
+    });
+}
+
 /** The comments on the file at `path`. */
 export function commentsOn(comments: ReviewComment[] | undefined, path: string): ReviewComment[] {
     return comments?.filter((comment) => comment.path === path) ?? [];

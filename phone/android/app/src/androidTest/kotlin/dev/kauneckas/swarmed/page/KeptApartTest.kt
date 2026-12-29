@@ -193,8 +193,6 @@ class KeptApartTest : ShowsThePage() {
         }
     }
 
-    private fun mark() = "mark${UUID.randomUUID()}".replace("-", "")
-
     private fun WebView.loadPage() {
         onMain { loadUrl("$PAGE_ADDRESS/") }
         until("typeof keep === 'function'")

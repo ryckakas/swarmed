@@ -272,4 +272,7 @@
     <string name="line_may_list">%1$s may still list this phone.</string>
     <string name="line_some_may_list">Hosts that you unpaired may still list this phone.</string>
     <string name="line_opened_anew">These screens were opened anew. Text that you typed here before and did not send is gone.</string>
+    <string name="line_text_lost">Text that you had typed and not sent can no longer be read on this phone, and is gone. The pairing is not affected.</string>
+    <string name="line_text_not_kept">The phone cannot keep what you type for now, as when it is full. Text that you have not sent is gone if Android ends the app.</string>
+    <string name="line_text_held_back">Text you typed before is not shown now. It is back the next time the app starts, except where you type something else.</string>
 </resources>

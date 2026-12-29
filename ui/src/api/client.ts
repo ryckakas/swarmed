@@ -220,6 +220,15 @@ export class AnswerGone extends Error {
     }
 }
 
+/** The name a press went out by, with which another page can ask what came of it. */
+export interface NamedPress {
+    command: string;
+    /** No other press has it. */
+    key: string;
+    /** The run of the Mac's Swarmed it was meant for. */
+    run: string;
+}
+
 /**
  * A window in a browser that reaches the Mac over the network (`http.ts`), paired with it by a
  * one-time code. Only such a window has one: the app's own windows reach it directly.
@@ -282,6 +291,17 @@ export interface RemoteLink {
      */
     whenSought(call: Promise<unknown>, told: () => void): void;
     /**
+     * Calls `told` with the name `call` goes out by, right before it does: at once where it has, and
+     * never for one that goes out without a name, or not at all. `call` as for `whenSought`.
+     */
+    whenNamed(call: Promise<unknown>, told: (press: NamedPress) => void): void;
+    /**
+     * Asks what came of `press`, which a page before this one made, as soon as there is a link. It
+     * settles as that call would have there, and rejects with an `AnswerLost` where the Mac cannot
+     * say it. Not for one of a day ago: the Mac forgets a press then, and says that it was not done.
+     */
+    askAfter(press: NamedPress): Promise<unknown>;
+    /**
      * The phone app this page is shown in, which reaches the host for it (`bridge.ts`); absent in a
      * browser. Such a page is paired by itself: the app holds the pairing, and nothing here asks for
      * one.
@@ -293,7 +313,7 @@ export interface RemoteLink {
  * What the phone app can bring to a page beyond the link to the host, by the name it says it with.
  * One more that a user would miss has its words for `newer` too (`bridge.ts`).
  */
-export type AppOffer = "views" | "photos" | "look" | "own-screen";
+export type AppOffer = "views" | "photos" | "look" | "own-screen" | "drafts";
 
 /** The colours a user can tell a host by in the phone app, by the words the app keeps them by. */
 export type HostColour = "blue" | "green" | "violet" | "berry" | "grey";
@@ -312,6 +332,13 @@ export interface AppLook {
     background: string | null;
 }
 
+/** A text not sent yet, as a page handed it to the app to keep (`keptDrafts.ts`). */
+export interface AppDraft {
+    /** Where it stood, and its text: both written by a page and read by one alone. */
+    place: string;
+    text: string;
+}
+
 /** The phone app around a page, past what it carries to and from the host. */
 export interface PhoneApp {
     /** Whether the app has said its first word, which it does a moment after the page began. */
@@ -327,6 +354,17 @@ export interface PhoneApp {
     look(): AppLook | null;
     /** Has the app keep `look` for the next page, if it can keep one and has another. */
     keepLook(look: AppLook): void;
+    /** What the app had kept of unsent text as it said its first word; none before that. */
+    drafts(): readonly AppDraft[];
+    /**
+     * Tells the app that this page took those over and hands over each change from now on. Once,
+     * before any `keepDraft`. Nothing where the app does not offer `drafts`, as `keepDraft`.
+     */
+    takeDrafts(): void;
+    /** Has the app keep `text` as all there is at `place`, or nothing there for `null`. */
+    keepDraft(place: string, text: string | null): void;
+    /** Calls `listener` right before each press goes to the app, which holds it for what is said there. */
+    onPress(listener: () => void): Unsubscribe;
     /**
      * Calls `listener` once the app has said its first word, by which `offers`, `host` and `look` answer.
      * Never where it has already: look at them after this.

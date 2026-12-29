@@ -218,6 +218,22 @@ class HostPagesTest {
     }
 
     @Test
+    fun `what was typed long ago goes at the start, whichever host it is for`() {
+        val day = 24L * 60 * 60 * 1_000
+        val folder = File(temporary.root, PageFiles.nameOf(HostId(ByteArray(32) { 1 })))
+        hosts.inUse = setOf(folder.name)
+        val (stays, goes) =
+            listOf(89, 91).map { days ->
+                folder.mkdirs()
+                File(folder, "drafts-$days").apply {
+                    writeText("a")
+                    setLastModified(System.currentTimeMillis() - days * day)
+                }
+            }
+        with { _ -> assertEquals(listOf(true, false), listOf(stays, goes).map { it.exists() }) }
+    }
+
+    @Test
     fun `a press on Try again on the page tries as the app's own button does, one at a time`() =
         with { app ->
             fetches()
@@ -334,7 +350,7 @@ class HostPagesTest {
         does: suspend TestScope.(App) -> Unit,
     ) = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
-        val files = PageFiles(temporary.root, dispatcher)
+        val files = MadeUpFiles().inside(temporary.root, dispatcher)
         val watch = MadeUpWatch(backgroundScope)
         watch.network.value = network
         val bridge = madeUpBridge(dispatcher, watch.network)

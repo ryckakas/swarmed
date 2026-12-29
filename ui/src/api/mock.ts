@@ -685,6 +685,10 @@ import type {
 //   brings photos and no views. `?remote&app=slow` holds the listing back for six seconds, to look
 //   at the screens without it, after one with nothing drawn, until the app has said its first word.
 //   `?remote&app&look` has the app give the screens a look it kept, until the host says the sample's.
+//   `?remote&app&drafts` has it give back text that was not sent: in "Why does the CSV export drop the
+//   VAT column?" with photos that are gone, in "What is a monad, in plain words?" one that may have
+//   been sent, in New for storefront, and comments on `fix-login-redirect`. `keptDrafts()` in the
+//   console is what it has of what is typed.
 //   `pressBack()` in the console is the phone's Back, and says so where Phone app was pressed.
 
 /** How long the sample takes to write an export, so that Save… shows it is busy. */

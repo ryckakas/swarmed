@@ -34,7 +34,7 @@ internal class Phones(
         id: HostId,
         sealed: ByteArray,
     ): PhoneFor {
-        val secret = safe.open(sealed, id) ?: return PhoneFor.None
+        val secret = safe.open(sealed, id.bytes()) ?: return PhoneFor.None
         val read = rust.key(secret)
         secret.fill(0)
         return when (read) {
@@ -70,7 +70,7 @@ internal class Phones(
         when (val new = rust.newKey()) {
             is KeyRead.Key -> {
                 val secret = new.key.bytes()
-                val sealed = safe.seal(secret, id)
+                val sealed = safe.seal(secret, id.bytes())
                 secret.fill(0)
                 if (sealed != null && keep(sealed)) make(id, sealed, new.key) else PhoneFor.None
             }

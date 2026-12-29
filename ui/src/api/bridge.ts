@@ -40,6 +40,8 @@ import { PRESS_HEADER } from "./presses";
 //   for its next try, and asks for the events, which the page makes by itself, do not cut that short.
 // - `look` goes out only where it is another than the app has, so that a page which draws the look it
 //   was given says nothing.
+// - The page is told of a press right before it goes out (`PhoneApp.onPress`), to say first what it
+//   has not said of its drafts: the app holds a press until its disk has all that was said before.
 
 /** The app's end of the bridge, as Android puts it into the page. */
 export interface AppPort {
@@ -69,6 +71,7 @@ export interface PageAround {
  */
 const BRINGS: Partial<Record<AppOffer, string>> = {
     photos: "Photos in a message",
+    drafts: "Unsent text that stays when Android ends the app",
 };
 
 /** The statuses that come without a body, with which a `Response` takes none. */
@@ -203,7 +206,7 @@ class Ask {
     }
 
     /** Whether it is a press, by its name, and not the question what came of one. */
-    private get isPress(): boolean {
+    get isPress(): boolean {
         return this.path.startsWith("/api/call/") && PRESS_HEADER.toLowerCase() in this.headers;
     }
 
@@ -302,6 +305,7 @@ class Bridge implements Carrier {
     private newest: string | null = null;
     private readonly saidListeners = new Set<() => void>();
     private readonly backListeners = new Set<() => void>();
+    private readonly pressListeners = new Set<() => void>();
     private readonly standingListeners = new Set<() => void>();
     private readonly uiListeners = new Set<() => void>();
 
@@ -316,6 +320,11 @@ class Bridge implements Carrier {
         host: () => this.hello?.host ?? null,
         look: () => this.look,
         keepLook: (look) => this.keepLook(look),
+        drafts: () => this.hello?.drafts ?? [],
+        takeDrafts: () => this.sayOfDrafts({ type: "drafts" }),
+        keepDraft: (place, text) =>
+            this.sayOfDrafts({ type: "draft", place, ...(text === null ? {} : { text }) }),
+        onPress: (listener) => added(this.pressListeners, listener),
         onSaid: (listener) => added(this.saidListeners, listener),
         layers: (open) => {
             this.open = open;
@@ -402,6 +411,12 @@ class Bridge implements Carrier {
         this.say({ type: "look", text, ...(background === null ? {} : { background }) });
     }
 
+    private sayOfDrafts(says: PageSays) {
+        if (this.app.offers("drafts")) {
+            this.say(says);
+        }
+    }
+
     /** How many are open, once anybody said it: to the app none is until then. */
     private sayLayers() {
         if (this.open !== null) {
@@ -426,6 +441,9 @@ class Bridge implements Carrier {
 
     private goesOut(ask: Ask) {
         if (this.agreed) {
+            if (ask.isPress) {
+                tellAll(this.pressListeners);
+            }
             this.sent.set(ask.id, ask);
             ask.send();
         } else {

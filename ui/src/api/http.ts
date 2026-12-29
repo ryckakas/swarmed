@@ -34,6 +34,7 @@ import {
     PressRefused,
     refusalOf,
     refusedPress,
+    type Says,
     Sought,
     settledBy,
     UNKNOWN,
@@ -485,8 +486,8 @@ interface Going {
     inTurn(ask: Ask): Promise<unknown>;
     /** Aborted once the call is given up. */
     given: AbortSignal;
-    /** To be called once its answer was lost and it is being found out what came of it. */
-    sought(): void;
+    /** To be told its name as it is sent, and once its answer was lost and that is looked for. */
+    says: Says;
 }
 
 /** Whether a call failed by the Mac's own word, and not for want of an answer. */
@@ -593,6 +594,9 @@ class Link implements Host {
             this.keeper.retry();
         },
         whenSought: (call, told) => this.sought.when(call, told),
+        whenNamed: (call, told) => this.sought.whenNamed(call, told),
+        askAfter: ({ command, key, run }) =>
+            this.askingAfter(command, { key, run, token: this.token })(),
     };
 
     private async pair(code: string, name: string): Promise<void> {
@@ -869,19 +873,22 @@ class Link implements Host {
     };
 
     readonly invoke: Invoke = <T>(command: string, args?: Record<string, unknown>) =>
-        this.sought.run((sought) => this.calls.run(() => this.invoked<T>(command, args, sought)));
+        this.sought.run((sought, named) =>
+            this.calls.run(() => this.invoked<T>(command, args, { sought, named })),
+        );
 
     /**
      * Runs `command`. What changes something goes out only if the link was not lost since it was
      * asked for: looked at last just before it is sent, as it may have waited for what the Mac
      * serves, or behind another call, while the user saw that nothing could be done. Nor does it
-     * go out after one that was given up, which it may have waited for just as long. `sought` is
-     * called once its answer was lost and it is being found out what came of it.
+     * go out after one that was given up, which it may have waited for just as long. What it says
+     * of itself goes by `says`: its name right before it is sent, and later that its answer was lost
+     * and it is being found out what came of it.
      */
     private async invoked<T>(
         command: string,
         args: Record<string, unknown> | undefined,
-        sought: () => void,
+        says: Says,
     ): Promise<T> {
         const change = changes(command);
         const { standing } = this.keeper;
@@ -913,7 +920,7 @@ class Link implements Host {
             return ordered ? this.inOrder(sent, given.signal) : sent(false);
         };
         const answer = press
-            ? this.pressed(command, press, { request, inTurn, given: given.signal, sought })
+            ? this.pressed(command, press, { request, inTurn, given: given.signal, says })
             : inTurn((signal) => request(signal).then(resultOf));
         return (await answer) as T;
     }
@@ -931,7 +938,10 @@ class Link implements Host {
      * runs in order after it waits for none of it.
      */
     private async pressed(command: string, press: Press, going: Going): Promise<unknown> {
-        const ask: Ask = (signal) => going.request(signal).then(resultOfPress);
+        const ask: Ask = (signal) => {
+            going.says.named({ command, key: press.key, run: press.run });
+            return going.request(signal).then(resultOfPress);
+        };
         const { findsOut } = this.transport;
         try {
             return await (findsOut ? this.leftOpen(ask, going) : going.inTurn(ask));
@@ -946,7 +956,7 @@ class Link implements Host {
         if (findsOut) {
             throw new AnswerLost(this.askingAfter(command, press));
         }
-        going.sought();
+        going.says.sought();
         return this.settledAfter(command, press);
     }
 
@@ -954,7 +964,7 @@ class Link implements Host {
      * What `ask` answers over a transport that finds out by itself (`Transport.findsOut`). Given up
      * with a dead link, such a call only lets go of its turn, and is still waited for.
      */
-    private async leftOpen(ask: Ask, { inTurn, given, sought }: Going): Promise<unknown> {
+    private async leftOpen(ask: Ask, { inTurn, given, says }: Going): Promise<unknown> {
         const own = new AbortController();
         const sent: { answer?: Promise<unknown> } = {};
         try {
@@ -967,7 +977,7 @@ class Link implements Host {
                 throw error;
             }
         }
-        sought();
+        says.sought();
         const { foundOut, askAgain } = this.limits;
         const stop = afterRunning(2 * foundOut, askAgain, () => own.abort());
         try {

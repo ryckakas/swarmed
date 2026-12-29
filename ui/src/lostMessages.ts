@@ -2,7 +2,8 @@ import { create } from "zustand";
 import { type Api, LinkError } from "./api/client";
 import type { AgentEvent, QueuedMessage } from "./api/types";
 import { typedAgain } from "./githubMentions";
-import type { AppContext } from "./mcpApps";
+import type { Mark } from "./keptDrafts";
+import { type AppContext, splitAppContexts } from "./mcpApps";
 import { forgetTokens } from "./pastes";
 import { type Draft, NO_DRAFT } from "./sending";
 import { useStore } from "./store";
@@ -29,6 +30,8 @@ export interface Sending {
     before: number | null;
     /** Whether a conversation shows it at all: a command that Swarmed does itself, it may not. */
     shown: boolean;
+    /** The press it went out by, once that has a name. */
+    press?: Mark;
 }
 
 /**
@@ -40,7 +43,7 @@ export interface Sending {
  */
 export type Known = "sought" | "asked" | "unsure" | "not_done" | "missing" | "there";
 
-interface Lost {
+export interface Lost {
     sending: Sending;
     /** What of it came back into the box. */
     back: Draft;
@@ -92,9 +95,25 @@ export function messageSought(id: number, message: CameBack) {
     cameBack(id, message, { known: "sought", got: false });
 }
 
+/** The same for one that stands in the box already, as a page before this one had brought it back. */
+export function messageStillSought(id: number, message: CameBack) {
+    lostNow(id, message, { known: "sought", got: false });
+}
+
+/** The messages of `lost` that may have arrived for all that is known, and are looked for. */
+export function stillLookedFor(lost: readonly Lost[] | undefined): Lost[] {
+    return lost?.filter(({ known }) => LOOKED_FOR.includes(known)) ?? [];
+}
+
+const LOOKED_FOR: readonly Known[] = ["sought", "asked", "unsure"];
+
 function cameBack(id: number, message: CameBack, stands: Pick<Lost, "known" | "got">) {
     bringBack(id, message.back);
     useStore.getState().putAppContextsBack(id, message.contexts);
+    lostNow(id, message, stands);
+}
+
+function lostNow(id: number, message: CameBack, stands: Pick<Lost, "known" | "got">) {
     const lost: Lost = { ...message, ...stands, queueRead: false };
     useLostMessages.setState((all) => ({ [id]: [...(all[id] ?? []), lost] }));
     watched();
@@ -158,16 +177,20 @@ async function queueReadAgain(api: Api, id: number, back: Draft) {
     lookedUp(id);
 }
 
-/** How many messages of `events` and `queue` are `sent`, told by their words and files. */
+/**
+ * How many messages of `events` and `queue` are `sent`, told by their words and files. Not by what
+ * apps left for the agent with it, which a page after this one no longer has.
+ */
 function timesIn(
     sent: Pick<Sending, "text" | "files">,
     events: AgentEvent[],
     queue: QueuedMessage[],
 ): number {
-    const words = typedAgain(sent.text).trim();
+    const wordsOf = (message: string) => splitAppContexts(typedAgain(message)).text.trim();
+    const words = wordsOf(sent.text);
     const is = (message: string) => {
         const { text, files } = splitFiles(message);
-        return files.length === sent.files.length && typedAgain(text).trim() === words;
+        return files.length === sent.files.length && wordsOf(text) === words;
     };
     const said = events.filter((event) => event.type === "user_message" && is(event.text));
     return said.length + queue.filter(({ text }) => is(text)).length;

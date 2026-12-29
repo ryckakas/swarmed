@@ -45,7 +45,7 @@ class PageCallsTest : StartsPages() {
             assertEquals(listOf("hello", "standing"), page.log.map { it["type"] })
             val expected =
                 """{"type":"hello","picked":1,"version":"0.1.0","ui":"${one.fingerprint}",""" +
-                    """"offers":["look","own-screen","photos"],""" +
+                    """"offers":["drafts","look","own-screen","photos"],""" +
                     """"host":{"name":"Studio","colour":"blue"}}"""
             assertEquals(JSONObject(expected).plain(), page.log.first().plain())
             assertFalse(page.log.last().getBoolean("up"))
@@ -278,7 +278,7 @@ class PageCallsTest : StartsPages() {
                 assertEquals(mapOf("text" to "$LOOK, too"), given.plain())
             }
 
-            val other = files.files.of(HostId(ByteArray(32) { 9 }))
+            val other = files.files.of(MadeUpFiles.host(HostId(ByteArray(32) { 9 })))
             val others = Bridged(this, files.opens(), other).loads()
             others.says(hello)
             assertFalse(others.log.first().has("look"))
@@ -296,6 +296,61 @@ class PageCallsTest : StartsPages() {
             app.loads().says(look)
             app.opens().apply { calls.close() }.says(look)
             assertNull(files.ui.look.now.value)
+        }
+
+    @Test
+    fun `what is typed is in the first word to the next page of the same host, and no other's`() =
+        started { files ->
+            val app = bridges(files)
+            val page = app.opens()
+            page.says(ScriptedPage.DRAFTS)
+            page.types("1/message/12", LOOK)
+            page.types("1/message/13", "Please")
+            page.types("1/message/13", null)
+            assertEquals("it is answered with nothing", emptyList<Any>(), page.log)
+            val next = app.loads()
+            next.says(hello)
+            val given = next.told("hello").single().getJSONArray("drafts")
+            assertEquals(listOf(mapOf("place" to "1/message/12", "text" to LOOK)), given.plain())
+            page.types("1/message/12", "Late")
+            assertEquals("only the last page says", LOOK, files.typed["1/message/12"])
+
+            val other = files.files.of(MadeUpFiles.host(HostId(ByteArray(32) { 9 })))
+            val others = Bridged(this, files.opens(), other).loads()
+            others.says(hello)
+            assertFalse(others.log.first().has("drafts"))
+        }
+
+    @Test
+    fun `a page that cannot go on by the hello is given nothing of it, and it stays`() =
+        started { files ->
+            val app = bridges(files)
+            app.opens().types("1/message/12", "Please")
+            val page = app.loads()
+            page.says("""{"type":"hello","speaks":[2]}""")
+            assertFalse(page.log.single().has("drafts"))
+            page.types("1/message/12", null)
+            assertEquals(mapOf("1/message/12" to "Please"), files.typed)
+            page.says(hello)
+            assertTrue(page.told("hello").last().has("drafts"))
+        }
+
+    @Test
+    fun `a page has the app take care of what is typed only once it has said so`() =
+        started { files ->
+            val app = bridges(files)
+            val drafts = files.ui.drafts
+            app.loads().says(ScriptedPage.DRAFTS)
+            assertFalse("before its hello", drafts.isInHand)
+            val page = app.opens()
+            assertFalse(drafts.isInHand)
+            page.says(ScriptedPage.DRAFTS)
+            assertTrue(drafts.isInHand)
+            page.calls.close()
+            runCurrent()
+            assertTrue("what it said stays", drafts.isInHand)
+            app.opens()
+            assertFalse("the next one has yet to", drafts.isInHand)
         }
 
     /** A layer may stay as it is asked to close, and then as many are open as before. */

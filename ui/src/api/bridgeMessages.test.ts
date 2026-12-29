@@ -51,6 +51,18 @@ const LOOK = lookText({
 });
 const KEPT = { text: LOOK, background: "#1a1420" };
 
+/** Two texts as a page writes them (`keptDrafts.ts`), whose own test reads them. */
+const MESSAGE_KEPT = JSON.stringify({ text: "Please water the roses 🌹 and", photos: 2 });
+const NEW_KEPT = JSON.stringify({
+    text: "Plant a hedge\nbehind the shed",
+    issue: {
+        number: 7,
+        tracker_issue: null,
+        title: "A hedge for the shed",
+        prompt: "Plant a hedge",
+    },
+});
+
 const BY_PAGE: Record<string, PageSays> = {
     "page-hello": { type: "hello", speaks: SPOKEN },
     "page-ask": {
@@ -93,6 +105,9 @@ const BY_PAGE: Record<string, PageSays> = {
     "page-look": { type: "look", ...KEPT },
     "page-own-screen": { type: "own-screen" },
     "page-try": { type: "try" },
+    "page-drafts": { type: "drafts" },
+    "page-draft": { type: "draft", place: "1/message/12", text: MESSAGE_KEPT },
+    "page-draft-gone": { type: "draft", place: "1/message/12" },
 };
 
 const HISTORY = { events: [{ type: "text", text: "All 27 tests pass. 🌹" }], upto: 3481 };
@@ -135,6 +150,7 @@ const HELLO = {
     offers: [],
     host: { name: "Studio", colour: "blue" },
     look: null,
+    drafts: [],
 } satisfies AppSays;
 
 const BY_APP: Record<string, AppSays> = {
@@ -146,6 +162,14 @@ const BY_APP: Record<string, AppSays> = {
         ...HELLO,
         offers: ["look", "own-screen", "photos"],
         look: KEPT,
+    },
+    "app-hello-with-drafts": {
+        ...HELLO,
+        offers: ["drafts", "look", "own-screen", "photos"],
+        drafts: [
+            { place: "1/message/12", text: MESSAGE_KEPT },
+            { place: "1/new-task/Garden shed", text: NEW_KEPT },
+        ],
     },
     "app-answer": { type: "answer", id: 1, status: 200, headers: JSON_HEADERS },
     "app-answer-refused": { type: "answer", id: 2, status: 409, headers: JSON_HEADERS },
@@ -283,7 +307,14 @@ describe("readApp", () => {
 
     it("takes a hello with a broken rest, as the app has answered", () => {
         const broken = { type: "hello", picked: 1, version: 1, ui: {}, offers: "all", host: "Mac" };
-        const nothing = { version: "", ui: null, offers: [], host: null, look: null };
+        const nothing = {
+            version: "",
+            ui: null,
+            offers: [],
+            host: null,
+            look: null,
+            drafts: [],
+        };
         expect(read(broken)).toEqual({ type: "hello", picked: 1, ...nothing });
         expect(read({ ...broken, offers: ["views", 3, null] })).toMatchObject({
             offers: ["views"],

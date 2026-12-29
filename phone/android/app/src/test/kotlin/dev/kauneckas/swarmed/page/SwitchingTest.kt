@@ -22,6 +22,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
@@ -84,10 +85,11 @@ class SwitchingTest {
         val web = ScriptedWeb()
         val watch = MadeUpWatch(test.backgroundScope)
         private val beside = StandardTestDispatcher(test.testScheduler)
+        private val files = MadeUpFiles()
         val pages =
             HostPages(
                 hosts,
-                PageFiles(temporary.root, beside),
+                files.inside(temporary.root, beside),
                 web,
                 madeUpBridge(beside, watch.network),
                 watch.watch,
@@ -146,6 +148,26 @@ class SwitchingTest {
             views.getValue(shown).first.isAt(Place.Seen)
             return shown
         }
+
+        /** The page of [host] has the app keep this [text]. */
+        fun types(
+            host: There,
+            text: String,
+        ) {
+            view(host).says(ScriptedPage.DRAFTS)
+            view(host).says(ScriptedPage.draft(MESSAGE, text))
+            test.runCurrent()
+        }
+
+        /** What the page of [host] was given with the app's first word to it. */
+        fun given(host: There): String? {
+            val hello = JSONObject(view(host).told.first { "hello" in it.second }.second)
+            val drafts = hello.optJSONArray("drafts") ?: return null
+            return drafts.getJSONObject(0).getString("text")
+        }
+
+        /** The same as the disk has it now. */
+        fun typed(host: There): String? = files.typed(temporary.root, host.known())[MESSAGE]
 
         /** Android ends the activity, and all that is on it. */
         fun leaves() {
@@ -381,6 +403,75 @@ class SwitchingTest {
             assertNull("nobody was ever on it", app.pages.openedAnew.value)
         }
 
+    @Test
+    fun `where the page has the app keep what is typed it is back, and nothing is said of it`() =
+        with { app ->
+            val (studio, den, attic) = app.there
+            app.sees(studio)
+            app.types(studio, "roses")
+            app.sees(den)
+            app.ends(app.view(studio))
+            app.sees(studio)
+            assertNull("it ended as it waited", app.pages.openedAnew.value)
+            assertEquals("roses", app.given(studio))
+            app.types(studio, "roses and")
+            app.sees(den)
+            app.sees(attic)
+            app.sees(studio)
+            assertNull("another took its place", app.pages.openedAnew.value)
+            assertEquals("roses and", app.given(studio))
+            assertEquals(5, app.web.opened.size)
+
+            // This one has not said that it has the app keep anything, as one of an older host.
+            app.sees(den)
+            app.sees(attic)
+            app.sees(studio)
+            assertEquals(studio.known().id, app.pages.openedAnew.value)
+        }
+
+    @Test
+    fun `each host has what was typed on its own page, in a file that goes with that host`() =
+        with { app ->
+            val (studio, den) = app.there
+            app.sees(studio)
+            app.types(studio, "roses")
+            app.sees(den)
+            assertNull(app.given(den))
+            app.types(den, "a hedge")
+            app.types(studio, "roses, said as it waits")
+            assertEquals("roses, said as it waits", app.typed(studio))
+            assertEquals("a hedge", app.typed(den))
+
+            app.hosts.all.value = listOf(den.known())
+            runCurrent()
+            assertNull(app.typed(studio))
+            assertEquals("a hedge", app.typed(den))
+        }
+
+    @Test
+    fun `the last word is written as another host is shown, and as the app leaves the front`() =
+        with { app ->
+            val (studio, den) = app.there
+            app.sees(studio)
+            app.types(studio, "r")
+            app.types(studio, "roses")
+            assertEquals("somebody types", "r", app.typed(studio))
+            app.watch.inFront.value = false
+            runCurrent()
+            assertEquals("roses", app.typed(studio))
+            app.types(studio, "roses and")
+            assertEquals("at once from then on", "roses and", app.typed(studio))
+
+            app.watch.inFront.value = true
+            runCurrent()
+            app.types(studio, "roses and tulips")
+            assertEquals("roses and", app.typed(studio))
+            app.shows(den)
+            assertEquals("roses and tulips", app.typed(studio))
+            app.types(studio, "roses alone")
+            assertEquals("roses alone", app.typed(studio))
+        }
+
     /** Else the third end would have the app give the page up, as one that ends by itself. */
     @Test
     fun `that pages end while they wait is not held against them`() =
@@ -598,4 +689,8 @@ class SwitchingTest {
         }
 
     private fun There.folder() = File(temporary.root, PageFiles.nameOf(known().id))
+
+    private companion object {
+        const val MESSAGE = "1/message/12"
+    }
 }

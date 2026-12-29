@@ -9,7 +9,6 @@ import dev.kauneckas.swarmed.rust.Request
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart.UNDISPATCHED
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -18,8 +17,8 @@ import kotlinx.coroutines.launch
  * What one page asks of its host, from its hello until the page is gone. It is for one thread at a
  * time.
  *
- * - **A press goes on to its end,** whatever becomes of the page that made it. So it is [app]'s, and
- *   the page only waits for it. Everything else ends as soon as nobody waits for it.
+ * - **A press goes on to its end,** whatever becomes of the page that made it. So it is made by
+ *   [presses], and the page only waits for it. Everything else ends as soon as nobody waits for it.
  * - **Nothing goes out twice.** Each ask leads to one request.
  * - **What is over is forgotten,** so whatever the page still says of it is passed over.
  * - **Without a link nothing is held.** The page of a host that is not shown has none ([NoLink]), and
@@ -33,8 +32,7 @@ internal class Asks(
     private val room: Room,
     /** Ends with the page. */
     private val page: CoroutineScope,
-    /** Goes on when the page has ended. */
-    private val app: CoroutineScope,
+    private val presses: Presses,
     private val standing: TellsStanding,
     private val post: (String) -> Unit,
 ) {
@@ -189,7 +187,7 @@ internal class Asks(
     /**
      * The press itself goes on when this is cancelled. But one that was still to be sent as the link
      * went is not sent over the next: the page may have asked after it by then, and heard that it was
-     * not done.
+     * not done. That is so too for one that waited for the disk.
      */
     private suspend fun presses(
         ask: Open,
@@ -197,14 +195,10 @@ internal class Asks(
         place: Room.Place,
     ): Answer? {
         val pressed =
-            app.async(start = UNDISPATCHED) {
-                try {
-                    room.press {
-                        val over = if (ask.isGivenUp) NoLink else link
-                        place.ask { over.ask(call.atMost(it)) }
-                    }
-                } finally {
-                    ask.share.ends()
+            presses.makes(ends = ask.share::ends) {
+                room.press {
+                    val over = if (ask.isGivenUp) NoLink else link
+                    place.ask { over.ask(call.atMost(it)) }
                 }
             }
         val asked = pressed.await() ?: return noRoom()

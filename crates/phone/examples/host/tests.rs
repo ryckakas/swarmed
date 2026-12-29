@@ -233,6 +233,38 @@ async fn it_can_be_a_host_whose_answers_are_huge() {
     }
 }
 
+/// So that the app can be ended in between, and its next page asks what came of the press.
+#[tokio::test(flavor = "multi_thread")]
+async fn it_can_be_a_host_that_does_a_press_at_once_and_answers_it_late() {
+    let paired = Paired::with(Some(page())).await;
+    let link = paired.link().await;
+    let run = json_of(&asks(&link, Request::listing()).await)["run"].clone();
+    let press = Press {
+        key: "s".repeat(16),
+        run: run.as_str().expect("a run").to_owned(),
+    };
+    let message = json!({ "id": WAITS, "text": "Not yet." }).to_string();
+    let sent = Request::call("session_send", message).with_press(press.clone());
+    paired.stand_in.hears("slow");
+    assert_eq!(within(link.ended()).await, Ended::Going);
+    let link = paired.link().await;
+    let answered = timeout(Duration::from_secs(1), link.ask(&sent)).await;
+    assert!(answered.is_err(), "it takes a while");
+    let done = CameOf::Done {
+        status: 200,
+        answer: Value::Null,
+    };
+    assert_eq!(within(link.came_of(&press)).await.expect("a word"), done);
+    let (_, history) = calls(&link, "session_events", json!({ "id": WAITS })).await;
+    assert_eq!(history.to_string().matches("Not yet.").count(), 1);
+
+    paired.stand_in.hears("usual");
+    assert_eq!(within(link.ended()).await, Ended::Going);
+    let link = paired.link().await;
+    let again = timeout(Duration::from_secs(1), link.ask(&sent)).await;
+    assert_eq!(again.expect("at once").expect("an answer").status, 200);
+}
+
 /// Has a phone take itself off the list of a stand-in with this `page`.
 async fn takes_itself_off(page: Option<Page>) {
     let paired = Paired::with(page).await;
@@ -294,10 +326,12 @@ fn its_name_is_taken_from_among_the_other_arguments() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn without_a_page_no_answer_can_be_huge() {
+async fn without_a_page_no_answer_can_be_huge_or_late() {
     let paired = Paired::with(None).await;
-    paired.stand_in.hears("huge");
-    assert_eq!(*paired.stand_in.mood.borrow(), Mood::Usual);
+    for word in ["huge", "slow"] {
+        paired.stand_in.hears(word);
+        assert_eq!(*paired.stand_in.mood.borrow(), Mood::Usual, "{word}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -387,7 +421,7 @@ async fn all_that_is_listed_can_be_called() {
         let name = command["name"].as_str().expect("a name");
         let asked = json!({
             "id": WAITS, "name": "cart-total", "task": "dark-mode", "path": "src/cart/total.ts",
-            "text": "Hello",
+            "text": "Hello", "project": "sample-garden",
         });
         let (status, said) = calls(&link, name, asked).await;
         assert_eq!(status, 200, "{name}: {said}");

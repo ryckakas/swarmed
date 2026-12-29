@@ -772,12 +772,13 @@ too. So it treats the page as somebody else's code:
   [what it needs](phone/README.md#build-it-and-install-it)). The one exception is a link after a
   touch, as told below.
 - **What the app tells it** is the name and the colour you gave this Mac, whether the link stands
-  and if not, why, which version of the page it is, which version the app has, and the look that
-  this Mac's last page gave the app, as told below. The app never hands it the phone's key, the host
-  ID, the relays or anything of another host, and does not tell it that there is one. What a page
-  keeps on the phone itself, as it does in a browser, is apart for each host, so no host's page can
-  read what another's left there. Swarmed's page keeps numbers there and no names, such as those of
-  the repositories and tasks you folded and, while it loads itself again, of the sessions on screen.
+  and if not, why, which version of the page it is, which version the app has, and what this Mac's
+  last page gave the app to keep: the look, and the text you had not sent, as told below. The app
+  never hands it the phone's key, the host ID, the relays or anything of another host, and does not
+  tell it that there is one. What a page keeps on the phone itself, as it does in a browser, is
+  apart for each host, so no host's page can read what another's left there. Swarmed's page keeps
+  numbers there and no names, such as those of the repositories and tasks you folded and, while it
+  loads itself again, of the sessions on screen.
 - **What it says of a newer app is shown as its own words.** The page can tell the app what a newer
   one would add, such as "Photos in a message". The app shows that for the host that is shown: below
   its list of hosts, behind the three dots of that host, and on its own screen that says how the
@@ -840,12 +841,52 @@ tries again after a page that showed nothing or kept ending, since the look may 
 page starts without it, and the app keeps your look again once that page has heard it from this Mac.
 It is never in the app's log.
 
-**Of your conversations the app writes nothing to the phone,** neither to its disk nor to its log:
-WebView keeps no cache and no cookies for the page, and Android saves no state of it. What the page
-itself keeps is told above, numbers and no names. The exceptions are a picture that you take, and
-what WebView can log of a photo that it cannot open: both are told next. And Android keeps a picture
-of the last screen of each app, for its list of recent apps, and so of this one too. The app does
-not prevent that.
+**What you typed and did not send stays there encrypted,** so that it is not lost when Android ends
+the app, as it does with apps in the background. The page hands it to the app as you type, and the
+app gives it to the next page of the same Mac alone.
+
+- **What is kept:** your messages with what you pasted or quoted in them and the paths of the files
+  that go with them, the words for a new task or session with the issue or pull request that they
+  are for, and your comments on lines with the file, the line's number and its text. Of a line in a
+  file that git ignores the text is left out, since it may be a secret. While something is being
+  sent, a note of that is kept with it, so that it is not sent twice.
+- **What is not:** photos, of which only the number is kept, and an answer to a question or a
+  permission request that you have begun and not given.
+- **How:** in one file for each Mac, encrypted with a key that is in the Android Keystore, apart
+  from the one below for the pairings. Android gives it out to nobody, the app included. The file
+  opens for this Mac and this pairing alone. It lies beside the page's files, so no other app can
+  read it, and backups leave it out. Whoever has a copy of the files can see that there is such text
+  for one of the hosts, when it last changed, and how much there is of all of it, in steps of 4 KB.
+  As with the pairings' key, it is no protection from whoever holds the phone unlocked, nor from
+  what has taken over the phone itself.
+- **When it goes:** a text goes as soon as you have cleared it or this Mac has said that it got it,
+  or once the page has heard from this Mac that its session, task or repository is not there any
+  more. With the last one the file goes. All of it goes with this Mac's other files when you revoke
+  or unpair the phone. A text that you have not changed for 90 days goes when the app next starts.
+  Where there is a newer one for the same Mac, it goes once the app shows that Mac.
+- **If it cannot be kept,** as when the phone is full, the app says so above the page, and deletes
+  the older file rather than leave a text there that you have sent or cleared. Only where the phone
+  can neither write nor delete does such a text stay until it can again. One that you have sent can
+  then come up again as not sent. If a page says more at once than the app can take in, the app
+  deletes all that it keeps for this Mac, since what it missed may be that you sent some of it. It
+  keeps nothing more until the page is opened anew, and says that too.
+- **If it cannot be read any more,** as when Android lost the key, the app says that too. The text
+  is lost, the pairing is not, and the file goes as you press OK.
+- **If the key does not encrypt any more,** the app makes a new one, once in a start at most. The
+  text that is kept for your other hosts can be lost with the old one, and the app says so as it
+  shows them. On Android 13 and newer it does that only where Android says that the key is what
+  failed. A few rare failures of the phone's security chip count as that too though they may pass,
+  such as too little memory in it. Before Android 13, Android does not say what failed, so there any
+  short failure can cost that text. Where the key stays, the app says that it cannot keep what you
+  type for now. The pairings are never touched by any of this.
+- **It is never in the app's log,** nor is where you typed it or how long it is.
+
+**Of your conversations the app writes nothing else to the phone,** neither to its disk nor to its
+log: WebView keeps no cache and no cookies for the page, and Android saves no state of it. What the
+page itself keeps is told above, numbers and no names. The exceptions are a picture that you take,
+and what WebView can log of a photo that it cannot open: both are told next. And Android keeps a
+picture of the last screen of each app, for its list of recent apps, and so of this one too. The app
+does not prevent that.
 
 **A picture that you take is in the app's folder for ten minutes at most, or until you come back to
 the app.** A camera app hands over a whole picture in one way only: it writes it into a file. So the
@@ -903,9 +944,10 @@ Beside your own unpairing, nothing else has it delete anything: not when this Ma
 refuses the call or says "try again", nor when the versions do not fit.
 
 - **At once:** the phone's key for this Mac, the relays, the version and the protocol numbers of its
-  Swarmed, the files of the page and your look. What the page itself kept goes with them, once the
-  page is closed: if the app was not in front of you then, that is when you next open it. The
-  process that drew the page ends then too, and with it what the page had in memory.
+  Swarmed, the files of the page, your look and the text you had not sent. What the page itself kept
+  goes with them, once the page is closed: if the app was not in front of you then, that is when you
+  next open it. The process that drew the page ends then too, and with it what the page had in
+  memory.
 - **When Android or WebView ends it, or as the app ends:** the process of a page that was closed
   before that, since you had gone on to a third host or Android had closed the app's screen. WebView
   may keep it, with what the page showed still in its memory, and the app cannot end it any more. No
@@ -999,11 +1041,11 @@ Anything that breaks one of the promises above is in scope, for example:
   whichever way `remote_shell` is; a request for a file or a view having anything done; a view or an
   app handed to a phone reaching another device; a phone taking another device off the list of
   paired ones; or a phone's address being kept.
-- The phone app keeping a key where a copy of its files gives it away, logging a key, a pairing code
-  or an address, reading the clipboard before you press **Paste a code**, starting anything of
-  Google's scanner before you press **Scan a code**, connecting to a host that it does not show, but
-  to pair with it or unpair from it, telling a host or its page of another, or giving one host's
-  page what is for another's.
+- The phone app keeping a key, or text that you have not sent, where a copy of its files gives it
+  away, logging either, a pairing code or an address, reading the clipboard before you press **Paste
+  a code**, starting anything of Google's scanner before you press **Scan a code**, connecting to a
+  host that it does not show, but to pair with it or unpair from it, telling a host or its page of
+  another, or giving one host's page what is for another's.
 - A problem in a release artefact or the way it is built and published: the app, the install
   script, the Homebrew cask or the crates.
 

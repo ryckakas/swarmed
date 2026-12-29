@@ -23,7 +23,8 @@ import java.util.concurrent.atomic.AtomicLong
  * - **Every call here returns at once and is for any thread.** What it leads to happens on a thread
  *   of the app's, one thing after the other.
  * - **Nothing that a page says breaks the app,** or is ever in its log. What cannot be read is passed
- *   over, and what is too much is refused.
+ *   over, and what is too much is refused. Once something was passed over since too much was waiting,
+ *   nothing is kept of what is typed on that page ([KeptDrafts.Hand.missed]).
  * - **A page that says hello again is a new one:** all that the one before had goes, but for its
  *   presses, which go on to their end.
  */
@@ -39,8 +40,14 @@ class PageCalls internal constructor(
     private val far = MutableStateFlow<Talks>(Talks.NotYet)
     private val closes = MutableStateFlow(false)
     private val adds = MutableStateFlow(emptyList<String>())
-    private val unread = Channel<String>(Channel.UNLIMITED)
+    private val unread = Channel<() -> Unit>(Channel.UNLIMITED)
     private val waiting = AtomicLong()
+
+    /** Held while something is put in the queue. */
+    private val hearing = Any()
+
+    /** Whether the last thing in the queue is that something was passed over. */
+    private var isPassedOver = false
     private var life: Life? = null
 
     /** Whether the page and the app understand each other. If not, a screen has to say so. */
@@ -61,10 +68,7 @@ class PageCalls internal constructor(
     // The last of all, since it uses the others at once.
     init {
         app.launch {
-            for (text in unread) {
-                waiting.addAndGet(-weight(text))
-                readPage(text)?.let(::takes)
-            }
+            for (next in unread) next()
             end()
         }
     }
@@ -72,8 +76,28 @@ class PageCalls internal constructor(
     /** The page says [text]. It is only taken here, and read later. */
     fun hears(text: String) {
         val weight = weight(text)
-        val fits = waiting.addAndGet(weight) <= around.mostWaiting
-        if (fits) unread.trySend(text) else waiting.addAndGet(-weight)
+        synchronized(hearing) {
+            val fits = waiting.addAndGet(weight) <= around.mostWaiting
+            if (fits) {
+                unread.trySend {
+                    waiting.addAndGet(-weight)
+                    readPage(text)?.let(::takes)
+                }
+            } else {
+                waiting.addAndGet(-weight)
+                // Once for all in a row, or this would be without a bound itself.
+                if (!isPassedOver) unread.trySend { life?.drafts?.missed() }
+            }
+            isPassedOver = !fits
+        }
+    }
+
+    /**
+     * Has the disk get at once what is typed on the page, with all that it has said until now: the user
+     * is about to be in another app, and Android may end this one.
+     */
+    fun keepsNow() {
+        unread.trySend(page.drafts::writesNow)
     }
 
     /** Has the page close its top layer, which it answers with the layers that are open then. */
@@ -102,6 +126,10 @@ class PageCalls internal constructor(
 
             says is PageSays.Look -> page.look.keep(says.look)
 
+            says is PageSays.Drafts -> now.drafts.takesOver()
+
+            says is PageSays.Draft -> now.drafts.has(says.place, says.text)
+
             says is PageSays.Newer -> adds.value = plainLines(says.text)
 
             says is PageSays.OwnScreen -> page.wishes.leaves()
@@ -116,9 +144,13 @@ class PageCalls internal constructor(
     private fun begins(hello: PageSays.Hello) {
         end()
         val picked = picked(hello.speaks)
-        val (app, look) = AppSays.ThisApp(around.appVersion) to page.look.now.value
-        post(AppSays.hello(picked, app, page.fingerprint, host.value.host, look))
-        if (picked != null) life = Life()
+        val app = AppSays.ThisApp(around.appVersion)
+        val drafts = page.drafts.meets()
+        // One that says nothing more could not take care of what was typed.
+        val given = if (picked == null) emptyList() else drafts.given
+        val left = AppSays.Left(page.look.now.value, given)
+        post(AppSays.hello(picked, app, page.fingerprint, host.value.host, left))
+        if (picked != null) life = Life(drafts)
         far.value = if (picked == null) Talks.Apart(older(hello.speaks)) else Talks.Together
     }
 
@@ -130,11 +162,14 @@ class PageCalls internal constructor(
     }
 
     /** From one hello to the next, or to the end of the page. */
-    private inner class Life {
+    private inner class Life(
+        /** What was typed, as this page has it. */
+        val drafts: KeptDrafts.Hand,
+    ) {
         private val scope =
             CoroutineScope(app.coroutineContext + SupervisorJob(app.coroutineContext.job))
         private val standing = TellsStanding(host, around.network, post)
-        val asks = Asks(host, room, scope, app, standing, post)
+        val asks = Asks(host, room, scope, Presses(app, page.drafts), standing, post)
 
         init {
             // Undispatched, so that how the link stands follows the hello before anything else does.
@@ -163,12 +198,13 @@ class PageCalls internal constructor(
 
     /**
      * What a page is told of the files that it was loaded from, [OpenPage.ui] and [OpenPage.newer], and
-     * the look that lies beside them.
+     * what lies beside them: the look, and what was typed.
      */
     internal class ItsUi(
         val fingerprint: String,
         val newer: StateFlow<String?>,
         val look: KeptLook,
+        val drafts: KeptDrafts,
         val wishes: Wishes = Wishes(),
     )
 

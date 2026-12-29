@@ -21,6 +21,7 @@ import {
 import { orLost } from "../foundLate";
 import { type Asked, type Press, startLost, startsAnew, wordsLeave } from "../lostStarts";
 import { mentionsAsWords } from "../mentions";
+import { marked, startGoes } from "../onTheirWay";
 import { expandTokens, forgetTokens, tokensAgain } from "../pastes";
 import { type NewPlace, placeKey, startHeld, wordsAt } from "../phoneNew";
 import { githubRead, NO_DRAFT } from "../sending";
@@ -98,10 +99,11 @@ async function refused(error: unknown) {
 
 /** Starts a task or a chat with the words of `press`, and says by `asked` as what and when. */
 async function taskFor(
-    { place, words }: Press,
+    press: Press,
     how: NewSetup,
     asked: (task: Asked) => void,
 ): Promise<Session> {
+    const { place, words } = press;
     const { home } = place;
     const { newTaskIssues, newTaskPulls, noteCreating, forgetHookLine } = useStore.getState();
     const [issue, pull] = [newTaskIssues[home] ?? null, newTaskPulls[home] ?? null];
@@ -122,8 +124,19 @@ async function taskFor(
     const start = startOf(typed, { name, title, branch, environment, account, setup });
     await sinceThePress(() => githubRead(api, home, start.github));
     asked({ name, at: Date.now() });
-    const { session } = await orLost(api, taskStarted(start));
+    const { session } = await asStart(press, name, taskStarted(start));
     return session;
+}
+
+/**
+ * What `call` answers, which starts what `press` is for: a task by its `name`, or a session. Over as
+ * soon as its answer was lost (`orLost`). From when it goes out, it is known by the name it goes by.
+ */
+function asStart<T>({ place, words, before }: Press, name: string | null, call: Promise<T>) {
+    api.remote?.whenNamed(call, (press) =>
+        startGoes(placeKey(place), { press: marked(press), name, before: [...before], words }),
+    );
+    return orLost(api, call);
 }
 
 /** What the agent calls a task with these words, or `null` where it gives it no name. */
@@ -161,14 +174,15 @@ async function sinceThePress<T>(asks: () => Promise<T>): Promise<T> {
 }
 
 /** Makes the session of a task the words of `press` are for. */
-async function sessionFor({ place }: Press, how: NewSetup): Promise<Session> {
+async function sessionFor(press: Press, how: NewSetup): Promise<Session> {
+    const { place } = press;
     const { projects } = useStore.getState();
     const home = projects.find((project) => project.name === place.home);
     const task = home?.tasks.find(({ id }) => id === place.task);
     if (task === undefined) {
         throw new Error("The task is not there any more.");
     }
-    return orLost(api, api.sessionNew(place.home, task.name, how.setup));
+    return asStart(press, null, api.sessionNew(place.home, task.name, how.setup));
 }
 
 /**

@@ -22,7 +22,7 @@ class Loading(
     private val bridge = madeUpBridge(StandardTestDispatcher(test.testScheduler))
     val loads =
         PageLoads(ui::open) { page, post ->
-            bridge.to(host).page(page, ui.look, PageCalls.Wishes(), post)
+            bridge.to(host).page(page, ui, PageCalls.Wishes(), post)
         }
 
     /** All that was said back, each with the way that it went. */

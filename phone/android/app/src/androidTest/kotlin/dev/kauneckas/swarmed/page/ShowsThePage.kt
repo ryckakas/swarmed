@@ -21,6 +21,7 @@ import dev.kauneckas.swarmed.MainActivity
 import dev.kauneckas.swarmed.Network
 import dev.kauneckas.swarmed.SwarmedApp
 import dev.kauneckas.swarmed.SwarmedTheme
+import dev.kauneckas.swarmed.hosts.AndroidKeySafe
 import dev.kauneckas.swarmed.hosts.HostColour
 import dev.kauneckas.swarmed.hosts.HostId
 import dev.kauneckas.swarmed.hosts.KnownHost
@@ -44,6 +45,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertNotEquals
 import org.junit.Rule
@@ -88,7 +90,15 @@ open class ShowsThePage(
 
     protected val host = AnswersAll()
     protected val link = MutableStateFlow<Standing?>(TestPage.up)
-    private val pageFiles = PageFiles(folder, beside)
+    private val made = {
+        PageFiles(
+            folder,
+            beside,
+            AndroidKeySafe(AndroidKeySafe.Key.Drafts),
+            System::currentTimeMillis,
+        )
+    }
+    private var pageFiles = made()
 
     /** A host's page in these tests, and what shows it on the screen. */
     protected class OnePage internal constructor(
@@ -139,6 +149,14 @@ open class ShowsThePage(
         profile: String = PageFiles.nameOf(id),
     ) = shows(made(id, files, profile), beside = null)
 
+    /** The next page is as after a new start of the app, which has only what is on the phone. */
+    protected fun startsAnew() {
+        pageFiles = made()
+    }
+
+    /** What the phone has of the host with this [id] goes, as when it is unpaired or revokes the phone. */
+    protected fun forgetsHost(id: HostId) = runBlocking { pageFiles.forget(id) }
+
     /** The same for another host's page, while the one that is shown now waits. */
     protected fun showBeside(id: HostId) {
         val waits = shown
@@ -161,7 +179,7 @@ open class ShowsThePage(
     ): OnePage {
         val known = KnownHost(id, "Studio", HostColour.Blue, Stands.Paired, profile)
         val bridge = Bridge("0.1.0", MutableStateFlow(Network.There(1)))
-        val page = HostPage(over(known), pageFiles.of(id), bridge)
+        val page = HostPage(over(known), pageFiles.of(known), bridge)
         tell("WebView ${WebViewCompat.getCurrentWebViewPackage(app)?.versionName}")
         scope.launch { page.ui.follow(link, files) }
         return OnePage(page, PageOnScreen(page, AndroidWeb(app), flowOf(true)))
@@ -240,9 +258,15 @@ open class ShowsThePage(
         return calls.takesBack.value
     }
 
+    /**
+     * Waits until each touch and each key is meant for the page that is in sight: the app keeps some out
+     * for as long as this. A space is among them, where no keyboard's app takes it.
+     */
+    protected fun untilMeant() = SystemClock.sleep(Touches.GUARD.inWholeMilliseconds)
+
     /** Touches the middle of the page, as a finger does once the page has been there for a while. */
     protected fun touch() {
-        SystemClock.sleep(Touches.GUARD.inWholeMilliseconds)
+        untilMeant()
         touchAtOnce()
     }
 

@@ -13,6 +13,19 @@ Swarmed it was built from. Each entry begins with one of these:
 
 ## 2026-12-29
 
+**New APK worth installing**: what you typed and did not send stays when Android ends the app.
+
+- **It is all there again as you come back:** a message, the words for a new task or session, and
+  your comments on lines, each where you typed it. That is so after Android ended the app in the
+  background or behind the camera, and after you were on a third host meanwhile. Photos are not
+  kept: add them again. The host needs a Swarmed that has this too.
+- **It is encrypted on the phone,** apart for each host, and goes once you send it or clear it, or
+  unpair the phone. [SECURITY.md](../SECURITY.md#the-phone-app-not-released) has all of it.
+- **The app tells you when it cannot keep your text,** as when the phone is full, when it can no
+  longer read what it kept, and when it does not show it for now.
+- **A message is not sent twice** where the app was ended as it went out: the next time it finds out
+  first whether the host got it.
+
 **New APK worth installing**: the app says in time what has to be updated.
 
 - **Each host in the list has its Swarmed's version,** or which of the two has to be updated: this app

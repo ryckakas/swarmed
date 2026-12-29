@@ -34,9 +34,11 @@ class WaitingPageTest : ShowsThePage() {
     @Test
     fun what_was_typed_is_still_there_after_there_and_back() {
         val web = first.web
-        web.says("add('textarea', { id: 'draft' })")
+        // The keyboard's app takes the keys as soon as it is there, and would begin with a capital.
+        web.says("add('textarea', { id: 'draft', autocapitalize: 'off' })")
         onMain { web.requestFocus() }
         web.says("draft.focus()")
+        untilMeant()
         instrumentation.sendStringSync(TYPED)
         web.until("draft.value === '$TYPED'")
 
@@ -46,7 +48,7 @@ class WaitingPageTest : ShowsThePage() {
         showAgain(first)
         assertSame(web, first.web)
         assertEquals(TYPED, web.says("draft.value"))
-        assertFalse(first.page.isGone)
+        assertFalse(first.page.hasLostText)
         web.says("show('after_there_and_back')")
         web.until("answer !== null")
         assertEquals("over the new link", listOf("after_there_and_back"), host.commands)
@@ -78,7 +80,7 @@ class WaitingPageTest : ShowsThePage() {
         until("the page that waited is closed") { !first.isInView }
         second.speaks("after_the_end")
         assertSame(stays, second.web)
-        assertTrue("the app can say so", first.page.isGone)
+        assertTrue("the app can say so", first.page.hasLostText)
 
         showAgain(first)
         assertNotSame(gone, first.web)

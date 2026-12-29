@@ -2,6 +2,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { Project } from "../api/types";
+import { useKept } from "../keptNotes";
+import { type Draft, NO_DRAFT } from "../sending";
 import { useStore } from "../store";
 import { UpdatedNotice } from "./UpdatedNotice";
 
@@ -44,6 +46,26 @@ describe("UpdatedNotice", () => {
         expect(drawn(true, { 4: "the plan" }, titled(""))).toContain(
             "once what you typed is sent or cleared.",
         );
+    });
+
+    it("says what Reload loses where the phone app keeps text: the photos, or nothing", () => {
+        const [initial, kept] = [useStore.getInitialState(), useKept.getInitialState()];
+        const before = { drafts: initial.drafts, selectedSessionId: initial.selectedSessionId };
+        const image = { key: "k" } as unknown as Draft["images"][number];
+        const words = { ...NO_DRAFT, text: "half" };
+        kept.keeps = true;
+        try {
+            initial.drafts = { 4: words };
+            expect(drawn(true, {})).toBe("");
+            initial.selectedSessionId = 4;
+            expect(drawn(true, {})).toContain("sent or cleared. Reloading now keeps it.");
+            initial.drafts = { 4: { ...words, images: [image] } };
+            expect(drawn(true, {})).toContain("sent or cleared. Reloading now loses the photos.");
+            expect(drawn(true, { 4: "the plan" })).toContain("Reloading now loses it.");
+        } finally {
+            Object.assign(initial, before);
+            kept.keeps = false;
+        }
     });
 
     it("says nothing with nothing unsent, as the page then loads, or with no newer UI", () => {

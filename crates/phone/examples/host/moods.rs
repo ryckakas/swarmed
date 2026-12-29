@@ -23,11 +23,19 @@ pub(crate) enum Mood {
     /// Its calls are answered with as much as a phone just has room for, and so is one of the files
     /// of its UI.
     Huge,
+    /// It does what is pressed at once and answers it late, so that the app can be ended in between.
+    /// What came of a press it says late too.
+    Slow,
     /// It has no way for a phone to take itself off the list, as a Swarmed from before there was one.
     Keeps,
 }
 
 impl Mood {
+    /// Whether it is one of a page alone.
+    pub(crate) const fn needs_a_page(self) -> bool {
+        matches!(self, Self::Huge | Self::Slow)
+    }
+
     /// The one that `word` stands for, if it does for any.
     pub(crate) fn of(word: &str) -> Option<Self> {
         match word {
@@ -38,6 +46,7 @@ impl Mood {
             "refuse" => Some(Self::Refuses),
             "later" => Some(Self::Later),
             "huge" => Some(Self::Huge),
+            "slow" => Some(Self::Slow),
             "keep" => Some(Self::Keeps),
             _ => None,
         }
@@ -57,6 +66,10 @@ impl Mood {
             Self::Huge => {
                 "Every call is answered with 64 MB from now on, and so is the first script of the \
                  UI, which a phone asks for only if it does not have this UI yet."
+            }
+            Self::Slow => {
+                "What is pressed is done at once and answered 20 seconds later from now on. What came \
+                 of it is said 6 seconds after a phone asks."
             }
             Self::Keeps => {
                 "A phone that would take itself off the list hears that nothing is here from now \
@@ -85,7 +98,7 @@ impl Mood {
             Self::Older => ("0.0.1", vec![0]),
             Self::Newer => ("99.0.0", vec![u32::MAX]),
             Self::Ahead => ("98.0.0", vec![SPOKEN[0] + 1, SPOKEN[0]]),
-            Self::Usual | Self::Refuses | Self::Later | Self::Huge | Self::Keeps => {
+            Self::Usual | Self::Refuses | Self::Later | Self::Huge | Self::Slow | Self::Keeps => {
                 (VERSION, SPOKEN.to_vec())
             }
         };

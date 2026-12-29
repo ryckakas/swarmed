@@ -12,6 +12,8 @@ import { SafePresses } from "../components/SafePresses";
 import { Skeleton } from "../components/Skeleton";
 import { TaskIcon } from "../components/TreeParts";
 import { note } from "../components/useNewTask";
+import type { KeptPlace } from "../keptDrafts";
+import { useKeptNotes } from "../keptNotes";
 import { draftWithout } from "../lostMessages";
 import { type NewStarted, startHeld } from "../phoneNew";
 import { agentName, iconForAgent } from "../providerIcons";
@@ -65,7 +67,9 @@ function Form() {
     const now = useNew();
     const [sheet, setSheet] = useState<"where" | "agent" | "settings" | null>(null);
     const says = newSays(now, projects, words);
-    const stands = useStands(now);
+    const kept = useKeptNotes(keptPlace(now.place), now.words);
+    const stands = useStands(now, kept);
+    const hint = stands === "kept" ? kept.join(" ") : says.hint;
     const start = isAgain(now) ? "Start it again" : says.send;
     useInFront(now.key);
     useMovedBy(now.key);
@@ -88,7 +92,7 @@ function Form() {
             </div>
             <div className="phone-new-foot">
                 <SafePresses off={useHostOff()} moved={moved}>
-                    <Note now={now} stands={stands} hint={says.hint} />
+                    <Note now={now} stands={stands} hint={hint} />
                     <button
                         type="button"
                         className="phone-new-settings"
@@ -106,6 +110,13 @@ function Form() {
             {SheetShown && <SheetShown now={now} onClose={() => setSheet(null)} />}
         </>
     );
+}
+
+/** Where the words for `place` are kept. */
+function keptPlace({ home, task }: Now["place"]): KeptPlace {
+    return task === undefined
+        ? { kind: "new-task", project: home }
+        : { kind: "new-session", taskId: task };
 }
 
 /** What the note says, the first of these that holds. */
@@ -126,10 +137,12 @@ type Stands =
     | "not_done"
     /** The last start was lost, and was not in the tree as that was read again. */
     | "missing"
+    /** Something is to be said of what the phone keeps of the words, or does not. */
+    | "kept"
     /** Nothing but what Start does. */
     | "hint";
 
-function useStands({ creating, started }: Now): Stands {
+function useStands({ creating, started }: Now, kept: string[]): Stands {
     const away = useContext(HostAway);
     if (creating !== null) {
         return "making";
@@ -137,7 +150,7 @@ function useStands({ creating, started }: Now): Stands {
     const known = started?.known;
     if (known === undefined || known === "not_done" || known === "missing") {
         // What can be done now goes first: nothing, while the Mac is away.
-        return away ? "away" : (known ?? "hint");
+        return away ? "away" : (known ?? (kept.length > 0 ? "kept" : "hint"));
     }
     return known;
 }
@@ -294,7 +307,7 @@ function Agent({ now, onChoose }: { now: Now; onChoose(): void }) {
     );
 }
 
-/** What is going on, what came of the last start, or what Start will do. */
+/** What is going on, what came of the last start, or else `hint`: mostly what Start will do. */
 function Note({ now, stands, hint }: { now: Now; stands: Stands; hint: string }) {
     const words = useWords();
     const { started, place } = now;
@@ -312,7 +325,9 @@ function Note({ now, stands, hint }: { now: Now; stands: Stands; hint: string })
         <div className="phone-new-note" data-says={stands} role="status">
             <p>
                 {(stands === "making" || stands === "sought") && <Incubating />}
-                {stands === "hint" ? hint : noteSaid(now, stands, session, words)}
+                {stands === "hint" || stands === "kept"
+                    ? hint
+                    : noteSaid(now, stands, session, words)}
             </p>
             {stands === "there" && session && (
                 <button type="button" className="button" onMouseDown={keepFocus} onClick={open}>
@@ -325,7 +340,7 @@ function Note({ now, stands, hint }: { now: Now; stands: Stands; hint: string })
 
 function noteSaid(
     { creating, hookLine, task, started }: Now,
-    stands: Exclude<Stands, "hint">,
+    stands: Exclude<Stands, "hint" | "kept">,
     session: Session | undefined,
     words: StyleWords,
 ): string {

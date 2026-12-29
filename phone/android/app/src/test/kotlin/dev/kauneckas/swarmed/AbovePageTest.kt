@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertHeightIsEqualTo
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -21,19 +22,27 @@ import androidx.compose.ui.unit.height
 import androidx.compose.ui.unit.width
 import dev.kauneckas.swarmed.hosts.HostColour
 import dev.kauneckas.swarmed.hosts.HostId
+import dev.kauneckas.swarmed.hosts.KnownHost
 import dev.kauneckas.swarmed.hosts.RemovedHost
 import dev.kauneckas.swarmed.hosts.Shown
 import dev.kauneckas.swarmed.hosts.Stands
 import dev.kauneckas.swarmed.page.HostPage
+import dev.kauneckas.swarmed.page.KeptDrafts
+import dev.kauneckas.swarmed.page.PageFiles
 import dev.kauneckas.swarmed.page.Place
+import dev.kauneckas.swarmed.page.ScriptedPage
 import dev.kauneckas.swarmed.page.ScriptedView.Companion.layers
+import dev.kauneckas.swarmed.page.sha256
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLog
+import java.io.File
 
 /** What the app itself has above a host's page: whose it is, and lines that wait for an OK. */
 @RunWith(RobolectricTestRunner::class)
@@ -215,6 +224,94 @@ class AbovePageTest : ShowsHosts() {
         line(anew).assertDoesNotExist()
     }
 
+    /** Robolectric has no Keystore, as a phone whose own fails. */
+    @Test
+    fun `that the phone cannot keep what is typed is said until the OK, and once in a row`() {
+        bothAreThere()
+        val said = "The phone cannot keep what you type for now"
+        line(said).assertDoesNotExist()
+        types(mac, "Please")
+        compose.waitUntil { isThere(said) }
+        shows(studio)
+        line(said).assertDoesNotExist()
+        shows(mac)
+        line(said).assertIsDisplayed()
+        compose.press("OK")
+        assertEquals(STRIP, top(mac))
+        val failed = { ShadowLog.getLogsForTag("Swarmed").size }
+        val before = failed()
+        types(mac, "Please water")
+        // As it goes to wait it is written at once.
+        shows(studio)
+        compose.waitUntil { failed() > before }
+        shows(mac)
+        line(said).assertDoesNotExist()
+    }
+
+    @Test
+    fun `the same is said once the app missed a word of the page, until the OK or the next page`() {
+        bothAreThere()
+        val said = "The phone cannot keep what you type for now"
+        repeat(2) {
+            keeps { meets().missed() }
+            line(said).assertIsDisplayed()
+            compose.press("OK")
+            line(said).assertDoesNotExist()
+        }
+        assertEquals(STRIP, top(mac))
+        keeps { meets().missed() }
+        line(said).assertIsDisplayed()
+        keeps { meets() }
+        line(said).assertDoesNotExist()
+    }
+
+    @Test
+    fun `that text is held back is said until the OK, or until something else is typed there`() {
+        bothAreThere()
+        val said =
+            "Text you typed before is not shown now. It is back the next time the app starts, " +
+                "except where you type something else."
+        val place = "1/message/12"
+        keeps { meets().has(place, "Please") }
+        // There is no Keystore here, which is said too.
+        compose.waitUntil { isThere("The phone cannot keep") }
+        compose.press("OK")
+        val ends = listOf<(KeptDrafts.Hand) -> Unit>({ compose.press("OK") }, { it.has(place, "") })
+        for (end in ends) {
+            lateinit var page: KeptDrafts.Hand
+            keeps {
+                withholds()
+                page = meets()
+                page.takesOver()
+            }
+            line(said).assertIsDisplayed()
+            shows(studio)
+            line(said).assertDoesNotExist()
+            shows(mac)
+            line(said).assertIsDisplayed()
+            end(page)
+            compose.waitForIdle()
+            line(said).assertDoesNotExist()
+            assertEquals(STRIP, top(mac))
+        }
+    }
+
+    @Test
+    fun `that what was typed cannot be read any more is said until the OK, and then it goes`() {
+        val folder = File(compose.activity.noBackupFilesDir, "pages/${PageFiles.nameOf(mac.id)}")
+        val file = File(folder, "drafts-${sha256(mac.profile.toByteArray())}")
+        assertTrue(folder.mkdirs())
+        file.writeText("what no key opens")
+        bothAreThere()
+        val said = "Text that you had typed and not sent can no longer be read on this phone"
+        line(said).assertIsDisplayed()
+        assertTrue("the Keystore may only fail for now", file.exists())
+        compose.press("OK")
+        line(said).assertDoesNotExist()
+        assertEquals(STRIP, top(mac))
+        assertFalse(file.exists())
+    }
+
     @Test
     fun `a host that may still list the phone is said above the page until the OK in the list`() {
         shows(studio)
@@ -348,6 +445,24 @@ class AbovePageTest : ShowsHosts() {
     private fun strip(spoken: String) = compose.onNodeWithContentDescription(spoken)
 
     private fun line(words: String) = compose.onNodeWithText(words, substring = true)
+
+    private fun isThere(words: String): Boolean =
+        compose
+            .onAllNodesWithText(words, substring = true)
+            .fetchSemanticsNodes()
+            .isNotEmpty()
+
+    private fun types(
+        host: KnownHost,
+        text: String,
+    ) = page(host).says(ScriptedPage.draft("1/message/12", text))
+
+    /** What the app keeps of the page that is shown, which its messages lead to elsewhere. */
+    private fun keeps(does: KeptDrafts.() -> Unit) {
+        val shown = checkNotNull(compose.app.pages.alive.value.shown)
+        compose.runOnUiThread { shown.ui.drafts.does() }
+        compose.waitForIdle()
+    }
 
     private fun pane(title: String) =
         SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, title)
