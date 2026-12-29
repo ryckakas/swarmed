@@ -59,7 +59,7 @@ internal fun HostScreen(
         },
     ) {
         Told(words.state, words.more)
-        NewerApp(page.newer)
+        NewerApp(page.newerOf(shown.host))
         MayList(mayList)
     }
 }
@@ -153,10 +153,17 @@ internal fun TryButton(
 internal fun Told(
     state: String,
     more: List<String>,
+) = InWords(state, more, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+
+/** What is the case, and then each paragraph on it. TalkBack reads all of it as one. */
+@Composable
+internal fun InWords(
+    state: String,
+    more: List<String>,
+    modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier =
-            Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
+        modifier = modifier.semantics(mergeDescendants = true) {},
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(text = state, style = MaterialTheme.typography.titleMedium)

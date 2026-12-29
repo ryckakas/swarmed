@@ -12,6 +12,7 @@ import dev.kauneckas.swarmed.hosts.RemovedHosts
 import dev.kauneckas.swarmed.hosts.Saved
 import dev.kauneckas.swarmed.hosts.Shown
 import dev.kauneckas.swarmed.hosts.Stands
+import dev.kauneckas.swarmed.hosts.madeUpFit
 import dev.kauneckas.swarmed.rust.Code
 import dev.kauneckas.swarmed.rust.CodeRead
 import dev.kauneckas.swarmed.rust.Fit
@@ -36,13 +37,11 @@ private const val NOT_HERE = "pairing needs none of this"
 class ScriptedRust(
     var reads: (String) -> CodeRead = { CodeRead.NotOne },
 ) : Rust {
-    /** Which of the two has to be updated, by what the host speaks. */
-    var fits: (List<UInt>) -> Fit = { Fit.Fits }
     override val version = "1.2.3"
 
     override fun code(text: String): CodeRead = reads(text)
 
-    override fun fit(speaks: List<UInt>): Fit = fits(speaks)
+    override fun fit(speaks: List<UInt>): Fit = madeUpFit(speaks)
 
     override fun newKey(): KeyRead = error(NOT_HERE)
 

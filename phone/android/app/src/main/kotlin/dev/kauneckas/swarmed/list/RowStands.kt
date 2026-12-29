@@ -13,14 +13,24 @@ import dev.kauneckas.swarmed.R
 /** One or the other needs the most lines, by where the lines break. */
 private val LONGEST = listOf(R.string.key_unreadable, R.string.page_not_kept)
 
-/** How a host stands, as its row says it. */
+/**
+ * How a host stands, as its row says it. That is one thing: what is the matter with the link, or else
+ * which of the two has to be updated, or else the host's version.
+ */
 internal sealed interface RowStands {
-    /** With what is said of it, by which the row says why it is not connected. */
+    /**
+     * With what is said of the link to it, by which the row says why it is not connected, and with what
+     * the host says of its version over that link.
+     */
     class Shown(
         val words: LinkWords?,
+        val fits: HostFits?,
     ) : RowStands
 
-    data object Paired : RowStands
+    /** With what the host last said of its version. */
+    class Paired(
+        val fits: HostFits?,
+    ) : RowStands
 
     data object Opens : RowStands
 
@@ -31,12 +41,17 @@ internal sealed interface RowStands {
 internal fun RowStands.said(): String =
     when (this) {
         is RowStands.Shown -> {
-            val why = words?.takeUnless { it.isWell }?.state
+            val why = words?.takeIf { it.said == null }?.state ?: fits?.whileUp()
             if (why == null) stringResource(R.string.host_shown) else shownBut(why)
         }
 
         is RowStands.Paired -> {
-            stringResource(R.string.host_paired)
+            val what = fits?.asLastHeard()
+            if (what == null) {
+                stringResource(R.string.host_paired)
+            } else {
+                stringResource(R.string.host_paired_what, what)
+            }
         }
 
         is RowStands.Opens -> {

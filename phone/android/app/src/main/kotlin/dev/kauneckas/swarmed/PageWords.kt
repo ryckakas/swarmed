@@ -61,7 +61,7 @@ private fun PageStands.Not.words(host: Welcome?): LinkWords =
         // One that names a page and does not hand it out whole may do so the next time.
         PageStands.Not.NoPage -> {
             val none = stringResource(R.string.page_none_body)
-            if (host?.ui == null) toUpdate(Side.Host, none) else triable(Side.Host.toUpdate(), none)
+            toUpdate(Side.Host, none, if (host?.ui == null) Helps.Nothing else Helps.Trying)
         }
 
         PageStands.Not.HostTooOld -> {
@@ -79,9 +79,15 @@ private fun triable(
     more: String,
 ) = LinkWords(stringResource(state), listOf(more), helps = Helps.Trying)
 
-/** Only an update mends it, and then the page comes by itself. */
+/** Mostly only an update mends it, and then the page comes by itself. */
 @Composable
 private fun toUpdate(
     side: Side,
     why: String,
-) = LinkWords(stringResource(side.toUpdate()), listOf(why))
+    helps: Helps = Helps.Nothing,
+) = LinkWords(
+    state = stringResource(side.toUpdate()),
+    more = listOf(why, stringResource(side.howToUpdate())),
+    helps = helps,
+    saysUpdate = true,
+)

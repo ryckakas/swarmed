@@ -11,16 +11,17 @@ const val HOST_NAME_LENGTH = 60
  * Rust has done the same to a name that a host sends. It is done here again because what is kept and
  * shown may not hang on that, and because the user can paste anything into a name.
  */
-fun shownName(said: String): String {
+fun shownName(said: String): String = inOneLine(said).cutTo(HOST_NAME_LENGTH)
+
+/** The same however long it is. */
+internal fun inOneLine(said: String): String {
     val seen = said.codePoints().filter { isBlank(it) || !isUnseen(it) }.toArray()
-    val line = String(seen, 0, seen.size).split(blanks).filter(String::isNotEmpty).joinToString(" ")
-    val end =
-        line.offsetByCodePoints(
-            0,
-            minOf(HOST_NAME_LENGTH, line.codePointCount(0, line.length)),
-        )
-    return line.substring(0, end).trimEnd()
+    return String(seen, 0, seen.size).split(blanks).filter(String::isNotEmpty).joinToString(" ")
 }
+
+/** At most the first [length] characters of it. */
+internal fun String.cutTo(length: Int): String =
+    substring(0, offsetByCodePoints(0, minOf(length, codePointCount(0, this.length)))).trimEnd()
 
 /** White space parts words, a line's end among it, which is a control character. */
 private val blanks = Regex("""[\t-\r\u0085\p{Z}]+""")

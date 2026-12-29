@@ -6,6 +6,7 @@ import dev.kauneckas.swarmed.hosts.Ready
 import dev.kauneckas.swarmed.list.HostList
 import dev.kauneckas.swarmed.list.Unpairing
 import dev.kauneckas.swarmed.page.HostPages
+import dev.kauneckas.swarmed.rust.Fit
 import dev.kauneckas.swarmed.rust.PairFailed
 import dev.kauneckas.swarmed.rust.ReachFailed
 import dev.kauneckas.swarmed.rust.Standing
@@ -52,6 +53,7 @@ class HostListTest : StartsApp() {
                 app.hosts,
                 app.pages,
                 CoroutineScope(backgroundScope.coroutineContext + screen),
+                fit = { Fit.Fits },
             )
         list.open()
         runCurrent()

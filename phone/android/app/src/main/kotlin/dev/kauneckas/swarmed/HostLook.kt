@@ -55,20 +55,22 @@ internal fun HostColour.word(): Int =
         HostColour.Grey -> R.string.colour_grey
     }
 
+/** What a host is called here, or that it has no name. */
+@Composable
+internal fun shownHostName(name: String): String =
+    if (name.isEmpty()) stringResource(R.string.host_without_name) else amongWords(name)
+
 /**
- * What a host is called here, or that it has no name.
+ * A [text] of somebody else's as it can stand in a sentence of the app's own.
  *
- * A name that is written the other way round than the words it stands among gets signs around it that
+ * One that is written the other way round than the words it stands among gets signs around it that
  * show nothing, so that neither changes the order of the other.
  */
 @Composable
-internal fun shownHostName(name: String): String =
-    if (name.isEmpty()) {
-        stringResource(R.string.host_without_name)
-    } else {
-        val isRightToLeft = LocalLayoutDirection.current == LayoutDirection.Rtl
-        BidiFormatter.getInstance(isRightToLeft).unicodeWrap(name)
-    }
+internal fun amongWords(text: String): String {
+    val isRightToLeft = LocalLayoutDirection.current == LayoutDirection.Rtl
+    return BidiFormatter.getInstance(isRightToLeft).unicodeWrap(text)
+}
 
 /** The same with the word for its colour, by which two of one name are told apart when read out. */
 @Composable

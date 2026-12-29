@@ -121,5 +121,8 @@ open class ShowsHosts {
     internal companion object {
         const val NOT_READ_OUT = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         val PLUM = Color(0xff201828)
+
+        /** What the row of the shown host says while nothing is amiss with its made-up page. */
+        const val SHOWN = "Shown. Swarmed 0.4.41"
     }
 }

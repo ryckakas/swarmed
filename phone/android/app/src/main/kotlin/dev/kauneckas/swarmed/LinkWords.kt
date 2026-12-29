@@ -4,7 +4,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.res.stringResource
+import dev.kauneckas.swarmed.hosts.HostSaid
 import dev.kauneckas.swarmed.hosts.Shown
+import dev.kauneckas.swarmed.hosts.said
 import dev.kauneckas.swarmed.page.PageStands
 import dev.kauneckas.swarmed.rust.Broke
 import dev.kauneckas.swarmed.rust.Standing
@@ -19,8 +21,13 @@ internal class LinkWords(
     /** Whether the phone is at it. */
     val works: Boolean = false,
     val helps: Helps = Helps.Nothing,
-    /** Whether there is a link and the page is there or comes, so that [state] says nothing is amiss. */
-    val isWell: Boolean = false,
+    /**
+     * What the host has said of its version, where there is a link and the page is there or comes. So
+     * [state] says that nothing is amiss then, and in any other case what is.
+     */
+    val said: HostSaid? = null,
+    /** Whether [state] says already that one of the two has to be updated. */
+    val saysUpdate: Boolean = false,
 )
 
 /** What the user can do here about a host whose page they do not see. */
@@ -101,7 +108,7 @@ private fun Standing.Up.up(comes: Boolean): LinkWords {
             Way.Relay -> R.string.link_relay
         }
     val more = listOfNotNull(runs, loads)
-    return LinkWords(stringResource(state), more, works = comes, isWell = true)
+    return LinkWords(stringResource(state), more, works = comes, said = welcome.said())
 }
 
 @Composable

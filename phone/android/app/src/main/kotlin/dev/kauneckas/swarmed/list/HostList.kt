@@ -8,6 +8,7 @@ import dev.kauneckas.swarmed.hosts.Saved
 import dev.kauneckas.swarmed.hosts.Shown
 import dev.kauneckas.swarmed.hosts.Stands
 import dev.kauneckas.swarmed.page.HostPages
+import dev.kauneckas.swarmed.rust.Fit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,6 +35,8 @@ class HostList internal constructor(
     private val hosts: Hosts,
     private val pages: HostPages,
     private val scope: CoroutineScope,
+    /** Which of the two has to be updated, by the protocol numbers that a host speaks. */
+    internal val fit: (List<UInt>) -> Fit,
 ) {
     private val open = pages.ownScreen
     private val at = MutableStateFlow<OneHost?>(null)
