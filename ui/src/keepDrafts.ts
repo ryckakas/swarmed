@@ -4,7 +4,7 @@ import { NOTHING_KEPT, useKept } from "./keptNotes";
 import { type Source, sourcesNow } from "./keptSources";
 import { useLostMessages } from "./lostMessages";
 import { useOnTheirWay } from "./onTheirWay";
-import { goOnWith, putBack, type Unsettled, withoutUnlisted } from "./putKeptBack";
+import { goOnWith, newWhereKept, putBack, type Unsettled, withoutUnlisted } from "./putKeptBack";
 import { useStore } from "./store";
 import { useLeaving } from "./takeBack";
 
@@ -221,6 +221,7 @@ export function keepDrafts(
         ends.push(
             onceListed(() => {
                 quietly(() => withoutUnlisted(taken.places));
+                quietly(() => newWhereKept(taken.places));
                 goOnWith(api, taken.unsettled);
             }),
         );

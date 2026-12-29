@@ -2348,7 +2348,7 @@ to another host yourself.
 needs the memory. So these are there again where you typed them, however the app ended:
 
 - a message in a conversation's box, with what you pasted into it;
-- the words in **New**, for each place;
+- the words in **New**, for each place, and New opens at the place that has some;
 - your comments on lines.
 
 What is typed is kept within a third of a second, and at once as you leave the app.
@@ -2407,9 +2407,9 @@ while it shows that host.
 at. The app asks nothing before it goes. It keeps the screens of the host you were at last, and of
 no other beside the shown one's. So they are opened anew if you went to a third host meanwhile, or
 if Android needed the memory. What you typed is [there again](#what-you-typed-and-did-not-send)
-then. Only where the host has an older Swarmed, which does not know of that, is it lost. The app then
-says above them, until you press **OK** or go to another host: "These screens were opened anew. Text
-that you typed here before and did not send is gone."
+then. Only where the host has an older Swarmed, which does not know of that, is it lost. The app
+then says above them, until you press **OK** or go to another host: "These screens were opened anew.
+Text that you typed here before and did not send is gone."
 
 **What you pressed just before you went** may have reached the Mac or not. Its screens find that out
 as you come back, as [after a lost connection](#on-a-phone).

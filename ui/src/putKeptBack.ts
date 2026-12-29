@@ -27,9 +27,9 @@ import {
 import { startLost, startsAnew } from "./lostStarts";
 import { commentsGo, type GoingStart, startGoes, useOnTheirWay } from "./onTheirWay";
 import { nothingWritten, tokensAgain } from "./pastes";
-import { type NewPlace, placeKey } from "./phoneNew";
+import { type NewPlace, placeKey, startHeld, wordsAt } from "./phoneNew";
 import { asMaybeSent, onceNotSent, onceSent, type ReviewComment, withCommentsBack } from "./review";
-import { type Draft, NO_DRAFT } from "./sending";
+import { type Draft, isEmpty, NO_DRAFT } from "./sending";
 import { useStore } from "./store";
 import { goOnTakingOut, useLeaving } from "./takeBack";
 import { findSession } from "./tree";
@@ -218,6 +218,28 @@ function lostAsOf(api: Api, { press }: GoingStart): AnswerLost {
             ? api.remote.askAfter(press)
             : Promise.reject(new AnswerLost());
     return new AnswerLost(canAskAfter(press, Date.now()) ? ask : undefined);
+}
+
+/**
+ * Has New stand where its words were put back, of `places`: at a start it stands at the chats, where
+ * nobody would look for them. Not where a place was chosen by now. With words at several, it is one
+ * where they can still be started. To be called once the host has said what it lists, before which
+ * New shows no place at all.
+ */
+export function newWhereKept(places: KeptPlace[]) {
+    const state = useStore.getState();
+    if (state.phoneNew !== null) {
+        return;
+    }
+    const written = places.flatMap((place) => {
+        const isNew = place.kind === "new-task" || place.kind === "new-session";
+        const listed = isNew && listedPlace(newPlaceOf(place), state.projects);
+        return listed && !isEmpty(wordsAt(state, listed)) ? [listed] : [];
+    });
+    const place = written.find((one) => !startHeld(state, one)) ?? written[0];
+    if (place !== undefined) {
+        useStore.setState({ phoneNew: place });
+    }
 }
 
 /** `place` with the repository its task is of; `undefined` for one that is not listed. */

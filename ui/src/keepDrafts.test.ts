@@ -209,6 +209,34 @@ describe("text that is back in the next page", () => {
         expect(told(next)).toEqual([]);
     });
 
+    it("has New stand where its words are, once the host said what it lists", async () => {
+        const at = async (kept: Record<string, object>, chosen: { home: string } | null = null) => {
+            const texts = Object.entries(kept);
+            const one = await page(
+                texts.map(([place, words]) => ({ place, text: JSON.stringify(words) })),
+            );
+            one.useStore.setState({ phoneNew: chosen });
+            await one.listed();
+            await step();
+            return one.useStore.getState().phoneNew;
+        };
+        const words = { text: "Plant a hedge" };
+        expect(await at({ "1/new-task/shop": words })).toEqual({ home: "shop" });
+        expect(await at({ "1/new-session/10": words })).toEqual({ home: "shop", task: 10 });
+        // Not at a place that is gone, nor for other text, nor where the user chose one.
+        expect(await at({ "1/new-task/gone": words, "1/new-session/78": words })).toBeNull();
+        expect(await at({ "1/message/4": words })).toBeNull();
+        expect(await at({ "1/new-task/shop": words }, { home: ".chats" })).toEqual({
+            home: ".chats",
+        });
+        // Of several, where they can be started, and not where that is still to be found out.
+        const press = { command: "task_start", key: "k", run: "r", at: Date.now() };
+        const start = { press, name: "plant-hedge" };
+        expect(
+            await at({ "1/new-task/shop": { ...words, start }, "1/new-session/10": words }),
+        ).toEqual({ home: "shop", task: 10 });
+    });
+
     it("says how many photos are gone, until the box is written in", async () => {
         const one = await page();
         const image = { key: "k", name: "a.jpg" } as never;
