@@ -94,7 +94,6 @@ export function IssueTrackers() {
     const { signIns, read } = useSignIns();
     return (
         <section className="settings-group" aria-label="Issue trackers">
-            <h3>Issue trackers</h3>
             <p className="settings-hint">
                 A repository can take its issues from a Linear team or a Jira project instead of
                 GitHub (Issues from, in its Issues view). Swarmed reads them through Linear's and

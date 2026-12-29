@@ -18,7 +18,7 @@ import { Segmented } from "./Segmented";
 import { Row } from "./SettingsRow";
 
 /**
- * Notifications, a part of the Sessions tab: whether the system notifies at all; how loudly each
+ * Notifications, a part of Sessions: whether the system notifies at all; how loudly each
  * kind of notice does, with the sound, quietly into the notification centre, or not at all; the
  * one sound they play; and the repositories muted. With the switch off nothing notifies, so the
  * kinds' choices wait, greyed out, as they are kept. A kind never chosen notifies with sound.
@@ -30,7 +30,6 @@ export function NotificationSettings({ settings }: { settings: Settings }) {
         void change(api, { notify: withNotifyLevel(settings.notify, kind, level) });
     return (
         <section className="settings-group" aria-label="Notifications">
-            <h3>Notifications</h3>
             <p className="settings-hint">
                 Sound shows a banner and plays the sound chosen below. Quiet puts the notice in the
                 notification centre with no sound and no lit screen. Off sends none. None shows

@@ -14,8 +14,8 @@ import { PhonePairingDialog } from "./PhonePairingDialog";
 import { ChangesRow, Row } from "./SettingsRow";
 import { Switch } from "./Switch";
 
-// The phone app's rows of Remote access, which is not released: `RemoteSettings` draws them only
-// once it is on or a phone is paired. What they say of the network is what SECURITY.md says under
+// The phone app's rows, in a part of Remote access of their own. It is not released: `RemoteSettings`
+// has that part only once it is on or a phone is paired. What they say of the network is what SECURITY.md says under
 // "The phone app (not released)": a change there is made here too.
 
 /**

@@ -123,6 +123,12 @@ notice adds its line under Unreleased.
 
 ### Changed
 
+- **Settings' long pages are split into tabs.** Sessions, Agents, Appearance, Shortcuts, Skills, MCP
+  servers and API keys now have their parts as tabs across the top, as Storage and activity had, so
+  that you no longer scroll past one group to reach the next. Every agent has a tab of its own, with
+  a tick once it is ready to use. **Find a setting** and the command palette say which tab a setting
+  is under, and open it there. If you turned on the phone app, which is not released yet, it has a
+  tab of its own in Remote access, with the phones you paired.
 - **The app needs macOS 11 (Big Sur) or later.** A library it is built with uses a part of macOS
   that older versions do not have.
 - **A comment on a line is kept as you type it.** There is no Save any more: **Done** only closes the

@@ -6,6 +6,7 @@ import { guideModelFor } from "../guide";
 import { modelsFor } from "../models";
 import { namingModelChoices, sideModelChoices, withNamingModel } from "../namingModels";
 import { iconForAgent } from "../providerIcons";
+import { agentPart, guidesLabel, type SettingsPart, settingsParts } from "../settingsMenu";
 import { hookKey, useStore } from "../store";
 import { useWords } from "../useWords";
 import { capitalized, type Words, withArticle } from "../wording";
@@ -14,73 +15,166 @@ import { ModelPicker } from "./ModelPicker";
 import { CLAUDE, useAgents } from "./options";
 import { Picker } from "./Picker";
 import { ProviderMark } from "./ProviderMark";
+import { PartsRead, SettingsParts } from "./SettingsParts";
 import { Row } from "./SettingsRow";
 
 /**
- * The agents sessions can run on: whether each is installed, a button that installs it, how to
- * sign in to it, the models it offers, and the model it names tasks and sessions on. What used
- * to be commands in a terminal and a file edited by hand.
+ * The agents sessions can run on, each a part of its own: whether it is installed, a button that
+ * installs it, how to sign in to it, the models it offers, and the model it names tasks and
+ * sessions on. What used to be commands in a terminal and a file edited by hand. Who writes pull
+ * requests' guides is a part after them. An agent's tab has its mark, and a tick once it is ready,
+ * so that one look says which are.
  */
 export function AgentsSettings({ settings }: { settings: Settings }) {
     const words = useWords();
-    const report = useStore((state) => state.report);
-    // Not read yet is told apart from none: until then no agent is known to lack a setup.
+    // `null` until read: until then no agent is known to lack a setup.
     const [setups, setSetups] = useState<AgentSetup[] | null>(null);
-    // biome-ignore lint/correctness/useExhaustiveDependencies: read once, when the settings open
+    const [installing, setInstalling] = useState<string[]>([]);
     useEffect(() => {
-        api.agentSetups().then(setSetups).catch(report);
+        api.agentSetups().then(setSetups, (error: unknown) => {
+            useStore.getState().report(error);
+            setSetups([]);
+        });
     }, []);
     const agents = useAgents();
-    // One set up by hand, in `agents.toml`: it has no setup to show, and names all the same.
-    const byHand =
-        setups === null
-            ? []
-            : agents.filter((agent) => setups.every((setup) => setup.id !== agent.id));
+    if (setups === null) {
+        return <PartsRead count={USUAL_PARTS} said={`Reading the ${words.terms.agents}…`} />;
+    }
+    const listed = listedAgents(setups, agents);
     const replace = (changed: AgentSetup) => {
-        setSetups(
-            (all) => all?.map((setup) => (setup.id === changed.id ? changed : setup)) ?? null,
-        );
+        setSetups((all) => (all ?? []).map((setup) => (setup.id === changed.id ? changed : setup)));
         // The agent and model menus elsewhere read the agents again.
         useStore.getState().agentsChanged();
     };
-
+    // Kept here, so that an install still says that it runs once its part is shown again.
+    const install = (id: string) => {
+        setInstalling((all) => [...all, id]);
+        useStore.getState().forgetHookLine(hookKey("", id));
+        api.agentInstall(id)
+            .then(replace)
+            .catch(useStore.getState().report)
+            .finally(() => setInstalling((all) => all.filter((one) => one !== id)));
+    };
+    const parts: SettingsPart[] = [
+        ...listed.map(({ id, name }) => [agentPart(id), name] as const),
+        ...settingsParts(words).agents,
+    ];
+    const ofPart = (part: string) => listed.find(({ id }) => agentPart(id) === part);
     return (
-        <section className="settings-group" aria-label={capitalized(words.terms.agents)}>
-            <h3>{capitalized(words.terms.agents)}</h3>
+        <SettingsParts
+            tab="agents"
+            parts={parts}
+            mark={(part) => {
+                const one = ofPart(part);
+                return one && <AgentMark listed={one} installing={installing.includes(one.id)} />;
+            }}
+        >
+            {(part) => {
+                const one = ofPart(part);
+                return (
+                    <section
+                        // Each agent's own, so that nothing typed or asked for one shows on another.
+                        key={part}
+                        className="settings-group"
+                        aria-label={capitalized(words.terms.agents)}
+                    >
+                        {one === undefined ? (
+                            <GuideWriter agents={agents} settings={settings} />
+                        ) : (
+                            <ListedPart
+                                listed={one}
+                                settings={settings}
+                                installing={installing.includes(one.id)}
+                                onInstall={() => install(one.id)}
+                                onChange={replace}
+                            />
+                        )}
+                    </section>
+                );
+            }}
+        </SettingsParts>
+    );
+}
+
+/** How many tabs hold their room while the agents are read: those Swarmed knows, and the guides. */
+const USUAL_PARTS = 7;
+
+/**
+ * An agent as Settings lists it: its setup, `null` for one set up by hand in `agents.toml`, and what
+ * sessions run on, `null` until it is installed and set up.
+ */
+interface ListedAgent {
+    id: string;
+    name: string;
+    setup: AgentSetup | null;
+    agent: AgentInfo | null;
+}
+
+/** The agents Swarmed can set up, in their order, then those set up by hand. */
+export function listedAgents(setups: AgentSetup[], agents: AgentInfo[]): ListedAgent[] {
+    const known = setups.map((setup) => {
+        const agent = agents.find((one) => one.id === setup.id) ?? null;
+        return { id: setup.id, name: setup.name, setup, agent };
+    });
+    const byHand = agents
+        .filter((agent) => setups.every((setup) => setup.id !== agent.id))
+        .map((agent) => ({ id: agent.id, name: agent.name, setup: null, agent }));
+    return [...known, ...byHand];
+}
+
+/** An agent's mark in its tab, with the tick of one that is ready, or a moving dot as it is installed. */
+function AgentMark({ listed, installing }: { listed: ListedAgent; installing: boolean }) {
+    return (
+        <>
+            {installing && <span className="running-dot" role="img" aria-label="Installing" />}
+            {listed.setup !== null && isReady(listed.setup) && <ReadyMark />}
+            <ProviderMark icon={iconForAgent(listed.id)} />
+        </>
+    );
+}
+
+/** What an agent's row does with its setup, and whether its installer runs. */
+interface SetupProps {
+    installing: boolean;
+    onInstall(): void;
+    onChange(setup: AgentSetup): void;
+}
+
+/** One agent's part: its state and setup, and the models it works on besides its sessions'. */
+function ListedPart(props: SetupProps & { listed: ListedAgent; settings: Settings }) {
+    const { listed, settings, ...does } = props;
+    const { setup, agent } = listed;
+    const models = agent && <AgentModels agent={agent} settings={settings} />;
+    if (setup === null) {
+        return (
+            <div className="agent-row">
+                <p className="settings-label agent-name">
+                    <ProviderMark icon={iconForAgent(listed.id)} />
+                    {listed.name}
+                </p>
+                {models}
+            </div>
+        );
+    }
+    return (
+        <>
             <p className="settings-hint">
                 Sessions run on Claude Code unless you choose another agent. Swarmed installs an
                 agent when you ask it to; signing in stays between you and the agent.
             </p>
-            {(setups ?? []).map((setup) => {
-                // Among the agents once sessions can run on it: installed and set up.
-                const agent = agents.find((agent) => agent.id === setup.id);
-                return (
-                    <AgentRow
-                        key={setup.id}
-                        setup={setup}
-                        naming={
-                            <>
-                                {agent && setup.id === CLAUDE && <ClaudeModels agent={agent} />}
-                                {agent && <AgentModels agent={agent} settings={settings} />}
-                                {/* Only Claude Code has accounts for now (`accounts.rs`). */}
-                                {setup.id === CLAUDE && <AccountsSettings />}
-                            </>
-                        }
-                        onChange={replace}
-                    />
-                );
-            })}
-            {byHand.map((agent) => (
-                <div key={agent.id} className="agent-row">
-                    <p className="settings-label agent-name">
-                        <ProviderMark icon={iconForAgent(agent.id)} />
-                        {agent.name}
-                    </p>
-                    <AgentModels agent={agent} settings={settings} />
-                </div>
-            ))}
-            <GuideWriter agents={agents} settings={settings} />
-        </section>
+            <AgentRow
+                setup={setup}
+                naming={
+                    <>
+                        {agent && setup.id === CLAUDE && <ClaudeModels agent={agent} />}
+                        {models}
+                        {/* Only Claude Code has accounts for now (`accounts.rs`). */}
+                        {setup.id === CLAUDE && <AccountsSettings />}
+                    </>
+                }
+                {...does}
+            />
+        </>
     );
 }
 
@@ -101,7 +195,7 @@ function GuideWriter({ agents, settings }: { agents: AgentInfo[]; settings: Sett
         : [...agentChoices, [agentId, agentId]];
     return (
         <Row
-            label={`${capitalized(words.terms.pullRequest)} guides`}
+            label={guidesLabel(words)}
             hint={`Who writes a guided reading of a ${words.terms.pullRequest}, from its diff and its own text alone, with no tools. A larger ${words.terms.model} reads a large diff better, and costs more.`}
         >
             <div className="guide-writer">
@@ -286,33 +380,27 @@ function stateOf(setup: AgentSetup): string {
 function AgentRow({
     setup,
     naming,
+    installing,
+    onInstall,
     onChange,
-}: {
+}: SetupProps & {
     setup: AgentSetup;
     /**
      * The agent's naming and side question models, once sessions can run on it, and Claude
      * Code's accounts.
      */
     naming: ReactNode;
-    onChange(setup: AgentSetup): void;
 }) {
     const report = useStore((state) => state.report);
     // Asked before anything is installed: the command is shown and has to be agreed to.
     const [asking, setAsking] = useState(false);
-    const [installing, setInstalling] = useState(false);
     // An installer's output comes as a hook's does, under no repository and the agent's id.
     const printedFor = hookKey("", setup.id);
     const printed = useStore((state) => state.hookLines[printedFor] ?? null);
-    const forgetHookLine = useStore((state) => state.forgetHookLine);
 
     const install = () => {
         setAsking(false);
-        setInstalling(true);
-        forgetHookLine(printedFor);
-        api.agentInstall(setup.id)
-            .then(onChange)
-            .catch(report)
-            .finally(() => setInstalling(false));
+        onInstall();
     };
     const configure = (models: string[] | null) =>
         api.agentConfigure(setup.id, models).then(onChange).catch(report);
