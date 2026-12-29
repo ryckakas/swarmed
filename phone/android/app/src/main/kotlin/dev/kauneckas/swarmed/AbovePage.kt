@@ -51,6 +51,7 @@ import dev.kauneckas.swarmed.hosts.KnownHost
 import dev.kauneckas.swarmed.hosts.RemovedHost
 import dev.kauneckas.swarmed.page.DraftsDisk
 import dev.kauneckas.swarmed.page.HostPage
+import dev.kauneckas.swarmed.page.KeptDrafts
 
 /** How high the strip is: all of it can be pressed. Larger text makes it higher. */
 private val STRIP = 48.dp
@@ -153,7 +154,6 @@ private fun Running.linesOver(shown: HostPage?): Lines {
             shown
                 ?.ui
                 ?.drafts
-                ?.disk
                 ?.lines()
                 .orEmpty(),
     )
@@ -161,16 +161,21 @@ private fun Running.linesOver(shown: HostPage?): Lines {
 
 /** Of what the phone keeps for this one host. */
 @Composable
-private fun DraftsDisk.lines(): List<Lines.OfText> =
+private fun KeptDrafts.lines(): List<Lines.OfText> =
     // Else the first frame with another page would still have what is said of the one before.
     key(this) {
-        val lost by isLost.collectAsState()
-        val keeps by keeps.collectAsState()
+        val lost by disk.isLost.collectAsState()
+        val keeps by disk.keeps.collectAsState()
+        val unheard by isUnheard.collectAsState()
+        val knowsNotKept = {
+            disk.knowsNotKept()
+            knowsUnheard()
+        }
         listOfNotNull(
-            Lines.OfText(R.string.line_text_lost, ::knowsLost).takeIf { lost },
+            Lines.OfText(R.string.line_text_lost, disk::knowsLost).takeIf { lost },
             Lines
-                .OfText(R.string.line_text_not_kept, ::knowsNotKept)
-                .takeIf { keeps == DraftsDisk.Keeps.No },
+                .OfText(R.string.line_text_not_kept, knowsNotKept)
+                .takeIf { keeps == DraftsDisk.Keeps.No || unheard },
         )
     }
 

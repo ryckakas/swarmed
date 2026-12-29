@@ -5,6 +5,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.consumeEach
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -18,7 +21,8 @@ import kotlin.time.Duration.Companion.seconds
  *
  * - **It is there before a page is:** [HostUi] loads it before the versions, so the app's first word to
  *   a page never waits for the disk.
- * - **Only the page that said hello last may change it** ([Hand]).
+ * - **Only the page that said hello last may change it** ([Hand]), and only as long as the app has heard
+ *   all that it said ([Hand.missed]).
  * - **The disk is written seldom while somebody types,** as a page hands over a change several times a
  *   second: the first change at once, and then the last state every [PAUSE]. Nothing waits for that
  *   where it matters: once something is gone, before a press, before Android's photo chooser opens, as
@@ -73,6 +77,14 @@ internal class KeptDrafts(
      */
     val isInHand: Boolean get() = hand?.takesCare == true
 
+    private val unheard = MutableStateFlow(false)
+
+    /**
+     * Whether nothing is kept of what is typed on the page that is there, since the app has not heard all
+     * that it said. It is so until the next page, or until the user [knowsUnheard].
+     */
+    val isUnheard: StateFlow<Boolean> = unheard.asStateFlow()
+
     init {
         scope.launch {
             soon.consumeEach {
@@ -96,6 +108,15 @@ internal class KeptDrafts(
             takesCare = true
         }
 
+        /**
+         * Something that the page said never came here. It may have been that a text is being sent, or is
+         * gone, and the page does not say it again: a text that the next page takes for unsent would be
+         * sent twice. So all that there is goes, and the page is not listened to any more.
+         */
+        fun missed() {
+            if (hand === this) startsOver()
+        }
+
         /** What there is at this [place] from now on, or null for nothing. */
         fun has(
             place: String,
@@ -109,6 +130,7 @@ internal class KeptDrafts(
     fun meets(): Hand {
         val given = if (isWithheld) emptyList() else now.values.toList()
         isWithheld = false
+        unheard.value = false
         return Hand(given).also { hand = it }
     }
 
@@ -190,6 +212,18 @@ internal class KeptDrafts(
                 isTypedOn && next != null
             }
         if (canWait) soon.trySend(Unit) else writesNow()
+    }
+
+    /** The user has read that nothing is kept of what is typed on this page. */
+    fun knowsUnheard() {
+        unheard.value = false
+    }
+
+    private fun startsOver() {
+        hand = null
+        synchronized(changing) { now = emptyMap() }
+        unheard.value = true
+        writesNow()
     }
 
     /** Returns once [PAUSE] is over since the last write, whatever that was for. */

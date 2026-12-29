@@ -27,6 +27,7 @@ import dev.kauneckas.swarmed.hosts.RemovedHost
 import dev.kauneckas.swarmed.hosts.Shown
 import dev.kauneckas.swarmed.hosts.Stands
 import dev.kauneckas.swarmed.page.HostPage
+import dev.kauneckas.swarmed.page.KeptDrafts
 import dev.kauneckas.swarmed.page.PageFiles
 import dev.kauneckas.swarmed.page.Place
 import dev.kauneckas.swarmed.page.ScriptedPage
@@ -248,6 +249,23 @@ class AbovePageTest : ShowsHosts() {
     }
 
     @Test
+    fun `the same is said once the app missed a word of the page, until the OK or the next page`() {
+        bothAreThere()
+        val said = "The phone cannot keep what you type for now"
+        repeat(2) {
+            keeps { meets().missed() }
+            line(said).assertIsDisplayed()
+            compose.press("OK")
+            line(said).assertDoesNotExist()
+        }
+        assertEquals(STRIP, top(mac))
+        keeps { meets().missed() }
+        line(said).assertIsDisplayed()
+        keeps { meets() }
+        line(said).assertDoesNotExist()
+    }
+
+    @Test
     fun `that what was typed cannot be read any more is said until the OK, and then it goes`() {
         val folder = File(compose.activity.noBackupFilesDir, "pages/${PageFiles.nameOf(mac.id)}")
         val file = File(folder, "drafts-${sha256(mac.profile.toByteArray())}")
@@ -407,6 +425,13 @@ class AbovePageTest : ShowsHosts() {
         host: KnownHost,
         text: String,
     ) = page(host).says(ScriptedPage.draft("1/message/12", text))
+
+    /** What the app keeps of the page that is shown, which its messages lead to elsewhere. */
+    private fun keeps(does: KeptDrafts.() -> Unit) {
+        val shown = checkNotNull(compose.app.pages.alive.value.shown)
+        compose.runOnUiThread { shown.ui.drafts.does() }
+        compose.waitForIdle()
+    }
 
     private fun pane(title: String) =
         SemanticsMatcher.expectValue(SemanticsProperties.PaneTitle, title)

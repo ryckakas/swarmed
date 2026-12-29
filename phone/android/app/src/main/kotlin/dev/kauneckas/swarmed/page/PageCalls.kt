@@ -23,7 +23,8 @@ import java.util.concurrent.atomic.AtomicLong
  * - **Every call here returns at once and is for any thread.** What it leads to happens on a thread
  *   of the app's, one thing after the other.
  * - **Nothing that a page says breaks the app,** or is ever in its log. What cannot be read is passed
- *   over, and what is too much is refused.
+ *   over, and what is too much is refused. Once something was passed over since too much was waiting,
+ *   nothing is kept of what is typed on that page ([KeptDrafts.Hand.missed]).
  * - **A page that says hello again is a new one:** all that the one before had goes, but for its
  *   presses, which go on to their end.
  */
@@ -41,6 +42,12 @@ class PageCalls internal constructor(
     private val adds = MutableStateFlow(emptyList<String>())
     private val unread = Channel<() -> Unit>(Channel.UNLIMITED)
     private val waiting = AtomicLong()
+
+    /** Held while something is put in the queue. */
+    private val hearing = Any()
+
+    /** Whether the last thing in the queue is that something was passed over. */
+    private var isPassedOver = false
     private var life: Life? = null
 
     /** Whether the page and the app understand each other. If not, a screen has to say so. */
@@ -69,14 +76,19 @@ class PageCalls internal constructor(
     /** The page says [text]. It is only taken here, and read later. */
     fun hears(text: String) {
         val weight = weight(text)
-        val fits = waiting.addAndGet(weight) <= around.mostWaiting
-        if (!fits) {
-            waiting.addAndGet(-weight)
-            return
-        }
-        unread.trySend {
-            waiting.addAndGet(-weight)
-            readPage(text)?.let(::takes)
+        synchronized(hearing) {
+            val fits = waiting.addAndGet(weight) <= around.mostWaiting
+            if (fits) {
+                unread.trySend {
+                    waiting.addAndGet(-weight)
+                    readPage(text)?.let(::takes)
+                }
+            } else {
+                waiting.addAndGet(-weight)
+                // Once for all in a row, or this would be without a bound itself.
+                if (!isPassedOver) unread.trySend { life?.drafts?.missed() }
+            }
+            isPassedOver = !fits
         }
     }
 
