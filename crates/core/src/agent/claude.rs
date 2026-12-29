@@ -990,9 +990,19 @@ fn parse_limit(row: &Value) -> Option<UsageLimit> {
     })
 }
 
-/// The extra usage, if the plan has it and it is in a known shape.
+/// The extra usage in a known shape, or that there is none: a plan without it has `null`, and an
+/// account it is off for has no amounts, or no currency to show one in. That is said, and not
+/// passed over, since the figures of the subscription signed in to before would stand otherwise.
+/// Extra usage that is on in a shape not known here is nothing.
 fn parse_extra_usage(rate_limits: &Value) -> Option<AgentEvent> {
     let extra = rate_limits.get("extra_usage")?;
+    let off = extra.get("is_enabled").and_then(Value::as_bool) == Some(false);
+    extra_usage_figures(extra)
+        .or_else(|| (extra.is_null() || off).then_some(AgentEvent::NoExtraUsage))
+}
+
+/// What is spent on extra usage and its cap, if `extra` gives them.
+fn extra_usage_figures(extra: &Value) -> Option<AgentEvent> {
     Some(AgentEvent::ExtraUsage {
         enabled: extra.get("is_enabled").and_then(Value::as_bool)?,
         used: extra.get("used_credits").and_then(Value::as_u64)?,
@@ -2387,14 +2397,27 @@ mod tests {
             }]
         );
         assert!(!format!("{events:?}").contains("secret"));
-        // Somebody else's answer, a plan without extra usage, and a shape it does not know
-        // are nothing.
+        // Somebody else's answer, and shapes it does not know, are nothing.
         assert_eq!(parse(&answer("other", extra)), vec![]);
-        assert_eq!(parse(&answer(USAGE_REQUEST, Value::Null)), vec![]);
-        assert_eq!(
-            parse(&answer(USAGE_REQUEST, json!({ "used_credits": "?" }))),
-            vec![]
-        );
+        for unknown in [
+            json!({ "used_credits": "?" }),
+            json!({ "is_enabled": true, "used_credits": null, "currency": null }),
+        ] {
+            assert_eq!(parse(&answer(USAGE_REQUEST, unknown)), vec![]);
+        }
+        // A plan without extra usage, and an account it is off for, as 2.1.358 gives it: said,
+        // so that an amount heard before does not stand.
+        let off = json!({
+            "is_enabled": false, "monthly_limit": null, "used_credits": null,
+            "utilization": null, "currency": null, "decimal_places": null,
+            "spend_limit_reached": false, "user_disabled": false,
+        });
+        for none in [Value::Null, off] {
+            assert_eq!(
+                parse(&answer(USAGE_REQUEST, none)),
+                vec![AgentEvent::NoExtraUsage]
+            );
+        }
         // No cap, and a cap reached.
         let uncapped = json!({ "is_enabled": false, "used_credits": 0, "currency": "USD", "spend_limit_reached": true });
         assert_eq!(

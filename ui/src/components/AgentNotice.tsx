@@ -1,3 +1,4 @@
+import { agentPart } from "../settingsMenu";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
 import { useNotInstalled } from "./options";
@@ -16,7 +17,11 @@ export function AgentNotice({ agentId }: { agentId: string }) {
     return (
         <p className="agent-notice" role="status">
             {missing.name} is not installed on this Mac.
-            <button type="button" className="button" onClick={() => showSettings(true, "agents")}>
+            <button
+                type="button"
+                className="button"
+                onClick={() => showSettings(true, "agents", agentPart(agentId))}
+            >
                 {words.installInSettings}
             </button>
         </p>

@@ -200,9 +200,40 @@ function seenSaid({ connected, last_seen_at }: PairedDevice, now: Date): string 
     return last_seen_at === null ? "never seen since" : `last seen ${whenSaid(last_seen_at, now)}`;
 }
 
-/** What a revoke does: where Settings shows the phone app, to that too. */
-export function revokingSaid(phoneApp: boolean): string {
-    return phoneApp
+/** Which devices a list in Settings holds: all, or with a part for the phone app those of a kind. */
+export type DevicesListed = "all" | "browsers" | "phones";
+
+export const DEVICES_LABELS: Record<DevicesListed, string> = {
+    all: "Paired devices",
+    browsers: "Paired browsers",
+    phones: "Paired phones",
+};
+
+/** What such a list says while it is empty. */
+export const NONE_PAIRED: Record<DevicesListed, string> = {
+    all: "No device is paired.",
+    browsers: "No browser is paired.",
+    phones: "No phone is paired.",
+};
+
+/** The devices of `devices` that such a list holds; `null` while they are not read. */
+export function devicesListed(
+    devices: PairedDevice[] | null,
+    listed: DevicesListed,
+): PairedDevice[] | null {
+    if (listed === "all") {
+        return devices;
+    }
+    const kind: PairedDevice["kind"] = listed === "phones" ? "phone_app" : "browser";
+    return devices?.filter((device) => device.kind === kind) ?? null;
+}
+
+/** What a revoke does to the devices of a list, `mixed` where all are in one with a phone app. */
+export function revokingSaid(listed: DevicesListed, mixed: boolean): string {
+    if (listed === "phones") {
+        return "Revoking a phone shuts it out at once: the app hears that it is not paired any more.";
+    }
+    return mixed
         ? "Revoking a device shuts it out at once: a browser's open page asks to be paired again, and a phone app hears that it is not paired any more."
         : "Revoking a device shuts it out at once: its open page asks to be paired again.";
 }

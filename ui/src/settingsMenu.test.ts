@@ -1,14 +1,18 @@
 import { describe, expect, it } from "vitest";
 import {
+    agentPart,
     findSettings,
     menuGroups,
+    placeLabel,
+    remoteParts,
     SETTINGS_TABS,
     settingsIndex,
+    settingsParts,
+    shownPart,
     shownTabs,
-    shownUsageTab,
     tabKeys,
     tabLabel,
-    usageTabs,
+    usageParts,
 } from "./settingsMenu";
 import { wordsFor } from "./wording";
 
@@ -70,11 +74,38 @@ describe("menuGroups", () => {
     });
 });
 
-describe("usageTabs", () => {
-    it("shows Cost and the activity only once there are figures for them", () => {
-        const none = usageTabs(colony, { cost: false, activity: false });
+describe("the parts of a tab", () => {
+    it("have ids of their own and names, in each style's words", () => {
+        for (const words of [plain, colony, wordsFor("swarm")]) {
+            for (const [tab, parts] of Object.entries(settingsParts(words))) {
+                expect(new Set(parts.map(([id]) => id)).size, tab).toBe(parts.length);
+                expect(new Set(parts.map(([, label]) => label)).size, tab).toBe(parts.length);
+            }
+        }
+        expect(settingsParts(plain).sessions.map(([, label]) => label)).toEqual([
+            "General",
+            "Conversation",
+            "Roles",
+            "Notifications",
+            "Finished tasks",
+            "Pull requests",
+            "Browser",
+            "Devices",
+        ]);
+    });
+
+    it("show the one chosen while it is there, else the first", () => {
+        const parts = settingsParts(plain).sessions;
+        expect(shownPart(undefined, parts)).toBe("general");
+        expect(shownPart("devices", parts)).toBe("devices");
+        expect(shownPart("gone", parts)).toBe("general");
+        expect(shownPart("any", [])).toBeUndefined();
+    });
+
+    it("hold Cost and the activity only once there are figures for them", () => {
+        const none = usageParts(colony, { cost: false, activity: false });
         expect(none.map(([id]) => id)).toEqual(["warnings", "disk", "cleanup"]);
-        const all = usageTabs(colony, { cost: true, activity: true });
+        const all = usageParts(colony, { cost: true, activity: true });
         expect(all.map(([, label]) => label)).toEqual([
             "Hunger",
             "Cost",
@@ -82,12 +113,17 @@ describe("usageTabs", () => {
             "On disk",
             "Clean up",
         ]);
+        const some = usageParts(plain, { cost: false, activity: true });
+        expect(shownPart("cost", some)).toBe("warnings");
+        expect(shownPart("activity", some)).toBe("activity");
     });
 
-    it("falls back to the first part when the chosen one is not there", () => {
-        const tabs = usageTabs(plain, { cost: false, activity: true });
-        expect(shownUsageTab("cost", tabs)).toBe("warnings");
-        expect(shownUsageTab("activity", tabs)).toBe("activity");
+    it("have the phone app's under Remote access only while Settings shows it", () => {
+        expect(remoteParts(plain, false).map(([id]) => id)).toEqual(["general"]);
+        expect(remoteParts(plain, true)).toEqual([
+            ["general", "General"],
+            ["phone", "Phone app"],
+        ]);
     });
 });
 
@@ -120,7 +156,11 @@ describe("findSettings", () => {
     it("finds Claude Code's accounts under Agents, by what people call them", () => {
         for (const words of ["accounts", "subscription", "sign-ins"]) {
             const [found] = findSettings(entries, words, colony);
-            expect(found, words).toMatchObject({ tab: "agents", label: "Accounts" });
+            expect(found, words).toMatchObject({
+                tab: "agents",
+                part: agentPart("claude"),
+                label: "Accounts",
+            });
         }
     });
 
@@ -187,9 +227,32 @@ describe("findSettings", () => {
         expect(lists).toMatchObject({ tab: "sessions", label: "Allowed and refused sites" });
     });
 
+    it("knows each setting of a tab with parts by one of them", () => {
+        const parts: Record<string, readonly (readonly [string, string])[]> = settingsParts(plain);
+        const all = settingsIndex(plain, "plain", true);
+        const claude = agentPart("claude");
+        const lost = all.filter(({ tab, part }) => {
+            const known = part === claude || parts[tab]?.some(([id]) => id === part);
+            return part !== undefined && !known;
+        });
+        expect(lost).toEqual([]);
+        // Only a tab as a whole, known by its own name, is in none.
+        const unplaced = all.filter(({ tab, part }) => part === undefined && tab in parts);
+        expect(unplaced.filter(({ tab, label }) => label !== tabLabel(tab, plain))).toEqual([]);
+    });
+
+    it("finds settings by their part's name, and says where they are", () => {
+        const found = findSettings(settingsIndex(plain, "plain", false), "devices", plain);
+        expect(found.map((entry) => entry.label)).toContain("Devices");
+        const [workers] = findSettings(entries, "workers per", colony);
+        expect(workers && placeLabel(workers, plain)).toBe("Sessions › Roles");
+        const [status] = findSettings(entries, "custom script", colony);
+        expect(status && placeLabel(status, plain)).toBe("Status line");
+    });
+
     it("says which part of Storage and activity a setting is in", () => {
         const [found] = findSettings(entries, "continue after", colony);
-        expect(found).toMatchObject({ tab: "usage", usageTab: "warnings" });
+        expect(found).toMatchObject({ tab: "usage", part: "warnings" });
         const [switched] = findSettings(entries, "another account", colony);
         expect(switched).toMatchObject({ label: "Switch account after a limit", tab: "usage" });
     });

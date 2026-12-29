@@ -26,7 +26,10 @@
 //! accounts for now; every other agent's figures are its main account's.
 //!
 //! Figures are told apart by the account a session runs on, not by its sign-in: a session the
-//! command line runs with `--auth inherit` or an API key counts as its account's.
+//! command line runs with `--auth inherit` or an API key counts as its account's. So signing an
+//! account in to another subscription leaves the figures of the one before until Claude Code
+//! answers for the new one. That answer must then take the place of all it speaks of: extra
+//! usage the new one does not have is said ([`AgentEvent::NoExtraUsage`]), never left out.
 //!
 //! Only the user asking brings the figures up to date between turns: the reader of the
 //! session's agent is asked, and its answer is recorded in the session, with nothing in the
@@ -69,8 +72,8 @@ const REPORTS_READ: i64 = 20;
 pub struct AccountUsage {
     /// Every usage window heard of, each as the newest word on it said, by `kind`.
     pub windows: Vec<UsageWindow>,
-    /// The extra usage as Claude Code last gave it when asked, if it ever did. `None` from a
-    /// reader that reports none.
+    /// The extra usage as Claude Code last gave it when asked, if it ever did. `None` once it
+    /// answered that the account has none, and from a reader that reports none.
     pub extra: Option<ExtraUsageHeard>,
     /// What the newest of Claude Code's reports after a turn that said anything of extra usage
     /// said of it, if there was one. A report of a window still within, while extra usage
@@ -206,6 +209,12 @@ impl AccountUsage {
                 });
                 self.hear_pays_asked(*enabled && !*limit_reached, at);
             }
+            // Not only the amount goes: a turn it paid for before was another subscription's.
+            AgentEvent::NoExtraUsage => {
+                self.extra = None;
+                self.billed = None;
+                self.hear_pays_asked(false, at);
+            }
             _ => return false,
         }
         *self != before
@@ -317,7 +326,8 @@ impl AccountUsage {
 
     /// Claude Code's usage on `account`, `None` for the main one, as the records of its
     /// sessions on it leave it: the newest answer to asking, the newest extra usage and the
-    /// latest reports after a turn, taken in as they came.
+    /// newest word that there is none, and the latest reports after a turn, taken in as they
+    /// came.
     fn read(store: &Store, account: Option<&str>) -> Result<Self> {
         let mut usage = Self::default();
         for (event, at) in store.usage_reports(account)? {
@@ -544,6 +554,7 @@ fn is_report(event: &AgentEvent) -> bool {
         AgentEvent::RateLimit { .. }
             | AgentEvent::UsageLimits { .. }
             | AgentEvent::ExtraUsage { .. }
+            | AgentEvent::NoExtraUsage
     )
 }
 
@@ -555,8 +566,8 @@ fn report_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<(i64, String, i64)> {
 impl Store {
     /// Claude Code's reports of the usage of `account`, `None` for the main one, that
     /// [`AccountUsage::read`] takes in, as they came, each with when it was heard: the newest
-    /// answer to asking, the newest extra usage, and the latest reports after a turn, of the
-    /// sessions on that account alone.
+    /// answer to asking, the newest extra usage and the newest word that there is none, and the
+    /// latest reports after a turn, of the sessions on that account alone.
     fn usage_reports(&self, account: Option<&str>) -> Result<Vec<(AgentEvent, i64)>> {
         // The event's type is the first thing in its JSON, which keeps this a prefix match.
         let mut statement = self.conn.prepare(
@@ -571,6 +582,7 @@ impl Store {
         let wanted = [
             ("usage_limits", 1),
             ("extra_usage", 1),
+            ("no_extra_usage", 1),
             ("rate_limit", REPORTS_READ),
         ];
         for (kind, newest) in wanted {
@@ -783,13 +795,12 @@ impl Core {
     /// [`crate::Error::UsageNotReported`]. Must be called from within a tokio runtime.
     ///
     /// Claude Code is started with `auth` if it is not running. Its answer is
-    /// [`crate::agent::AgentEvent::UsageLimits`] and [`crate::agent::AgentEvent::ExtraUsage`],
-    /// and changes the figures of the session's account. It answers from its own copy of the
-    /// figures, the account's, for a minute after it fetched them (`usage_copy`), so while
-    /// that copy is younger, the
-    /// question waits until it is not, and the answer is fetched after this call. A question
-    /// that waits is sent by the session's agent of that moment, and by none if it no longer
-    /// runs.
+    /// [`crate::agent::AgentEvent::UsageLimits`], then [`crate::agent::AgentEvent::ExtraUsage`]
+    /// or [`crate::agent::AgentEvent::NoExtraUsage`], and changes the figures of the session's
+    /// account. It answers from its own copy of the figures, the account's, for a minute after
+    /// it fetched them (`usage_copy`), so while that copy is younger, the question waits until
+    /// it is not, and the answer is fetched after this call. A question that waits is sent by
+    /// the session's agent of that moment, and by none if it no longer runs.
     ///
     /// A reader that asks by itself, as Codex's does, neither starts nor asks the session's
     /// agent. Its answer is [`AgentEvent::AgentUsage`], or [`AgentEvent::UsageReadFailed`]
@@ -1041,6 +1052,33 @@ mod tests {
         // What is no report changes nothing, and the same report heard again neither.
         assert!(!usage.hear(&AgentEvent::Closed, 400));
         assert!(!usage.hear(&turn_report(1.0, 2_000_000_000, true), 300));
+    }
+
+    #[test]
+    fn an_account_without_extra_usage_keeps_none_of_what_was_heard_before() {
+        // The main account signed in to another subscription: the one before had a cap of 400,
+        // spent, and a turn it paid for.
+        let mut usage = AccountUsage::default();
+        let spent = AgentEvent::ExtraUsage {
+            enabled: true,
+            used: 40_018,
+            limit: Some(40_000),
+            currency: "EUR".to_string(),
+            decimals: 2,
+            limit_reached: false,
+        };
+        usage.hear(&turn_report(1.0, 2_000_000_000, true), 100);
+        usage.hear(&spent, 110);
+        assert!(usage.extra_can_pay(110));
+        assert!(usage.hear(&AgentEvent::NoExtraUsage, 200));
+        assert_eq!((usage.extra.as_ref(), usage.billed), (None, None));
+        assert!(!usage.extra_can_pay(200));
+        // The plan's own windows are none of its business.
+        assert_eq!(usage.windows.len(), 3);
+        // Signed in to the first again, its next answer says what it has.
+        usage.hear(&spent, 300);
+        assert_eq!(usage.extra.as_ref().map(|extra| extra.used), Some(40_018));
+        assert!(usage.extra_can_pay(300));
     }
 
     #[test]

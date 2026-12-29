@@ -44,7 +44,6 @@ export function BrowserSettings({ settings }: { settings: Settings }) {
     const found = setup?.name ? `Runs on ${setup.name}.` : "None was found on this machine.";
     return (
         <section className="settings-group" aria-label="Browser">
-            <h3>Browser</h3>
             <p className="aside">
                 Each {words.terms.task} can have a Chrome of its own, shown beside its sessions,
                 with a profile of its own: what is signed in to there stays with the{" "}

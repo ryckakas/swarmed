@@ -423,10 +423,10 @@ its source, to [build yourself](phone/README.md). Whose code it runs, what it ke
 and what Google's scanner in it sends, is at the end of this section.
 
 **Off, nothing of it runs.** It is off by default, and Settings and the command line show nothing of
-it until it is turned on by hand or a phone is paired. From then on, Settings → Remote access has
-its switch, says how phones reach this Mac, and pairs and revokes them. Hiding it until then spares
-people a switch that leads nowhere; it is not a protection. The protection is that Swarmed opens its
-way in for phones only while all of these are so:
+it until it is turned on by hand or a phone is paired. From then on, Settings → Remote access has a
+part for it, **Phone app**, with its switch, how phones reach this Mac, and what pairs and revokes
+them. Hiding it until then spares people a switch that leads nowhere; it is not a protection. The
+protection is that Swarmed opens its way in for phones only while all of these are so:
 
 - remote access is on;
 - `remote_phone` is on;
@@ -453,10 +453,10 @@ server that passes on what it cannot read, where it does not.
 | Name lookups | the name servers your system uses | the relays' addresses |
 | UDP | the addresses named by a phone that you paired, or by whoever has a pairing code while it is known, also on the local network | the direct way |
 
-**Which relays.** Those that Settings → Remote access lists: n0's four, or the ones you name in
-`settings.toml` (`remote_relays`), which take their place. Swarmed takes `https` addresses alone.
-Where you name some and none can be used, it does not go to n0's in their place. After you change
-the list, it finds out first whether one of the new relays answers. For that it opens a second,
+**Which relays.** Those that Settings → Remote access → Phone app lists: n0's four, or the ones you
+name in `settings.toml` (`remote_relays`), which take their place. Swarmed takes `https` addresses
+alone. Where you name some and none can be used, it does not go to n0's in their place. After you
+change the list, it finds out first whether one of the new relays answers. For that it opens a second,
 short connection to them, with a key made for that alone. Until one answers it stays at the old
 relay and tells your phones nothing. That holds while Swarmed runs and the phone app stays on: when
 it opens the way in anew, it goes to the new list at once. Once a new relay has answered, it tells
@@ -520,9 +520,9 @@ holds the key.
 
 **How a phone is paired.** With a one-time code, a number and your yes:
 
-1. You press **Pair the phone app** in Settings → Remote access, which works only while remote
-   access and the phone app are on. Or you run `swarmed device pair --app` in a terminal of your
-   own. It turns `remote_phone` on if it is off, and says so. It leaves remote access as it is.
+1. You press **Pair the phone app** in Settings → Remote access → Phone app, which works only while
+   remote access and the phone app are on. Or you run `swarmed device pair --app` in a terminal of
+   your own. It turns `remote_phone` on if it is off, and says so. It leaves remote access as it is.
 2. Once a relay answers, the window or the terminal shows the code, as a QR code and as text. In it
    are this Mac's host ID, the addresses of the relays, and 32 random bytes that make a key for this
    one pairing. It can be used once, within five minutes.
@@ -669,10 +669,10 @@ same data revoked it. The server for browsers does the same with a request that 
 Swarmed's own page gives one to each thing you press, made up at random for that alone. It is sent
 in a header, never as part of an address, and the page keeps it only until it knows what came of it.
 
-**Revoking.** If you lose a phone, revoke it at once: in Settings → Remote access, or with
-`swarmed device list`, which gives its number, and `swarmed device revoke ID`. A revoked phone gets
-into nothing here from then on. One that is connected, even the only one, is cut off and hears "not
-paired": at once when the Swarmed that serves it revoked it, and within 15 seconds when another one
+**Revoking.** If you lose a phone, revoke it at once: in Settings → Remote access → Phone app, or
+with `swarmed device list`, which gives its number, and `swarmed device revoke ID`. A revoked phone
+gets into nothing here from then on. One that is connected, even the only one, is cut off and hears
+"not paired": at once when the Swarmed that serves it revoked it, and within 15 seconds when another one
 on the same data did. One that is away hears it when it next reaches this Mac, which it can do only
 while another phone is paired or being paired, since the way in is closed otherwise. A phone is away
 too while the app on it is not in front of anybody, or shows another host. Until it hears it, it

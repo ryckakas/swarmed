@@ -403,8 +403,8 @@ Use these in code, pages and messages, and no others for the same thing.
   [has one more](../configuration.md#turning-it-on), `remote_phone`, which counts only with it.
 - **Stand-in host**: a program for trials that pairs and keeps a link as a host does, and has
   nothing of a Swarmed. It can hand out a build of the UI with made-up answers.
-- **Paired device**: a browser or a phone app the user let in. One list holds both. A browser is
-  known by its token, a phone app by its key.
+- **Paired device**: a browser or a phone app the user let in. One list holds both, and Settings
+  shows the phones apart. A browser is known by its token, a phone app by its key.
 - **Not paired**: what a phone hears that the user revoked, or that has just taken itself off the
   list, and no other. The app then deletes what it holds of that host, but for what the user knows
   it by, so a host says it only when it is sure. Otherwise it says "try again", and the phone keeps

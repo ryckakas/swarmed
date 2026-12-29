@@ -189,7 +189,7 @@ const SAID = {
     connecting: "Connecting to a relay. The code appears here once a relay answers.",
     waits: "The code is for your own phone alone: show it to nobody. A phone that is paired with this Mac already only takes over its relays by the code. Nothing is asked here then.",
     asks: "Anyone can choose that name, so go by the number alone. It has to be on your own phone right now. If your phone shows another number, or none, refuse: then somebody else has used the code.",
-    paired: "The phone is paired. If you lose it, revoke it under Paired devices at once.",
+    paired: "The phone is paired. If you lose it, revoke it under Paired phones at once.",
     refused: "No phone was paired: you said no, so the phone was refused. The code is used up.",
     expired: "No phone was paired: no phone used the code in time.",
     unanswered: "No phone was paired: a phone scanned the code, and nobody said yes in time.",

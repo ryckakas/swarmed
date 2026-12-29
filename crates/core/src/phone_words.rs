@@ -282,7 +282,7 @@ pub(crate) mod window {
 
     /// Said once a phone is paired.
     pub(crate) const PAIRED: &str = "The phone is paired. If you lose it, revoke it under Paired \
-                                     devices at once.";
+                                     phones at once.";
 
     /// Said of an answer to a pairing this window does not have open.
     pub(crate) const NOT_OPEN: &str = "Your answer did not count: this pairing is not open here any \
@@ -294,7 +294,7 @@ pub(crate) mod window {
 
     /// Said of a no that came after a yes.
     pub(crate) const PAIRED_ALREADY: &str = "Your no came too late: the phone is paired. Revoke it \
-                                             under Paired devices.";
+                                             under Paired phones.";
 
     /// Said when the pairing was ended and the store could not be told.
     pub(crate) const NOT_VOIDED: &str = "The pairing was ended, but its code could not be voided: it \

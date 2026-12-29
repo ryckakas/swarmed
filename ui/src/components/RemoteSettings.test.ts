@@ -2,6 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import type { PairedDevice, PhoneAppMark } from "../api/types";
+import type { DevicesListed } from "../remoteAccess";
 import { Devices } from "./RemoteSettings";
 
 const BROWSER: PairedDevice = {
@@ -17,9 +18,9 @@ function marked(id: number, name: string, mark: PhoneAppMark): PairedDevice {
     return { ...PHONE, id, name, app: { version: "0.4.41", mark } };
 }
 
-function drawn(devices: PairedDevice[] | null, phoneApp = true): string {
+function drawn(devices: PairedDevice[] | null, listed: DevicesListed = "phones"): string {
     return renderToStaticMarkup(
-        createElement(Devices, { devices, phoneApp, onRevoke: () => undefined }),
+        createElement(Devices, { devices, listed, onRevoke: () => undefined }),
     );
 }
 
@@ -66,7 +67,6 @@ describe("the list of paired devices", () => {
         ]) {
             const named = rows.map((row) => described.exec(row)?.[1]);
             expect(named.map((id) => id && (said.get(id)?.split(":")[0] ?? "nothing"))).toEqual([
-                undefined,
                 `${NAME}Old</bdi>`,
                 undefined,
                 `${NAME}Behind</bdi>`,
@@ -77,10 +77,26 @@ describe("the list of paired devices", () => {
 
     it("has nothing below it while nothing has to be updated", () => {
         const fits = { ...PHONE, app: { version: "0.4.41" } };
-        for (const devices of [[], [BROWSER], [BROWSER, PHONE, fits]]) {
+        for (const devices of [null, [], [BROWSER], [BROWSER, PHONE, fits]]) {
             expect(drawn(devices)).toMatch(/<\/ul><\/div>$/);
         }
-        expect(drawn(null)).toMatch(/<\/ul><\/div>$/);
+    });
+
+    it("has browsers alone as they were: beside the label, nothing cut, and no phone's update", () => {
+        const all = [{ ...BROWSER, name: "A long name" }, marked(3, "Old", "app_too_old")];
+        const html = drawn(all, "browsers");
+        expect(html).toContain('data-wide="false"');
+        expect(html).toContain('<span class="remote-device-name">A long name</span>');
+        expect(html).not.toMatch(/title=|Old|<p id=/);
+        expect(html).toMatch(/<\/ul><\/div>$/);
+    });
+
+    it("goes by which list it is, not by what is in it, in how wide it is", () => {
+        for (const devices of [null, [], [BROWSER], [BROWSER, PHONE]]) {
+            expect(drawn(devices, "all")).toContain('data-wide="true"');
+            expect(drawn(devices, "phones")).toContain('data-wide="true"');
+            expect(drawn(devices, "browsers")).toContain('data-wide="false"');
+        }
     });
 
     it("has all that a row may cut to read on hover, and only the mark in the mark's colour", () => {
@@ -96,13 +112,13 @@ describe("the list of paired devices", () => {
 
     it("has the same words above it whatever is listed, so that they never move it", () => {
         const above = (html: string) => html.slice(0, html.indexOf("<ul"));
-        for (const phoneApp of [false, true]) {
+        for (const listed of ["all", "browsers", "phones"] as const) {
             const [first, ...others] = [null, [], [BROWSER], [BROWSER, PHONE]].map((devices) =>
-                above(drawn(devices, phoneApp)),
+                above(drawn(devices, listed)),
             );
             expect(new Set(others)).toEqual(new Set([first]));
         }
-        expect(above(drawn([], true))).toMatch(/phone app/);
-        expect(above(drawn([], false))).not.toMatch(/phone app/);
+        expect(above(drawn([], "phones"))).toMatch(/Revoking a phone/);
+        expect(above(drawn([], "all"))).not.toMatch(/phone/);
     });
 });

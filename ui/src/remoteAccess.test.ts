@@ -5,6 +5,7 @@ import {
     countdown,
     deviceNameGuess,
     deviceParts,
+    devicesListed,
     hasPhoneApp,
     inertProps,
     keepAwakeLocked,
@@ -339,9 +340,22 @@ describe("the phone app beside browsers", () => {
         expect(hasPhoneApp(null)).toBe(false);
         expect(hasPhoneApp([browser])).toBe(false);
         expect(hasPhoneApp([browser, { ...browser, id: 2, kind: "phone_app" }])).toBe(true);
-        expect(revokingSaid(false)).not.toMatch(/phone app/i);
-        expect(revokingSaid(true)).toMatch(/phone app/i);
+        expect(revokingSaid("all", false)).not.toMatch(/phone app/i);
+        expect(revokingSaid("all", true)).toMatch(/phone app/i);
         expect(pairBrowserLabel(false)).toBe("Pair a device");
+    });
+
+    it("has the phones in one list and the browsers in the other, and none in neither", () => {
+        const phone: PairedDevice = { ...browser, id: 2, kind: "phone_app" };
+        const all = [browser, phone];
+        expect(devicesListed(all, "all")).toEqual(all);
+        expect(devicesListed(all, "browsers")).toEqual([browser]);
+        expect(devicesListed(all, "phones")).toEqual([phone]);
+        for (const listed of ["all", "browsers", "phones"] as const) {
+            expect(devicesListed(null, listed)).toBeNull();
+        }
+        expect(revokingSaid("phones", true)).toMatch(/^Revoking a phone /);
+        expect(revokingSaid("browsers", false)).not.toMatch(/phone/);
     });
 
     it("is turned on only with remote access, and off at any time", () => {

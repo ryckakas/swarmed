@@ -4,6 +4,7 @@ import { placeName } from "./chats";
 import { HOTKEYS, type HotkeyId, type KeyHint, keyCaps } from "./hotkeys";
 import { doesSomethingNow, type HotkeysNow } from "./hotkeysNow";
 import {
+    placeLabel,
     type SettingEntry,
     type SettingsTab,
     settingsIndex,
@@ -559,11 +560,11 @@ function settingsEntries(input: PaletteInput, typed: boolean): PaletteEntry[] {
         .filter((entry) => entry.label !== tabLabel(entry.tab, words))
         .map((entry) =>
             row(
-                `setting:${entry.tab}:${entry.usageTab ?? ""}:${entry.label}`,
+                `setting:${entry.tab}:${entry.part ?? ""}:${entry.label}`,
                 "settings",
                 entry.label,
                 { kind: "setting", entry },
-                { hint: `${tabLabel(entry.tab, words)}: ${entry.hint}` },
+                { hint: `${placeLabel(entry, words)}: ${entry.hint}` },
             ),
         );
     return [...tabs, ...entries];

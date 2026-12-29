@@ -4168,6 +4168,19 @@ describe("the settings", () => {
         expect(useStore.getState()).toMatchObject({ settingsOpen: true, settingsTab: "shortcuts" });
         useStore.getState().showSettings(false, "appearance");
     });
+
+    it("open on the part of a tab asked for, and keep each tab's own", () => {
+        const { showSettings } = useStore.getState();
+        showSettings(true, "sessions", "devices");
+        showSettings(true, "usage", "disk");
+        showSettings(true, "sessions");
+        expect(useStore.getState()).toMatchObject({
+            settingsTab: "sessions",
+            settingsParts: { sessions: "devices", usage: "disk" },
+        });
+        showSettings(false, "appearance");
+        useStore.setState({ settingsParts: {} });
+    });
 });
 
 describe("closed sessions", () => {
