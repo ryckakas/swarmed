@@ -2284,12 +2284,13 @@ the list, after the phone's name:
 | nothing after the version | none | nothing: the two fit |
 | Update in time | "Works now, but will stop working with a later update of Swarmed. Install a newer phone app on it in time." | [build a newer app](../phone/README.md#build-it-and-install-it) and install it over the old one. The phone stays paired |
 | Too old | "Too old for this Swarmed, so it cannot connect. Install a newer phone app on it." | the same, now: the phone gets in again once its app is newer |
-| Update Swarmed in time | "Works now, but a later phone app will not work with this Swarmed. Update Swarmed here in time." | update the Swarmed that says it, on the Mac or on the server that runs `swarmed serve`, before you put a newer app on the phone. [Install](../README.md#install) says how |
+| Update Swarmed in time | "Works now, but a later phone app will not work with this Swarmed. Update Swarmed here in time." | update the Swarmed that says it before you put a newer app on the phone. On a Mac, [Install](../README.md#install) says how. On another server that runs `swarmed serve`, [build it from the repository](development/commands.md#building-from-source) after `pnpm build`: what `cargo install swarmed` builds [has no page to serve](#serving-with-no-window) |
 | Swarmed too old | "Newer than this Swarmed, so it cannot connect. Update Swarmed here." | the same, now: the phone gets in again once Swarmed is newer |
 
-**"As of its last connection."** stands after the sentence while the phone is not connected. The app
-may be another by now, and Swarmed learns that only as the phone connects again. After an update of
-Swarmed itself it is right at once: Swarmed compares the numbers anew each time you look.
+**"As of its last connection."** stands after the sentence while the phone is not connected. For one
+that cannot connect it is **"As of its last try to connect."** The app may be another by now, and
+Swarmed learns that only as the phone connects again. After an update of Swarmed itself it is right
+at once: Swarmed compares the numbers anew each time you look.
 
 **The two versions alone do not tell.** They are often different without anything being wrong, and
 then nothing is said. A phone app that has not connected since it was paired, or not since this

@@ -125,7 +125,6 @@ notice adds its line under Unreleased.
   the app on each phone, and say whether that app or Swarmed has to be updated: at once, or in time
   before a later update keeps the phone out. See
   [Whether a phone app and Swarmed fit](docs/configuration.md#whether-a-phone-app-and-swarmed-fit).
-  In Settings the list of paired devices now stands below its name, over the whole width.
 
 ### Changed
 
@@ -172,6 +171,9 @@ notice adds its line under Unreleased.
   reach it from any network. The app is not released, and this code is off: it connects to nothing
   and listens on nothing until you turn it on yourself to pair a phone.
   [SECURITY.md](SECURITY.md#the-phone-app-not-released) says what it does then.
+- **Paired devices have the whole width in Settings.** In Settings → Remote access the list stands
+  below its label now, with one line for each device under its name. A name or a line that is too
+  long is cut, and shown whole as you hover over it.
 
 ### Fixed
 
