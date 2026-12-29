@@ -420,8 +420,10 @@ async fn while_an_old_key_is_leaving_the_new_one_is_not_marked_as_leaving_too() 
     let (old, _ending) = home.taking(&home.key, HARDLY_ANY).await;
     let (new_key, new_id) = home.another();
     let (_new, ending) = home.taking(&new_key, 1024 * 1024).await;
+    // With none left the way in would close, and wait for the old one before it says a word.
+    let (_, third_id) = home.another();
     let _unread = old.begins(&leave()).await;
-    home.left_with(&[new_id]).await;
+    home.left_with(&[new_id, third_id]).await;
     home.host.core.pairing_revoke(new_id).expect("revokes");
     assert_eq!(closed_with(ending).await, CloseCode::NotPaired);
     assert_eq!(old.connection.close_reason(), None, "it still leaves");
