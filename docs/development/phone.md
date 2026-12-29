@@ -229,7 +229,9 @@ rules:
   on another host only once that one's page is there.
 - **A page that waits while another host is shown has no link,** and nothing is asked of its host
   (`HostPage.kt`). It rests by `WebView.onPause`, and never by `pauseTimers`, which would stop the
-  page that is shown too (`PageView.kt`). It is not stopped by that: its scripts go on, slowly.
+  page that is shown too (`PageView.kt`). Its scripts then go on slowly, and after about a minute
+  WebView stops the page altogether, until it is shown again. So nothing may wait for an answer from
+  it.
 - **A page takes no touch in its first half second in sight,** since it comes up right where the
   user has just pressed something else, nor in the half second after its top has moved in the
   window, as when a line above it comes or goes. A change of its height alone does nothing.

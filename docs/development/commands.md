@@ -154,8 +154,17 @@ It passes only if at least one test ran and all of them passed; one that was lef
 failed. Never use Gradle's own `connectedAndroidTest`: it installs on every device that is
 connected.
 
-This command takes no flags for Gradle. To test the Rust part as the real app has it, run its two
-steps by hand, as CI does. The second builds nothing and takes the APKs that are there:
+**The test build on that device must not be paired.** The command installs over the one that is
+there, which keeps its pairings, and a paired app shows its host's page.
+`RustOnAndroidTest#the_screen_shows_the_version_that_rust_says` then fails with "A WebView method
+was called on thread Instr". So remove the test build first, which deletes its pairings too:
+
+```sh
+adb -s <serial> uninstall dev.kauneckas.swarmed.dev
+```
+
+`pnpm phone:device-test` takes no flags for Gradle. To test the Rust part as the real app has it,
+run its two steps by hand, as CI does. The second builds nothing and takes the APKs that are there:
 
 ```sh
 phone/gradle.sh -PrustProfile=release :app:assembleDebug :app:assembleDebugAndroidTest
