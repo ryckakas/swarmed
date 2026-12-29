@@ -233,10 +233,11 @@ impl Caller {
     /// Calls `host`, and is through once it said welcome and the two agreed on a number.
     pub(crate) async fn reach(
         &self,
+        turn: u64,
         earlier: &mut Option<Earlier>,
         host: &Host,
     ) -> Result<Link, ReachError> {
-        let (call, hello) = self.call(earlier, host).await?;
+        let (call, hello) = self.call(turn, earlier, host).await?;
         match hello {
             Hello::Welcome(welcome) => self.welcomed(call, welcome).await,
             Hello::NotPaired => Err(ReachError::NotPaired),
@@ -288,16 +289,18 @@ impl Caller {
         }
     }
 
-    /// Calls `host` and hears its first word. What the call before opened ends first.
+    /// Calls `host` and hears its first word, for what goes by `turn`. What the call before opened
+    /// ends first.
     pub(crate) async fn call(
         &self,
+        turn: u64,
         earlier: &mut Option<Earlier>,
         host: &Host,
     ) -> Result<(Call, Hello), ReachError> {
         if let Some(earlier) = earlier.as_mut() {
             earlier.end(self.limits.farewell).await;
         }
-        let connection = self.connect(host).await?;
+        let connection = self.connect(turn, host).await?;
         // Before the host's word: this call may be dropped while it waits for that.
         *earlier = Some(Earlier::of(&connection));
         self.first_word(connection).await
@@ -328,11 +331,11 @@ impl Caller {
         }
     }
 
-    async fn connect(&self, host: &Host) -> Result<Connection, ReachError> {
+    async fn connect(&self, turn: u64, host: &Host) -> Result<Connection, ReachError> {
         let mut relay = Relay::default();
         let connecting = async {
             let endpoint = self
-                .endpoint(host.relays())
+                .endpoint(turn, host.relays())
                 .await
                 .ok_or(ReachError::NotReached(Unreached::Phone))?;
             let dials = endpoint.connect(host.address(), ALPN);
@@ -345,12 +348,19 @@ impl Caller {
         connected.map_err(|error| relay.explains(error))
     }
 
-    /// The endpoint, opened if it is not, with exactly `relays`.
-    async fn endpoint(&self, relays: &[RelayUrl]) -> Option<Endpoint> {
+    /// The endpoint, opened if it is not, with exactly `relays`. None if it cannot be opened, or is
+    /// not for `turn` to open any more: the app may have closed the phone since, and nobody would
+    /// close what is opened after that.
+    async fn endpoint(&self, turn: u64, relays: &[RelayUrl]) -> Option<Endpoint> {
         let mut opened = self.opened.lock().await;
         if let Some(opened) = opened.as_mut() {
             opened.use_relays(relays).await;
             return Some(opened.endpoint.clone());
+        }
+        // Under the lock: who closes takes a turn first and the lock then, and so finds what is
+        // opened here, or is seen here.
+        if self.turn() != turn {
+            return None;
         }
         // On the heap: it is by far the largest part of a call, and seldom needed. Every future
         // that calls a host would hold the room for it otherwise.

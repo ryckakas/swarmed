@@ -713,6 +713,21 @@ async fn whatever_else_the_app_asks_for_ends_the_wait() {
     assert_eq!(link.expect("a welcome").has_ended(), None);
 }
 
+/// The phone's own call follows the claim, which goes out over an endpoint of its own.
+#[tokio::test]
+async fn a_phone_that_is_closed_while_it_claims_a_code_opens_nothing_after_it() {
+    let world = world().await;
+    let host = async {
+        let mut claimed = world.hears_a_claim_alone().await;
+        world.phone.close().await;
+        claimed.says(&PairingWord::CallAgain).await;
+        claimed
+    };
+    let (error, _claimed) = world.fails(host).await;
+    assert_eq!(world.phone.caller.bound().await, None);
+    assert_eq!(error, PairError::NotReached(Unreached::Phone));
+}
+
 #[tokio::test]
 async fn a_pairing_the_app_ends_is_stopped_unless_its_answer_had_come() {
     let world = world().await;

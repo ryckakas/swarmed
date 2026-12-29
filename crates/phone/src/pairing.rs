@@ -182,7 +182,7 @@ impl Phone {
     pub async fn pair(&self, code: &Code, name: &str) -> Result<Pair, PairError> {
         let turn = self.caller.next_turn();
         let mut earlier = self.caller.earlier.lock().await;
-        if let Some(link) = self.known(&mut earlier, &code.host).await? {
+        if let Some(link) = self.known(turn, &mut earlier, &code.host).await? {
             return Ok(Pair::Known(link));
         }
         let once = self.caller.with_key(code.key.clone());
@@ -195,7 +195,7 @@ impl Phone {
             Claimed::Heard(word) => return Err(ending(&word)),
             Claimed::Unheard(why) => Some(why),
         };
-        let asked = self.ask(&mut earlier, &code.host, turn).await;
+        let asked = self.ask(turn, &mut earlier, &code.host).await;
         match (asked, why) {
             // Then the claim did not arrive, and the code itself may be fine.
             (Err(PairError::NotKnown), Some(why)) => Err(why),
@@ -208,10 +208,11 @@ impl Phone {
     /// one may be over, and of another code, so it is not gone on with here.
     async fn known(
         &self,
+        turn: u64,
         earlier: &mut Option<Earlier>,
         host: &Host,
     ) -> Result<Option<Link>, PairError> {
-        match self.caller.call(earlier, host).await {
+        match self.caller.call(turn, earlier, host).await {
             Ok((call, Hello::Welcome(welcome))) => {
                 Ok(Some(self.caller.welcomed(call, welcome).await?))
             }
@@ -232,11 +233,11 @@ impl Phone {
     /// Calls with the phone's own key after the claim, for the number.
     async fn ask(
         &self,
+        turn: u64,
         earlier: &mut Option<Earlier>,
         host: &Host,
-        turn: u64,
     ) -> Result<Pair, PairError> {
-        match hear(&self.caller, earlier, host).await? {
+        match hear(&self.caller, turn, earlier, host).await? {
             (call, Heard::Welcome(welcome)) => {
                 Ok(Pair::Known(self.caller.welcomed(call, welcome).await?))
             }
@@ -265,7 +266,7 @@ impl Phone {
 async fn claim(once: &Caller, host: &Host, claim: Claim) -> Result<Claimed, PairError> {
     let frame = claim.framed().map_err(|_| PairError::TryAgain)?;
     let mut earlier = once.earlier.lock().await;
-    let (mut call, hello) = once.call(&mut earlier, host).await?;
+    let (mut call, hello) = once.call(once.turn(), &mut earlier, host).await?;
     match hello {
         Hello::Pair(numbers) => once.agree(&mut call, numbers).await?,
         Hello::NotPaired => return Err(PairError::NotKnown),
@@ -286,10 +287,11 @@ async fn claim(once: &Caller, host: &Host, claim: Claim) -> Result<Claimed, Pair
 /// Calls with the phone's own key, and hears whether it is in or how its pairing stands.
 async fn hear(
     caller: &Caller,
+    turn: u64,
     earlier: &mut Option<Earlier>,
     host: &Host,
 ) -> Result<(Call, Heard), PairError> {
-    let (mut call, hello) = caller.call(earlier, host).await?;
+    let (mut call, hello) = caller.call(turn, earlier, host).await?;
     let heard = match hello {
         Hello::Welcome(welcome) => Heard::Welcome(welcome),
         Hello::Pair(numbers) => {
@@ -449,7 +451,7 @@ impl Waiting {
     async fn called(&self) -> Result<Option<Call>, PairError> {
         let earlier = self.caller.held(self.turn).await;
         let mut earlier = earlier.ok_or(PairError::Stopped)?;
-        match hear(&self.caller, &mut earlier, &self.host).await? {
+        match hear(&self.caller, self.turn, &mut earlier, &self.host).await? {
             (_, Heard::Welcome(_)) => Ok(None),
             (call, Heard::Word(PairingWord::Number { number, .. })) if number == self.number => {
                 Ok(Some(call))

@@ -54,7 +54,7 @@ impl Caller {
         // Where that is not for this to do any more, nothing below is either.
         let _still_ours = self.begins_anew(turn).await;
         let mut earlier = self.held(turn).await?;
-        let link = match self.reach(&mut earlier, host).await {
+        let link = match self.reach(turn, &mut earlier, host).await {
             Ok(link) => link,
             Err(ReachError::NotPaired) => return Some(Unpaired::OffTheList),
             Err(
