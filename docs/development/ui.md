@@ -16,7 +16,8 @@ The front end is React and TypeScript, in `ui/`. These are the rules a change to
   never a frame or class of its own.
 - **A settings' tab holds one group of settings, or parts:** what belongs apart stands in a part of
   its own (`settingsParts` in `settingsMenu.ts`, drawn by `components/SettingsParts.tsx`), a tab
-  across the panel's top, never under a second heading further down. Every entry of "Find a setting"
+  across the panel's top, not further down under a heading. A heading inside a part names a table or
+  list that belongs with the rest, as Role defaults does under Roles. Every entry of "Find a setting"
   names its part, so that a hit opens it. A part once shown stays drawn, out of sight, so a look at
   another ends nothing in it, neither what is half typed nor what runs. One that has to start anew
   each time says so (`anew`).
