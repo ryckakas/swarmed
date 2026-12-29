@@ -67,7 +67,10 @@ const NEED_NO_HOST: Record<string, [number, string]> = {
     "./SessionRow.tsx": [1, "opens a conversation"],
     "./Sheet.tsx": [2, "closes the sheet, or is a row of one, which has its own"],
     "./Tidy.tsx": [1, "is each row of a `Sheet`, which has its own"],
-    "./TaskList.tsx": [1, "goes to New for a task, which says itself what it can do"],
+    "./TaskList.tsx": [
+        2,
+        "goes to New for a task, which says itself what it can do, or has the phone app show its own screen",
+    ],
     "./ViewHead.tsx": [1, "closes the view, or the app"],
     "./WaitingCard.tsx": [
         2,
