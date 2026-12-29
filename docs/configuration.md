@@ -1943,7 +1943,8 @@ wide, or any phone, however it is held. They come with the page, and nothing is 
     is one in HEIC, the format of an iPhone's camera.
   - **Android may end the browser while its camera is open**, to free memory. What you had not sent
     is lost then: your words, the photos in the box and the new picture. A picture taken with the
-    phone's own camera app first, and then picked from the gallery, is safe.
+    phone's own camera app first, and then picked from the gallery, is safe. In [the phone
+    app](#what-you-typed-and-did-not-send) your words stay, and only the photos are lost.
   - **If the plus opens nothing any more** after you went back from the gallery or the camera with
     nothing picked, that is Chrome on Android (seen in version 149), which then opens neither again in
     that tab, not even once it is reloaded. Send what is in the box, which still works, and open
@@ -2062,7 +2063,8 @@ is a message, an answer half given, a waiting message you opened and changed, a 
 if only its first letter, a task not started yet, a session's new title, and the like. The edit of
 a waiting message stays while its message still waits: once the message is sent, the edit goes.
 **Reload** beside the line loads the page at once, and loses what is not sent. The page never loads
-itself while the Mac cannot be reached: it waits until it can. A part of the window that could not
+itself while the Mac cannot be reached: it waits until it can. Nor does it while you choose a photo
+or take one, so that the photo still finds its message. A part of the window that could not
 be loaded, such as the terminal once its file is gone from the updated Mac, says so in its place
 and offers **Reload** too. Where only the link was lost, **Try again** beside it is enough, and the
 part also tries once by itself as soon as the Mac can be reached.
@@ -2288,8 +2290,10 @@ look at another app, and asks for the Mac's answer at once when you are back.
 **What it shows are the phone screens** of the Swarmed on that Mac, the same as
 [in a narrow browser](#on-a-phone), at any width. They come from the Mac and stay on the phone.
 After an update of Swarmed on the Mac the app fetches the new ones, and changes to them by itself
-as [a browser does](#after-swarmed-is-updated): not while something you typed is not sent. What is
-different in the app:
+as [a browser does](#after-swarmed-is-updated). But it waits only for what you typed on the screen
+in front of you, and for what is not kept: [the rest of it](#what-you-typed-and-did-not-send) is
+there again afterwards. The line at the top says what **Reload** would lose: "Reloading now keeps
+it.", "Reloading now loses the photos." or "Reloading now loses it." What is different in the app:
 
 - **Agents' views and MCP servers' apps do not show yet.** Their place in the conversation says so.
 - **There is no full window.** What the phone screens do not have is on the Mac.
@@ -2305,7 +2309,8 @@ Mac's app. Where the keyboard sends what it hears is for its settings to say.
 
 **They stay on the phone, so after a start they are there at once,** before the Mac is reached.
 Until then their places are empty, and they say "Connecting to Studio…", with the name you gave the
-Mac: nothing of your conversations is kept on the phone.
+Mac: nothing of your conversations is kept on the phone, but for what you typed yourself and [did
+not send](#what-you-typed-and-did-not-send).
 
 **The app also has a screen of its own,** which says how the connection stands, what that may come
 from and what helps. It takes the place of the Mac's screens:
@@ -2330,10 +2335,41 @@ to another host yourself.
   that is shown, leads back to what you typed.
 - **Back** closes what is open on top, one thing at a time, and then leaves the app. What you typed
   is still there when you come back by the app's icon. But where something else than the home screen
-  opened the app, such as the installer, Back may end it, and what you had not sent is lost.
+  opened the app, such as the installer, Back may end it. What you typed is [there
+  again](#what-you-typed-and-did-not-send) then, but photos are not.
 - **Turning the phone, dark mode and Android's text size** change how they look, and nothing that
   you typed is lost.
-- **If Android ends the app or its screens to free memory,** what you had not sent is lost.
+- **If Android ends the app or its screens to free memory,** what you typed is [there
+  again](#what-you-typed-and-did-not-send) as you open the app the next time. Photos are not.
+
+#### What you typed and did not send
+
+**The app keeps it on the phone, encrypted,** as Android ends apps in the background whenever it
+needs the memory. So these are there again where you typed them, however the app ended:
+
+- a message in a conversation's box, with what you pasted into it;
+- the words in **New**, for each place;
+- your comments on lines.
+
+What is typed is kept within a third of a second, and at once as you leave the app.
+
+- **It goes from the phone as it is sent or cleared,** and with its session, its task or its
+  repository. It also goes as you [unpair](#unpairing-on-the-phone), as the phone is revoked on the
+  Mac, and after 90 days in which you did not change it.
+- **Photos are not kept.** The box says so: "2 photos are gone, as only text is kept. Add them
+  again." Nor is an answer half given to an agent's question, which you can answer anew.
+- **What was on its way as the app ended is not sent twice.** Its words are in the box again, which
+  says "Finding out whether the Mac got this…". If it was sent, they leave the box; if not, it says
+  so, and you can send them again. Where the Mac cannot say it, as a day later, the conversation and
+  the queue are read, as [after a lost connection](#on-a-phone). New does the same with a start, and
+  comments say "Maybe sent already" meanwhile.
+- **A comment on a file that git ignores** comes back in the list of your comments, and not at its
+  line: the line's own text may be a secret, such as a password, and is not kept.
+- **Some text is too long,** at about 260,000 characters for one box and a million for all of a
+  host. The box then says "This is too long to be kept on the phone: it is gone if Android ends the
+  app."
+- **It takes a Swarmed on the Mac that knows of it.** With an older one, what you typed is lost as
+  the app ends, as in a browser.
 
 #### Several hosts
 
@@ -2370,8 +2406,10 @@ while it shows that host.
 **What you typed stays when you go to another host and come back,** and so does the place you were
 at. The app asks nothing before it goes. It keeps the screens of the host you were at last, and of
 no other beside the shown one's. So they are opened anew if you went to a third host meanwhile, or
-if Android needed the memory. The app then says above them, until you press **OK** or go to another
-host: "These screens were opened anew. Text that you typed here before and did not send is gone."
+if Android needed the memory. What you typed is [there again](#what-you-typed-and-did-not-send)
+then. Only where the host has an older Swarmed, which does not know of that, is it lost. The app then
+says above them, until you press **OK** or go to another host: "These screens were opened anew. Text
+that you typed here before and did not send is gone."
 
 **What you pressed just before you went** may have reached the Mac or not. Its screens find that out
 as you come back, as [after a lost connection](#on-a-phone).
