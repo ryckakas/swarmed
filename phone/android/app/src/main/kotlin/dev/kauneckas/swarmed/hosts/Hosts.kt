@@ -23,7 +23,8 @@ interface Hosts {
      * more, but none that the user removed. Which of them is shown changes nothing here. Empty as long
      * as they are being read.
      *
-     * It is ahead of [shown]: what that says of how a host stands is in here by then.
+     * It is ahead of [shown]: what that says of how a host stands is in here by then. What a host said
+     * of its version is in here alone, and a moment after the link came up.
      */
     val all: StateFlow<List<KnownHost>>
 
@@ -154,6 +155,13 @@ data class KnownHost(
      * app runs.
      */
     val pairing: Long = 0,
+    /** What it said of its version last, or null if this app never heard it. */
+    val said: HostSaid? = null,
+    /**
+     * When it was reached last, in milliseconds since 1970, or null. While a link to it is up that is
+     * when that came up.
+     */
+    val reached: Long? = null,
 ) {
     override fun toString(): String = "KnownHost($stands)"
 }

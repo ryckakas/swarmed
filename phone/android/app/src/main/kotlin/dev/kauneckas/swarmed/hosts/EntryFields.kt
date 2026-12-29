@@ -20,6 +20,7 @@ internal object EntryFields {
     const val PROFILE = "profile"
     const val LEFT = "left"
     const val REMOVED = "removed"
+    const val SAID = "said"
 }
 
 internal fun JSONObject.bytes(name: String): ByteArray? =

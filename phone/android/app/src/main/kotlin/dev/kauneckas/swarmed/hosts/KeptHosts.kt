@@ -41,6 +41,8 @@ import java.util.UUID
  * - **A host is looked for where it said last,** whether by a code or over a link. What it names over
  *   a link counts at once, and is on the disk as soon as that takes it, for the next start. The link
  *   itself goes by it already.
+ * - **What a host says of its version is kept** as its link comes up, and where the two do not fit:
+ *   [HostSaid]. It is of the last time, and goes with all else of a host that is gone.
  * - **"Not paired" over the link that is kept has the phone forget the host,** and nothing else does.
  *   One write takes the key, the relays and all but [KnownHost] from the disk ([Entry.forgotten]), so
  *   the app may be killed at any moment. The rest follows from it: the phone here goes at once, and
@@ -244,14 +246,29 @@ class KeptHosts internal constructor(
                 if (id != null && screen.shows(link) && !forgets(id)) later.begins()
             }
 
-        /** On the disk if that takes it. If not, only the next start knows less. */
-        override suspend fun answered(id: HostId): Long =
-            alone {
-                val now = clock()
-                val entry = there[id]?.takeIf { it.stands == EntryStands.Paired }
-                if (entry != null) entries.save(entry.answered(now))
-                now
-            }
+        override suspend fun answered(
+            id: HostId,
+            said: HostSaid?,
+        ): Long = alone { notes(id) { now -> answered(now, said) } }
+
+        override suspend fun said(
+            id: HostId,
+            said: HostSaid,
+        ): Long = alone { notes(id) { now -> heard(said, now) } }
+
+        /**
+         * Goes by what the host said last from now on, also where the disk does not take it yet: the
+         * list would else tell of an older version than the user has just seen. Gives the time of it.
+         */
+        private fun notes(
+            id: HostId,
+            what: Entry.(Long) -> Entry,
+        ): Long {
+            val now = clock()
+            val entry = there[id]?.takeIf { it.stands == EntryStands.Paired }
+            if (entry != null) entries.hold(entry.what(now))
+            return now
+        }
 
         /**
          * What keeps the relays that the host names over a link which begins now.

@@ -148,7 +148,7 @@ internal class ShownHost(
         Shown.OnHost(
             host = entry.known(),
             link = MutableStateFlow(why),
-            answered = MutableStateFlow(entry.answeredAt),
+            answered = MutableStateFlow(entry.reachedAt),
         )
 
     private suspend fun hear(
@@ -171,11 +171,11 @@ internal class ShownHost(
         private val standing: MutableStateFlow<Standing?>,
     ) {
         private val id = entry.id
-        private val last = MutableStateFlow(entry.answeredAt)
+        private val last = MutableStateFlow(entry.reachedAt)
         private val from = wanted.value
         private val jobs: List<Job>
 
-        /** When it was last seen to be up, or one before it was. */
+        /** When the host was last heard over it, or over one before it. */
         val answered: StateFlow<Long?> = last.asStateFlow()
 
         init {
@@ -194,13 +194,17 @@ internal class ShownHost(
 
         private suspend fun follow() =
             kept.standing.collect { now ->
-                val wasUp = standing.value is Standing.Up
+                val before = standing.value
                 standing.value = now
+                // A link that was quickly made anew may be up all along, and to a newer Swarmed.
+                val said = now.said()?.takeIf { it != before?.said() }
                 if (now == Standing.Over(ReachFailed.NotPaired)) {
                     hears.notPaired(standing)
-                } else if (wasUp != now is Standing.Up) {
+                } else if (before is Standing.Up != now is Standing.Up) {
                     // As it comes and as it goes. In between the user sees that it is up.
-                    last.value = hears.answered(id)
+                    last.value = hears.answered(id, said)
+                } else if (said != null) {
+                    last.value = hears.said(id, said)
                 }
             }
 
@@ -219,7 +223,8 @@ internal class ShownHost(
             jobs.forEach(Job::cancel)
             kept.end()
             // Later, since whoever ends it is at the host's file just now.
-            if (standing.value is Standing.Up) scope.launch { hears.answered(id) }
+            val up = standing.value as? Standing.Up ?: return
+            scope.launch { hears.answered(id, up.said()) }
         }
     }
 }
@@ -229,8 +234,20 @@ internal interface HearsOfHost {
     /** The host said over this [link] that the phone is not paired any more. */
     suspend fun notPaired(link: StateFlow<Standing?>)
 
-    /** The link to this host is up, or was until now. Gives the time that is kept for that. */
-    suspend fun answered(id: HostId): Long
+    /**
+     * The link to this host is up, or was until now. Gives the time that is kept for that, together with
+     * what the host [said] of its version, if it did just then.
+     */
+    suspend fun answered(
+        id: HostId,
+        said: HostSaid?,
+    ): Long
+
+    /** The same where this host [said] that and no link came up or went by it. */
+    suspend fun said(
+        id: HostId,
+        said: HostSaid,
+    ): Long
 
     /** Asked as a link to this host begins: what keeps the relays that the host names over it. */
     fun keepsRelays(id: HostId): suspend (List<String>) -> Unit
