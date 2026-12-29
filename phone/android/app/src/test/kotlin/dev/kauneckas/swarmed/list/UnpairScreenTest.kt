@@ -36,7 +36,8 @@ import org.robolectric.annotation.Config
 class UnpairScreenTest : ShowsHosts() {
     private val asked = "is asked to take this phone off its list."
     private val mayList =
-        "may still list this phone. Take it off there in Settings → Remote access."
+        "may still list this phone. Revoke it there: in Settings → Remote access, " +
+            "or with “swarmed device revoke” in a terminal."
 
     @Test
     fun `it says what is lost and what is not, and Cancel changes nothing`() {

@@ -27,7 +27,7 @@ private val question = listOf("Unpair", "Cancel")
 /** The longest that each of them can be. */
 val listStates =
     listOf(
-        ListState("the list", "Take it off there in Settings", listOf("Pair with another host")) {
+        ListState("the list", "swarmed device revoke", listOf("Pair with another host")) {
             knowsSeveral()
         },
         ListState(

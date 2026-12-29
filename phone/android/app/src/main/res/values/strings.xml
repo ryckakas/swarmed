@@ -243,7 +243,7 @@
 
     <!-- A host that was unpaired here. First while it is asked, then what the user has to know. -->
     <string name="removed_asked">%1$s is asked to take this phone off its list.</string>
-    <string name="removed_may_list">%1$s may still list this phone. Take it off there in Settings → Remote access.</string>
+    <string name="removed_may_list">%1$s may still list this phone. Revoke it there: in Settings → Remote access, or with “swarmed device revoke” in a terminal.</string>
     <string name="ok">OK</string>
 
     <!-- Lines of the app's own above the host's screens. The first two lead to the list of hosts. -->
