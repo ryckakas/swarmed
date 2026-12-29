@@ -5,6 +5,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.kauneckas.swarmed.SwarmedApp
 import dev.kauneckas.swarmed.Wanted
+import dev.kauneckas.swarmed.page.allFiles
 import dev.kauneckas.swarmed.rust.Code
 import dev.kauneckas.swarmed.rust.HostRead
 import dev.kauneckas.swarmed.rust.KeyRead
@@ -88,9 +89,9 @@ class KeysOnAndroidTest {
 
     @Test
     fun the_keystore_gives_nobody_its_key_and_asks_for_no_unlock() {
-        AndroidKeySafe().seal(ByteArray(32), nobody)
+        safe().seal(ByteArray(32), nobody.bytes())
         val store = KeyStore.getInstance(AndroidKeySafe.STORE).apply { load(null) }
-        val key = store.getKey(AndroidKeySafe.ALIAS, null) as SecretKey
+        val key = store.getKey(AndroidKeySafe.Key.Hosts.alias, null) as SecretKey
         assertNull(key.encoded)
         val factory = SecretKeyFactory.getInstance(key.algorithm, AndroidKeySafe.STORE)
         val says = factory.getKeySpec(key, KeyInfo::class.java) as KeyInfo
@@ -101,19 +102,21 @@ class KeysOnAndroidTest {
     @Test
     fun what_was_encrypted_for_one_host_opens_for_no_other_and_only_whole() {
         val secret = ByteArray(32) { it.toByte() }
-        val sealed = checkNotNull(AndroidKeySafe().seal(secret, nobody))
-        assertArrayEquals(secret, AndroidKeySafe().open(sealed, nobody))
-        assertNull(AndroidKeySafe().open(sealed, HostId(ByteArray(32))))
-        assertNull(AndroidKeySafe().open(sealed.copyOf(sealed.size - 1), nobody))
-        assertNull(AndroidKeySafe().open(ByteArray(0), nobody))
-        val twice = checkNotNull(AndroidKeySafe().seal(secret, nobody))
+        val sealed = checkNotNull(safe().seal(secret, nobody.bytes()))
+        assertArrayEquals(secret, safe().open(sealed, nobody.bytes()))
+        assertNull(safe().open(sealed, ByteArray(32)))
+        assertNull(safe().open(sealed.copyOf(sealed.size - 1), nobody.bytes()))
+        assertNull(safe().open(ByteArray(0), nobody.bytes()))
+        val twice = checkNotNull(safe().seal(secret, nobody.bytes()))
         assertFalse("no two look alike", sealed.contentEquals(twice))
     }
+
+    private fun safe() = AndroidKeySafe(AndroidKeySafe.Key.Hosts)
 
     private fun hosts(rust: Rust): Hosts =
         KeptHosts(
             directory = folder,
-            phones = Phones(rust, AndroidKeySafe(), "0.1.0"),
+            phones = Phones(rust, safe(), "0.1.0"),
             clock = System::currentTimeMillis,
             scope = scope,
             wanted = MutableStateFlow(Wanted(isUp = true)),
@@ -122,13 +125,7 @@ class KeysOnAndroidTest {
     /** Every file of the app's that has [secret] in it, in one form or another. */
     private fun holding(secret: ByteArray): List<File> {
         val forms = formsOf(secret).map { it.toString(Charsets.ISO_8859_1) }
-        val folders =
-            listOfNotNull(
-                app.dataDir,
-                app.createDeviceProtectedStorageContext().dataDir,
-                app.getExternalFilesDir(null)?.parentFile,
-            )
-        val files = folders.flatMap { it.walk().filter(File::isFile) }.distinct()
+        val files = app.allFiles()
         assertTrue("it looks at some", files.isNotEmpty())
         return files.filter { file ->
             val held = file.readText(Charsets.ISO_8859_1)
