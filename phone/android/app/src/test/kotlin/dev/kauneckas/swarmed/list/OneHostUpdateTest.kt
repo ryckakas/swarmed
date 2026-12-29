@@ -220,8 +220,8 @@ class OneHostUpdateTest : ShowsHosts() {
                 "How is in phone/README.md in Swarmed's repository."
         const val HOST_HOW =
             "Swarmed.app on that computer installs a new version when you quit it, or at once " +
-                "from its About. Running the install script again does it too. If the computer " +
-                "has the command alone, run \u201ccargo install swarmed\u201d there and start " +
-                "Swarmed again."
+                "from its About. Running the install script again does it too. If that computer " +
+                "runs \u201cswarmed serve\u201d without the app, build the newer version there " +
+                "from Swarmed's repository and start it again."
     }
 }

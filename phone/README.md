@@ -61,9 +61,14 @@ for a number that had a security hole, which goes at once. In the list stands:
 | "Swarmed 0.4.41" or "Swarmed 0.4.41 when last reached" | the two fit, also where the app has another version | nothing |
 | "Works now. Update this app in time" or "Update this app in time" | they still fit, until a later update of Swarmed there | [build a newer app](#build-it-and-install-it) and install it over this one |
 | "Update this app" | the app is too old for that Swarmed and cannot connect | the same, now |
-| "Works now. Update Swarmed there in time" or "Was due for an update when last reached" | they still fit, until you install a later app | [update Swarmed](../README.md#install) on that computer first |
+| "Works now. Update Swarmed there in time" or "Was due for an update when last reached" | they still fit, until you install a later app | update Swarmed on that computer first, as below |
 | "Update Swarmed on the host" or "Was too old when last reached" | the Swarmed there is too old for this app and cannot connect | the same, now |
 
+- **To update Swarmed on a Mac,** see [Install](../README.md#install). On a server that runs
+  `swarmed serve` without the app, build it from the repository after `pnpm build`
+  ([Building from source](../docs/development/commands.md#building-from-source)) and start it again.
+  `cargo install swarmed` is not enough there: it leaves out the page, and its `swarmed serve` ends
+  at once.
 - **"When last reached"** is about a host that the app does not show. The app is connected to the one
   it shows alone, so another may have been updated since. Press it, and the app finds out.
 - **The three dots beside a host** lead to why, which versions the two have, how to update and, for a

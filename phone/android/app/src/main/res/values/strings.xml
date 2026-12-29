@@ -100,7 +100,7 @@
     <string name="host_too_old_heading">Update Swarmed on the host</string>
     <string name="host_too_old">The host runs Swarmed %1$s, which is too old for this app, version %2$s.</string>
     <string name="host_too_old_no_version">The Swarmed on the host is too old for this app, version %1$s.</string>
-    <string name="update_host_how">Swarmed.app on that computer installs a new version when you quit it, or at once from its About. Running the install script again does it too. If the computer has the command alone, run “cargo install swarmed” there and start Swarmed again.</string>
+    <string name="update_host_how">Swarmed.app on that computer installs a new version when you quit it, or at once from its About. Running the install script again does it too. If that computer runs “swarmed serve” without the app, build the newer version there from Swarmed\'s repository and start it again.</string>
     <string name="pair_host_too_old_do">Nothing was deleted. After the update try the same code again, if its time is not over.</string>
     <string name="stopped_heading">You stopped the pairing</string>
     <string name="stopped_body">The same code still works, if its time is not over.</string>
