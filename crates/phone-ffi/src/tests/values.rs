@@ -8,8 +8,8 @@ use swarmed_phone as phone;
 use crate::kept::at_the_end;
 use crate::values::came_of;
 use crate::{
-    Answer, AskError, BadCode, BadHost, CameOf, CameOfError, PairError, Press, ReachError,
-    RelaysTold, Request, Side, Standing, Unpaired, Unreached, Way, Welcome,
+    Answer, AskError, BadCode, BadHost, CameOf, CameOfError, Fit, PairError, Press, ReachError,
+    RelaysTold, Request, Side, Standing, Unpaired, Unreached, Way, Welcome, fit,
 };
 
 /// Every one of `theirs` has the same name here.
@@ -97,6 +97,7 @@ fn a_case_with_more_to_say_keeps_all_of_it() {
     let does_not_fit = phone::ReachError::VersionsDoNotFit {
         older: phone::Side::Host,
         host_version: host_version(),
+        host_speaks: vec![3, 2],
     };
     assert_eq!(
         Standing::from(phone::Standing::Over(does_not_fit)),
@@ -104,6 +105,7 @@ fn a_case_with_more_to_say_keeps_all_of_it() {
             why: ReachError::VersionsDoNotFit {
                 older: Side::Host,
                 host_version: host_version(),
+                host_speaks: vec![3, 2],
             }
         }
     );
@@ -122,7 +124,7 @@ fn a_case_with_more_to_say_keeps_all_of_it() {
     );
     let welcome = phone::Welcome {
         version: host_version(),
-        speaks: vec![1],
+        speaks: vec![2, 1],
         ui: Some("c0de".into()),
     };
     assert_eq!(
@@ -133,11 +135,32 @@ fn a_case_with_more_to_say_keeps_all_of_it() {
         Standing::Up {
             welcome: Welcome {
                 version: host_version(),
+                speaks: vec![2, 1],
                 ui: Some("c0de".into()),
             },
             way: Way::Direct,
         }
     );
+}
+
+#[test]
+fn how_a_host_fits_names_the_same_side() {
+    for (fits, crosses) in [
+        (phone::Fit::Fits, Fit::Fits),
+        (
+            phone::Fit::Behind(phone::Side::App),
+            Fit::Behind { older: Side::App },
+        ),
+        (
+            phone::Fit::Apart(phone::Side::Host),
+            Fit::Apart { older: Side::Host },
+        ),
+    ] {
+        assert_eq!(Fit::from(fits), crosses);
+    }
+    // No host speaks 0, and none so high a number yet.
+    assert_eq!(fit(&[0]), Fit::Apart { older: Side::Host });
+    assert_eq!(fit(&[u32::MAX]), Fit::Apart { older: Side::App });
 }
 
 /// What goes on by itself has no call that could note the line.

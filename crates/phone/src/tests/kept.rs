@@ -183,6 +183,7 @@ async fn only_what_is_certain_ends_it() {
     let does_not_fit = Standing::Over(ReachError::VersionsDoNotFit {
         older: Side::App,
         host_version: "0.4.40".into(),
+        host_speaks: vec![91],
     });
     stands(&kept_apart, &does_not_fit).await;
     assert_eq!(kept_apart.ask(&file()).await, Err(AskError::NotSent));
