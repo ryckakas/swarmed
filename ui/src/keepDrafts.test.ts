@@ -433,3 +433,50 @@ describe("text that does not fit", () => {
         expect(unkept(one)).toEqual([]);
     });
 });
+
+describe("text that cannot be handed over", () => {
+    const unkept = ({ useKept }: Page) => [...useKept.getState().unkept];
+    const OLDER = { place: "1/message/4", text: text("older") };
+
+    it("keeps no other from it, and is not kept: the box says so until it can be", async () => {
+        const one = await page([OLDER]);
+        one.useStore.getState().editDraft(5, { text: "for another" });
+        one.useStore.getState().comment(9, COMMENT);
+        const broken = Object.defineProperty({ ...draftOf(one, 4), text: "newer" }, "images", {
+            get: () => {
+                throw new Error("half a secret thought");
+            },
+        }) as NonNullable<ReturnType<typeof draftOf>>;
+        one.useStore.setState(({ drafts }) => ({ drafts: { ...drafts, 4: broken } }));
+        one.turns("hidden");
+        expect(one.keptAt("1/message/5")).toEqual({ text: "for another" });
+        expect(one.keptAt("1/comments/9")).toBeDefined();
+        expect(one.keptAt("1/message/4")).toBeUndefined();
+        expect(unkept(one)).toEqual(["1/message/4"]);
+        const mended = { text: "newer", images: [], files: [] };
+        one.useStore.setState(({ drafts }) => ({ drafts: { ...drafts, 4: mended } }));
+        one.turns("hidden");
+        expect(one.keptAt("1/message/4")).toEqual({ text: "newer" });
+        expect(unkept(one)).toEqual([]);
+    });
+
+    it("has its older text removed as soon as the app takes something again", async () => {
+        const one = await page([OLDER]);
+        const app = one.api.remote?.app;
+        if (!app) {
+            throw new Error("a page in the app has one");
+        }
+        const refused = vi.spyOn(app, "keepDraft").mockImplementation(() => {
+            throw new Error("half a secret thought");
+        });
+        one.useStore.getState().editDraft(4, { text: "newer" });
+        one.turns("hidden");
+        expect(one.keptAt("1/message/4")).toEqual({ text: "older" });
+        expect(unkept(one)).toEqual(["1/message/4"]);
+        refused.mockRestore();
+        one.useStore.getState().editDraft(4, { text: "" });
+        await step();
+        expect(one.kept()).toEqual([]);
+        expect(unkept(one)).toEqual([]);
+    });
+});

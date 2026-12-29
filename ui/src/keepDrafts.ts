@@ -24,7 +24,8 @@ import { useLeaving } from "./takeBack";
 //   of the two at any moment. Together with that, all in one go once the page has done what it is at,
 //   as a box is emptied in one step and filled in the next.
 // - Of what does not fit nothing is kept, as an older text there would be another than what is typed.
-//   The box says so (`keptNotes.ts`), and it is tried again with each change.
+//   The box says so (`keptNotes.ts`), and it is tried again with each change. The same holds for one
+//   that cannot be handed over for another reason, and the others go out all the same.
 // - Nothing in here may stop the page, which would do so at each start again. And nothing that was
 //   thrown is told to anybody or logged: it may hold what was typed.
 
@@ -126,32 +127,43 @@ class Keeper {
 
     private handedOver() {
         const now = sourcesNow();
-        const waiting = new Map<string, string>();
-        for (const [name, source] of now) {
-            if (this.isHad(name, source)) {
-                continue;
-            }
-            const text = source.write();
-            if (text === null) {
-                now.delete(name);
-                continue;
-            }
-            this.had.set(name, source.from);
-            if (!this.put(name, text)) {
-                waiting.set(name, text);
-            }
-        }
-        for (const name of this.had.keys()) {
+        const left = Array.from(now).filter(
+            ([name, source]) => !(this.isHad(name, source) || this.isTaken(now, name, source)),
+        );
+        for (const name of Array.from(this.had.keys())) {
             if (!now.has(name)) {
                 this.gone(name);
             }
         }
         // What was removed may have made the room for them.
-        const unkept = Array.from(waiting).filter(([name, text]) => !this.put(name, text));
+        const unkept = left.filter(([name, source]) => !this.isTaken(now, name, source));
         for (const [name] of unkept) {
             this.gone(name);
         }
         this.says(new Set(unkept.map(([name]) => name)));
+    }
+
+    /**
+     * Hands over the place `name`, and says whether that is done: not where the app has no room for
+     * its text, nor where anything is thrown, which is to keep no other place from being handed over.
+     * One with nothing to keep after all is taken out of `now`.
+     */
+    private isTaken(now: Map<string, Source>, name: string, source: Source): boolean {
+        // Tried again with each change until the app has it.
+        this.had.set(name, []);
+        try {
+            const text = source.write();
+            if (text === null) {
+                now.delete(name);
+            } else if (this.put(name, text)) {
+                this.had.set(name, source.from);
+            } else {
+                return false;
+            }
+            return true;
+        } catch {
+            return false;
+        }
     }
 
     /** Has the app keep `text` at the place `name`, if it has room for it. */
@@ -162,16 +174,20 @@ class Keeper {
         if (!hasRoom(this.kept, name, text)) {
             return false;
         }
-        this.kept.set(name, text);
         this.app.keepDraft(name, text);
+        this.kept.set(name, text);
         return true;
     }
 
+    /** Has the app keep nothing at the place `name`; where that fails, it is tried again. */
     private gone(name: string) {
-        this.had.delete(name);
-        if (this.kept.delete(name)) {
-            this.app.keepDraft(name, null);
-        }
+        quietly(() => {
+            if (this.kept.has(name)) {
+                this.app.keepDraft(name, null);
+                this.kept.delete(name);
+            }
+            this.had.delete(name);
+        });
     }
 
     private says(unkept: ReadonlySet<string>) {
