@@ -122,8 +122,9 @@ internal class DraftsDisk(
     private fun deletes(): Boolean = file.delete().also { if (it) isNow(emptyMap()) }
 
     private fun isNow(there: Map<String, Draft>) {
-        written = there
+        // First of all, or a press could find what is there now with the word on what was there before.
         isSynced = false
+        written = there
         hasUnread = false
     }
 

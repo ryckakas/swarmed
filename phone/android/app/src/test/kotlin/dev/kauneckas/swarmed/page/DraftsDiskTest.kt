@@ -21,6 +21,9 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+import kotlin.concurrent.thread
 
 /** How often the disk is asked for something, and what is known of it meanwhile. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -131,9 +134,59 @@ class DraftsDiskTest {
             job.cancel()
         }
 
+    /**
+     * On real threads, as a press asks from another one than the disk is written on. What it must never
+     * see is there for a moment alone, so this has many tries. Their folder is there only while the
+     * file is read, as the computer would take long to have its disk know of each.
+     */
+    @Test
+    fun `the disk is never said to have for sure what it has only been given`() =
+        runBlocking(Dispatchers.IO) {
+            val disk = DraftsDisk(fileOf("host"), CoroutineScope(Job()))
+            fileOf("host").put(listOf(Draft(MESSAGE, "Please", made.now)))
+            val folder = temporary.root.resolve("host")
+            val kept = folder.listFiles().orEmpty().single()
+            val bytes = kept.readBytes()
+            val rounds = AtomicReference<Round?>(Round().apply { maySay = true })
+            val wrong = AtomicInteger()
+            val seen = AtomicInteger()
+            val ask = {
+                while (true) {
+                    val round = rounds.get() ?: break
+                    if (disk.has(emptyMap())) {
+                        if (round.maySay) seen.incrementAndGet() else wrong.incrementAndGet()
+                    }
+                }
+            }
+            val asking = List(4) { thread(block = ask) }
+            repeat(TRIES) {
+                folder.mkdirs()
+                kept.writeBytes(bytes)
+                assertEquals(1, disk.load().size)
+                deleteAll(folder)
+                val round = Round()
+                rounds.set(round)
+                disk.write({ DraftsDisk.Wanted(emptyMap(), forPress = false) }) {}
+                round.maySay = true
+                disk.write({ DraftsDisk.Wanted(emptyMap(), forPress = true) }) {}
+            }
+            rounds.set(null)
+            asking.forEach { it.join() }
+            assertEquals(0, wrong.get())
+            assertTrue("it did ask", seen.get() > 0)
+        }
+
+    /** One try of many. */
+    private class Round {
+        /** Whether the disk may have it for sure by now. */
+        @Volatile
+        var maySay = false
+    }
+
     private companion object {
         const val MESSAGE = "1/message/12"
         const val OTHER = "1/new-task/Garden shed"
         const val MANY = 10_000
+        const val TRIES = 2_000
     }
 }
