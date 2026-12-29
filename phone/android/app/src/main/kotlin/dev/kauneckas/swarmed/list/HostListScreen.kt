@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -50,6 +51,9 @@ import dev.kauneckas.swarmed.spokenHostName
 
 /** How high a row is at least, also one that has less to say. */
 private val ROW = 64.dp
+
+/** How much room a row has above what is in it, and below. */
+private val ABOVE = 8.dp
 
 /**
  * How many times as large as normal the text is where the words below the name need the whole width of
@@ -128,7 +132,7 @@ private fun HostRow(
             ) { list.choose(host.id) }
         }
     Column {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row {
             InRow(
                 modifier =
                     Modifier
@@ -144,12 +148,16 @@ private fun HostRow(
             ) {
                 WhoAndState(host, state, isOpening)
             }
-            More(host) { list.look(host) }
+            Box(Modifier.padding(top = ABOVE)) { More(host) { list.look(host) } }
         }
         if (isRevoked) SecondButton(stringResource(R.string.pair_again), onPair)
     }
 }
 
+/**
+ * The picture is beside the name and the first line below it. It is not in the middle of the row, which
+ * mostly has a line to spare.
+ */
 @Composable
 private fun WhoAndState(
     host: KnownHost,
@@ -157,10 +165,12 @@ private fun WhoAndState(
     isOpening: Boolean,
 ) {
     if (LocalDensity.current.fontScale < LARGE_TEXT) {
-        HostPicture(host.colour, works = isOpening)
-        Column {
-            Name(host.name)
-            HowItStands(state)
+        BesideEachOther(alignment = Alignment.Top) {
+            HostPicture(host.colour, works = isOpening)
+            Column {
+                Name(host.name)
+                HowItStands(state)
+            }
         }
     } else {
         Column {
@@ -177,17 +187,18 @@ private fun WhoAndState(
 private fun InRow(
     modifier: Modifier,
     content: @Composable RowScope.() -> Unit,
-) = BesideEachOther(modifier.heightIn(min = ROW).padding(vertical = 8.dp), content)
+) = BesideEachOther(modifier.heightIn(min = ROW).padding(vertical = ABOVE), content = content)
 
 @Composable
 private fun BesideEachOther(
     modifier: Modifier = Modifier,
+    alignment: Alignment.Vertical = Alignment.CenterVertically,
     content: @Composable RowScope.() -> Unit,
 ) {
     Row(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+        verticalAlignment = alignment,
         content = content,
     )
 }
