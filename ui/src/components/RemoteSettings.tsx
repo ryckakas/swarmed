@@ -11,6 +11,8 @@ import {
     revokingSaid,
     secondsLeft,
     shellSwitchLocked,
+    TO_UPDATE_AT_MOST,
+    toUpdateSaid,
     viewsPortOf,
 } from "../remoteAccess";
 import { useStore } from "../store";
@@ -256,8 +258,28 @@ function useDevices() {
 }
 
 /**
+ * What of a phone app and this Swarmed has to be updated, in the room that the longest such text
+ * takes at this width, also while nothing has to: a phone that connects may bring one or end it, and
+ * no Revoke is to move then.
+ */
+function ToUpdate({ device }: { device: PairedDevice }) {
+    const said = toUpdateSaid(device);
+    return (
+        <span className="settings-hint remote-device-update" data-mark={device.app?.mark}>
+            {TO_UPDATE_AT_MOST.map((text) => (
+                <span key={text} className="remote-device-room">
+                    {text}
+                </span>
+            ))}
+            {said !== null && <span>{said}</span>}
+        </span>
+    );
+}
+
+/**
  * The devices paired, each with when it was paired and last seen, and Revoke; with a phone app among
- * them, also with what each is and how a phone is connected.
+ * them, also with what each is, how a phone is connected, and whether its app or this Swarmed has to
+ * be updated.
  */
 function Devices(props: { devices: PairedDevice[] | null; onRevoke(id: number): void }) {
     const { devices, onRevoke } = props;
@@ -295,6 +317,7 @@ function Devices(props: { devices: PairedDevice[] | null; onRevoke(id: number): 
                             >
                                 Revoke
                             </button>
+                            {device.kind === "phone_app" && <ToUpdate device={device} />}
                         </li>
                     ))}
                 </ul>

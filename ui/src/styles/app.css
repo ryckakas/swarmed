@@ -19044,3 +19044,26 @@ span.device-badge:hover {
 .remote-device-name {
     color: var(--text);
 }
+
+/* What has to be updated of a phone app. It lies over all it may come to say, which is never seen
+   and keeps the room for it. */
+.remote-device > .remote-device-update {
+    display: grid;
+    grid-column: 1 / -1;
+}
+
+.remote-device-update > * {
+    grid-area: 1 / 1;
+}
+
+.remote-device-update > .remote-device-room {
+    visibility: hidden;
+}
+
+.settings .remote-device-update[data-mark$="_behind"] {
+    color: var(--pollen);
+}
+
+.settings .remote-device-update[data-mark$="_too_old"] {
+    color: var(--clay);
+}
