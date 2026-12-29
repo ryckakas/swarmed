@@ -2351,7 +2351,8 @@ needs the memory. So these are there again where you typed them, however the app
 - the words in **New**, for each place, and New opens at the place that has some;
 - your comments on lines.
 
-What is typed is kept within a third of a second, and at once as you leave the app.
+While you type, it is kept every two seconds or so, and at once as you leave the app. So if the app
+ends while it is in front of you, the last two or three seconds of your typing can be missing.
 
 - **It goes from the phone as it is sent or cleared,** and with its session, its task or its
   repository. It also goes as you [unpair](#unpairing-on-the-phone), as the phone is revoked on the
