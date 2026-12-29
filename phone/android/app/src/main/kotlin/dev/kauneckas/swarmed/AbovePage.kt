@@ -166,18 +166,18 @@ private fun KeptDrafts.lines(): List<Lines.OfText> =
     key(this) {
         val lost by disk.isLost.collectAsState()
         val keeps by disk.keeps.collectAsState()
-        val unheard by isUnheard.collectAsState()
-        val heldBack by isHeldBack.collectAsState()
+        val unheard by onPage.isUnheard.collectAsState()
+        val heldBack by onPage.isHeldBack.collectAsState()
         val knowsNotKept = {
             disk.knowsNotKept()
-            knowsUnheard()
+            onPage.knowsUnheard()
         }
         listOfNotNull(
             Lines.OfText(R.string.line_text_lost, disk::knowsLost).takeIf { lost },
             Lines
                 .OfText(R.string.line_text_not_kept, knowsNotKept)
                 .takeIf { keeps == DraftsDisk.Keeps.No || unheard },
-            Lines.OfText(R.string.line_text_held_back, ::knowsHeldBack).takeIf { heldBack },
+            Lines.OfText(R.string.line_text_held_back, onPage::knowsHeldBack).takeIf { heldBack },
         )
     }
 

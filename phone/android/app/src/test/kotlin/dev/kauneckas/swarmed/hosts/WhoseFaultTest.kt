@@ -88,10 +88,13 @@ class WhoseFaultTest {
 
     private fun <T : Exception> T.because(cause: Exception): T = apply { initCause(cause) }
 
-    /** What Android's own part says, by the number that the Keystore gives it. No app can make one. */
+    /**
+     * What Android's own part says, by the number that the Keystore gives it. No app can make one, nor
+     * name it before Android 13.
+     */
     private fun said(number: Int): Exception =
         ReflectionHelpers.callConstructor(
-            android.security.KeyStoreException::class.java,
+            Class.forName("android.security.KeyStoreException").asSubclass(Exception::class.java),
             ClassParameter.from(Int::class.javaPrimitiveType, number),
             ClassParameter.from(String::class.java, "failed"),
         )

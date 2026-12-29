@@ -215,7 +215,7 @@ class PageOnScreenTest : StartsUi() {
                 assertFalse("$why", it.hello.has("drafts"))
                 it.view.says(ScriptedPage.DRAFTS)
                 runCurrent()
-                assertTrue("the user is told", it.ui.drafts.isHeldBack.value)
+                assertTrue("the user is told", it.ui.drafts.onPage.isHeldBack.value)
                 draws(it)
                 ends(it)
                 startsIn(it)

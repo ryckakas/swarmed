@@ -1,5 +1,6 @@
 package dev.kauneckas.swarmed.page
 
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -153,9 +154,9 @@ class DraftsDiskTest {
     /** On real threads, since the write that is under way holds up its own. */
     @Test
     fun `beside the write that is under way one more waits, and a press comes after both`() =
-        runBlocking(Dispatchers.IO) {
+        onThreads { threads ->
             val job = Job()
-            val texts = Texts(CoroutineScope(job + Dispatchers.IO))
+            val texts = Texts(CoroutineScope(job + threads))
             val begun = CountDownLatch(1)
             val goesOn = CountDownLatch(1)
             made.safe.before = {
@@ -184,7 +185,7 @@ class DraftsDiskTest {
      */
     @Test
     fun `the disk is never said to have for sure what it has only been given`() =
-        runBlocking(Dispatchers.IO) {
+        onThreads { _ ->
             val disk = DraftsDisk(fileOf("host"), CoroutineScope(Job()))
             fileOf("host").put(listOf(Draft(MESSAGE, "Please", made.now)))
             val folder = temporary.root.resolve("host")
@@ -218,6 +219,11 @@ class DraftsDiskTest {
             assertEquals(0, wrong.get())
             assertTrue("it did ask", seen.get() > 0)
         }
+
+    private fun onThreads(
+        threads: CoroutineDispatcher = Dispatchers.IO,
+        does: suspend CoroutineScope.(CoroutineDispatcher) -> Unit,
+    ) = runBlocking(threads) { does(threads) }
 
     /** One try of many. */
     private class Round {

@@ -75,7 +75,7 @@ class PassedOverTest : StartsPages() {
             app.saysTooMuch()
             app.page.calls.hears(draft(MESSAGE, SENT))
             app.reads()
-            assertTrue(app.drafts.isUnheard.value)
+            assertTrue(app.drafts.onPage.isUnheard.value)
             app.page.presses(1)
             assertEquals("it waits for that", emptyList<Any>(), app.found)
             app.disk.goesOn()
@@ -104,7 +104,7 @@ class PassedOverTest : StartsPages() {
             app.page.types(MESSAGE, TEXT)
             // It never fits.
             app.page.types(OTHER, "a".repeat(HEAP.toInt()))
-            assertTrue(app.drafts.isUnheard.value)
+            assertTrue(app.drafts.onPage.isUnheard.value)
             assertFalse("text goes with this page", app.drafts.isInHand)
             app.page.types(MESSAGE, "Please water")
             app.page.says(ScriptedPage.DRAFTS)
@@ -112,14 +112,14 @@ class PassedOverTest : StartsPages() {
             assertFalse(app.drafts.isInHand)
 
             val next = app.bridge.opens()
-            assertFalse(app.drafts.isUnheard.value)
+            assertFalse(app.drafts.onPage.isUnheard.value)
             next.says(ScriptedPage.DRAFTS)
             next.types(MESSAGE, TEXT)
             assertTrue(app.drafts.isInHand)
             assertEquals(mapOf(MESSAGE to TEXT), app.typed)
             app.page.types(MESSAGE, "a".repeat(HEAP.toInt()))
             assertEquals("the one before counts no more", mapOf(MESSAGE to TEXT), app.typed)
-            assertFalse(app.drafts.isUnheard.value)
+            assertFalse(app.drafts.onPage.isUnheard.value)
         }
 
     /** All in a row count once, but not across a hello, after which the page is another. */
@@ -131,7 +131,7 @@ class PassedOverTest : StartsPages() {
             app.page.calls.hears(draft(MESSAGE, TEXT))
             app.page.calls.hears("a".repeat(HEAP.toInt()))
             app.reads()
-            assertTrue(app.drafts.isUnheard.value)
+            assertTrue(app.drafts.onPage.isUnheard.value)
             assertEquals(emptyMap<String, String>(), app.typed)
         }
 

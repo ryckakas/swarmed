@@ -111,7 +111,7 @@ class SentOnceTest : StartsPages() {
             assertEquals(listOf(mapOf(MESSAGE to SENT, OTHER to "Plant a hedge")), app.found)
         }
 
-    /** All that is left of a disk that hangs: `KeptDrafts.settles` says what may come of it. */
+    /** All that is left of a disk that hangs: `DraftsWrites.settles` says what may come of it. */
     @Test
     fun `after 5 seconds it goes out all the same, and the disk gets the mark once it goes on`() =
         with { app ->

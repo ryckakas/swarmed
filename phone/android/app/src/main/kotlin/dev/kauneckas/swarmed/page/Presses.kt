@@ -9,7 +9,7 @@ import kotlinx.coroutines.async
  * Where the presses of a host's pages are made: each goes on to its end, whatever becomes of the page
  * that made it.
  *
- * **None goes out before the disk has what the page said before it** ([KeptDrafts.settles]). The page
+ * **None goes out before the disk has what the page said before it** ([DraftsWrites.settles]). The page
  * says there which text it is sending, and by which press. An app that is ended a moment later leaves
  * the next page with that, which then asks what came of the press. Without it that page would take the
  * text for unsent, and the user would send it twice.
