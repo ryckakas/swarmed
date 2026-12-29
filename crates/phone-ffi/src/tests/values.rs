@@ -9,7 +9,7 @@ use crate::kept::at_the_end;
 use crate::values::came_of;
 use crate::{
     Answer, AskError, BadCode, BadHost, CameOf, CameOfError, PairError, Press, ReachError,
-    RelaysTold, Request, Side, Standing, Unreached, Way, Welcome,
+    RelaysTold, Request, Side, Standing, Unpaired, Unreached, Way, Welcome,
 };
 
 /// Every one of `theirs` has the same name here.
@@ -57,6 +57,7 @@ fn a_case_without_more_to_say_keeps_its_name() {
     ]);
     alike::<_, ReachError>(&[phone::ReachError::NotPaired, phone::ReachError::TryAgain]);
     alike::<_, Side>(&[phone::Side::App, phone::Side::Host]);
+    alike::<_, Unpaired>(&[phone::Unpaired::OffTheList, phone::Unpaired::NotConfirmed]);
     alike::<_, Way>(&[phone::Way::Direct, phone::Way::Relay]);
     alike::<_, Unreached>(&[
         phone::Unreached::Phone,

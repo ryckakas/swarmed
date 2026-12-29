@@ -38,7 +38,7 @@ pub use phone::{Pair, Pairing, Phone};
 pub use places::{BadCode, BadHost, BadKey, Code, Host, PhoneKey};
 pub use values::{
     Answer, AskError, CameOf, CameOfError, PairError, Press, ReachError, Request, Side, Standing,
-    Unreached, Way, Welcome,
+    Unpaired, Unreached, Way, Welcome,
 };
 
 uniffi::setup_scaffolding!();

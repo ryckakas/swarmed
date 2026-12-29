@@ -251,6 +251,16 @@ pub enum ReachError {
     },
 }
 
+/// What came of [`Phone::unpair`](crate::Phone::unpair).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum Unpaired {
+    /// The phone is not on the host's list of paired devices any more: the host said so.
+    OffTheList,
+    /// Nobody knows: the host was not reached, did not answer, cannot tell now, or is too old to be
+    /// asked. The phone may still be on its list, where the user can take it off.
+    NotConfirmed,
+}
+
 /// One of the two sides of a connection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum Side {
@@ -393,6 +403,15 @@ impl From<swarmed_phone::PairError> for PairError {
             swarmed_phone::PairError::Broke => Self::Broke {
                 place: "pairing.rs".into(),
             },
+        }
+    }
+}
+
+impl From<swarmed_phone::Unpaired> for Unpaired {
+    fn from(unpaired: swarmed_phone::Unpaired) -> Self {
+        match unpaired {
+            swarmed_phone::Unpaired::OffTheList => Self::OffTheList,
+            swarmed_phone::Unpaired::NotConfirmed => Self::NotConfirmed,
         }
     }
 }
