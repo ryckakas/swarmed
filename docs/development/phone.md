@@ -236,7 +236,9 @@ rules:
   user has just pressed something else, nor in the half second after its top has moved in the
   window, as when a line above it comes or goes. A change of its height alone does nothing.
   `Touches.kt` alone sees to that. It goes by when the finger went down, not by when it is lifted,
-  and ends one that is down as the page moves.
+  and ends one that is down as the page moves. It keeps Enter and Space of a connected keyboard from
+  the page in the same way, by when they went down, but not as the page moves: what is being typed
+  must lose no space. TalkBack's double tap is no touch and no key, and nothing here holds it back.
 - **What the app has above a page is `AbovePage.kt`,** which alone says how high it is. It goes into
   `above` of `PageFrame` (`Frame.kt`), never beside it, so that the room for the system's bars and
   the keyboard is taken off once.

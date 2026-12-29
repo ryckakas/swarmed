@@ -2378,7 +2378,8 @@ as you come back, as [after a lost connection](#on-a-phone).
 
 **A host's screens take no touch in their first half second,** each time they come up, and again
 when they move, as when a line of the app's above them comes or goes. So a finger that was meant for
-something else cannot allow something there.
+something else cannot allow something there. Nor can Enter or Space on a keyboard connected to the
+phone, if you pressed it before the screens had been there for that long.
 
 #### Unpairing on the phone
 
@@ -2393,14 +2394,16 @@ pairing, but for the note below where there is one.
 | What happens | What it means, and what to do |
 | --- | --- |
 | The host is gone from the app, which says nothing more | the Mac has taken the phone off its list, or had revoked it before. There is nothing left to do |
-| "Studio may still list this phone. Take it off there in Settings → Remote access." | the Mac did not confirm it: it was not reached, or its Swarmed is too old for that; or the phone was offline, could not read its key, or the app was left or ended meanwhile. Or it did, but an earlier try to pair was still open, and you may have said yes to that without the app hearing of it. The phone cannot get in any more, but may still be on the list there: press **Revoke** beside it, or run `swarmed device revoke ID`. The app says this in the list until you press **OK** there, also after a new start. Above the Mac's screens a shorter line, "Studio may still list this phone.", leads to it |
+| "Studio may still list this phone. Revoke it there: in Settings → Remote access, or with “swarmed device revoke” in a terminal." | the Mac did not confirm it: it was not reached, or its Swarmed is too old for that; or the phone was offline, could not read its key, or the app was left or ended meanwhile. Or it did, but an earlier try to pair was still open, and you may have said yes to that without the app hearing of it. The phone cannot get in any more, but may still be on the list there: press **Revoke** beside it in the settings, or run `swarmed device revoke ID` with the ID that `swarmed device list` shows, which is the way on a server that runs `swarmed serve`. The app says this in the list until you press **OK** there, also after a new start. Above the Mac's screens a shorter line, "Studio may still list this phone.", leads to it. The app's own screen in their place has that line too, and **Your hosts** there leads to the list |
 | "This phone has no room to save that" | nothing was changed, and the phone is still paired. Make room on the phone, then unpair again |
 
 **What the phone had begun on the Mac goes on,** as after revoking it: an agent that you gave work
 to keeps working.
 
 **To pair with that Mac again,** use a new code. The app then takes it for a new host, and proposes
-a name and a colour as for any other, not those that you gave it before.
+a name and a colour as for any other, not those that you gave it before. If you do so while the Mac
+is still being asked to take the phone off its list, the app gives that up and says nothing more of
+it, so the Mac may list the phone twice. The older entry lets nobody in: revoke it there.
 
 **Removing the app does not unpair the phone.** No Mac hears of it, so unpair before you remove it,
 or revoke the phone on the Mac. What the app deletes and what stays is in

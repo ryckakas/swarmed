@@ -693,7 +693,8 @@ paired again or there is a new host key. The key lets nobody in.
 **Unpairing on the phone.** The app can end the pairing too, from its list of hosts. It first
 deletes what it holds of this Mac, as told further below, and then asks this Mac once, for about ten
 seconds, to take the phone off its list. Once that is done, Swarmed keeps nothing of the phone, not
-even the public key that it keeps of a revoked one: from then on the phone is a stranger here. Its
+even the public key that it keeps of a revoked one, unless you had revoked the phone before it
+asked: then that key stays, as told above. Otherwise the phone is a stranger here from then on. Its
 connections end, and **what it had begun goes on,** as after you revoke one.
 
 This Mac may not hear of it, as when it is asleep, cannot be reached or runs a Swarmed too old to
