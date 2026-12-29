@@ -135,11 +135,9 @@ private fun HostPage.itsHost(all: List<KnownHost>): KnownHost =
 
 @Composable
 private fun Running.linesOver(shown: HostId?): Lines {
-    val removed by hosts.removed.now
-        .collectAsState()
     val anew by pages.openedAnew.collectAsState()
     val isAnew = anew != null && anew == shown
-    return Lines(removed.filter { !it.isAsked }, isAnew, pages::knowsOpenedAnew)
+    return Lines(hosts.removed.mayList(), isAnew, pages::knowsOpenedAnew)
 }
 
 /** By the room that there is, which the keyboard changes too, and not by which phone it is. */
@@ -275,14 +273,6 @@ private fun LinesAbove(
         GoesOn(scroll, LocalContentColor.current)
     }
 }
-
-@Composable
-private fun List<RemovedHost>.inWords(): String =
-    if (size == 1) {
-        stringResource(R.string.line_may_list, shownHostName(first().name))
-    } else {
-        stringResource(R.string.line_some_may_list)
-    }
 
 @Composable
 private fun Line(

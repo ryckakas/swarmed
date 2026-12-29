@@ -165,6 +165,7 @@ private fun HostsScreen(
     // The page hears of that by itself, and nothing says in which order. So the list stays until it has,
     // and the host's own screen cannot come up between the two.
     val isListOpen = isOpen || page.sight.leadsBack
+    val mayList = hosts.removed.mayList()
     val presses = Presses(hosts::tryAgain, pairer::start, running.list::open)
     when (val now = shown) {
         is Shown.Loading -> {
@@ -179,7 +180,7 @@ private fun HostsScreen(
             if (isListOpen) {
                 ListScreens(running, now, network, page)
             } else {
-                HostScreen(now, network, page, presses)
+                HostScreen(now, network, page, mayList, presses)
             }
         }
 
@@ -187,7 +188,7 @@ private fun HostsScreen(
             if (isListOpen) {
                 ListScreens(running, now, network, page)
             } else {
-                KeyUnreadableScreen(now, presses)
+                KeyUnreadableScreen(now, mayList, presses)
             }
         }
     }

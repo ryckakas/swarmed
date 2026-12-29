@@ -15,6 +15,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.TextLayoutResult
 import dev.kauneckas.swarmed.hosts.Shown
 import dev.kauneckas.swarmed.list.listStates
+import dev.kauneckas.swarmed.list.someMayList
 import dev.kauneckas.swarmed.page.Misfit
 import dev.kauneckas.swarmed.page.PageStands
 import dev.kauneckas.swarmed.page.Sight
@@ -90,7 +91,7 @@ class SmallPhoneTest {
             }
         }
         val shown = Shown.KeyUnreadable(ScriptedHosts.host("Studio"))
-        assertBegins("no key") { KeyUnreadableScreen(shown, Presses({}, {}, {})) }
+        assertBegins("no key") { KeyUnreadableScreen(shown, someMayList, Presses({}, {}, {})) }
     }
 
     @Test
@@ -124,7 +125,7 @@ class SmallPhoneTest {
         val answered = MutableStateFlow<Long?>(1_000.days.inWholeMilliseconds)
         val host = ScriptedHosts.host("Studio")
         val shown = Shown.OnHost(host, MutableStateFlow(standing), answered = answered)
-        HostScreen(shown, network, page, Presses({}, {}, {}))
+        HostScreen(shown, network, page, someMayList, Presses({}, {}, {}))
     }
 
     @Test

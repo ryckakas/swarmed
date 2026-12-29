@@ -18,6 +18,7 @@ import dev.kauneckas.swarmed.hosts.Shown
 import dev.kauneckas.swarmed.hosts.Stands
 import dev.kauneckas.swarmed.list.knowsNoHost
 import dev.kauneckas.swarmed.list.listStates
+import dev.kauneckas.swarmed.list.someMayList
 import dev.kauneckas.swarmed.page.Sight
 import dev.kauneckas.swarmed.pairing.Ending
 import dev.kauneckas.swarmed.pairing.PairingScreen
@@ -134,6 +135,7 @@ class ScreensFitTest {
             for ((words, host) in behindThePage) {
                 compose.draw { host() }
                 assertAllInSight("behind the page", words)
+                assertAllInSight("behind the page", "Hosts that you unpaired may still list")
             }
             for ((words, step) in steps) {
                 compose.draw { step.Drawn() }
@@ -222,6 +224,7 @@ class ScreensFitTest {
         shown = on(Standing.Reaching(why)),
         network = network,
         page = PageBehind(Sight(saysWhy = true)),
+        mayList = someMayList,
         presses = Presses({}, {}, {}),
     )
 

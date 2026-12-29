@@ -18,6 +18,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import dev.kauneckas.swarmed.hosts.RemovedHost
 import dev.kauneckas.swarmed.hosts.Shown
 import dev.kauneckas.swarmed.page.PageStands
 import dev.kauneckas.swarmed.page.Sight
@@ -39,6 +40,7 @@ internal fun HostScreen(
     shown: Shown.OnHost,
     network: Network,
     page: PageBehind,
+    mayList: List<RemovedHost>,
     presses: Presses,
 ) {
     val words = shown.words(network, page)
@@ -58,6 +60,7 @@ internal fun HostScreen(
     ) {
         Told(words.state, words.more)
         NewerApp(page.newer)
+        MayList(mayList)
     }
 }
 
@@ -65,6 +68,7 @@ internal fun HostScreen(
 @Composable
 internal fun KeyUnreadableScreen(
     shown: Shown.KeyUnreadable,
+    mayList: List<RemovedHost>,
     presses: Presses,
 ) {
     val tries = rememberTries(presses.onTry)
@@ -79,6 +83,7 @@ internal fun KeyUnreadableScreen(
     ) {
         val words = keyUnreadable()
         Told(words.state, words.more)
+        MayList(mayList)
     }
 }
 

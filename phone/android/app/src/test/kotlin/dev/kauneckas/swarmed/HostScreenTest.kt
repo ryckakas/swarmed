@@ -5,11 +5,14 @@ import android.provider.Settings
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import dev.kauneckas.swarmed.hosts.HostColour
+import dev.kauneckas.swarmed.hosts.RemovedHost
 import dev.kauneckas.swarmed.hosts.Shown
 import dev.kauneckas.swarmed.hosts.Stands
 import dev.kauneckas.swarmed.pairing.ScriptedHosts
@@ -363,6 +366,34 @@ class HostScreenTest {
         compose.press(HOSTS)
         compose.assertOn(HOSTS)
     }
+
+    @Test
+    fun `a host that may still list the phone is told of here too, below all else`() {
+        showLate()
+        link.value = reaching(Unreached.NoAnswer)
+        val mac = RemovedHost(ScriptedHosts.host("Mac").id, "Mac", HostColour.Green, isAsked = true)
+        val gone = compose.app.hosts.gone
+        gone.value = listOf(mac)
+        assertUnsaid("may still list")
+        val before = places()
+        for (told in listOf(listOf(mac), listOf(mac, mac)).map { all -> all.map { it.told() } }) {
+            gone.value = told
+            val words = if (told.size == 1) "Mac may" else "Hosts that you unpaired may"
+            val said = compose.onNodeWithText("$words still list this phone.").assertExists()
+            val last = compose.onNodeWithText("The host does not answer", substring = true)
+            assertTrue(said.top() > last.top())
+            assertEquals("nothing moves", before, places())
+            assertButtons(TRY, HOSTS)
+        }
+        compose.app.hosts.shown.value = Shown.KeyUnreadable(ScriptedHosts.host("Studio"))
+        compose.onNodeWithText("may still list this phone.", substring = true).assertExists()
+        gone.value = emptyList()
+        assertUnsaid("may still list")
+    }
+
+    private fun RemovedHost.told() = copy(isAsked = false)
+
+    private fun SemanticsNodeInteraction.top() = fetchSemanticsNode().positionInRoot.y
 
     private fun show(stands: Stands = Stands.Paired) {
         val host = ScriptedHosts.host("Studio", stands)

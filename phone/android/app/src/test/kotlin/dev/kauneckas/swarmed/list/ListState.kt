@@ -64,6 +64,9 @@ val listStates =
 private val shownHost = ScriptedHosts.host("Studio")
 private val gone = RemovedHost(id(3), "A computer in the attic", HostColour.Berry, isAsked = false)
 
+/** Several that may still list the phone, of which the app's screens say so in the longest words. */
+internal val someMayList = listOf(gone, gone.copy(id = id(4)))
+
 private fun id(byte: Byte) = HostId(ByteArray(32) { byte })
 
 private fun ScriptedApp.knowsSeveral() {
