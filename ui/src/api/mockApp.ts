@@ -1,10 +1,11 @@
 import { type Look, lookText } from "../look";
-import type { Api, AppHost, AppLook, AppOffer, PhoneApp } from "./client";
+import type { Api, AppDraft, AppHost, AppLook, AppOffer, PhoneApp } from "./client";
 
 // The sample inside the phone app, where the address of a window elsewhere asks for that. The app is
 // one that brings photos, which this browser's own window for files gives, and no views. It calls its
 // host "Studio". It shows its own screen where the page asks for that, which only `pressBack()` tells
-// here.
+// here. What the page hands it of unsent text it keeps in its memory, which goes with the page:
+// `keptDrafts()` in the console shows it.
 //
 // - `?remote&app`: the listing is there at once.
 // - `?remote&app=slow`: the app's first word takes a second, before which nothing is drawn, and the
@@ -12,6 +13,7 @@ import type { Api, AppHost, AppLook, AppOffer, PhoneApp } from "./client";
 //   before the listing came.
 // - `?remote&app&look`: the app kept a look of its host, dark and in plum with large text, in which
 //   the screens stand until the host says its own. With `app=slow` that takes as long as the listing.
+// - `?remote&app&drafts`: the app kept unsent text of a page before (`UNSENT`).
 //
 // The phone's Back is `pressBack()` in the console. It says how many layers were open, and closes the
 // one on top; with none the app itself would close. The app's own screen lies over them all.
@@ -29,8 +31,16 @@ const KEPT: Look = {
     stylesheet: ".phone { letter-spacing: 0.02em; }",
 };
 
+/** What a page before this one had not sent, in the form it writes that in (`keptDrafts.ts`). */
+const UNSENT: readonly AppDraft[] = [
+    {
+        place: "1/message/3",
+        text: JSON.stringify({ text: "Could you also look at the rounding, as in", photos: 2 }),
+    },
+];
+
 /** What the app brings whatever the address asks for. */
-const BRINGS: ReadonlySet<AppOffer> = new Set<AppOffer>(["own-screen", "photos"]);
+const BRINGS: ReadonlySet<AppOffer> = new Set<AppOffer>(["own-screen", "photos", "drafts"]);
 
 /** How long after the page was opened a slow app says its first word, and its host lists anything. */
 const FIRST_WORD = 1000;
@@ -44,12 +54,18 @@ export class MockApp implements PhoneApp {
     private own = false;
     private readonly saidTo = new Set<() => void>();
     private readonly backs = new Set<() => void>();
+    private readonly unsent: Map<string, string>;
 
-    /** One that keeps looks has the one it `kept`, or `null`; one that keeps none has nothing. */
+    /**
+     * One that keeps looks has the one it `kept`, or `null`; one that keeps none has nothing. The
+     * `drafts` are those a page before this one handed it.
+     */
     constructor(
         saidIn = 0,
         private kept?: AppLook | null,
+        drafts: readonly AppDraft[] = [],
     ) {
+        this.unsent = new Map(drafts.map(({ place, text }) => [place, text]));
         this.greeted = saidIn === 0;
         if (!this.greeted) {
             setTimeout(() => this.sayFirst(), saidIn);
@@ -72,6 +88,23 @@ export class MockApp implements PhoneApp {
             this.kept = look;
         }
     };
+
+    drafts = () => (this.greeted ? this.keptDrafts() : []);
+
+    takeDrafts = () => undefined;
+
+    keepDraft = (place: string, text: string | null) => {
+        if (text === null) {
+            this.unsent.delete(place);
+        } else {
+            this.unsent.set(place, text);
+        }
+    };
+
+    /** Nothing waits here for what the page says before a press. */
+    onPress = () => () => undefined;
+
+    keptDrafts = (): AppDraft[] => Array.from(this.unsent, ([place, text]) => ({ place, text }));
 
     onSaid = (listener: () => void) => {
         this.saidTo.add(listener);
@@ -124,8 +157,8 @@ export function inMockApp(api: Api, search: string): Api {
     }
     const slow = asked === "slow";
     const kept = words.has("look") ? { text: lookText(KEPT), background: null } : undefined;
-    const app = new MockApp(slow ? FIRST_WORD : 0, kept);
-    Object.assign(globalThis, { pressBack: app.pressBack });
+    const app = new MockApp(slow ? FIRST_WORD : 0, kept, words.has("drafts") ? UNSENT : []);
+    Object.assign(globalThis, { pressBack: app.pressBack, keptDrafts: app.keptDrafts });
     const inApp = { ...api, remote: { ...api.remote, app } };
     if (!slow) {
         return inApp;

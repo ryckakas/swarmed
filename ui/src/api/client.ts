@@ -313,7 +313,7 @@ export interface RemoteLink {
  * What the phone app can bring to a page beyond the link to the host, by the name it says it with.
  * One more that a user would miss has its words for `newer` too (`bridge.ts`).
  */
-export type AppOffer = "views" | "photos" | "look" | "own-screen";
+export type AppOffer = "views" | "photos" | "look" | "own-screen" | "drafts";
 
 /** The colours a user can tell a host by in the phone app, by the words the app keeps them by. */
 export type HostColour = "blue" | "green" | "violet" | "berry" | "grey";
@@ -332,6 +332,13 @@ export interface AppLook {
     background: string | null;
 }
 
+/** A text not sent yet, as a page handed it to the app to keep (`keptDrafts.ts`). */
+export interface AppDraft {
+    /** Where it stood, and its text: both written by a page and read by one alone. */
+    place: string;
+    text: string;
+}
+
 /** The phone app around a page, past what it carries to and from the host. */
 export interface PhoneApp {
     /** Whether the app has said its first word, which it does a moment after the page began. */
@@ -347,6 +354,17 @@ export interface PhoneApp {
     look(): AppLook | null;
     /** Has the app keep `look` for the next page, if it can keep one and has another. */
     keepLook(look: AppLook): void;
+    /** What the app had kept of unsent text as it said its first word; none before that. */
+    drafts(): readonly AppDraft[];
+    /**
+     * Tells the app that this page took those over and hands over each change from now on. Once,
+     * before any `keepDraft`. Nothing where the app does not offer `drafts`, as `keepDraft`.
+     */
+    takeDrafts(): void;
+    /** Has the app keep `text` as all there is at `place`, or nothing there for `null`. */
+    keepDraft(place: string, text: string | null): void;
+    /** Calls `listener` right before each press goes to the app, which holds it for what is said there. */
+    onPress(listener: () => void): Unsubscribe;
     /**
      * Calls `listener` once the app has said its first word, by which `offers`, `host` and `look` answer.
      * Never where it has already: look at them after this.

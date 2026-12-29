@@ -1,4 +1,4 @@
-import type { AppHost, AppLook, HostColour, LinkCause } from "./client";
+import type { AppDraft, AppHost, AppLook, HostColour, LinkCause } from "./client";
 
 // What the page and the phone app around it say to each other, as JSON text, each with a `type`:
 // what the page says is written here, and what the app says is read. When each is said, and why, is
@@ -60,6 +60,10 @@ export type PageSays =
     | { type: "newer"; text: string }
     /** The user's look, for the app to keep; without a `background` where that is no plain colour. */
     | { type: "look"; text: string; background?: string }
+    /** The page took over the drafts the app had, and says each change of them from now on. */
+    | { type: "drafts" }
+    /** All that is at `place` of what was typed and not sent; without a `text`, nothing any more. */
+    | { type: "draft"; place: string; text?: string }
     /** The user wants the app's own screen, which it shows over the page. */
     | { type: "own-screen" }
     /** The user pressed Try again. No ask says so: the page makes the same ones by itself. */
@@ -78,6 +82,8 @@ export type AppSays =
           host: AppHost | null;
           /** What the app kept of the user's look; `null` for none. */
           look: AppLook | null;
+          /** What the app kept of what was typed and not sent. */
+          drafts: AppDraft[];
       }
     /** The head of an answer, whose body follows in pieces. */
     | { type: "answer"; id: number; status: number; headers: Record<string, string> }
@@ -164,7 +170,7 @@ function readPiece(id: number, { text, last }: Fields): AppSays | null {
 }
 
 /** Whatever else is broken in it, the app has answered: without that the page would wait for good. */
-function readHello({ picked, version, ui, offers, host, look }: Fields): AppSays {
+function readHello({ picked, version, ui, offers, host, look, drafts }: Fields): AppSays {
     return {
         type: "hello",
         picked: typeof picked === "number" ? picked : null,
@@ -173,7 +179,14 @@ function readHello({ picked, version, ui, offers, host, look }: Fields): AppSays
         offers: Array.isArray(offers) ? offers.filter((offer) => typeof offer === "string") : [],
         host: readHost(fieldsOf(host)),
         look: readLook(fieldsOf(look)),
+        drafts: Array.isArray(drafts) ? drafts.flatMap(readDraft) : [],
     };
+}
+
+/** One draft of a list, or none where it is broken. */
+function readDraft(draft: unknown): AppDraft[] {
+    const { place, text } = fieldsOf(draft);
+    return typeof place === "string" && typeof text === "string" ? [{ place, text }] : [];
 }
 
 const COLOURS: readonly HostColour[] = ["blue", "green", "violet", "berry", "grey"];

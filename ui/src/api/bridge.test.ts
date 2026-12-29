@@ -24,6 +24,9 @@ async function greeted(script?: Script) {
     return one;
 }
 
+/** What the app was told that a newer one would add, line by line. */
+const added = (app: TestApp) => app.toldOf("newer").flatMap(({ text }) => text.split("\n"));
+
 /** `asked`, with a rejection noted at once, as an assertion after a while would come too late. */
 function noted<T>(asked: Promise<T>): Promise<T> {
     asked.catch(() => undefined);
@@ -41,7 +44,7 @@ describe("the first word", () => {
         expect(app.told).toEqual([{ type: "hello", speaks: [1] }]);
         app.says(HELLO);
         expect(app.told.slice(1)).toEqual([
-            { type: "newer", text: "Agents' views and MCP apps\nPhotos in a message" },
+            { type: "newer", text: expect.any(String) },
             { type: "layers", open: 2 },
             { type: "ask", id: 1, method: "GET", path: "/api", headers: {}, pieces: 0 },
             { type: "ask", id: 2, method: "GET", path: "/api/events", headers: {}, pieces: 0 },
@@ -50,7 +53,7 @@ describe("the first word", () => {
 
     it("names nothing for an app that brings all, and never that one keeps no look", () => {
         const { app } = inApp({ hello: null });
-        app.says({ ...HELLO, offers: ["views", "photos"] });
+        app.says({ ...HELLO, offers: ["views", "photos", "drafts"] });
         expect(app.toldOf("newer")).toEqual([]);
     });
 
@@ -121,6 +124,58 @@ describe("the look", () => {
         transport.app?.keepLook(KEPT);
         expect(app.toldOf("look")).toEqual([]);
         expect(transport.app?.look()).toBeNull();
+    });
+});
+
+describe("drafts", () => {
+    const KEPT = { place: "1/message/12", text: "the roses" };
+    const KEEPS = { ...HELLO, offers: ["drafts"] };
+    const BRINGS = "Unsent text that stays when Android ends the app";
+
+    it("are there with the app's first word, and for those who are told of that", () => {
+        const { app, transport } = inApp({ hello: null });
+        expect(transport.app?.drafts()).toEqual([]);
+        const seen = vi.fn(() => transport.app?.drafts());
+        transport.app?.onSaid(seen);
+        app.says({ ...KEEPS, drafts: [KEPT, { place: 7, text: "" }, "broken", { place: "1" }] });
+        expect(seen).toHaveReturnedWith([KEPT]);
+    });
+
+    it("are taken over, handed over and taken away as the page says", async () => {
+        const { app, transport } = await greeted({ hello: KEEPS });
+        transport.app?.takeDrafts();
+        transport.app?.keepDraft(KEPT.place, KEPT.text);
+        transport.app?.keepDraft(KEPT.place, null);
+        expect(app.told.slice(-3)).toEqual([
+            { type: "drafts" },
+            { type: "draft", ...KEPT },
+            { type: "draft", place: KEPT.place },
+        ]);
+    });
+
+    it("are never said to an app that does not keep them, which is told what it lacks", async () => {
+        const { app, transport } = await greeted();
+        transport.app?.takeDrafts();
+        transport.app?.keepDraft(KEPT.place, KEPT.text);
+        expect(app.toldOf("drafts")).toEqual([]);
+        expect(app.toldOf("draft")).toEqual([]);
+        expect(added(app)).toContain(BRINGS);
+        const keeps = await greeted({ hello: KEEPS });
+        expect(added(keeps.app)).not.toContain(BRINGS);
+    });
+
+    it("can be handed over right before a press goes out, and before no other ask", async () => {
+        const { app, transport } = await greeted({ hello: KEEPS });
+        transport.app?.onPress(() => transport.app?.keepDraft(KEPT.place, KEPT.text));
+        void transport.fetch("/api/call/session_events", { method: "POST", body: "{}" });
+        void transport.fetch("/api/press", { method: "POST", headers: NAMED });
+        expect(app.toldOf("draft")).toEqual([]);
+        void transport.fetch("/api/call/session_send", PRESS);
+        expect(app.told.slice(-3)).toEqual([
+            { type: "draft", ...KEPT },
+            expect.objectContaining({ type: "ask", path: "/api/call/session_send" }),
+            { type: "piece", id: 3, text: "{}", last: true },
+        ]);
     });
 });
 
@@ -515,9 +570,8 @@ describe("the app's own screen", () => {
     it("is neither asked of an older app, nor told as something a newer one would add", async () => {
         const app = await own([]);
         expect(app.toldOf("own-screen")).toEqual([]);
-        const added = "Agents' views and MCP apps\nPhotos in a message";
-        expect(app.toldOf("newer")).toEqual([{ type: "newer", text: added }]);
-        expect((await own(["views", "photos"])).toldOf("newer")).toEqual([]);
+        expect(added(app).join()).not.toMatch(/screen/i);
+        expect((await own(["views", "photos", "drafts"])).toldOf("newer")).toEqual([]);
     });
 });
 
@@ -584,12 +638,13 @@ describe("what the app is beside the link", () => {
         expect(phone?.host()).toBe(phone?.host());
     });
 
-    it.each([
-        [["photos"], [{ type: "newer", text: "Agents' views and MCP apps" }]],
-        [["photos", "views", "wings"], []],
-    ])("with %j to offer is told what a newer one would bring", async (offers, newer) => {
-        const { app } = await greeted({ hello: { ...HELLO, offers } });
-        expect(app.toldOf("newer")).toEqual(newer);
+    it("is told what a newer one would bring, and nothing of what it brings itself", async () => {
+        const { app } = await greeted({ hello: { ...HELLO, offers: ["photos"] } });
+        expect(added(app)).toContain("Unsent text that stays when Android ends the app");
+        expect(added(app)).not.toContain("Photos in a message");
+        const offers = ["photos", "views", "drafts", "wings"];
+        const all = await greeted({ hello: { ...HELLO, offers } });
+        expect(all.app.toldOf("newer")).toEqual([]);
     });
 
     it("hears of every change of the layers, and hands on each Back", async () => {

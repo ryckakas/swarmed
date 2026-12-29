@@ -28,6 +28,7 @@ export const HELLO: Said<AppSays, "hello"> = {
     offers: [],
     host: { name: "Studio", colour: "blue" },
     look: null,
+    drafts: [],
 };
 
 /** The pieces of one answer that wait for the page to take others. */
