@@ -1,5 +1,6 @@
 package dev.kauneckas.swarmed.page
 
+import android.content.Context
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.MotionEvent.ACTION_CANCEL
@@ -49,7 +50,7 @@ class TouchedWebTest {
 
     @Before
     fun `the page is seen, for long enough`() {
-        web.setOnTouchListener { _, touch -> got.add(touch.actionMasked) }
+        web.addView(Recorder(compose.activity), SIZE, SIZE)
         compose.runOnUiThread {
             compose.activity.setContent {
                 PageFrame(Color.White, above = { Box(Modifier.height(above.dp)) }) {
@@ -102,6 +103,13 @@ class TouchedWebTest {
         assertEquals(TAP, got)
     }
 
+    /** Stands for the page's own content, which there is none of here. */
+    private inner class Recorder(
+        screen: Context,
+    ) : View(screen) {
+        override fun dispatchTouchEvent(touch: MotionEvent): Boolean = got.add(touch.actionMasked)
+    }
+
     /** What Compose gives the page. Without its own code a WebView does not take on any size here. */
     private fun room() = (web.parent as View).height
 
@@ -121,5 +129,6 @@ class TouchedWebTest {
     private companion object {
         val GUARD = Touches.GUARD.inWholeMilliseconds
         val TAP = listOf(ACTION_DOWN, ACTION_UP)
+        const val SIZE = 10
     }
 }
