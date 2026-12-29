@@ -25,6 +25,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -66,7 +67,7 @@ class HostScreenTest {
         assertSays(up(Way.Direct), "Connected directly", "The host's screens are loading.")
         val none = up(Way.Direct, page = null)
         assertSays(none, "Update Swarmed on the host", "has no screens for this app")
-        assertButtons(ANOTHER)
+        assertButtons(HOSTS)
     }
 
     /** The link stands so for a moment, after a pairing with the same host that the user left. */
@@ -74,7 +75,7 @@ class HostScreenTest {
     fun `a link that is about to be made anew is said to be connecting`() {
         show()
         assertSays(Standing.Stopped, "Connecting to the host")
-        assertButtons(ANOTHER)
+        assertButtons(HOSTS)
     }
 
     @Test
@@ -84,7 +85,7 @@ class HostScreenTest {
         assertSays(silent, "Connecting to the host")
         compose.passes(8.seconds)
         assertSays(silent, "Connecting to the host")
-        assertButtons(ANOTHER)
+        assertButtons(HOSTS)
         assertTrue(isTurning())
         compose.passes(3.seconds)
         assertSays(silent, "The host does not answer")
@@ -99,7 +100,7 @@ class HostScreenTest {
         for (standing in all) {
             assertSays(standing, "This phone is offline", "Android says that there is no network.")
             assertSays(standing, "turn off flight mode", "you can only wait for one")
-            assertButtons(ANOTHER)
+            assertButtons(HOSTS)
             assertFalse(isTurning())
         }
         assertUnsaid("The host")
@@ -119,7 +120,7 @@ class HostScreenTest {
         val through = listOf(Unreached.RelayRefuses, Unreached.Refused, Unreached.Silent)
         for (how in Unreached.entries - through.toSet()) {
             assertSays(reaching(how), "This network wants a sign-in", "it may lead nowhere")
-            assertButtons(TRY, ANOTHER)
+            assertButtons(TRY, HOSTS)
         }
         for (how in through) {
             assertSays(reaching(how))
@@ -144,7 +145,7 @@ class HostScreenTest {
             )
         for ((standing, state) in said) {
             assertSays(standing, state, tries)
-            assertButtons(TRY, ANOTHER)
+            assertButtons(TRY, HOSTS)
             assertTrue(state, isTurning())
         }
     }
@@ -153,7 +154,7 @@ class HostScreenTest {
     fun `where no relay was reached nothing is said of the host`() {
         showLate()
         assertSays(reaching(Unreached.NoRelay), "This phone reaches no relay", "Another network")
-        assertUnsaid("host")
+        assertUnsaid("the host")
     }
 
     @Test
@@ -197,7 +198,7 @@ class HostScreenTest {
             val host = standing(tooOld(Side.Host))
             assertSays(host, "Update Swarmed on the host", "$RUNS 0.9.1, which is too old")
             assertSays(host, "this app, version $ours", "Nothing was deleted. After the update")
-            assertButtons(TRY, ANOTHER)
+            assertButtons(TRY, HOSTS)
             assertFalse(isTurning())
         }
     }
@@ -223,7 +224,7 @@ class HostScreenTest {
         val broke = Broke("link.rs")
         assertSays(broke, "Something in the app broke", "at link.rs. Nothing was deleted.")
         assertSays(broke, "The app tries again by itself after a while", "list of recent apps")
-        assertButtons(TRY, ANOTHER)
+        assertButtons(TRY, HOSTS)
         assertFalse(isTurning())
     }
 
@@ -237,8 +238,6 @@ class HostScreenTest {
             compose.mainClock.advanceTimeBy(1_100)
         }
         assertEquals(ended.map { "try again" }, compose.app.hosts.log)
-        compose.press("Scan or paste a code")
-        compose.assertOn("Pair with a host")
     }
 
     @Test
@@ -270,7 +269,7 @@ class HostScreenTest {
         val gone = ReachFailed.NotReached(Unreached.NoAnswer)
         for (why in listOf(ReachFailed.TryAgain, gone)) {
             assertSays(over(why), "The host cannot be reached", "Pair again with a new code")
-            assertButtons("Pair again")
+            assertButtons(AGAIN, HOSTS)
         }
     }
 
@@ -279,7 +278,7 @@ class HostScreenTest {
         show(Stands.NotPaired)
         val not = over(ReachFailed.NotPaired)
         assertSays(not, "This phone is not paired any more", "The app has deleted")
-        assertButtons("Pair again")
+        assertButtons(AGAIN, HOSTS)
         compose.onNodeWithContentDescription("Blue").assertDoesNotExist()
         assertFalse(isTurning())
         compose.press("Pair again")
@@ -298,7 +297,7 @@ class HostScreenTest {
         assertSays(not, "It keeps its key for the host until it knows what became of the code")
         assertUnsaid("has deleted its key")
         assertSays(not, "If that was a mistake")
-        assertButtons("Pair again")
+        assertButtons(AGAIN, HOSTS)
     }
 
     @Test
@@ -308,7 +307,7 @@ class HostScreenTest {
         assertSays(not, "This phone is not paired any more", "as soon as this phone lets it")
         assertSays(not, "check that the phone has free storage")
         assertUnsaid("has deleted")
-        assertButtons("Pair again")
+        assertButtons(AGAIN, HOSTS)
     }
 
     @Test
@@ -340,9 +339,12 @@ class HostScreenTest {
     }
 
     @Test
-    fun `another code can be scanned or pasted from here`() {
+    fun `the list of hosts is one press away, and another host to pair with one more`() {
         show()
-        compose.press("Scan or paste a code")
+        compose.press(HOSTS)
+        compose.assertOn(HOSTS)
+        assertNull(compose.app.pairer.step.value)
+        compose.press("Pair with another host")
         assertSame(Step.Start, compose.app.pairer.step.value)
         compose.assertOn("Pair with a host")
     }
@@ -352,11 +354,14 @@ class HostScreenTest {
         compose.app.hosts.shown.value = Shown.KeyUnreadable(ScriptedHosts.host(""))
         compose.assertOn("A host without a name")
         compose.onNodeWithText("This phone cannot read its key for this host").assertExists()
-        assertEquals(listOf("Try again", "Pair again"), compose.buttons().map { it.text() })
-        compose.press("Try again")
+        assertButtons(TRY, AGAIN, HOSTS)
+        compose.press(TRY)
         assertEquals(listOf("try again"), compose.app.hosts.log)
-        compose.press("Pair again")
+        compose.press(AGAIN)
         compose.assertOn("Pair with a host")
+        compose.back()
+        compose.press(HOSTS)
+        compose.assertOn(HOSTS)
     }
 
     private fun show(stands: Stands = Stands.Paired) {
@@ -432,7 +437,8 @@ class HostScreenTest {
 
     private companion object {
         const val TRY = "Try again"
-        const val ANOTHER = "Scan or paste a code"
+        const val AGAIN = "Pair again"
+        const val HOSTS = "Your hosts"
         const val RUNS = "The host runs Swarmed"
 
         /** One that the host has and does not hand out, since [show] gives no way to ask it. */

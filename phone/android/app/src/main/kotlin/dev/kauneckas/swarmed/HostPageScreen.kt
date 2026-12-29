@@ -48,7 +48,7 @@ internal fun colourAround(
 @Composable
 private fun SignsOn(colour: Color) {
     val window = LocalActivity.current?.window ?: return
-    val areDark = standsOutMore(BLACK, than = WHITE, on = colour.toArgb())
+    val areDark = inkOn(colour) == Color.Black
     // With each change of Android's settings the activity has them suit the system's own theme. It is
     // no LaunchedEffect, which would run only after the frame with the new colour is drawn.
     DisposableEffect(window, areDark, LocalConfiguration.current) {
@@ -60,17 +60,17 @@ private fun SignsOn(colour: Color) {
     }
 }
 
-private fun standsOutMore(
-    one: Int,
-    than: Int,
-    on: Int,
-): Boolean = ColorUtils.calculateContrast(one, on) > ColorUtils.calculateContrast(than, on)
+/** Black or white, whichever stands out more from [colour]. */
+internal fun inkOn(colour: Color): Color =
+    listOf(Color.White, Color.Black).maxBy {
+        ColorUtils.calculateContrast(it.toArgb(), colour.toArgb())
+    }
 
 /**
- * A host's page, which fills all there is. It is there before it is seen, so that it can draw, also
- * behind the app's own screens, and while another host's page is shown over it. There it has neither
- * TalkBack nor the keyboard nor Back: what is typed is for the screen that the user sees. The colour
- * [around] it is behind it as well, where it has drawn nothing.
+ * A host's page, which fills all that [AbovePage] leaves. It is there before it is seen, so that it can
+ * draw, also behind the app's own screens, and while another host's page is shown over it. There it has
+ * neither TalkBack nor the keyboard nor Back: what is typed is for the screen that the user sees. The
+ * colour [around] it is behind it as well, where it has drawn nothing.
  */
 @Composable
 internal fun HostPageScreen(
@@ -121,7 +121,5 @@ private fun InView(
 
 private val never = MutableStateFlow(false)
 private val noLook = MutableStateFlow<PageLook?>(null)
-private const val BLACK = android.graphics.Color.BLACK
-private const val WHITE = android.graphics.Color.WHITE
 private const val READ_OUT = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
 private const val NOT_READ_OUT = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS

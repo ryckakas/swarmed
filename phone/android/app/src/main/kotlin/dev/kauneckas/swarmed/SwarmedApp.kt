@@ -8,6 +8,7 @@ import dev.kauneckas.swarmed.hosts.AndroidKeySafe
 import dev.kauneckas.swarmed.hosts.Hosts
 import dev.kauneckas.swarmed.hosts.KeptHosts
 import dev.kauneckas.swarmed.hosts.Phones
+import dev.kauneckas.swarmed.list.HostList
 import dev.kauneckas.swarmed.page.AndroidWeb
 import dev.kauneckas.swarmed.page.Bridge
 import dev.kauneckas.swarmed.page.HostPages
@@ -33,11 +34,12 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
 
-/** What the app has once Rust is there: the hosts, what pairs with one, and the hosts' pages. */
+/** What the app has once Rust is there: the hosts, what pairs with one, their pages and their list. */
 class Running(
     val hosts: Hosts,
     val pairer: Pairer,
     val pages: HostPages,
+    val list: HostList,
 )
 
 /**
@@ -110,7 +112,8 @@ open class SwarmedApp(
                 model = Build.MODEL,
                 scope = onTheScreen(),
             )
-        return Running(kept, pairer, pagesOf(kept))
+        val pages = pagesOf(kept)
+        return Running(kept, pairer, pages, HostList(kept, pages, onTheScreen()))
     }
 
     private fun pagesOf(hosts: Hosts) =

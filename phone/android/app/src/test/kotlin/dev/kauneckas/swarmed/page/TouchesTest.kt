@@ -82,6 +82,46 @@ class TouchesTest {
         assertEquals("told once", listOf(ACTION_DOWN, ACTION_CANCEL), got)
     }
 
+    @Test
+    fun `as the page moves its half second begins anew, and ends a finger that is down`() {
+        touches.isSeen(true)
+        touches.isAt(48)
+        now += GUARD
+        taps()
+        assertEquals(TAP, got)
+        val down = now
+        does(ACTION_DOWN, since = down)
+        now += 5_000
+        touches.isAt(96)
+        does(ACTION_UP, since = down)
+        assertEquals(TAP + listOf(ACTION_DOWN, ACTION_CANCEL), got)
+        got.clear()
+        now += GUARD - 1
+        taps()
+        assertEquals(emptyList<Int>(), got)
+        now += 1
+        taps()
+        assertEquals(TAP, got)
+        touches.isAt(48)
+        taps()
+        assertEquals("back again is a move too", TAP, got)
+    }
+
+    @Test
+    fun `a page that stays where it is loses nothing, and one that is not in sight moves unseen`() {
+        touches.isAt(48)
+        touches.isAt(96)
+        now += GUARD
+        taps()
+        assertEquals("it is not in sight", emptyList<Int>(), got)
+        touches.isSeen(true)
+        touches.isAt(96)
+        now += GUARD
+        touches.isAt(96)
+        taps()
+        assertEquals(TAP, got)
+    }
+
     private fun taps() {
         for (action in TAP) does(action, since = now)
     }

@@ -17,6 +17,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
@@ -70,6 +72,26 @@ internal fun QuietButton(
         modifier = Modifier.asWideAsThePage(null),
         contentPadding = BUTTON_EDGE,
     ) { Label(text, null) }
+}
+
+/** Beside what the user has to have read before it goes. */
+@Composable
+internal fun OkButton(
+    onClick: () -> Unit,
+    colour: Color = MaterialTheme.colorScheme.primary,
+    isEnabled: Boolean = true,
+) {
+    TextButton(
+        onClick = onClick,
+        modifier = Modifier.heightIn(min = 48.dp),
+        enabled = isEnabled,
+        // It is not enabled only where nobody sees it, and there it is not to change.
+        colors =
+            ButtonDefaults.textButtonColors(
+                contentColor = colour,
+                disabledContentColor = colour,
+            ),
+    ) { Text(stringResource(R.string.ok)) }
 }
 
 private fun Modifier.asWideAsThePage(busy: String?): Modifier =

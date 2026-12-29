@@ -76,6 +76,15 @@ private fun Standing?.words(comes: Boolean): LinkWords =
         null, is Standing.Reaching, is Standing.Stopped, is Standing.Over -> connecting()
     }
 
+/** Of the host whose key the phone cannot read, which has no link. */
+@Composable
+internal fun keyUnreadable() =
+    LinkWords(
+        state = stringResource(R.string.key_unreadable),
+        more = paragraphs(R.string.key_unreadable_body),
+        helps = Helps.Trying,
+    )
+
 @Composable
 private fun connecting() = LinkWords(stringResource(R.string.link_connecting), works = true)
 

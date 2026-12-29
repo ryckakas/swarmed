@@ -26,22 +26,25 @@ import dev.kauneckas.swarmed.R
 import dev.kauneckas.swarmed.SecondButton
 import dev.kauneckas.swarmed.WorkingPicture
 import dev.kauneckas.swarmed.decoration
+import dev.kauneckas.swarmed.list.HostList
+import dev.kauneckas.swarmed.list.RemovedRow
 
 /** Draws where a pairing stands. */
 @Composable
 internal fun PairingScreen(
     step: Step,
     pairer: Pairer,
+    list: HostList,
 ) {
     // An ending may follow another: each begins at its top, however far the last was scrolled.
     key(step) {
         when (step) {
-            is Step.Start -> StartScreen(pairer)
+            is Step.Start -> StartScreen(pairer, list)
             is Step.WaitingForScanner -> WaitingForScannerScreen(pairer)
             is Step.Calling -> CallingScreen(pairer)
             is Step.Number -> NumberScreen(step, pairer)
             is Step.Over -> OverScreen(step, pairer)
-            is Step.Naming -> NamingScreen(step, pairer)
+            is Step.Naming -> NamingScreen(step, pairer, list.all.collectAsState().value)
         }
     }
 }
@@ -50,7 +53,12 @@ internal fun PairingScreen(
 private const val PAIR_COMMAND = "swarmed device pair --app"
 
 @Composable
-private fun StartScreen(pairer: Pairer) {
+private fun StartScreen(
+    pairer: Pairer,
+    list: HostList,
+) {
+    val all by list.all.collectAsState()
+    val removed by list.removed.collectAsState()
     Page(
         heading = stringResource(R.string.start_heading),
         picture = decoration { CodePicture() },
@@ -60,6 +68,10 @@ private fun StartScreen(pairer: Pairer) {
             PasteButton(pairer, first = false)
         },
     ) {
+        // With a host left the list has them. First, since nothing else in the app says it here.
+        if (all.isEmpty()) {
+            for (host in removed) key(host.id) { RemovedRow(host) { list.knows(host.id) } }
+        }
         Body(stringResource(R.string.start_body, PAIR_COMMAND))
         NameField(
             name = pairer.phoneName,

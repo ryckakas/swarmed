@@ -1,6 +1,5 @@
 package dev.kauneckas.swarmed
 
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
@@ -28,8 +27,8 @@ import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * The host that the phone is paired with, and how things stand with it. It is there while the host's
- * [page] is not to be seen: until that has drawn something, and for as long as [Sight] says.
+ * The host that is shown, and how things stand with it. It is there while the host's [page] is not to
+ * be seen: until that has drawn something, and for as long as [Sight] says.
  *
  * **Its parts keep their places while the words change.** What runs has a ring that turns, and what
  * waits for something else a still one. The last button is always there, and whatever comes with a
@@ -40,13 +39,11 @@ internal fun HostScreen(
     shown: Shown.OnHost,
     network: Network,
     page: PageBehind,
-    onTry: suspend () -> Unit,
-    onPair: () -> Unit,
+    presses: Presses,
 ) {
     val words = shown.words(network, page)
-    val tries = rememberTries(onTry)
+    val tries = rememberTries(presses.onTry)
     val isOver = words.helps == Helps.PairingAgain
-    BackHandler(enabled = page.sight.leadsBack, onBack = page.onBack)
     Page(
         heading = shownHostName(shown.host.name),
         picture = {
@@ -54,18 +51,9 @@ internal fun HostScreen(
             if (isOver) EndedPicture() else HostPicture(shown.host.colour, words.works)
         },
         actions = {
-            if (words.helps == Helps.Trying) {
-                val isMissing = page.stands is PageStands.Not || page.stands is PageStands.Unfit
-                TryButton(tries, if (isMissing) page.onTry else tries::start)
-            }
-            if (page.sight.leadsBack) {
-                SecondButton(stringResource(R.string.to_the_page), page.onBack)
-            }
-            if (isOver) {
-                MainButton(stringResource(R.string.pair_again), onPair)
-            } else {
-                QuietButton(stringResource(R.string.another_code), onPair)
-            }
+            if (words.helps == Helps.Trying) TryButton(tries, page.triesBy(tries))
+            if (isOver) MainButton(stringResource(R.string.pair_again), presses.onPair)
+            QuietButton(stringResource(R.string.your_hosts), presses.onHosts)
         },
     ) {
         Told(words.state, words.more)
@@ -77,27 +65,42 @@ internal fun HostScreen(
 @Composable
 internal fun KeyUnreadableScreen(
     shown: Shown.KeyUnreadable,
-    onTry: suspend () -> Unit,
-    onPair: () -> Unit,
+    presses: Presses,
 ) {
-    val tries = rememberTries(onTry)
+    val tries = rememberTries(presses.onTry)
     Page(
         heading = shownHostName(shown.host.name),
         picture = { HostPicture(shown.host.colour, works = tries.goOn) },
         actions = {
             TryButton(tries, tries::start)
-            SecondButton(stringResource(R.string.pair_again), onPair)
+            SecondButton(stringResource(R.string.pair_again), presses.onPair)
+            QuietButton(stringResource(R.string.your_hosts), presses.onHosts)
         },
     ) {
-        Told(stringResource(R.string.key_unreadable), paragraphs(R.string.key_unreadable_body))
+        val words = keyUnreadable()
+        Told(words.state, words.more)
     }
+}
+
+/** What the buttons lead to that the screen of a host has. */
+internal class Presses(
+    /** Goes on until the try is over. */
+    val onTry: suspend () -> Unit,
+    val onPair: () -> Unit,
+    val onHosts: () -> Unit,
+)
+
+/** What a press has tried once more: the page where that is in the way, and else the link. */
+internal fun PageBehind.triesBy(tries: Tries): () -> Unit {
+    val isMissing = stands is PageStands.Not || stands is PageStands.Unfit
+    return if (isMissing) onTry else tries::start
 }
 
 /**
  * The tries that the user asks for, one at a time. Each is seen to go on for a moment, also one that is
  * begun at once and changes nothing that is said.
  */
-private class Tries(
+internal class Tries(
     private val scope: CoroutineScope,
     private val onTry: suspend () -> Unit,
 ) {
@@ -123,24 +126,26 @@ private class Tries(
 }
 
 @Composable
-private fun rememberTries(onTry: suspend () -> Unit): Tries {
+internal fun rememberTries(onTry: suspend () -> Unit): Tries {
     val scope = rememberCoroutineScope()
     val latest by rememberUpdatedState(onTry)
     return remember(scope) { Tries(scope) { latest() } }
 }
 
 @Composable
-private fun TryButton(
+internal fun TryButton(
     tries: Tries,
     onClick: () -> Unit,
+    first: Boolean = true,
 ) {
     val busy = stringResource(R.string.trying).takeIf { tries.goOn }
-    MainButton(stringResource(R.string.try_again), onClick, busy)
+    val text = stringResource(R.string.try_again)
+    if (first) MainButton(text, onClick, busy) else SecondButton(text, onClick, busy)
 }
 
 /** TalkBack says it anew when it changes, as it does by itself. */
 @Composable
-private fun Told(
+internal fun Told(
     state: String,
     more: List<String>,
 ) {
@@ -159,7 +164,7 @@ private fun Told(
  * computer, so they are text and nothing else, under words of the app's own that say what they are.
  */
 @Composable
-private fun NewerApp(lines: List<String>) {
+internal fun NewerApp(lines: List<String>) {
     if (lines.isEmpty()) return
     Column(
         modifier = Modifier.padding(top = 12.dp).semantics(mergeDescendants = true) {},

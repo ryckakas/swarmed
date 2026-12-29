@@ -92,7 +92,7 @@ class ScriptedHosts : Hosts {
 
     /** Has [host] be in [all] as it is now, in place of what was known of it before. */
     fun knows(host: KnownHost) {
-        all.value = all.value.filter { it.id != host.id } + host
+        all.value = (all.value.filter { it.id != host.id } + host).sortedBy { it.name }
     }
 
     override suspend fun namesInUse(): Set<String>? = inUse
@@ -117,14 +117,24 @@ class ScriptedHosts : Hosts {
         triedAgain.await()
     }
 
-    /** The test says what is shown after it. */
+    /** What is shown once [show] was asked for a host, before the old link is [letGo]. */
+    var showing: (HostId) -> Unit = {}
+
+    /** Whether the link of the host before is closed, for which [show] waits. */
+    var letGo = CompletableDeferred(Unit)
+
     override suspend fun show(host: HostId) {
         log += "show"
+        showing(host)
+        letGo.await()
     }
 
-    /** The test says who is gone, and who is shown after it. */
+    /** Who is gone, and who is shown after it, once the host was unpaired. */
+    var unpairing: suspend (HostId) -> Unit = {}
+
     override suspend fun unpair(host: HostId): Boolean {
         log += "unpair"
+        unpairing(host)
         return keeps
     }
 

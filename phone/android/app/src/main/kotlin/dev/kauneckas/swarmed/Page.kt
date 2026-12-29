@@ -21,6 +21,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
@@ -122,8 +123,10 @@ private fun Upright(
  * this asks only as it draws, which is after that and in the same frame.
  */
 @Composable
-private fun GoesOn(scroll: ScrollState) {
-    val more = MaterialTheme.colorScheme.onSurfaceVariant
+internal fun GoesOn(
+    scroll: ScrollState,
+    more: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+) {
     Canvas(Modifier.fillMaxWidth().height(DividerDefaults.Thickness)) {
         if (scroll.canScrollForward) drawRect(more)
     }

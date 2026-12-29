@@ -1,0 +1,289 @@
+package dev.kauneckas.swarmed
+
+import android.content.res.Configuration
+import android.content.res.Configuration.UI_MODE_NIGHT_MASK
+import android.content.res.Configuration.UI_MODE_NIGHT_NO
+import android.content.res.Configuration.UI_MODE_NIGHT_YES
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LocalContentColor
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.paneTitle
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.core.content.ContextCompat
+import dev.kauneckas.swarmed.hosts.HostColour
+import dev.kauneckas.swarmed.hosts.HostId
+import dev.kauneckas.swarmed.hosts.KnownHost
+import dev.kauneckas.swarmed.hosts.RemovedHost
+
+/** How high the strip is: all of it can be pressed. Larger text makes it higher. */
+private val STRIP = 48.dp
+
+/** The same in a [SHORT] room, where the page needs the rest more. */
+private val LOW_STRIP = 32.dp
+
+/** Room lower than this is short, such as that of a small phone on its side with the keyboard up. */
+private val SHORT = 240.dp
+
+/** The most of the room that the lines take. What has no place in that is scrolled to. */
+private const val MOST_FOR_LINES = 0.4f
+
+/** How high the line of the name is, by the size of its text. */
+private val LINE = 1.2.em
+
+/** What the app has to say above a page, beside whose it is. */
+private class Lines(
+    /** The hosts that may still list the phone, though the user unpaired it. */
+    val mayList: List<RemovedHost>,
+    /** Whether the page was opened anew since the user had it before them. */
+    val isAnew: Boolean,
+    /** They have read that. */
+    val onKnown: () -> Unit,
+)
+
+/**
+ * What the app has above a host's page. It is drawn by the app, so that no page can say that it is
+ * another host's.
+ *
+ * - **A strip with the host's name,** once there is more than one that the page could be of. It has the
+ *   page's own colour and leads to the list of hosts.
+ * - **Lines that wait for the user's OK.** They go beneath the strip, and away while the room is
+ *   [SHORT]: there somebody types, and the page needs what there is.
+ *
+ * Without either there is nothing at all. What changes the height of it moves the page, for which
+ * [Touches][dev.kauneckas.swarmed.page.Touches] looks out.
+ */
+@Composable
+internal fun AbovePage(
+    running: Running,
+    shown: HostId?,
+    around: Color,
+    isSeen: Boolean,
+) {
+    val all by running.hosts.all.collectAsState()
+    val removed by running.hosts.removed.now
+        .collectAsState()
+    val anew by running.pages.openedAnew.collectAsState()
+    // While none is shown the page that waits keeps its size, and so its place, by another's.
+    val host = (all.find { it.id == shown } ?: all.firstOrNull())?.takeIf { all.size > 1 }
+    val isAnew = anew != null && anew == shown
+    val lines = Lines(removed.filter { !it.isAsked }, isAnew, running.pages::knowsOpenedAnew)
+    AbovePage(host, lines, around, isSeen, running.list::open)
+}
+
+@Composable
+private fun AbovePage(
+    host: KnownHost?,
+    lines: Lines,
+    around: Color,
+    isSeen: Boolean,
+    onHosts: () -> Unit,
+) {
+    val hasLines = lines.isAnew || lines.mayList.isNotEmpty()
+    if (host == null && !hasLines) return
+    val name = host?.let { shownHostName(it.name) }
+    // Behind the app's own screen it is there for nobody. As it comes TalkBack says whose page it is.
+    val said =
+        if (isSeen) {
+            Modifier.semantics { if (name != null) paneTitle = name }
+        } else {
+            Modifier.clearAndSetSemantics {}
+        }
+    CompositionLocalProvider(LocalContentColor provides inkOn(around)) {
+        InTheirRoom(
+            modifier = said,
+            strip = { if (host != null) Strip(host, around, isSeen, onHosts) },
+            lines = { if (hasLines) LinesAbove(lines, isSeen, onHosts) },
+        )
+    }
+}
+
+/** By the room that there is, which the keyboard changes too, and not by which phone it is. */
+@Composable
+private fun InTheirRoom(
+    modifier: Modifier,
+    strip: @Composable () -> Unit,
+    lines: @Composable () -> Unit,
+) {
+    Layout(contents = listOf(strip, lines), modifier = modifier) { (strips, others), given ->
+        val isShort = given.maxHeight < SHORT.roundToPx()
+        val least = (if (isShort) LOW_STRIP else STRIP).roundToPx().coerceAtMost(given.maxHeight)
+        val wide = Constraints(minWidth = given.maxWidth, maxWidth = given.maxWidth)
+        val first = strips.map { it.measure(wide.copy(minHeight = least)) }
+        val most = (given.maxHeight * MOST_FOR_LINES).toInt()
+        val seen = if (isShort) emptyList() else others
+        val rest = seen.map { it.measure(wide.copy(maxHeight = most)) }
+        val top = first.sumOf { it.height }
+        layout(given.maxWidth, top + rest.sumOf { it.height }) {
+            first.forEach { it.place(0, 0) }
+            rest.forEach { it.place(0, top) }
+        }
+    }
+}
+
+@Composable
+private fun Strip(
+    host: KnownHost,
+    around: Color,
+    isSeen: Boolean,
+    onHosts: () -> Unit,
+) {
+    val spoken = spokenHostName(host.name, host.colour)
+    Row(
+        modifier =
+            Modifier
+                .leadsToTheList(isSeen, onHosts)
+                .clearAndSetSemantics { contentDescription = spoken }
+                .padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Dot(host.colour, around)
+        Text(
+            text = shownHostName(host.name),
+            modifier = Modifier.weight(1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            // Of its own size, since a fixed line grows otherwise than the text does.
+            style = MaterialTheme.typography.titleMedium.copy(lineHeight = LINE),
+        )
+        LeadsOn()
+    }
+}
+
+@Composable
+private fun Modifier.leadsToTheList(
+    isSeen: Boolean,
+    onHosts: () -> Unit,
+): Modifier =
+    fillMaxWidth().clickable(
+        enabled = isSeen,
+        onClickLabel = stringResource(R.string.hosts_open),
+        role = Role.Button,
+        onClick = onHosts,
+    )
+
+/**
+ * The host's colour as it stands out from what is [around] the page, which may be dark on a phone that
+ * is light. The ring is for a page that has nearly that colour itself.
+ */
+@Composable
+private fun Dot(
+    colour: HostColour,
+    around: Color,
+) {
+    val screen = LocalContext.current
+    val now = LocalConfiguration.current
+    val isDark = inkOn(around) == Color.White
+    val seen =
+        remember(colour, isDark, now) {
+            val night = if (isDark) UI_MODE_NIGHT_YES else UI_MODE_NIGHT_NO
+            val rest = now.uiMode and UI_MODE_NIGHT_MASK.inv()
+            val suits = Configuration(now).apply { uiMode = rest or night }
+            Color(ContextCompat.getColor(screen.createConfigurationContext(suits), colour.resource))
+        }
+    val ring = LocalContentColor.current
+    Canvas(Modifier.size(20.dp)) {
+        val line = 1.5.dp.toPx()
+        drawCircle(color = seen, radius = 6.dp.toPx())
+        drawCircle(color = ring, radius = (size.width - line) / 2, style = Stroke(line))
+    }
+}
+
+/** The sign of whatever leads to the list. */
+@Composable
+private fun LeadsOn() {
+    val colour = LocalContentColor.current
+    Canvas(Modifier.size(12.dp)) {
+        val line = 2.dp.toPx()
+        val (left, right) = line to size.width - line
+        val top = size.height * 0.3f
+        val tip = Offset(size.width / 2, size.height - top)
+        for (x in listOf(left, right)) {
+            drawLine(colour, Offset(x, top), tip, line, StrokeCap.Round)
+        }
+    }
+}
+
+/** With a line right above the page while there is more to scroll to. */
+@Composable
+private fun LinesAbove(
+    lines: Lines,
+    isSeen: Boolean,
+    onHosts: () -> Unit,
+) {
+    val scroll = rememberScrollState()
+    Column {
+        Column(Modifier.weight(1f, fill = false).verticalScroll(scroll)) {
+            if (lines.mayList.isNotEmpty()) {
+                Line(
+                    lines.mayList.inWords(),
+                    Modifier.leadsToTheList(isSeen, onHosts),
+                ) { LeadsOn() }
+            }
+            if (lines.isAnew) {
+                Line(stringResource(R.string.line_opened_anew), Modifier.fillMaxWidth()) {
+                    OkButton(lines.onKnown, LocalContentColor.current, isSeen)
+                }
+            }
+        }
+        GoesOn(scroll, LocalContentColor.current)
+    }
+}
+
+@Composable
+private fun List<RemovedHost>.inWords(): String =
+    if (size == 1) {
+        stringResource(R.string.line_may_list, shownHostName(first().name))
+    } else {
+        stringResource(R.string.line_some_may_list)
+    }
+
+@Composable
+private fun Line(
+    text: String,
+    modifier: Modifier,
+    end: @Composable RowScope.() -> Unit,
+) {
+    Row(
+        modifier = modifier.heightIn(min = STRIP).padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+        end()
+    }
+}

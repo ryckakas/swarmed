@@ -10,6 +10,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import dev.kauneckas.swarmed.hosts.Shown
+import dev.kauneckas.swarmed.list.ListScreens
 import dev.kauneckas.swarmed.page.HostPage
 import dev.kauneckas.swarmed.page.HostPages
 import dev.kauneckas.swarmed.page.PageOnScreen
@@ -21,11 +22,12 @@ import dev.kauneckas.swarmed.pairing.Step
 import dev.kauneckas.swarmed.rust.Loaded
 
 /**
- * Whatever there is to see now: a host's page, or a screen of the app's own. The page is beneath
- * whichever screen there is, so that it can draw while the user still sees that, and stays as it is
- * while the user is elsewhere in the app. Beneath it is the page of the host before it, if there is
- * one ([HostPages]). [Sight][dev.kauneckas.swarmed.page.Sight] says whose turn it is, and nobody sees
- * the page while they pair the phone.
+ * Whatever there is to see now: a host's page, with what the app has above it ([AbovePage]), or a
+ * screen of the app's own. The page is beneath whichever screen there is, so that it can draw while the
+ * user still sees that, and stays as it is while the user is elsewhere in the app. Beneath it is the
+ * page of the host before it, if there is one ([HostPages]).
+ * [Sight][dev.kauneckas.swarmed.page.Sight] says whose turn it is, and nobody sees the page while they
+ * pair the phone.
  */
 @Composable
 internal fun Screens(app: SwarmedApp) {
@@ -33,12 +35,14 @@ internal fun Screens(app: SwarmedApp) {
     val running by app.running.collectAsState()
     val ready = running
     val pages = ready?.let { rememberPages(app, it.pages) } ?: PagesHere()
-    val behind = pages.shown?.behind(pages.leavesOwnScreen) ?: PageBehind()
+    val behind = pages.shown?.behind() ?: PageBehind()
     val isPairing = ready?.let { isPairing(it.pairer) } ?: false
     val isSeen = behind.stands == PageStands.Seen && behind.sight.isPage && !isPairing
     val around = colourAround(pages.shown?.view, isSeen)
     Box {
-        Pages(pages, isSeen, around)
+        Pages(pages, isSeen, around) {
+            if (ready != null) AbovePage(ready, pages.shown?.page?.id, around, isSeen)
+        }
         if (!isSeen) {
             Frame(app.version, rust) {
                 when {
@@ -61,7 +65,6 @@ private class PageHere(
 private class PagesHere(
     val all: List<PageHere> = emptyList(),
     val shown: PageHere? = null,
-    val leavesOwnScreen: () -> Unit = {},
 )
 
 @Composable
@@ -74,7 +77,7 @@ private fun rememberPages(
         alive.all.map {
             key(it) { remember { PageHere(it, PageOnScreen(it, app.web, app.inFront)) } }
         }
-    return PagesHere(all, all.find { it.page === alive.shown }, pages.ownScreen::closes)
+    return PagesHere(all, all.find { it.page === alive.shown })
 }
 
 /** Each page that is to be loaded, all in the same room, and the one that is shown over the other. */
@@ -83,6 +86,7 @@ private fun Pages(
     pages: PagesHere,
     isSeen: Boolean,
     around: Color,
+    above: @Composable () -> Unit,
 ) {
     val loaded =
         pages.all.filter {
@@ -93,7 +97,7 @@ private fun Pages(
             }
         }
     if (loaded.isEmpty()) return
-    PageFrame(around) {
+    PageFrame(around, above) {
         for (page in loaded) {
             val place =
                 when {
@@ -108,7 +112,7 @@ private fun Pages(
 
 /** How things stand with this page. What was known of another counts for nothing. */
 @Composable
-private fun PageHere.behind(leavesOwnScreen: () -> Unit): PageBehind =
+private fun PageHere.behind(): PageBehind =
     key(this) {
         val sight by page.sight.collectAsState()
         val stands by view.stands.collectAsState()
@@ -122,7 +126,7 @@ private fun PageHere.behind(leavesOwnScreen: () -> Unit): PageBehind =
                 }
             }
         val newer = calls?.let { key(it) { it.newer.collectAsState().value } }
-        PageBehind(sight, stands, newer.orEmpty(), view::tryAgain, leavesOwnScreen)
+        PageBehind(sight, stands, newer.orEmpty(), view::tryAgain)
     }
 
 @Composable
@@ -142,7 +146,7 @@ private fun RunningScreen(
 
     when (val pairing = step) {
         null -> HostsScreen(app, running, page)
-        else -> PairingScreen(pairing, pairer)
+        else -> PairingScreen(pairing, pairer, running.list)
     }
 }
 
@@ -155,22 +159,36 @@ private fun HostsScreen(
     val hosts = running.hosts
     val pairer = running.pairer
     val shown by hosts.shown.collectAsState()
+    val network by app.watch.network.collectAsState()
+    val isOpen by running.pages.ownScreen.isOpen
+        .collectAsState()
+    // The page hears of that by itself, and nothing says in which order. So the list stays until it has,
+    // and the host's own screen cannot come up between the two.
+    val isListOpen = isOpen || page.sight.leadsBack
+    val presses = Presses(hosts::tryAgain, pairer::start, running.list::open)
     when (val now = shown) {
         is Shown.Loading -> {
             OpeningScreen()
         }
 
         is Shown.Nobody -> {
-            PairingScreen(Step.Start, pairer)
+            PairingScreen(Step.Start, pairer, running.list)
         }
 
         is Shown.OnHost -> {
-            val network by app.watch.network.collectAsState()
-            HostScreen(now, network, page, hosts::tryAgain, pairer::start)
+            if (isListOpen) {
+                ListScreens(running, now, network, page)
+            } else {
+                HostScreen(now, network, page, presses)
+            }
         }
 
         is Shown.KeyUnreadable -> {
-            KeyUnreadableScreen(now, hosts::tryAgain, pairer::start)
+            if (isListOpen) {
+                ListScreens(running, now, network, page)
+            } else {
+                KeyUnreadableScreen(now, presses)
+            }
         }
     }
 }

@@ -50,6 +50,10 @@
     <string name="host_colour">The host\'s colour</string>
     <string name="done">Done</string>
     <string name="host_without_name">A host without a name</string>
+    <!-- Below the two, in a room of its own. Both may stay as they are. -->
+    <string name="host_two_alike">Another host has this name and this colour already.</string>
+    <!-- Read out: the name, then the colour. -->
+    <string name="host_spoken">%1$s, %2$s</string>
     <string name="colour_blue">Blue</string>
     <string name="colour_green">Green</string>
     <string name="colour_violet">Violet</string>
@@ -170,8 +174,6 @@
     <string name="link_given_up_body">The phone does not try any more. Pair again with a new code.</string>
     <string name="link_broke_why">That is a mistake in the app, at %1$s. Nothing was deleted.</string>
     <string name="link_broke_do">The app tries again by itself after a while. If it stays like this, close the app in the list of recent apps and open it again.</string>
-    <!-- The way back, for whoever came here from the host's screens. -->
-    <string name="to_the_page">To the host\'s screens</string>
     <!-- Above a few lines of the host's own words. -->
     <string name="newer_adds">A newer app adds</string>
 
@@ -214,5 +216,38 @@
     <!-- Said by TalkBack of that button, and seen as a ring that turns in it. -->
     <string name="trying">Trying</string>
     <string name="pair_again">Pair again</string>
-    <string name="another_code">Scan or paste a code</string>
+
+    <!-- The list of hosts. It is also what the button on a host's screen says that leads there. -->
+    <string name="your_hosts">Your hosts</string>
+    <!-- How a host stands, on one line below its name. -->
+    <string name="host_shown">Shown</string>
+    <string name="host_shown_no_link">Shown, not connected</string>
+    <string name="host_paired">Paired</string>
+    <string name="host_opens">Opening</string>
+    <string name="host_not_paired">Not paired any more</string>
+    <string name="host_key_unreadable">Its key cannot be read</string>
+    <!-- Said by TalkBack after "Double-tap to". -->
+    <string name="host_show">show this host</string>
+    <string name="hosts_open">open the list of hosts</string>
+    <!-- Read out for the three dots beside a host. -->
+    <string name="host_more">More about %1$s</string>
+    <string name="another_host">Pair with another host</string>
+    <string name="unpair">Unpair</string>
+    <string name="unpairing">Unpairing</string>
+    <string name="unpair_heading">Unpair this host?</string>
+    <string name="unpair_body">This phone forgets “%1$s” and its screens, with everything that you typed there and did not send. What was begun on the host goes on.</string>
+    <string name="unpair_body_unnamed">This phone forgets the host and its screens, with everything that you typed there and did not send. What was begun on the host goes on.</string>
+    <string name="unpair_no_room">This phone has no room to save that</string>
+    <string name="unpair_no_room_body">Nothing was changed. Make room on the phone, then unpair again.</string>
+    <string name="cancel">Cancel</string>
+
+    <!-- A host that was unpaired here. First while it is asked, then what the user has to know. -->
+    <string name="removed_asked">%1$s is asked to take this phone off its list.</string>
+    <string name="removed_may_list">%1$s may still list this phone. Take it off there in Settings → Remote access.</string>
+    <string name="ok">OK</string>
+
+    <!-- Lines of the app's own above the host's screens. The first two lead to the list of hosts. -->
+    <string name="line_may_list">%1$s may still list this phone.</string>
+    <string name="line_some_may_list">Hosts that you unpaired may still list this phone.</string>
+    <string name="line_opened_anew">These screens were opened anew. Text that you typed here before and did not send is gone.</string>
 </resources>
