@@ -115,6 +115,10 @@ none needs a host:
 - Android lets the app look up a name, and says when there is none;
 - the phone's key for a host is in none of the app's files but encrypted, opens again after a new
   start, and opens for no other host; and the Keystore gives nobody the key it is encrypted with;
+- text that was typed and not sent is in none of the app's files but encrypted, and not in the log.
+  It is back after a new start, and its file goes once it is sent or cleared or its host is
+  forgotten. Without its key it is lost, and the key for the host still opens. A key for it that
+  does not work is replaced, once in a start;
 - the page in the app's WebView, with a small test page in the tests' `assets` in place of a host's:
   none of the ways that it tries to another address leads out of the app, only the page itself is
   heard, links lead out only after a touch, Back closes its layers, it is there again after its
@@ -331,7 +335,7 @@ It prints a code as text, to paste into the app, and takes these words, each wit
 | `refuse` | refuses every call from then on, as a real host does that of a phone it never knew |
 | `later` | tells every phone from then on to try again later |
 | `keep` | is a host from then on that is too old to let a phone take itself off the list |
-| `usual` | ends each of these five, and `huge` |
+| `usual` | ends each of these five, `huge` and `slow` |
 | `ask` | has a made-up session ask for permission |
 | `drop` | ends every link, so that the phones come again |
 | `early` | does the same as a phone next asks for the overview, which is among the first it reads |
@@ -339,6 +343,7 @@ It prints a code as text, to paste into the app, and takes these words, each wit
 | `many` | has a thousand texts come to the first conversation at once |
 | `update` | goes over to the UI of `--next-ui`, as when a host is updated, and back the next time |
 | `huge` | answers every call from then on with just under 64 MB, and sends the first script of the UI as large |
+| `slow` | does at once what is pressed from then on, and answers it 20 seconds later, so that the app can be ended in between |
 
 It says of each phone whether it is connected directly or through a relay, when it is gone, and when
 it has taken itself off the list. It also says which commands were pressed in the app, which came
@@ -347,11 +352,11 @@ none of them and shows none.
 Ctrl-Z pauses it, so that the app loses its host, and `fg` brings it back with the same key. Ctrl-C
 ends it for good: what was paired with it stays without a host.
 
-`older` to `usual`, and `huge`, end every link too, so that the phones come again and find it so.
-After `older` and `newer` the app tries again only as its user presses **Try again** or comes back
-to it.
+`older` to `usual`, `huge` and `slow` end every link too, so that the phones come again and find it
+so. After `older` and `newer` the app tries again only as its user presses **Try again** or comes
+back to it.
 
-The last seven need a page. What to know of that:
+The last eight need a page. What to know of that:
 
 - **The folders are read once, as it starts, into memory.** A link in one of them is refused, and no
   request leads to the disk. Give it only what any phone paired with it may see.

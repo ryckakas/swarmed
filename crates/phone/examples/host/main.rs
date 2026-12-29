@@ -27,8 +27,8 @@
 //! - **What a phone changes is changed in memory,** and is gone as this ends (`life.rs`). So is what
 //!   makes a conversation large (`lots.rs`).
 //! - **It can be another kind of host** (`moods.rs`), to see what the app says of it: one that is too
-//!   old or too new, that refuses every call, that cannot say now, whose answers are huge, or that
-//!   knows no way for a phone to take itself off the list.
+//!   old or too new, that refuses every call, that cannot say now, whose answers are huge or late, or
+//!   that knows no way for a phone to take itself off the list.
 //! - **It says when a phone took itself off the list** (`way_out.rs`), as its user can in the app.
 //! - **It says which commands were pressed,** which came again and were not done twice
 //!   (`presses.rs`), and how many pictures a message had and how large each was (`pictures.rs`), but
@@ -106,7 +106,8 @@ const WORDS_OF_A_PAGE: &str = "For the page, type ask to have a session ask for 
                                overview. Type large to give the first conversation a past of \
                                several megabytes, or many to have a thousand texts come to it at \
                                once. Type huge to have every call and one file of the UI come to \
-                               just under 64 MB, until you type usual.";
+                               just under 64 MB, or slow to have what is pressed done at once and \
+                               answered 20 seconds later, until you type usual.";
 
 /// How long a relay may take to answer as this starts.
 const RELAY_ANSWERS: Duration = Duration::from_secs(30);
@@ -265,7 +266,7 @@ impl StandIn {
     /// Is as `mood` says from now on, and gives what there is to say of it. Every link ends, so that
     /// the phones come again and find it so.
     fn becomes(&self, mood: Mood) -> Option<&'static str> {
-        if mood == Mood::Huge && self.page.is_none() {
+        if mood.needs_a_page() && self.page.is_none() {
             return None;
         }
         self.mood.send_replace(mood);

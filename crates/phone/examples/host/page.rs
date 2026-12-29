@@ -22,7 +22,7 @@ use swarmed_protocol::{
 use tokio::sync::broadcast::{Receiver, error::RecvError};
 use tokio::sync::{oneshot, watch};
 use tokio::task::JoinSet;
-use tokio::time::interval;
+use tokio::time::{interval, sleep};
 
 use crate::life::{Life, seconds};
 use crate::made_up::MadeUp;
@@ -45,6 +45,10 @@ const NEVER_COUNT: [&str; 3] = ["origin", "cookie", "authorization"];
 const MOST_BODY: usize = 8 * 1024 * 1024;
 
 const PING_EVERY: Duration = Duration::from_secs(15);
+
+/// How long the answer to a press takes once the stand-in is slow: long enough to put the app away
+/// and have Android end it.
+const SLOW: Duration = Duration::from_secs(20);
 
 /// The commands that are answered from what goes on or is sent, and not from a file.
 const LIVE: [&str; 7] = [
@@ -111,8 +115,8 @@ pub(crate) struct Visit {
     /// The UI that the phone was told of as it came, which stays the same for all of the link.
     ui: Arc<Ui>,
     links: watch::Receiver<Links>,
-    /// Whether calls and a file are answered with as much as a phone just has room for.
-    huge: bool,
+    /// How the stand-in is for as long as this link lasts.
+    mood: Mood,
     way_out: WayOut,
     /// Dropped to end the events that the phone follows, of which a link has one stream.
     follows: Mutex<Option<oneshot::Sender<()>>>,
@@ -250,7 +254,7 @@ impl Page {
             phone,
             ui: Arc::clone(&self.uis[ui]),
             links,
-            huge: mood == Mood::Huge,
+            mood,
             way_out,
             follows: Mutex::default(),
         }
@@ -353,7 +357,8 @@ impl Visit {
         match (head.door, head.method) {
             (Door::File, Method::Get) => {
                 let file = self.ui.file(&head.path).ok_or_else(Reply::nothing_here)?;
-                let is_huge = self.huge && self.ui.first_script() == Some(name_of(&head.path));
+                let is_huge =
+                    self.mood == Mood::Huge && self.ui.first_script() == Some(name_of(&head.path));
                 Ok(Given::Whole(file.huge_if(is_huge)))
             }
             (Door::File | Door::View, Method::Post | Method::Unknown) => Err(other_way("GET")),
@@ -370,7 +375,7 @@ impl Visit {
             (Method::Post, _, Some(command)) => {
                 let reply = self.runs(command, (head.length, head.press), talk).await?;
                 // Not the listing, by which a phone looks whether its link still works.
-                reply.huge_if(self.huge)
+                reply.huge_if(self.mood == Mood::Huge)
             }
             (Method::Get, "/api", _) => self.listing(),
             (Method::Get, "/api/events", _) => return Ok(Given::Events),
@@ -431,6 +436,10 @@ impl Visit {
         let pressed = self.page.presses.once(self.phone, &press, what, does);
         if let Some(done) = pressed.done {
             say(&done.said(command));
+        }
+        if self.mood == Mood::Slow {
+            // It can be asked after by now, and is found done.
+            sleep(SLOW).await;
         }
         Ok(pressed.reply)
     }
