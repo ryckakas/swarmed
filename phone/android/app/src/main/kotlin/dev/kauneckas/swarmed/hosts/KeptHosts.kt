@@ -299,11 +299,13 @@ class KeptHosts internal constructor(
         /** Whether the phone has the host no more. The host is asked after that, if it can be. */
         suspend fun begins(entry: Entry): Boolean {
             val id = entry.id
-            // One that said itself that the phone is not paired has it on no list.
-            val hasSaidSo = id in unforgotten || (entry.key == null && entry.askedKey == null)
+            // One that said itself that the phone is not paired is not asked. It has the phone on no list,
+            // unless it is by the key of a try that nobody knows the end of.
+            val hasSaidSo = id in unforgotten || entry.key == null
             val asks = if (hasSaidSo) null else asksOf(entry)
-            val tells = if (hasSaidSo) Removed.Settled else Removed.MayBeListed
-            val gone = entry.removed(tells, isLeaving = asks != null)
+            val mayBeListed = entry.removed(isLeaving = asks != null)
+            val isOffItsList = hasSaidSo && entry.askedKey == null
+            val gone = if (isOffItsList) mayBeListed.settled() else mayBeListed
             if (!entries.save(gone)) return false
             unforgotten -= id
             if (id == screen.id) shows(there.lastShown())

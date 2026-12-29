@@ -48,15 +48,21 @@ internal fun Entry.forgotten(
  * What stays of a host that the user removed: no key at all, not even one of a try. An app that does
  * not know [REMOVED] takes it for a host that said that the phone is not paired.
  *
- * With [what] is to be told, and whether the host is asked just now to take the phone off its list.
+ * It may still have the phone on its list, or is asked just now to take it off, which [isLeaving] says.
  */
-internal fun Entry.removed(
-    what: Removed,
-    isLeaving: Boolean,
-): Entry = leftover().with(isLeaving) { put(REMOVED, what.word) }
+internal fun Entry.removed(isLeaving: Boolean): Entry =
+    leftover().with(isLeaving) { put(REMOVED, Removed.MayBeListed.word) }
 
-/** With nothing to be told any more: the host took the phone off its list, or the user knows. */
-internal fun Entry.settled(): Entry = with(isLeaving = false) { put(REMOVED, Removed.Settled.word) }
+/**
+ * With nothing to be told any more: the host took the phone off its list, or the user knows. So nobody
+ * needs its name and its colour either.
+ */
+internal fun Entry.settled(): Entry =
+    with(isLeaving = false) {
+        put(REMOVED, Removed.Settled.word)
+        put(NAME, "")
+        remove(COLOUR)
+    }
 
 /** Without a word of the host's that the phone is off its list, which nobody waits for any more. */
 internal fun Entry.notConfirmed(): Entry = with(isLeaving = false) {}

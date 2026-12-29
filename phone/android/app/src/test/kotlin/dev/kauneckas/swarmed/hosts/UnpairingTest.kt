@@ -54,6 +54,19 @@ class UnpairingTest : StartsHosts() {
         app.rust.calls.clear()
     }
 
+    /** The next start of the app, which has the Studio by its key and by that of a try, too. */
+    private suspend fun TestScope.withTwoKeys(first: Started): Started {
+        two(first)
+        safe.opens = false
+        val app = Started(this)
+        app.tries(studio).failed(PairFailed.NotKnown)
+        safe.opens = true
+        app.hosts.tryAgain()
+        runCurrent()
+        assertNotNull(studio.kept()?.askedKey)
+        return app
+    }
+
     private suspend fun TestScope.unpairs(
         app: Started,
         code: MadeUpCode = studio,
@@ -69,15 +82,18 @@ class UnpairingTest : StartsHosts() {
         return all - setOf("format", "id", "left")
     }
 
-    private fun stays(tells: String) =
+    private val staysToTell =
         mapOf(
             "name" to "Studio",
             "colour" to "green",
             "relays" to "[]",
             "stands" to "unpaired",
             "shown" to "0",
-            "removed" to tells,
+            "removed" to "may_be_listed",
         )
+
+    /** Once nobody is to be told anything of it any more. */
+    private val staysSettled = staysToTell + mapOf("name" to "", "removed" to "settled") - "colour"
 
     @Test
     fun `the host that is shown goes, the next is shown, and the host is asked once`() =
@@ -87,7 +103,7 @@ class UnpairingTest : StartsHosts() {
             app.rust.unpairs = { host ->
                 assertArrayEquals(studio.host.id, host.id)
                 assertEquals(studio.host.relays, host.relays)
-                assertEquals("it is written by then", stays("may_be_listed"), studio.fields())
+                assertEquals("it is written by then", staysToTell, studio.fields())
                 said.await()
             }
             unpairs(app)
@@ -100,7 +116,7 @@ class UnpairingTest : StartsHosts() {
             said.complete(Unpaired.OffTheList)
             runCurrent()
             assertEquals(nothing, app.told)
-            assertEquals(stays("settled"), studio.fields())
+            assertEquals(staysSettled, studio.fields())
             assertEquals(listOf("0 keeps", "1 unpairs", "1 closes", "1 is closed"), app.rust.calls)
             assertEquals(nothing, Started(this).told)
         }
@@ -180,7 +196,7 @@ class UnpairingTest : StartsHosts() {
                 assertEquals("nobody is asked again", 1, next.rust.calls.size)
                 next.hosts.removed.isRead(studio.id())
                 assertEquals(nothing, next.told)
-                assertEquals(stays("settled"), studio.fields())
+                assertEquals(staysSettled, studio.fields())
                 assertEquals(nothing, Started(this).told)
                 folder.deleteRecursively()
             }
@@ -202,7 +218,7 @@ class UnpairingTest : StartsHosts() {
             assertEquals(listOf("Mac"), app.names)
             assertEquals(listOf(emptyList<RemovedHost>()), told)
             assertEquals(listOf("0 keeps"), app.rust.calls)
-            assertEquals(stays("settled"), studio.fields())
+            assertEquals(staysSettled, studio.fields())
         }
 
     /** The host's user may have said yes to it, and nobody has heard of that. */
@@ -220,26 +236,19 @@ class UnpairingTest : StartsHosts() {
             unpairs(app)
             assertEquals(mayBeListed, app.told)
             assertFalse("${app.rust.calls}", app.rust.calls.any { "unpairs" in it })
-            assertEquals(stays("may_be_listed"), studio.fields())
+            assertEquals(staysToTell, studio.fields())
         }
 
     /** The host takes off the phone with the key that it asked by, and says nothing of the other. */
     @Test
     fun `off the list by one key says nothing of that of a try, which the host may know too`() =
         started { first ->
-            two(first)
-            safe.opens = false
-            val app = Started(this)
-            app.tries(studio).failed(PairFailed.NotKnown)
-            safe.opens = true
-            app.hosts.tryAgain()
-            runCurrent()
-            assertNotNull(studio.kept()?.askedKey)
+            val app = withTwoKeys(first)
             app.rust.unpairs = { Unpaired.OffTheList }
             unpairs(app)
             assertTrue("${app.rust.calls}", app.rust.calls.any { "unpairs" in it })
             assertEquals(mayBeListed, app.told)
-            assertEquals(stays("may_be_listed"), studio.fields())
+            assertEquals(staysToTell, studio.fields())
             app.hosts.removed.isRead(studio.id())
             assertEquals(nothing, app.told)
         }
@@ -259,7 +268,27 @@ class UnpairingTest : StartsHosts() {
             assertEquals(nothing, app.told)
             assertFalse("${app.rust.calls}", app.rust.calls.any { "unpairs" in it })
             advanceTimeBy(5.minutes)
-            assertEquals(stays("settled"), studio.fields())
+            assertEquals(staysSettled, studio.fields())
+        }
+
+    /** It said so of the key that it knew the phone by, and may have had a yes to the other since. */
+    @Test
+    fun `one that is not yet forgotten leaves a note where a try is open, without a call`() =
+        started { first ->
+            val app = withTwoKeys(first)
+            val inTheWay = studio.blocked()
+            app.rust.links
+                .last()
+                .says(revoked)
+            runCurrent()
+            inTheWay.freed()
+            assertNotNull("it is whole still", studio.kept()?.key)
+            assertNotNull(studio.kept()?.askedKey)
+            unpairs(app)
+            assertEquals(mayBeListed, app.told)
+            assertFalse("${app.rust.calls}", app.rust.calls.any { "unpairs" in it })
+            advanceTimeBy(5.minutes)
+            assertEquals(staysToTell, studio.fields())
         }
 
     @Test
@@ -274,7 +303,7 @@ class UnpairingTest : StartsHosts() {
             assertEquals(mayBeListed, app.told)
             assertEquals("it never said that it asks", 2, told.size)
             assertEquals(emptyList<String>(), app.rust.calls)
-            assertEquals(stays("may_be_listed"), studio.fields())
+            assertEquals(staysToTell, studio.fields())
         }
 
     @Test
