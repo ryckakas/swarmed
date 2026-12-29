@@ -138,6 +138,16 @@ How the crates fit together with the core and the server is in
 - **A version that the other side names is read as its three numbers** and nothing else
   (`shown::version` in `crates/protocol`). The app names it in sentences of its own, where a host's
   words behind the numbers would read as the app's advice.
+- **Which of a host and the app has to be updated is worked out as somebody looks,** and stored
+  nowhere: by `numbers::fit` in `crates/protocol`, which the app asks as `Rust.fit`. There is no copy
+  of that rule in Kotlin, and where the call breaks the app says nothing of it. What it keeps is what
+  the host said, its version and its protocol numbers, and when (`HostSaid.kt`).
+- **Of a host that is not connected the app says what was so as it last answered,** and never that it
+  is so now (`list/HostFits.kt`): the host may have been updated since.
+- **No row of the list of hosts changes its height,** whatever it says. Each keeps the room for the
+  longest text there is (`HowItStands`), and `ShownRowTest` tries every one on each size of phone and
+  of text. A new text goes into that test, and gets shorter words if it does not fit. What comes and
+  goes otherwise, such as the line of what a newer app would add, stands below all rows.
 - **`ACCESS_NETWORK_STATE` is the app's own,** though Google's scanner brings it too: it stays in
   the manifest without the scanner.
 - **Nothing of Google's scanner starts before somebody scans.** `GoogleScanner` is the one place
@@ -179,6 +189,11 @@ rules:
   from the app: each has to get on with an older one of the other.
 - **What needs a newer app goes by a name,** in the `offers` of the app's `hello`. The page leaves
   out what is not named there.
+- **The app's own screens show a page's words in one case alone:** what it says that a newer app would
+  add. `plainLines` is the one rule for what of that is shown, wherever it is: words, and nothing that
+  could be an address or markup (`PlainWords.kt`). Each place names the host as the one who says it,
+  and keeps its words from changing the order of those beside them (`amongWords`). They are stored
+  nowhere, and nothing can be pressed.
 - **What a page may have is decided in four places,** each a pure function with tests of its own:
   what it may ask of the host in `Wants.kt`, what it gets at an address in `Doors.kt`, where a link
   leads in `Links.kt`, and what it may have the user choose in `PhotosWanted.kt`. Each lists what
@@ -431,4 +446,8 @@ Use these in code, pages and messages, and no others for the same thing.
   names the run it is meant for.
 - **Protocol number**: which version of their common language a host and the app speak. They agree
   on one as they connect. It is not Swarmed's own version.
+- **Too old** and **behind**: a host and an app that have no protocol number in common cannot
+  connect, and the one with the lower numbers is too old. Where they have one in common but the
+  newest of each differs, they still work, and the one whose newest is lower is one break behind: it
+  has to be updated in time.
 - **Break**: a change that moves the protocol number. What counts as one is in [the rules](#rules).
