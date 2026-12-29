@@ -117,8 +117,9 @@ notice adds its line under Unreleased.
   [Pull requests](docs/configuration.md#pull-requests).
 - **A phone that unpairs itself is gone from the list of paired devices.** The phone app is not
   released yet. If you built it yourself and unpair on the phone, the phone goes from Settings →
-  Remote access and from `swarmed device list` by itself, and there is nothing left to revoke. See
-  [Unpairing on the phone](docs/configuration.md#unpairing-on-the-phone).
+  Remote access and from `swarmed device list` by itself, and there is nothing left to revoke. If
+  this Mac does not hear of it, as when it is asleep, the app says so, and you revoke the phone as
+  before. See [Unpairing on the phone](docs/configuration.md#unpairing-on-the-phone).
 
 ### Changed
 

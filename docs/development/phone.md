@@ -219,6 +219,12 @@ rules:
 - **WebView deletes no profile that was used since the app started.** So that of a forgotten host is
   emptied once its page is closed, and deleted at the next start, before any page is shown. Until
   WebView has it no more, its name stays in the host's file (`Web.kt`).
+- **The renderer of a page is ended only where its host is forgotten** (`endsRenderer`, right before
+  `close`). WebView may keep the renderer of a closed page for a later one, with all that the page
+  said still in its memory. That of a host that is still paired is left to WebView, since the host
+  may be shown again, and every page of the same host has the same renderer. It can be ended by the
+  page's own WebView alone. So where that was closed before the host was forgotten nothing ends it,
+  and `SECURITY.md` promises no more.
 - **Whether the user sees the page or the app's own screen is one pure function,** `Sight.next`, and
   nothing else decides it. A failed try changes neither: at a start the two change places twice at
   most, and once a link was up only the host's "not paired", versions that do not fit or the user's

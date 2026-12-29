@@ -737,7 +737,8 @@ nothing between them:
   there, one page at most. It is not certain that such a page stands still: WebView slows it down
   and may stop it, as it sees fit. What protects you is that it has no connection, so it can neither
   ask its host for anything nor hear from it, and that what it asks of the app meanwhile, such as to
-  open a link, counts for nothing.
+  open a link, counts for nothing. What a page showed that the app has closed since can still be in
+  the phone's memory, until the app ends at the latest.
 - **No word of another host.** The app tells neither a host nor its page that there are others. Once
   there are, it shows the name and the colour of the host in a strip above the page. The strip is
   the app's own: no page can cover it, or put another host's name into it.
@@ -883,7 +884,12 @@ refuses the call or says "try again", nor when the versions do not fit.
 
 - **At once:** the phone's key for this Mac, the relays, the files of the page and your look. What
   the page itself kept goes with them, once the page is closed: if the app was not in front of you
-  then, that is when you next open it.
+  then, that is when you next open it. The process that drew the page ends then too, and with it
+  what the page had in memory.
+- **When Android or WebView ends it, or as the app ends:** the process of a page that was closed
+  before that, since you had gone on to a third host or Android had closed the app's screen. WebView
+  may keep it, with what the page showed still in its memory, and the app cannot end it any more. No
+  script of the page runs in it any more, and no page of another host gets it.
 - **When the app next starts:** the emptied place in WebView that the page kept that in. Android
   does not let an app delete it before.
 - **What stays** is the host ID, the name and the colour you gave this Mac, its place in the order
@@ -908,7 +914,8 @@ asked. What stays on the phone is less:
   phone. Pairing the phone with this Mac again ends this too. If such a pairing was open, this Mac's
   answer does not, since you may have said yes to it here.
 - **After that, until the app next starts:** the emptied place in WebView, and the host ID with the
-  note that this place is still to be deleted. Then nothing of this Mac is on the phone any more.
+  note that this place is still to be deleted. Then nothing of this Mac is on the phone any more:
+  what was still in memory went as the app ended.
 
 **Scanning is Google's.** The app may not use the camera, and does not ask to. When you press **Scan
 a code**, Google Play services, which most Android phones have, shows a camera of its own and gives

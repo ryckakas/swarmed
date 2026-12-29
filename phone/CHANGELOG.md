@@ -27,10 +27,12 @@ Swarmed it was built from. Each entry begins with one of these:
   meanwhile or Android needed the memory. The app tells you when it had to open the screens anew.
 - **Unpair on the phone.** The app deletes what it holds of that host, and the phone takes itself
   off the host's list of paired devices. If the host does not confirm that, as when it is not
-  reached or its Swarmed is an older one, the app says that it may still list this phone, and where
-  to take it off.
+  reached or its Swarmed is an older one, the app says that it may still list this phone, and how to
+  revoke it there.
 - **The app is connected to the host it shows alone.** What waits for you on another one you see
   once you go there.
+- **A press that was meant for something else does nothing on a host's screens:** they take none in
+  the first half second after they come up.
 
 ## 2026-12-28
 
