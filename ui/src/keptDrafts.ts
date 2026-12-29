@@ -158,7 +158,10 @@ export function holdsWords({ text, files }: Pick<KeptWords, "text" | "files">): 
 
 type Fields = Record<string, unknown>;
 
-/** `fields` as JSON, without those that say nothing: `null`, no entries, `false` or no pictures. */
+/**
+ * `fields` as JSON, without those that say nothing: `null`, `undefined` and lists with no entries.
+ * `false` and 0 stay, so whoever need not say a flag or a count gives `null` for it.
+ */
 function written(fields: Fields): string {
     return JSON.stringify(filled(fields));
 }
