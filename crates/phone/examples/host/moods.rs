@@ -20,6 +20,8 @@ pub(crate) enum Mood {
     /// Its calls are answered with as much as a phone just has room for, and so is one of the files
     /// of its UI.
     Huge,
+    /// It has no way for a phone to take itself off the list, as a Swarmed from before there was one.
+    Keeps,
 }
 
 impl Mood {
@@ -32,6 +34,7 @@ impl Mood {
             "refuse" => Some(Self::Refuses),
             "later" => Some(Self::Later),
             "huge" => Some(Self::Huge),
+            "keep" => Some(Self::Keeps),
             _ => None,
         }
     }
@@ -47,6 +50,10 @@ impl Mood {
             Self::Huge => {
                 "Every call is answered with 64 MB from now on, and so is the first script of the \
                  UI, which a phone asks for only if it does not have this UI yet."
+            }
+            Self::Keeps => {
+                "A phone that would take itself off the list hears that nothing is here from now \
+                 on, and stays paired."
             }
         }
     }
@@ -70,7 +77,9 @@ impl Mood {
         let (version, speaks) = match self {
             Self::Older => ("0.0.1", vec![0]),
             Self::Newer => ("99.0.0", vec![u32::MAX]),
-            Self::Usual | Self::Refuses | Self::Later | Self::Huge => (VERSION, SPOKEN.to_vec()),
+            Self::Usual | Self::Refuses | Self::Later | Self::Huge | Self::Keeps => {
+                (VERSION, SPOKEN.to_vec())
+            }
         };
         Numbers {
             version: version.to_owned(),

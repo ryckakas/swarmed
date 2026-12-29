@@ -16,9 +16,10 @@
 //! - **A phone is kept before it is welcomed,** and looked up once more then: revoked at any
 //!   moment after that, it is cut off with the others (`serving.rs`), and revoked just before, it
 //!   is found out here.
-//! - **"Not paired" is for a phone the user revoked,** and for no other ([`device`]): it forgets
-//!   all it holds of this host. Whoever is not paired and was not revoked, as when the store is an
-//!   older copy put back, hears "try again".
+//! - **"Not paired" is for a phone the user revoked,** and for no other that calls ([`device`]): it
+//!   forgets all it holds of this host. Whoever is not paired and was not revoked, as when the store
+//!   is an older copy put back, hears "try again". Only a phone that has just taken itself off the
+//!   list hears "not paired" too, on the connections it still has (`requests/leave.rs`).
 //! - **Once a phone is in, it asks** (`requests/`), and hears where the host is found (`telling.rs`), on
 //!   the stream of these messages, which is not finished for it. This stays with it until its
 //!   connection has ended.

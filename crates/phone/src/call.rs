@@ -61,6 +61,9 @@ pub(crate) struct Limits {
     pub(crate) young: Duration,
     /// Finding out by itself what came of a press.
     pub(crate) found_out: Duration,
+    /// Reaching a host and having it take the phone off its list. With the farewell behind it that
+    /// makes ten seconds: the user waits for it, and forgets the host whatever comes of it.
+    pub(crate) unpair: Duration,
     /// Going another way, directly or through a relay, before that counts.
     pub(crate) way_holds: Duration,
     /// How many bytes an answer's body may have, unpacked, and how many all that arrive at the same
@@ -88,6 +91,7 @@ impl Default for Limits {
             unanswered: Duration::from_secs(5),
             young: Duration::from_secs(2),
             found_out: Duration::from_secs(60),
+            unpair: Duration::from_secs(8),
             way_holds: Duration::from_secs(2),
             body: 64 * 1024 * 1024,
             line: 16 * 1024 * 1024,
@@ -263,7 +267,10 @@ impl Caller {
         let Some(mut earlier) = self.held(turn).await else {
             return false;
         };
-        *earlier = None;
+        // An endpoint that is dropped tells nobody who still holds a link of it.
+        if let Some(earlier) = earlier.take() {
+            earlier.close();
+        }
         let opened = self.opened.lock().await.take();
         if let Some(opened) = opened {
             opened.goes(self.limits.farewell).await;
@@ -299,6 +306,22 @@ impl Caller {
     /// Closes the endpoint, and with it every connection.
     pub(crate) async fn close(&self) {
         let opened = self.opened.lock().await.take();
+        self.closes(opened).await;
+    }
+
+    /// The same, unless the app has asked for something else than what goes by `turn`: the endpoint
+    /// is that one's by then.
+    pub(crate) async fn close_after(&self, turn: u64) {
+        let opened = {
+            let mut opened = self.opened.lock().await;
+            // Only now: whoever comes later finds none here, and opens one.
+            let still_ours = self.turn() == turn;
+            opened.take_if(|_| still_ours)
+        };
+        self.closes(opened).await;
+    }
+
+    async fn closes(&self, opened: Option<Opened>) {
         if let Some(opened) = opened {
             // What is still under way after this ends by itself, on the host's side too.
             let _closed = timeout(self.limits.farewell, opened.endpoint.close()).await;

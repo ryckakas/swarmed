@@ -294,17 +294,22 @@ comments.
 A phone that is in opens a two-way stream for each request. It writes a head, with the door it asks
 at, the method, the path, the length of the body and the press it is, if it is one, and then the
 body. The host answers on the same stream, with a head that has HTTP's status and headers. So one
-request that is slow or refused holds up no other. There are three doors, each with code of its own:
+request that is slow or refused holds up no other. There are four doors, each with code of its own:
 
 | Door | Request | Answer |
 | --- | --- | --- |
 | `file` | `GET /<file>` | a file of `ui/dist`, as over HTTP |
 | `view` | `GET /<id>` | the view or MCP app handed out to that very phone under that id, sandboxed as on the views port; `404` for anything else |
 | `call` | `GET /api`, `POST /api/call/<command>`, `POST /api/press`, `GET /api/events` | what [HTTP answers](#remote-access) at these paths, but for what is told below |
+| `leave` | `POST /` | `{}`, once the phone that asks is off the list of paired devices; then its connections end |
 
-- **Only `call` leads to a command.** The code of the other two can run none: all it can look a path
-  up in is the UI's files, or the documents of that phone. So no path at them can have anything
+- **Only `call` leads to a command.** The code of `file` and `view` can run none: all it can look a
+  path up in is the UI's files, or the documents of that phone. So no path at them can have anything
   done.
+- **A phone can take only itself off the list,** at `leave`. Which one goes is said by its key alone,
+  and a request that brings anything else, a body or a header, is refused. It leaves no trace, where a
+  phone that the user revokes stays known as revoked. The app asks this by itself
+  (`Phone::unpair` in `swarmed-phone`), a page in it cannot, and a browser has no such way.
 - **Who asks is the phone's key,** which its connection proved, looked up in the store for each
   request: once all of it has come, and right before anything is done or given. There is no token,
   no `Host` and no `/api/pair`. A request with an `Origin`, a `Cookie` or an `Authorization` header

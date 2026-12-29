@@ -126,7 +126,7 @@ fn later_words() -> [(&'static str, Said); 2] {
 }
 
 /// What a phone asks for.
-fn requests() -> [(&'static str, Said); 7] {
+fn requests() -> [(&'static str, Said); 8] {
     let head = |door, method, path: &str, length| RequestHead {
         door,
         method,
@@ -148,6 +148,7 @@ fn requests() -> [(&'static str, Said); 7] {
         press: Some(press()),
         ..head(Door::Call, Method::Post, PRESS_PATH, 0)
     };
+    let leave = head(Door::Leave, Method::Post, "/", 0);
     let with_a_cookie = RequestHead {
         headers: headers(&[("cookie", "theme=dark")]),
         ..head(Door::Call, Method::Get, "/api", 0)
@@ -157,6 +158,7 @@ fn requests() -> [(&'static str, Said); 7] {
         ("phone-request-call.json", Said::Asked(call)),
         ("phone-request-events.json", Said::Asked(events)),
         ("phone-request-file.json", Said::Asked(file)),
+        ("phone-request-leave.json", Said::Asked(leave)),
         ("phone-request-press.json", Said::Asked(pressed)),
         ("phone-request-view.json", Said::Asked(view)),
         (

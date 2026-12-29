@@ -5,6 +5,7 @@
 //! cargo run -p swarmed-phone --example host
 //! cargo run -p swarmed-phone --example host -- \
 //!     --ui ui/dist --calls crates/phone/examples/host/made-up
+//! cargo run -p swarmed-phone --example host -- --name "Second host"
 //! ```
 //!
 //! It shows a code to paste into the app and asks whether the number is on the phone. From then on it
@@ -14,7 +15,8 @@
 //! **Started as in the first line it has nothing:** whatever a phone asks for is not there. Started
 //! with two folders it has a page (`page.rs`): the UI that `pnpm build` made, and made-up answers to
 //! the calls (`made_up.rs`), so that the app can be seen with the real UI. `--next-ui` names another
-//! UI, which takes the place of the first as when a host is updated.
+//! UI, which takes the place of the first as when a host is updated. `--name` says what the app calls
+//! it, to tell several of them apart.
 //!
 //! - **It is no Swarmed, and has nothing of one.** It knows no data directory, no setting, no
 //!   session and no store, and has no command that runs anything. What a phone can reach through it
@@ -25,7 +27,9 @@
 //! - **What a phone changes is changed in memory,** and is gone as this ends (`life.rs`). So is what
 //!   makes a conversation large (`lots.rs`).
 //! - **It can be another kind of host** (`moods.rs`), to see what the app says of it: one that is too
-//!   old or too new, that refuses every call, that cannot say now, or whose answers are huge.
+//!   old or too new, that refuses every call, that cannot say now, whose answers are huge, or that
+//!   knows no way for a phone to take itself off the list.
+//! - **It says when a phone took itself off the list** (`way_out.rs`), as its user can in the app.
 //! - **It says which commands were pressed,** which came again and were not done twice
 //!   (`presses.rs`), and how many pictures a message had and how large each was (`pictures.rs`), but
 //!   nothing else of what they were called with.
@@ -47,6 +51,7 @@ mod presses;
 mod reply;
 mod talk;
 mod ui;
+mod way_out;
 
 #[cfg(test)]
 mod alike;
@@ -55,6 +60,7 @@ mod tests;
 
 use std::env;
 use std::error::Error;
+use std::ffi::OsString;
 use std::io::{Write, stderr, stdin, stdout};
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -68,16 +74,19 @@ use iroh::endpoint::{
     presets,
 };
 use iroh::{Endpoint, NetReportConfig, RelayMap, RelayMode, RelayUrl, SecretKey};
-use swarmed_protocol::{ALPN, Claim, CloseCode, Hello, PairingCode, PairingWord, frame};
+use swarmed_protocol::{
+    ALPN, Claim, CloseCode, Hello, PairingCode, PairingWord, frame, shown_name,
+};
 use tokio::sync::{mpsc, watch};
 use tokio::time::timeout;
 
 use self::known::{Asking, Known, Who};
 use self::moods::Mood;
-use self::page::{Page, Visit};
+use self::page::{Page, USAGE, Visit};
 use self::talk::Talk;
+use self::way_out::WayOut;
 
-/// What the app calls this host.
+/// What the app calls this host, unless `--name` says otherwise.
 const NAME: &str = "Stand-in host";
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -86,8 +95,9 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 const WORDS: &str = "Type yes or no to a phone that asks, unpair to tell every phone that it is \
                      not paired any more, or code for another code. To see what the app says of \
                      another kind of host, type older or newer for one whose version does not fit, \
-                     refuse for one that takes no call, or later for one that cannot say now. \
-                     Type usual to end that.";
+                     refuse for one that takes no call, later for one that cannot say now, or \
+                     keep for one that is too old to let a phone take itself off the list. Type \
+                     usual to end that.";
 
 /// What can be typed too where there is a page.
 const WORDS_OF_A_PAGE: &str = "For the page, type ask to have a session ask for permission, update \
@@ -108,6 +118,7 @@ type Key = [u8; 32];
 type Went<T> = Result<T, CloseCode>;
 
 struct StandIn {
+    name: String,
     endpoint: Endpoint,
     /// Where a phone finds it.
     relays: RelayMap,
@@ -117,8 +128,7 @@ struct StandIn {
 }
 
 fn main() -> ExitCode {
-    let page = Page::asked_for(env::args_os().skip(1));
-    match page.map_err(Into::into).and_then(stands_in) {
+    match asked_for(env::args_os().skip(1)).and_then(stands_in) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             // Nobody is left to tell if this cannot be written either.
@@ -128,14 +138,39 @@ fn main() -> ExitCode {
     }
 }
 
+/// What this is called and what it shows, as `arguments` say.
+fn asked_for(
+    arguments: impl Iterator<Item = OsString>,
+) -> Result<(String, Option<Page>), Box<dyn Error>> {
+    let (name, others) = named(arguments)?;
+    Ok((name, Page::asked_for(others.into_iter())?))
+}
+
+/// The name among `arguments`, and the others of them.
+fn named(
+    mut arguments: impl Iterator<Item = OsString>,
+) -> Result<(String, Vec<OsString>), &'static str> {
+    let (mut name, mut others) = (NAME.to_owned(), Vec::new());
+    while let Some(argument) = arguments.next() {
+        if argument == "--name" {
+            let given = arguments.next().ok_or(USAGE)?;
+            // As the app shows it, so that nobody looks for another there.
+            name = shown_name(&given.to_string_lossy());
+        } else {
+            others.push(argument);
+        }
+    }
+    Ok((name, others))
+}
+
 #[tokio::main]
-async fn stands_in(page: Option<Page>) -> Result<(), Box<dyn Error>> {
+async fn stands_in((name, page): (String, Option<Page>)) -> Result<(), Box<dyn Error>> {
     say("Looking for a relay...");
     let relays = prod::default_relay_map();
     let endpoint = bound(endpoint_on(relays.clone())).await?;
     let online = timeout(RELAY_ANSWERS, endpoint.online()).await;
     online.map_err(|_late| "no relay answers")?;
-    let host = Arc::new(StandIn::new(endpoint, relays, page));
+    let host = Arc::new(StandIn::new(name, endpoint, relays, page));
     host.says_its_words();
     host.shows_a_code();
     tokio::select! {
@@ -194,8 +229,9 @@ fn typed() -> mpsc::UnboundedReceiver<String> {
 }
 
 impl StandIn {
-    fn new(endpoint: Endpoint, relays: RelayMap, page: Option<Page>) -> Self {
+    fn new(name: String, endpoint: Endpoint, relays: RelayMap, page: Option<Page>) -> Self {
         Self {
+            name,
             endpoint,
             relays,
             known: watch::Sender::default(),
@@ -336,14 +372,18 @@ impl StandIn {
         (key, name): (&Key, &str),
         mood: Mood,
     ) -> Went<()> {
-        let visit = self.page.as_ref().map(|page| page.visited_by(*key, mood));
+        let way_out = WayOut::new(&self.known, *key, mood);
+        let visit = self
+            .page
+            .as_ref()
+            .map(|page| page.visited_by(*key, way_out.clone(), mood));
         let hello = mood.welcomes(visit.as_ref().map(Visit::fingerprint));
         let _said = Talk::fitting(connection, &hello).await?;
         let went = tokio::select! {
             () = self.comes_to(|known| !known.is_paired(key)) => {
                 Err(CloseCode::NotPaired)
             }
-            went = serves(connection, visit) => went,
+            went = serves(connection, visit, &way_out) => went,
             () = tells_the_way(connection, name) => Ok(()),
         };
         say(&format!("{name} is gone."));
@@ -374,7 +414,7 @@ impl StandIn {
         let mut talk = Talk::fitting(connection, &mood.pairs()).await?;
         let word = PairingWord::Number {
             number: number.clone(),
-            host: NAME.into(),
+            host: self.name.clone(),
         };
         talk.says(word.framed()).await?;
         say(&format!(
@@ -406,13 +446,13 @@ impl StandIn {
 }
 
 /// Answers what the phone asks for, until it is gone or the link is to end.
-async fn serves(connection: &Connection, visit: Option<Visit>) -> Went<()> {
+async fn serves(connection: &Connection, visit: Option<Visit>, way_out: &WayOut) -> Went<()> {
     if let Some(visit) = visit {
         return visit.serves(connection).await;
     }
     // It asks too when it only wants to know whether the link still works.
     while let Ok(talk) = Talk::asked(connection).await {
-        tokio::spawn(talk.refuses());
+        tokio::spawn(way_out.clone().serves_alone(talk));
     }
     Ok(())
 }

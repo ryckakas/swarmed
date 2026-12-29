@@ -9,6 +9,7 @@ mod kept;
 mod names;
 mod pairing;
 mod served;
+mod unpair;
 mod words;
 
 use std::net::Ipv4Addr;
