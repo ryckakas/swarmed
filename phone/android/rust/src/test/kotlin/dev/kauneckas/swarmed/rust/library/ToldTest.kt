@@ -11,6 +11,7 @@ import dev.kauneckas.swarmed.rust.ReachFailed
 import dev.kauneckas.swarmed.rust.RelaysTold
 import dev.kauneckas.swarmed.rust.Side
 import dev.kauneckas.swarmed.rust.Standing
+import dev.kauneckas.swarmed.rust.Unpaired
 import dev.kauneckas.swarmed.rust.Unreached
 import dev.kauneckas.swarmed.rust.Way
 import dev.kauneckas.swarmed.rust.Welcome
@@ -33,6 +34,7 @@ import dev.kauneckas.swarmed.rust.generated.Host as RustHost
 import dev.kauneckas.swarmed.rust.generated.RelaysTold as RustRelaysTold
 import dev.kauneckas.swarmed.rust.generated.Side as RustSide
 import dev.kauneckas.swarmed.rust.generated.Standing as RustStanding
+import dev.kauneckas.swarmed.rust.generated.Unpaired as RustUnpaired
 import dev.kauneckas.swarmed.rust.generated.Unreached as RustUnreached
 import dev.kauneckas.swarmed.rust.generated.Way as RustWay
 import dev.kauneckas.swarmed.rust.generated.Welcome as RustWelcome
@@ -80,6 +82,16 @@ class ToldTest {
             PairException.Stopped() to PairFailed.Stopped,
             PairException.Broke(PLACE) to Broke(PLACE),
         ) { it.told() }
+
+    @Test
+    fun `whether the phone is off the host's list`() {
+        val unpaired =
+            mapOf(
+                RustUnpaired.OFF_THE_LIST to Unpaired.OffTheList,
+                RustUnpaired.NOT_CONFIRMED to Unpaired.NotConfirmed,
+            )
+        assertEquals(unpaired, RustUnpaired.entries.associateWith { it.told() })
+    }
 
     @Test
     fun `how a link stands`() =

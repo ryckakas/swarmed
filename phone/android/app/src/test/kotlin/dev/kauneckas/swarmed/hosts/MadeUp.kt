@@ -17,6 +17,7 @@ import dev.kauneckas.swarmed.rust.RelaysTold
 import dev.kauneckas.swarmed.rust.Request
 import dev.kauneckas.swarmed.rust.Rust
 import dev.kauneckas.swarmed.rust.Standing
+import dev.kauneckas.swarmed.rust.Unpaired
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -88,6 +89,8 @@ class MadeUpPhone(
         link?.stop()
         return MadeUpLink(host) { link = null }.also { link = it }
     }
+
+    override suspend fun unpair(host: Host): Unpaired = error(NOT_HERE)
 
     override suspend fun close() {
         closed++

@@ -23,6 +23,7 @@ import dev.kauneckas.swarmed.rust.Pairing
 import dev.kauneckas.swarmed.rust.Phone
 import dev.kauneckas.swarmed.rust.PhoneKey
 import dev.kauneckas.swarmed.rust.Rust
+import dev.kauneckas.swarmed.rust.Unpaired
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -144,6 +145,8 @@ class ScriptedHosts : Hosts {
                 }
 
                 override fun keep(host: Host): Kept = error(NOT_HERE)
+
+                override suspend fun unpair(host: Host): Unpaired = error(NOT_HERE)
 
                 override suspend fun close() {
                     log += "close"

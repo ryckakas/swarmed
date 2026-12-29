@@ -5,8 +5,8 @@ import kotlinx.coroutines.flow.Flow
 /**
  * The phone, as one host knows it.
  *
- * It does one thing at a time: pairing, keeping a link or nothing. Each call of [pair], [keep] and
- * [close] ends what the one before it began.
+ * It does one thing at a time: pairing, keeping a link, unpairing or nothing. Each call of [pair],
+ * [keep], [unpair] and [close] ends what the one before it began.
  */
 interface Phone {
     /**
@@ -22,11 +22,33 @@ interface Phone {
     fun keep(host: Host): Kept
 
     /**
+     * Has [host] take this phone off its list of paired devices, and ends as [close] does. It asks
+     * once, and is over within about ten seconds.
+     *
+     * **The app forgets the host whatever comes of it:** all this says is whether the user still has
+     * to look at the list there. The host takes off the phone with this key and no other, so one that
+     * was paired anew with the same host meanwhile stays.
+     */
+    suspend fun unpair(host: Host): Unpaired
+
+    /**
      * Ends the connection and gives back what it used, and waits until the host has heard of it or a
      * moment is over. What [keep] gave before stands as [Standing.Stopped] from then on. The phone
      * can pair and keep again after.
      */
     suspend fun close()
+}
+
+/** What came of [Phone.unpair]. After [Broke] nobody knows, as with [NotConfirmed]. */
+sealed interface Unpaired {
+    /** The phone is not on the host's list of paired devices any more: the host said so. */
+    data object OffTheList : Unpaired
+
+    /**
+     * Nobody knows: the host was not reached, did not answer, cannot tell now, or is too old to be
+     * asked. The phone may still be on its list, where the user can take it off.
+     */
+    data object NotConfirmed : Unpaired
 }
 
 /**
