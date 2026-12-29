@@ -57,6 +57,9 @@ events.
 first word of an app that kept it, to a later page of the same host.
 `app-hello-with-own-screen.json` is the first word of an app that takes `page-own-screen.json`, and
 `app-hello-with-all-offers.json` that of one that does both and has the user choose photos.
+`app-hello-with-drafts.json` is that of one that also keeps what the user typed and has not sent. A
+page says `page-drafts.json` to it once, `page-draft.json` for a text that changed, and
+`page-draft-gone.json` for one that is gone.
 
 Both sides keep to these rules:
 
@@ -81,6 +84,26 @@ Both sides keep to these rules:
   never cut.
 - **The `background` of a look is the colour behind the page,** for the app to have around it. It is
   `#rrggbb`. Anything else counts as none, and the look is kept all the same.
+- **An app that offers `drafts` keeps what the user typed and has not sent,** encrypted, and gives it
+  to the next page of the same host in the `drafts` of its `hello`. Without any there is no such
+  field.
+- **`drafts` says that the page took these over,** and hands over each change from now on. It says so
+  once, right after the app's `hello` and before any `draft`. The app then knows that nothing which
+  was typed is lost with that page.
+- **A `draft` is all that is at its `place` from now on.** Without a `text` there is nothing any more,
+  as after the text was sent or cleared.
+- **The `place` and the `text` of a draft are the page's own.** The app compares places, and reads
+  neither. The page that gets them may be another version than the one that wrote them: it leaves
+  alone what it does not know, and the app keeps that until a page says something else of that place.
+- **A place has at most 1,024 UTF-16 units, a text 262,144, and all texts of a host 1,048,576** at no
+  more than 200 places. The page tells the user of a text that is past that, and says that there is
+  nothing at its place. Where it hands over too much all the same, the app drops what it had at that
+  place, so that no older text stays there.
+- **A press waits for the phone's disk:** it goes out once the drafts that the page said before it are
+  written. So a page marks a text as being sent, says that, and then presses. A text that a later page
+  finds without a mark was then never sent. If the disk cannot be written, the app deletes what it
+  had there, and the press goes out. After 5 seconds it goes out in any case, and there alone a
+  text without a mark may have been sent.
 - **An app that offers `photos` has the user choose them for a field for files,** which no message is
   about. It does so only where the field's `accept` is `image/*`, word for word: for one, for several
   with `multiple`, or for one from the camera with `capture`, and never for the last two together.
