@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.StateFlow
  * The way from the app's pages to their hosts, and the only one that a page has.
  *
  * There is one in the app, for as long as it runs: what a page pressed goes on here when the page is
- * gone, and all pages share the [Room] here.
+ * gone. All pages share the [Memory] here, and those of one host its [Room].
  */
 class Bridge(
     appVersion: String,
@@ -27,29 +27,40 @@ class Bridge(
     copies: CoroutineDispatcher = copiesOneByOne,
 ) {
     private val around = PageCalls.Around(appVersion, network, PageCalls.mostWaiting(heap))
-    private val room = Room(Room.mostHeld(heap), copies)
+    private val memory = Memory(Room.mostHeld(heap), copies)
     private val scope = CoroutineScope(SupervisorJob() + beside.limitedParallelism(1))
 
     /**
-     * What stands behind a page that is about to be loaded from [page]. Close the one before first.
-     *
-     * [host] is always the same host, however it is called and over whichever link, and [look] is what
-     * the phone keeps for its pages. [wishes] are what the user asks of the app there. [post] gives the
-     * page a text. All of them are called on a thread of the app's, never by two at once, and must
-     * neither wait nor change the order: WebView takes a message on Android's main thread alone, so
-     * [post] hands each one over to that. It is not called before the page has said hello.
+     * The way to this [host], for all that is loaded for it. It is always the same host, however it is
+     * called and over whichever link.
      */
-    internal fun page(
-        host: StateFlow<Shown.OnHost>,
-        page: OpenPage,
-        look: KeptLook,
-        wishes: PageCalls.Wishes,
-        post: (String) -> Unit,
-    ): PageCalls = page(host, PageCalls.ItsUi(page.ui, page.newer, look, wishes), post)
+    internal fun to(host: StateFlow<Shown.OnHost>) = ToHost(host)
 
-    internal fun page(
-        host: StateFlow<Shown.OnHost>,
-        ui: PageCalls.ItsUi,
-        post: (String) -> Unit,
-    ): PageCalls = PageCalls(around, ui, host, room, scope, post)
+    /** What stands behind the pages of one host, of which there is one at a time. */
+    internal inner class ToHost(
+        private val host: StateFlow<Shown.OnHost>,
+    ) {
+        private val room = Room(memory)
+
+        /**
+         * What stands behind a page that is about to be loaded from [page]. Close the one before first.
+         *
+         * [look] is what the phone keeps for the host's pages. [wishes] are what the user asks of the
+         * app there. [post] gives the page a text. All of them are called on a thread of the app's,
+         * never by two at once, and must neither wait nor change the order: WebView takes a message on
+         * Android's main thread alone, so [post] hands each one over to that. It is not called before
+         * the page has said hello.
+         */
+        fun page(
+            page: OpenPage,
+            look: KeptLook,
+            wishes: PageCalls.Wishes,
+            post: (String) -> Unit,
+        ): PageCalls = page(PageCalls.ItsUi(page.ui, page.newer, look, wishes), post)
+
+        fun page(
+            ui: PageCalls.ItsUi,
+            post: (String) -> Unit,
+        ): PageCalls = PageCalls(around, ui, host, room, scope, post)
+    }
 }

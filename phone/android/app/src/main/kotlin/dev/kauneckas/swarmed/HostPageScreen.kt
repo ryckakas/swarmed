@@ -8,6 +8,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -19,11 +20,13 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.zIndex
 import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.toColorInt
 import androidx.core.view.WindowCompat
 import dev.kauneckas.swarmed.page.PageLook
 import dev.kauneckas.swarmed.page.PageOnScreen
+import dev.kauneckas.swarmed.page.Place
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
@@ -64,29 +67,34 @@ private fun standsOutMore(
 ): Boolean = ColorUtils.calculateContrast(one, on) > ColorUtils.calculateContrast(than, on)
 
 /**
- * The host's page, which fills all there is. It is there before it [isSeen], so that it can draw, and
- * also behind the app's own screens. There it has neither TalkBack nor the keyboard: what is typed is
- * for the screen that the user sees. The colour [around] it is behind it as well, where it has drawn
- * nothing.
+ * A host's page, which fills all there is. It is there before it is seen, so that it can draw, also
+ * behind the app's own screens, and while another host's page is shown over it. There it has neither
+ * TalkBack nor the keyboard nor Back: what is typed is for the screen that the user sees. The colour
+ * [around] it is behind it as well, where it has drawn nothing.
  */
 @Composable
 internal fun HostPageScreen(
     page: PageOnScreen,
-    isSeen: Boolean,
+    place: Place,
     around: Color,
 ) {
     val screen = LocalContext.current
     LaunchedEffect(page, screen) { page.run(screen) }
+    // As soon as the screen is as it says, and for whichever WebView the page is in.
+    SideEffect { page.isAt(place) }
     val inView by page.inView.collectAsState()
-    inView?.let { key(it) { InView(it, isSeen, around.toArgb()) } }
+    inView?.let { key(it) { InView(it, place, around.toArgb()) } }
 }
 
 @Composable
 private fun InView(
     now: PageOnScreen.InView,
-    isSeen: Boolean,
+    place: Place,
     background: Int,
 ) {
+    val isSeen = place == Place.Seen
+    // By this and not by their order, in which a WebView that moves is out of the window for a moment.
+    val height = if (place == Place.Waits) 0f else 1f
     val calls by now.loads.speaking.collectAsState()
     val takesBack by (calls?.takesBack ?: never).collectAsState()
     // With nothing open in the page Back is the system's, which leaves the app.
@@ -96,9 +104,10 @@ private fun InView(
     AndroidView(
         factory = { now.view.view },
         // A WebView can paint its first frame over all of the window, the system's bars too.
-        modifier = Modifier.fillMaxSize().clipToBounds(),
+        modifier = Modifier.zIndex(height).fillMaxSize().clipToBounds(),
         update = {
-            now.view.looks(fontScale, background)
+            // The colour is around the page that is shown, and the other gets its own as it is back.
+            if (place != Place.Waits) now.view.looks(fontScale, background)
             it.importantForAccessibility = if (isSeen) READ_OUT else NOT_READ_OUT
             // One that has the focus loses it by this.
             it.isFocusable = isSeen

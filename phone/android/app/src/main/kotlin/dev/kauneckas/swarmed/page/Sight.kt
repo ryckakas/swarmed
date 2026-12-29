@@ -14,7 +14,7 @@ import dev.kauneckas.swarmed.rust.Standing
  *   back and forth with each try.
  * - **Once a link was up the page stays,** with what was typed there, whatever becomes of the link. Only
  *   three things take it away: the host does not know the phone any more, the versions do not fit, or
- *   the user asks for the app's own screen. From that they go back to it, and nothing else does.
+ *   the app's own screen is open. Once that closes they are back on it, and nothing else does that.
  */
 internal data class Sight(
     val turn: Turn = Turn.Start,
@@ -22,7 +22,7 @@ internal data class Sight(
     val isLoaded: Boolean = false,
     /** Whether the page is to be seen, as soon as it has drawn something. */
     val isPage: Boolean = false,
-    /** Whether the user came from the page and can go back to it. */
+    /** Whether the page is to be seen as soon as the app's own screen, which is open, closes. */
     val leadsBack: Boolean = false,
     /** Whether it is time to say why there is no link. A first try that fails says little yet. */
     val saysWhy: Boolean = false,
@@ -47,7 +47,7 @@ internal data class Sight(
         val isKept: Boolean = false,
         /** Whether the user has waited for a first link for long enough. */
         val isLate: Boolean = false,
-        /** Whether the user has asked for the app's own screen, and not gone back since. */
+        /** Whether the app's own screen is open: see [OwnScreen]. */
         val isAsked: Boolean = false,
     )
 
@@ -61,7 +61,7 @@ internal data class Sight(
             turn = turn,
             isLoaded = isPaired && (isLoaded || isPages || now.isKept),
             isPage = isPages && !now.isAsked,
-            leadsBack = turn == Turn.Page && now.isAsked,
+            leadsBack = isPages && now.isAsked,
             saysWhy = turn == Turn.Page || now.isLate,
         )
     }
@@ -74,8 +74,9 @@ internal data class Sight(
 
             this != Turn.Start -> this
 
-            // They were on the page, and find it again however long they stay away from it.
-            now.isAsked -> Turn.Page
+            // They were on the page, and find it again however long they stay away from it. The app's own
+            // screen can also be open over a page that they have not seen yet.
+            now.isAsked && isPage -> Turn.Page
 
             now.isLate || now.network == Network.None -> Turn.Own
 

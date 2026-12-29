@@ -75,20 +75,43 @@ class ScriptedLink : MayAsk {
         asked.mapNotNull { (it.what as? Request.What.Call)?.command }
 }
 
-/** The app with one host, whose pages are made up. */
-class Bridged(
+/** The app with one host, whose pages are made up, or with [another] beside it. */
+class Bridged private constructor(
     private val test: TestScope,
     val ui: OpenPage,
     private val files: HostUi,
-    heap: Long = LARGE_HEAP,
-    copies: CoroutineDispatcher = StandardTestDispatcher(test.testScheduler),
+    private val app: ForAll,
+    name: String,
 ) {
+    /** What all hosts of the app share. */
+    private class ForAll(
+        beside: CoroutineDispatcher,
+        heap: Long,
+        copies: CoroutineDispatcher,
+    ) {
+        val network = MutableStateFlow<Network>(Network.There(1))
+        val bridge = madeUpBridge(beside, network, heap, copies)
+    }
+
+    constructor(
+        test: TestScope,
+        ui: OpenPage,
+        files: HostUi,
+        heap: Long = LARGE_HEAP,
+        copies: CoroutineDispatcher = StandardTestDispatcher(test.testScheduler),
+    ) : this(
+        test,
+        ui,
+        files,
+        ForAll(StandardTestDispatcher(test.testScheduler), heap, copies),
+        "Studio",
+    )
+
+    val network get() = app.network
     val link = ScriptedLink()
     val stands = MutableStateFlow<Standing?>(UP)
-    val shown = MutableStateFlow(Shown.OnHost(host("Studio"), stands, link))
-    val network = MutableStateFlow<Network>(Network.There(1))
-    private val bridge =
-        madeUpBridge(StandardTestDispatcher(test.testScheduler), network, heap, copies)
+    val shown = MutableStateFlow(Shown.OnHost(host(name), stands, link))
+    private val way = app.bridge.to(shown)
 
     /** How often a page asked for the app's own screen. */
     var left = 0
@@ -101,7 +124,7 @@ class Bridged(
 
     /** A page that has said nothing yet. */
     fun loads(): ScriptedPage =
-        ScriptedPage(test) { post -> bridge.page(shown, ui, files.look, wishes, post) }
+        ScriptedPage(test) { post -> way.page(ui, files.look, wishes, post) }
 
     /** A page after its hello, which was answered. */
     fun opens(): ScriptedPage =
@@ -109,6 +132,23 @@ class Bridged(
             says("""{"type":"hello","speaks":[1]}""")
             log.clear()
         }
+
+    /** Another host, whose pages have the same bridge. */
+    fun another() = Bridged(test, ui, files, app, "Den")
+
+    /** The app shows another host, so that this one has no link. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun waits() {
+        shown.value = Shown.OnHost(shown.value.host, MutableStateFlow(null))
+        test.runCurrent()
+    }
+
+    /** The app shows it again, over a new link to the same host. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun isBack() {
+        shown.value = Shown.OnHost(shown.value.host, stands, link)
+        test.runCurrent()
+    }
 
     companion object {
         fun host(name: String) =

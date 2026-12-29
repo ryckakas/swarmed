@@ -131,27 +131,26 @@ class HostPagesTest {
             assertEquals(Seen(PAGE), app.sees())
             now(Standing.Over(ReachFailed.NotPaired))
             assertEquals(Seen(OWN, isLoaded = false), app.sees())
-            hosts.shown.value =
-                Shown.OnHost(ScriptedHosts.host("Studio", Stands.NotPaired), link)
+            hosts.shows(Shown.OnHost(ScriptedHosts.host("Studio", Stands.NotPaired), link))
             runCurrent()
-            assertNull(app.pages.shown.value)
+            assertNull(app.pages.alive.value.shown)
         }
 
     @Test
     fun `the user goes to the app's own screen and back, whatever becomes of the link`() =
         with { app ->
             shows("Studio", 1)
-            app.page.leave()
+            app.asksForOwn()
             assertEquals("no page asks before it is seen", Seen(OWN, false), app.sees())
             now(UP)
             val page = app.page
-            page.leave()
+            app.asksForOwn()
             assertEquals(Seen(OWN, leadsBack = true), app.sees())
             now(silent)
             now(UP)
             shows("Office", 1)
             assertEquals(Seen(OWN, leadsBack = true), app.sees())
-            app.page.goBack()
+            app.pages.ownScreen.closes()
             assertEquals(Seen(PAGE), app.sees())
             assertSame(page, app.page)
         }
@@ -161,7 +160,7 @@ class HostPagesTest {
         with { app ->
             shows("Studio", 1)
             now(UP)
-            app.page.leave()
+            app.asksForOwn()
             assertEquals(Seen(OWN, leadsBack = true), app.sees())
             shows("Studio", 1, pairing = 2)
             assertEquals(Seen(PAGE), app.sees())
@@ -192,7 +191,7 @@ class HostPagesTest {
             assertNotSame(page, app.page)
             hosts.shown.value = Shown.Nobody
             runCurrent()
-            assertNull(app.pages.shown.value)
+            assertNull(app.pages.alive.value.shown)
         }
 
     @Test
@@ -229,6 +228,7 @@ class HostPagesTest {
                 hosts.log.size
             }
             hosts.triedAgain = CompletableDeferred()
+            app.page.isSeen = true
             loads.root()
             loads.hears(ScriptedView.HELLO, "its way") {}
             now(silent)
@@ -243,8 +243,7 @@ class HostPagesTest {
             assertEquals(listOf("try again", "try again"), hosts.log)
 
             passes(2.seconds)
-            app.page.leave()
-            runCurrent()
+            app.page.isSeen = false
             assertEquals("nobody sees it", 2, presses())
         }
 
@@ -288,7 +287,7 @@ class HostPagesTest {
                 stands = Stands.Paired,
                 pairing = pairing,
             )
-        hosts.shown.value = Shown.OnHost(host, link, asks)
+        hosts.shows(Shown.OnHost(host, link, asks))
         runCurrent()
     }
 
@@ -314,7 +313,14 @@ class HostPagesTest {
         val pages: HostPages,
         val watch: MadeUpWatch,
     ) {
-        val page get() = checkNotNull(pages.shown.value)
+        val page get() = checkNotNull(pages.alive.value.shown)
+
+        /** The user asks for the app's own screen on the page, if it is the page that they see. */
+        fun asksForOwn() {
+            page.isSeen = page.sight.value.isPage
+            page.leave()
+            page.isSeen = false
+        }
 
         fun sees(): Seen {
             test.runCurrent()

@@ -13,11 +13,7 @@ import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.core.view.WindowCompat
-import dev.kauneckas.swarmed.hosts.HostColour
-import dev.kauneckas.swarmed.hosts.HostId
-import dev.kauneckas.swarmed.hosts.KnownHost
 import dev.kauneckas.swarmed.hosts.Shown
-import dev.kauneckas.swarmed.hosts.Stands
 import dev.kauneckas.swarmed.page.LIST_FILE
 import dev.kauneckas.swarmed.page.MadeUpUi
 import dev.kauneckas.swarmed.page.Misfit
@@ -67,7 +63,7 @@ class HostPageScreenTest {
     @Before
     fun paired() {
         val host = ScriptedHosts.host("Studio")
-        compose.app.hosts.shown.value = Shown.OnHost(host, link, asks)
+        compose.app.hosts.shows(Shown.OnHost(host, link, asks))
         compose.waitForIdle()
     }
 
@@ -97,20 +93,6 @@ class HostPageScreenTest {
             assertOnPage()
         }
         assertEquals(1, web.opened.size)
-    }
-
-    @Test
-    fun `each host's page is in a WebView for that host, also after another's was shown`() {
-        val studio = ScriptedHosts.host("Studio")
-        val mac = KnownHost(HostId(ByteArray(32) { 8 }), "Mac", HostColour.Green, Stands.Paired)
-        now(ui.up)
-        for (host in listOf(mac, studio)) {
-            compose.app.hosts.shown.value = Shown.OnHost(host, link, asks)
-            compose.waitForIdle()
-        }
-        val profiles = listOf(studio, mac, studio).map { it.profile }
-        assertEquals(profiles, web.opened.map { it.profile })
-        assertEquals(listOf(true, true, false), web.opened.map { it.isClosed })
     }
 
     @Test
@@ -424,7 +406,7 @@ class HostPageScreenTest {
         page.says("""{"type":"look","text":"$background","background":"$background"}""")
         val pages = checkNotNull(compose.app.running.value).pages
         compose.waitUntil {
-            pages.shown.value
+            pages.alive.value.shown
                 ?.ui
                 ?.look
                 ?.now

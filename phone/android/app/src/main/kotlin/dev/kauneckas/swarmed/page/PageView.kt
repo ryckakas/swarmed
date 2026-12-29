@@ -40,6 +40,7 @@ import kotlin.math.roundToInt
  * - **Nothing of it stays on the phone** but what the page keeps in the web's own storage, such as how
  *   wide its columns are. No cookie, no cache, no state that Android saves, no line in its log.
  * - **What does stay is for the pages of the same host alone** ([movesTo]).
+ * - **It rests while its host is not the one that is shown** ([isAt]).
  *
  * The steps below are in the order in which they were tried together. What is set once for the whole
  * app comes before all of them: [AndroidWeb.shutOff].
@@ -53,7 +54,8 @@ internal class PageView(
     private val drawn = MutableStateFlow(0)
     private val over = MutableStateFlow(false)
     private var closed = false
-    private val web = WebView(screen)
+    private var place = Place.Behind
+    private val web = TouchedWeb(screen)
     private val photos =
         PhotoChooser(screen, (screen as ActivityResultRegistryOwner).activityResultRegistry)
 
@@ -71,7 +73,8 @@ internal class PageView(
         web.hearsNoInsets()
         web.leavesOut()
         listens()
-        web.webViewClient = PageClient(loads, LinksOut(screen), photos) { over.value = true }
+        val links = LinksOut(screen) { place == Place.Seen }
+        web.webViewClient = PageClient(loads, links, photos) { over.value = true }
         web.webChromeClient = RefusesAll(photos)
         val debuggable = screen.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
         WebView.setWebContentsDebuggingEnabled(debuggable)
@@ -84,6 +87,37 @@ internal class PageView(
     ) {
         web.settings.textZoom = (fontScale * PERCENT).roundToInt()
         web.setBackgroundColor(background)
+    }
+
+    /**
+     * - **One that waits is paused,** which ends its animations and has its timers come seldom. It has
+     *   what was typed there, and goes on to answer the app. `WebView.pauseTimers` would stop every
+     *   WebView of the app, the one that the user sees too.
+     * - **Its renderer is the first to go,** as nobody would miss it at once. Each profile has a renderer
+     *   of its own, so the other host's page stays. While it is shown the renderer is as important as
+     *   the app, also when the user has another app before them: what they typed is still wanted.
+     */
+    override fun isAt(place: Place) {
+        if (closed) return
+        val waited = this.place == Place.Waits
+        val waits = place == Place.Waits
+        this.place = place
+        web.isSeen(place == Place.Seen)
+        if (waits != waited) rests(waits)
+    }
+
+    private fun rests(rests: Boolean) {
+        if (rests) {
+            photos.letsGo()
+            web.onPause()
+            web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_WAIVED, true)
+            web.visibility = View.INVISIBLE
+        } else {
+            photos.takesKey()
+            web.onResume()
+            web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+            web.visibility = View.VISIBLE
+        }
     }
 
     override fun close() {

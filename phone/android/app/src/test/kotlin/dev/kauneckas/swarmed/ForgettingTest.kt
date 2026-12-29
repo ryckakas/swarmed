@@ -106,7 +106,7 @@ class ForgettingTest : StartsHosts() {
         init {
             // As the screens do it.
             test.backgroundScope.launch {
-                pages.shown.collectLatest { page ->
+                pages.alive.map { it.shown }.distinctUntilChanged().collectLatest { page ->
                     val screen = RuntimeEnvironment.getApplication()
                     page?.sight?.map { it.isLoaded }?.distinctUntilChanged()?.collectLatest {
                         if (it) PageOnScreen(page, web, flowOf(true)).run(screen)
@@ -156,7 +156,7 @@ class ForgettingTest : StartsHosts() {
 
         /** The look that the next page would have. */
         fun look(): String? =
-            pages.shown.value
+            pages.alive.value.shown
                 ?.ui
                 ?.look
                 ?.now
@@ -278,7 +278,7 @@ class ForgettingTest : StartsHosts() {
             val page = app.view
             app.says(revoked)
             assertTrue("the page is closed", page.isClosed)
-            assertNull(app.pages.shown.value)
+            assertNull(app.pages.alive.value.shown)
             assertEquals(
                 "what it kept is gone",
                 listOf(""),
@@ -308,7 +308,7 @@ class ForgettingTest : StartsHosts() {
     fun `a page that is still open after the word keeps no look again, also once paired anew`() =
         runTest {
             val app = paired()
-            val loads = checkNotNull(app.pages.shown.value).loads()
+            val loads = checkNotNull(app.pages.alive.value.shown).loads()
             val says = { text: String ->
                 loads.hears(text, "its way") {}
                 runCurrent()

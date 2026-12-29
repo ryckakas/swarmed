@@ -15,33 +15,23 @@ import java.util.concurrent.atomic.AtomicLong
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * How much the pages of the app may ask for at once. All of them share it, since the presses of a page
- * that is gone still take their part. But for what [copies] do it is for one thread at a time.
+ * How much the page of one host may ask for at once. Whatever is loaded for that host shares it, one
+ * load after the other, since the presses of one that is gone still take their part. No other host's
+ * page does: what one waits for never holds up another. But for the [Memory], which is the app's, it is
+ * for one thread at a time.
  *
  * A host has 24 streams for a phone, and iroh may count three as taken for a while. The app's share of
  * the other 21 is below: 12 calls, 4 files, 2 questions after presses, the listing and the events. So
  * one is left for Rust's look at the link, which gives up a good link if it has to wait.
- *
- * What an answer has is the app's memory from when Rust hands it over. So each is asked for with what
- * is [left] by then, and a larger one ends in Rust. Of several that are asked for at once each may
- * have all of that. So what came is looked at once more, and may still be too much then.
- *
- * **There is never more in memory than fits in here, and one answer.** The thread of the pages may be
- * busy while many answers come. So it is not what counts them: each is counted, or dropped, right
- * where it was copied, before the next one is.
  */
 internal class Room(
-    /** How many bytes the bodies and the answers that wait may have together: see [mostHeld]. */
-    private val most: Long,
-    /** Where the link copies what came, one at a time. */
-    private val copies: CoroutineDispatcher,
+    private val memory: Memory,
 ) {
     private val calls = Semaphore(CALLS)
     private val questions = Semaphore(QUESTIONS)
     private val listing = Mutex()
     private val events = Mutex()
     private var asks = 0
-    private val bytes = AtomicLong()
 
     /** A share for one ask, or null if there are too many. */
     fun share(): Share? = if (asks < MOST_ASKS) Share() else null
@@ -56,13 +46,13 @@ internal class Room(
         }
 
         /** Whether there is room for [more] bytes of its body, which are held then. */
-        fun holds(more: Int): Boolean = takes(more).also { if (it) held += more }
+        fun holds(more: Int): Boolean = memory.takes(more).also { if (it) held += more }
 
         fun ends() {
             if (over) return
             over = true
             asks--
-            bytes.addAndGet(-held)
+            memory.gets(held)
         }
     }
 
@@ -77,8 +67,8 @@ internal class Room(
 
         /** Runs what asks the host, with how many bytes the answer may have. */
         suspend fun ask(asks: suspend (atMost: Long) -> Asked): Asked =
-            withContext(copies) {
-                val asked = asks(left())
+            withContext(memory.copies) {
+                val asked = asks(memory.left())
                 val fits = asked !is Asked.Answered || holds(asked.answer.body.size)
                 if (fits) asked else AskFailed.TooLarge
             }
@@ -88,7 +78,7 @@ internal class Room(
          * since it has the whole answer once more.
          */
         suspend fun cameOf(asks: suspend () -> CameOf): Answer? =
-            withContext(copies) {
+            withContext(memory.copies) {
                 val came = asks()
                 when {
                     came is CameOf.Done && !holds(came.answer.body.size) -> {
@@ -109,29 +99,18 @@ internal class Room(
         @Synchronized
         fun ends() {
             over = true
-            bytes.addAndGet(-held)
+            memory.gets(held)
             held = 0
         }
 
         /** Whether there is room for [size] bytes. For a [SMALL] answer there always is. */
         @Synchronized
         private fun holds(size: Int): Boolean {
-            val fits = !over && takes(size, anyway = size <= SMALL)
+            val fits = !over && memory.takes(size, anyway = size <= SMALL)
             if (fits) held += size
             return fits
         }
     }
-
-    private fun takes(
-        more: Int,
-        anyway: Boolean = false,
-    ): Boolean {
-        val before = bytes.getAndUpdate { if (anyway || it + more <= most) it + more else it }
-        return anyway || before + more <= most
-    }
-
-    /** How many bytes an answer may have that is asked for now. */
-    private fun left(): Long = maxOf(most - bytes.get(), SMALL)
 
     /** Runs a call that is no press, once it is its turn. */
     suspend fun <T> call(does: suspend () -> T): T = calls.withPermit { does() }
@@ -194,4 +173,41 @@ internal class Room(
         /** As long as the host itself has a call wait for a place, before it refuses it. */
         val LONGEST_WAIT = 10.seconds
     }
+}
+
+/**
+ * How much of the app's memory the pages of all hosts may take together.
+ *
+ * What an answer has is the app's memory from when Rust hands it over. So each is asked for with what
+ * is [left] by then, and a larger one ends in Rust. Of several that are asked for at once each may
+ * have all of that. So what came is looked at once more, and may still be too much then.
+ *
+ * **There is never more in memory than fits in here, and one answer.** The thread of the pages may be
+ * busy while many answers come. So it is not what counts them: each is counted, or dropped, right
+ * where it was copied, before the next one is.
+ */
+internal class Memory(
+    /** How many bytes the bodies and the answers that wait may have together: see [Room.mostHeld]. */
+    private val most: Long,
+    /** Where the link copies what came, one at a time. */
+    val copies: CoroutineDispatcher,
+) {
+    private val bytes = AtomicLong()
+
+    /** Whether there is room for [more] bytes, which are taken then. With [anyway] there always is. */
+    fun takes(
+        more: Int,
+        anyway: Boolean = false,
+    ): Boolean {
+        val before = bytes.getAndUpdate { if (anyway || it + more <= most) it + more else it }
+        return anyway || before + more <= most
+    }
+
+    /** Gets so many [back]. */
+    fun gets(back: Long) {
+        bytes.addAndGet(-back)
+    }
+
+    /** How many bytes an answer may have that is asked for now. */
+    fun left(): Long = maxOf(most - bytes.get(), Room.SMALL)
 }

@@ -72,6 +72,9 @@ interface HostView : AutoCloseable {
         fontScale: Float,
         background: Int,
     )
+
+    /** Has it be at this [place] from now on. A new one is [Place.Behind]. */
+    fun isAt(place: Place)
 }
 
 /** The WebView of the phone, which its user updates as they update an app. */
