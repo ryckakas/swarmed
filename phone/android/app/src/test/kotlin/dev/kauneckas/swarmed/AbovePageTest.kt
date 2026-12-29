@@ -1,6 +1,7 @@
 package dev.kauneckas.swarmed
 
 import android.view.View
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -23,6 +24,7 @@ import dev.kauneckas.swarmed.hosts.HostId
 import dev.kauneckas.swarmed.hosts.RemovedHost
 import dev.kauneckas.swarmed.hosts.Shown
 import dev.kauneckas.swarmed.hosts.Stands
+import dev.kauneckas.swarmed.page.HostPage
 import dev.kauneckas.swarmed.page.Place
 import dev.kauneckas.swarmed.page.ScriptedView.Companion.layers
 import org.junit.Assert.assertEquals
@@ -284,6 +286,31 @@ class AbovePageTest : ShowsHosts() {
         line(said).assertIsDisplayed()
     }
 
+    /** All hosts that there are can be ahead of the pages. */
+    @Test
+    fun `the page of a host that has left the list has its own name above it, and no other`() {
+        bothAreThere()
+        val page = checkNotNull(compose.app.pages.alive.value.shown)
+        val running = checkNotNull(compose.app.running.value)
+        val shown = mutableStateOf<HostPage?>(page)
+        for (left in listOf(listOf(studio), listOf(studio, attic), emptyList())) {
+            hosts.all.value = left
+            shown.value = page
+            compose.draw {
+                val now = shown.value
+                AbovePage(running, now, Color.White, isSeen = now != null)
+            }
+            val isThere = left.isNotEmpty()
+            assertEquals(if (isThere) listOf("Mac, Blue") else emptyList(), called())
+            // The page that waits keeps its room, with nothing in it.
+            shown.value = null
+            compose.waitForIdle()
+            assertEquals(emptyList<String>(), called())
+            val strip = drawn().let { seen -> (0 until STRIP.toInt()).map { seen[26, it] } }
+            assertEquals("nothing is drawn there", 1, strip.distinct().size)
+        }
+    }
+
     /** Its page is not taken out of its place, nor made another size, for what nobody sees. */
     @Test
     fun `a page that waits keeps its size while no page is shown`() {
@@ -310,6 +337,13 @@ class AbovePageTest : ShowsHosts() {
             }
         compose.waitForIdle()
     }
+
+    /** The hosts that are called by their name and colour. */
+    private fun called(): List<String> =
+        compose
+            .onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.ContentDescription))
+            .fetchSemanticsNodes()
+            .flatMap { it.config[SemanticsProperties.ContentDescription] }
 
     private fun strip(spoken: String) = compose.onNodeWithContentDescription(spoken)
 

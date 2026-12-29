@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -48,6 +49,7 @@ import dev.kauneckas.swarmed.hosts.HostColour
 import dev.kauneckas.swarmed.hosts.HostId
 import dev.kauneckas.swarmed.hosts.KnownHost
 import dev.kauneckas.swarmed.hosts.RemovedHost
+import dev.kauneckas.swarmed.page.HostPage
 
 /** How high the strip is: all of it can be pressed. Larger text makes it higher. */
 private val STRIP = 48.dp
@@ -72,14 +74,18 @@ private class Lines(
     val isAnew: Boolean,
     /** They have read that. */
     val onKnown: () -> Unit,
-)
+) {
+    val areNone: Boolean get() = !isAnew && mayList.isEmpty()
+}
 
 /**
  * What the app has above a host's page. It is drawn by the app, so that no page can say that it is
  * another host's.
  *
  * - **A strip with the host's name,** once there is more than one that the page could be of. It has the
- *   page's own colour and leads to the list of hosts.
+ *   page's own colour and leads to the list of hosts. The name is that of the [shown] page's own host,
+ *   whatever else is known by then, and without such a page the strip is empty: the page that waits
+ *   keeps its size by it.
  * - **Lines that wait for the user's OK.** They go beneath the strip, and away while the room is
  *   [SHORT]: there somebody types, and the page needs what there is.
  *
@@ -89,32 +95,16 @@ private class Lines(
 @Composable
 internal fun AbovePage(
     running: Running,
-    shown: HostId?,
+    shown: HostPage?,
     around: Color,
     isSeen: Boolean,
 ) {
     val all by running.hosts.all.collectAsState()
-    val removed by running.hosts.removed.now
-        .collectAsState()
-    val anew by running.pages.openedAnew.collectAsState()
-    // While none is shown the page that waits keeps its size, and so its place, by another's.
-    val host = (all.find { it.id == shown } ?: all.firstOrNull())?.takeIf { all.size > 1 }
-    val isAnew = anew != null && anew == shown
-    val lines = Lines(removed.filter { !it.isAsked }, isAnew, running.pages::knowsOpenedAnew)
-    AbovePage(host, lines, around, isSeen, running.list::open)
-}
-
-@Composable
-private fun AbovePage(
-    host: KnownHost?,
-    lines: Lines,
-    around: Color,
-    isSeen: Boolean,
-    onHosts: () -> Unit,
-) {
-    val hasLines = lines.isAnew || lines.mayList.isNotEmpty()
-    if (host == null && !hasLines) return
-    val name = host?.let { shownHostName(it.name) }
+    val host = shown?.itsHost(all)
+    val hasStrip = (all.map { it.id } + listOfNotNull(host?.id)).distinct().size > 1
+    val lines = running.linesOver(shown?.id)
+    if (!hasStrip && lines.areNone) return
+    val name = host?.takeIf { hasStrip }?.let { shownHostName(it.name) }
     // Behind the app's own screen it is there for nobody. As it comes TalkBack says whose page it is.
     val said =
         if (isSeen) {
@@ -125,10 +115,31 @@ private fun AbovePage(
     CompositionLocalProvider(LocalContentColor provides inkOn(around)) {
         InTheirRoom(
             modifier = said,
-            strip = { if (host != null) Strip(host, around, isSeen, onHosts) },
-            lines = { if (hasLines) LinesAbove(lines, isSeen, onHosts) },
+            strip = { if (hasStrip) Strip(host, around, isSeen, running.list::open) },
+            lines = { if (!lines.areNone) LinesAbove(lines, isSeen, running.list::open) },
         )
     }
+}
+
+/**
+ * The host that this page is of, as the user calls it now. [All][all] hosts that there are can be ahead
+ * of the pages, and have it no more: then it is called as the page last heard, and never as another.
+ */
+@Composable
+private fun HostPage.itsHost(all: List<KnownHost>): KnownHost =
+    // Else the first frame with another page would still have the host of the one before.
+    key(this) {
+        val last by host.collectAsState()
+        all.find { it.id == id } ?: last.host
+    }
+
+@Composable
+private fun Running.linesOver(shown: HostId?): Lines {
+    val removed by hosts.removed.now
+        .collectAsState()
+    val anew by pages.openedAnew.collectAsState()
+    val isAnew = anew != null && anew == shown
+    return Lines(removed.filter { !it.isAsked }, isAnew, pages::knowsOpenedAnew)
 }
 
 /** By the room that there is, which the keyboard changes too, and not by which phone it is. */
@@ -154,14 +165,15 @@ private fun InTheirRoom(
     }
 }
 
+/** Without a [host] it takes the same room, and has nothing in it. */
 @Composable
 private fun Strip(
-    host: KnownHost,
+    host: KnownHost?,
     around: Color,
     isSeen: Boolean,
     onHosts: () -> Unit,
 ) {
-    val spoken = spokenHostName(host.name, host.colour)
+    val spoken = host?.let { spokenHostName(it.name, it.colour) }.orEmpty()
     Row(
         modifier =
             Modifier
@@ -171,16 +183,16 @@ private fun Strip(
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Dot(host.colour, around)
+        if (host != null) Dot(host.colour, around)
         Text(
-            text = shownHostName(host.name),
+            text = host?.let { shownHostName(it.name) }.orEmpty(),
             modifier = Modifier.weight(1f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             // Of its own size, since a fixed line grows otherwise than the text does.
             style = MaterialTheme.typography.titleMedium.copy(lineHeight = LINE),
         )
-        LeadsOn()
+        if (host != null) LeadsOn()
     }
 }
 

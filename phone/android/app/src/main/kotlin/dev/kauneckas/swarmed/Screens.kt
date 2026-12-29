@@ -41,7 +41,7 @@ internal fun Screens(app: SwarmedApp) {
     val around = colourAround(pages.shown?.view, isSeen)
     Box {
         Pages(pages, isSeen, around) {
-            if (ready != null) AbovePage(ready, pages.shown?.page?.id, around, isSeen)
+            if (ready != null) AbovePage(ready, pages.shown?.page, around, isSeen)
         }
         if (!isSeen) {
             Frame(app.version, rust) {
