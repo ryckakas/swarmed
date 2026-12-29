@@ -11,12 +11,14 @@ import java.lang.Character.UnicodeScript
  *
  * - **Letters that look like a dot, a slash or a colon,** among them the tones of Lisu, whose other letters
  *   look like capitals of ours. So most of what is written in Lisu is left out.
- * - **A zero that looks like a dot,** which the Arabic digits have, but within a number.
+ * - **Digits that look like a dot.** The zero of Arabic does, so it stands within a number alone, and
+ *   digits of Arabic are in no word of another script. No number has digits of two kinds.
  * - **Letters of two scripts in one word,** of which one may look like a sign beside the other. Those that
  *   Chinese, Japanese and Korean are written with do stand beside each other and beside Latin ones.
  *
- * A mark belongs to a letter of its own script or is made for any, and few of them stand on one letter. A
- * pile of them would cover what is above it.
+ * A mark belongs to a letter of its own script, or is one of the few for any letter that words are written
+ * with ([ofAnyLetter]). Others of those draw a stroke through a letter or a dot beside it. Few marks stand
+ * on one letter, since a pile of them would cover what is above it.
  */
 internal fun isWords(line: String): Boolean {
     val words = Words()
@@ -63,15 +65,23 @@ private class Words {
         hasLetter = true
         val its = UnicodeScript.of(next)
         if (its == UnicodeScript.COMMON) return next in ofEveryScript
+        return goesOnIn(its) && lookLikeSigns.none { next in it }
+    }
+
+    /** Whether the word that it is in may go on with one of this script. */
+    private fun goesOnIn(its: UnicodeScript): Boolean {
         val before = script ?: its
         script = its
-        val isOneWord = before == its || besideEachOther.containsAll(setOf(before, its))
-        return isOneWord && lookLikeSigns.none { next in it }
+        return before == its || besideEachOther.containsAll(setOf(before, its))
     }
 
     private fun isDigit(next: Int): Boolean {
-        val number = arabicDigits.find { next == it.first } ?: return true
-        return at?.let { it in number } == true
+        val zero = zeroOf(next)
+        val before = at?.takeIf(Character::isDigit)
+        val isOneNumber = before == null || zeroOf(before) == zero
+        if (zero !in arabicZeros) return isOneNumber
+        val isDot = next == zero && before == null
+        return goesOnIn(UnicodeScript.ARABIC) && isOneNumber && !isDot
     }
 
     private fun isMark(next: Int): Boolean {
@@ -80,7 +90,7 @@ private class Words {
         val its = UnicodeScript.of(next)
         val belongs =
             if (its == UnicodeScript.INHERITED) {
-                marks <= MOST_OF_ANY
+                marks <= MOST_OF_ANY && ofAnyLetter.any { next in it }
             } else {
                 its == UnicodeScript.of(letter) && marks <= MOST_OF_ITS_OWN
             }
@@ -115,8 +125,28 @@ private val besideEachOther =
 /** Letters that Unicode counts to no script: two that look like an apostrophe, and Japan's long vowel. */
 private val ofEveryScript = setOf(0x2bb, 0x2bc, 0x30fc, 0xff70)
 
-/** From the zero, which looks like a dot, to the nine. */
-private val arabicDigits = listOf(0x660..0x669, 0x6f0..0x6f9)
+/** They look like a dot. The second is that of Persian and Urdu. */
+private val arabicZeros = setOf(0x660, 0x6f0)
+
+/** The zero of the ten digits that this one is of. */
+private fun zeroOf(digit: Int): Int = digit - Character.digit(digit, 10)
+
+/**
+ * The marks that Unicode counts to no script and that words need. It is a list of those that may stand, and
+ * not of those that may not, since a phone's Android can know marks that nobody here has looked at.
+ */
+private val ofAnyLetter =
+    listOf(
+        // The accents, but for five strokes through a letter and a dot at its upper right.
+        0x300..0x333,
+        0x339..0x357,
+        0x359..0x36f,
+        // Arabic.
+        0x64b..0x655,
+        0x670..0x670,
+        // Japan's voiced sounds.
+        0x3099..0x309a,
+    )
 
 /** By Unicode's own list of what is taken for something else, `confusables.txt`. */
 private val lookLikeSigns =

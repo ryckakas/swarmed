@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.lang.Character.UnicodeScript
 
 /** What a page may have the app's own screens say in its words. */
 class PlainLinesTest {
@@ -65,6 +66,16 @@ class PlainLinesTest {
         assertLeftOut(signs(0xa4d6, 0xa4f3, 0xa4f3, 0xa4d6, 0xa4e1, 0xa4f0, 0xa4f8, 0xa4da, 0xa4f3))
         assertLeftOut("10\u06600\u06600\u06601")
         assertLeftOut("\u0645\u062b\u0627\u0644\u0660\u0643\u0648\u0645")
+        // The other digits of Arabic, beside letters and digits of another script.
+        assertLeftOut("example\u0661\u0660com")
+        assertLeftOut("example\u06f1\u06f0com")
+        assertLeftOut("\u0661\u0660com")
+        assertLeftOut("Get 1\u0661\u06601\u0661\u06601")
+        // Marks that draw a dot beside a letter or a stroke through it, and one of each block of others.
+        assertLeftOut("example\u0358com\u0338app")
+        for (mark in (0x334..0x338) + listOf(0x358, 0x1ab0, 0x1dd3, 0x20d2, 0xfe20)) {
+            assertLeftOut("example${signs(mark)}com")
+        }
         // A Cyrillic letter in a Latin word, and the other way round.
         assertLeftOut("p\u0430y")
         assertLeftOut("\u0441\u0430yt")
@@ -136,6 +147,9 @@ class PlainLinesTest {
                 "\u03a6\u03c9\u03c4\u03bf\u03b3\u03c1\u03b1\u03c6\u03af\u03b5\u03c2",
                 "\u05ea\u05de\u05d5\u05e0\u05d5\u05ea \u05d1\u05d4\u05d5\u05d3\u05e2\u05d4",
                 "\u0661\u0660 \u0635\u0648\u0631 (\u062c\u062f\u064a\u062f)",
+                // A number in an Arabic word, and vowels written out.
+                "\u0635\u0648\u0631\u0661\u0660",
+                "\u0635\u064f\u0648\u064e\u0631\u064c",
                 // Marks that belong to their letter: Hindi, Thai, Tamil and Burmese.
                 "\u0938\u0902\u0926\u0947\u0936 \u092e\u0947\u0902 \u0924\u0938\u094d\u0935\u0940\u0930\u0947\u0902",
                 "\u0e23\u0e39\u0e1b\u0e43\u0e19\u0e02\u0e49\u0e2d\u0e04\u0e27\u0e32\u0e21\u0e17\u0e35\u0e48",
@@ -163,6 +177,24 @@ class PlainLinesTest {
         assertLeftOut("a\u094d")
         assertLeftOut("a\u20dd")
         assertLeftOut("\u1001${"\u1031".repeat(7)}")
+    }
+
+    @Test
+    fun `of the marks for any letter only those that words need may stand`() {
+        val kinds =
+            listOf(
+                Character.NON_SPACING_MARK,
+                Character.COMBINING_SPACING_MARK,
+                Character.ENCLOSING_MARK,
+            )
+        val all =
+            (0..Character.MAX_CODE_POINT)
+                .filter { Character.getType(it).toByte() in kinds }
+                .filter { UnicodeScript.of(it) == UnicodeScript.INHERITED }
+        val accents = (0x300..0x36f) - (0x334..0x338) - 0x358
+        val arabic = (0x64b..0x655) + 0x670
+        val japanese = listOf(0x3099, 0x309a)
+        assertEquals(accents + arabic + japanese, all.filter { isWords("a${signs(it)}") })
     }
 
     @Test
