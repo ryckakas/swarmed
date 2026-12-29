@@ -12,6 +12,7 @@ import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -60,6 +61,28 @@ class TwoHostsTest : StartsPages() {
             assertEquals("200 $STUDIO\n", waiting.of(2))
             assertEquals("no more came to the other", "200 $DEN\n", seen.of(1))
         }
+
+    @Test
+    fun `the events of the page that comes are there in whichever order the two hear of it`() {
+        for (closesFirst in listOf(true, false)) {
+            bridged { studio ->
+                val den = studio.another().apply { waits() }
+                val (goes, comes) = Tells(studio) to Tells(den)
+                val (before, after) = studio.opens() to den.opens()
+                before.listens(1)
+                after.listens(1)
+                assertEquals("without a link", 0, comes.listened)
+                if (closesFirst) studio.waits()
+                den.isBack()
+                if (!closesFirst) studio.waits()
+                goes.says.emit(Heard.Line(STUDIO))
+                comes.says.emit(Heard.Line(DEN))
+                runCurrent()
+                assertEquals("200 $DEN\n", after.of(1))
+                assertTrue(STUDIO !in after.of(1) && DEN !in before.of(1))
+            }
+        }
+    }
 
     @Test
     fun `without a link events neither end nor try`() =

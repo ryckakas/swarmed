@@ -211,6 +211,32 @@ class SwitchingTest {
             assertEquals("the events alone wait", 2, view.told.size)
         }
 
+    /** The screens hear of it a frame later, and either of the two first. */
+    @Test
+    fun `what a page says for the user counts only while its host is shown and they see it`() =
+        with { app ->
+            val (studio, den) = app.there
+            val before = app.sees(studio)
+            app.shows(den)
+            val now = app.shown
+            app.view(den).draws()
+            for ((goesFirst, isSeen) in listOf(true to false, false to true)) {
+                before.isSeen = !goesFirst
+                now.isSeen = isSeen
+                for (host in listOf(studio, den)) {
+                    app.pages.ownScreen.closes()
+                    app.hosts.log.clear()
+                    app.view(host).says("""{"type":"own-screen"}""")
+                    app.view(host).says("""{"type":"try"}""")
+                    advanceTimeBy(1.hours)
+                    runCurrent()
+                    val counts = host === den && isSeen
+                    assertEquals("$goesFirst", counts, app.pages.ownScreen.isOpen.value)
+                    assertEquals("$goesFirst", if (counts) 1 else 0, app.hosts.log.size)
+                }
+            }
+        }
+
     @Test
     fun `the page that waits hears that its link is gone, and the other hears nothing of that`() =
         with { app ->
