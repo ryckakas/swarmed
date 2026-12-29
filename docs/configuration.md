@@ -18,7 +18,7 @@ In the data directory:
 
 | File | Holds |
 | --- | --- |
-| `swarmed.db` | projects, [groups](#groups-of-repositories) with the repositories each names, tasks, sessions and everything said in them, the [accounts](#accounts), each repository's source of issues and whom you are signed in to Linear and Jira as, never the tokens ([Signing in to Linear and Jira](#signing-in-to-linear-and-jira)), and the devices paired for [remote access](#remote-access), a browser by a hash of its token alone and a [phone app](#the-phone-app-not-released) by the public half of its key (SQLite) |
+| `swarmed.db` | projects, [groups](#groups-of-repositories) with the repositories each names, tasks, sessions and everything said in them, the [accounts](#accounts), each repository's source of issues and whom you are signed in to Linear and Jira as, never the tokens ([Signing in to Linear and Jira](#signing-in-to-linear-and-jira)), and the devices paired for [remote access](#remote-access), a browser by a hash of its token alone and a [phone app](#the-phone-app-not-released) by the public half of its key, with the version and the protocol numbers its app named last (SQLite) |
 | `settings.toml` | the settings, the rules every agent is given among them |
 | `projects/<project>.toml` | a project's configuration, below |
 | `projects/<project>.environments.toml` | its environments, readable by you alone |
@@ -2148,7 +2148,7 @@ lead nowhere. So **the first time you turn it on by hand,** in one of two ways:
 | How phones reach this Mac | the relay they reach it by, or since when none can and why. Under it [the relays](#the-relays) they look for it at, with a mark at the one in use |
 | Pair the phone app | [pairing one](#pairing-a-phone-app), while remote access and the phone app are on |
 | Keep this Mac awake for the phone app | [keeps it from going to sleep by itself](#keeping-this-mac-awake), so that a phone reaches it. It can be turned on only while remote access and the phone app are on, and off at any time |
-| Paired devices | the phones among the browsers: what each device is, how a phone is connected, and Revoke |
+| Paired devices | the phones among the browsers: what each device is, how a phone is connected, [whether its app or Swarmed has to be updated](#whether-a-phone-app-and-swarmed-fit), and Revoke |
 
 The button that pairs a browser is called **Pair a browser** then, instead of **Pair a device**.
 Once the phone app is off and no phone is paired, all of this is gone again when you close Settings.
@@ -2259,9 +2259,45 @@ phone](#unpairing-on-the-phone): then it takes itself off the list here.
 
 **In the list,** once a phone app is paired, Settings and `swarmed device list` say of each device
 whether it is a browser or a phone app. For a phone app that is connected they say how, "Connected
-directly" or "Connected through a relay", in place of when it was last seen.
+directly" or "Connected through a relay", in place of when it was last seen. Once it has connected,
+they name the version of its app too, and say
+[whether it or Swarmed has to be updated](#whether-a-phone-app-and-swarmed-fit).
 
 What the number protects you from, who can do what with a code, and what is kept of a pairing, is in
+[SECURITY.md](../SECURITY.md#the-phone-app-not-released).
+
+### Whether a phone app and Swarmed fit
+
+The phone app and Swarmed are updated each on its own, so one of them can be too old for the other.
+As they connect, each tells the other its version and which numbers of the phone app's protocol it
+speaks. They can talk while they have a number in common. A change that would break one of them gets
+a new number, and both keep speaking the one before it until the next such change, so that there is
+time to update. Only a number with a security hole goes at once.
+
+Settings and `swarmed device list` say it of each phone app that has connected at least once, also
+of one that was turned away for its version:
+
+| It says | What to do |
+| --- | --- |
+| nothing after the version | nothing: the two fit |
+| "Works now, but will stop working with a later update of Swarmed. Install a newer phone app on it in time." | [build a newer app](../phone/README.md#build-it-and-install-it) and install it over the old one. The phone stays paired |
+| "Too old for this Swarmed, so it cannot connect. Install a newer phone app on it." | the same, now: the phone gets in again once its app is newer |
+| "Works now, but a later phone app will not work with this Swarmed. Update Swarmed here in time." | update the Swarmed that says it, on the Mac or on the server that runs `swarmed serve`, before you put a newer app on the phone. [Install](../README.md#install) says how |
+| "Newer than this Swarmed, so it cannot connect. Update Swarmed here." | the same, now: the phone gets in again once Swarmed is newer |
+
+**"As of its last connection."** stands after it while the phone is not connected. The app may be
+another by now, and Swarmed learns that only as the phone connects again. After an update of Swarmed
+itself it is right at once: Swarmed compares the numbers anew each time you look.
+
+**The two versions alone do not tell.** They are often different without anything being wrong, and
+then nothing is said. A phone app that has not connected since it was paired, or not since this
+Swarmed can tell, has no version there. For an app that named none, `swarmed device list` says
+"no version".
+
+**In a script:** `swarmed device list` puts the version, and then what has to be updated, at the end
+of a phone app's line, each after a tab. A browser's line has neither.
+
+What Swarmed keeps for this, and what the app does, is in
 [SECURITY.md](../SECURITY.md#the-phone-app-not-released).
 
 ### In the app
