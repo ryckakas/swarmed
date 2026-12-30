@@ -1,4 +1,5 @@
 import type { Stylesheet } from "./api/types";
+import { timeOfDay } from "./clock";
 
 // The user's own stylesheet in the window. The core decides what is applied (`stylesheet.rs`):
 // only what the user saved in Settings or accepted when told its file changed. Here is where
@@ -238,6 +239,6 @@ export function changedAt(sheet: Stylesheet): string {
     }
     return new Date(sheet.changed_at * 1000).toLocaleString(undefined, {
         dateStyle: "medium",
-        timeStyle: "short",
+        ...timeOfDay(),
     });
 }
