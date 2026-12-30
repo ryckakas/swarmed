@@ -308,7 +308,9 @@ describe("what cannot keep them in, in the phone app", () => {
         forgotten();
         const html = await drawn(app());
         expect(html).toContain(`${WEBVIEW} keep an app off the network`);
-        expect(html).toContain("load from or connect to, until the phone app is started again.");
+        expect(html).toContain(
+            "load from or connect to, until the phone app is started again at the latest.",
+        );
     });
 
     it("is that for an app that names addresses too, and nothing there is a browser or a page", async () => {
@@ -320,7 +322,9 @@ describe("what cannot keep them in, in the phone app", () => {
             expect(html.includes(`${WEBVIEW} keep an app to the addresses it names`)).toBe(
                 rule === "after_press",
             );
-            expect(html).toContain("the same addresses, until the phone app is started again.");
+            expect(html).toContain(
+                "the same addresses, until the phone app is started again at the latest.",
+            );
             expect(html).not.toMatch(/this browser|this page|macOS/i);
         }
     });
