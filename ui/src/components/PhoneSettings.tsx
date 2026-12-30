@@ -144,7 +144,7 @@ export function NoticesSwitch({ settings }: { settings: Settings }) {
             changes={[
                 "Notices go to Google's push service, fcm.googleapis.com, and nowhere else.",
                 "Google cannot read them. It learns that the phone has the app, this Mac's IP address, a key that stands for this Mac, and when a notice is sent.",
-                "A notice names the session, its repository and its task. Nothing that an agent said is in it, nor which tool it asks about. A session without a name of its own is called by the beginning of your first message.",
+                "A notice names the session, its repository and its task. An agent may have chosen such a name. Nothing else that an agent said is in it, nor which tool it asks about. A session without a name of its own is called by the beginning of your first message.",
                 "The phone may show those names while it is locked, as its own settings say.",
                 "What is quiet, off, muted or snoozed here is not sent, and nothing goes to a phone that has the app open.",
                 "While this Mac sleeps, nothing is sent.",
