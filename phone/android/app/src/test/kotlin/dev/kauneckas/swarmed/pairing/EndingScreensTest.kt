@@ -53,7 +53,8 @@ class EndingScreensTest {
             FIRST_SAME,
             "This phone could not keep its key",
             "the code is not used yet",
-            "remove the app, install it again, and pair again",
+            "If it stays like this, restart the phone.",
+            "If that does not help either, remove the app, install it again, and pair again.",
         )
         assertSays(
             Ending.YesNotKept,
