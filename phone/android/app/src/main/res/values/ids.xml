@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- On a window that is secure only for as long as the app is locked. -->
+    <item name="secure_while_locked" type="id" />
+</resources>

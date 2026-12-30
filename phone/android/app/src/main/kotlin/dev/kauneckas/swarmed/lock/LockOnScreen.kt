@@ -22,7 +22,8 @@ import kotlinx.coroutines.launch
  *   it was afterwards. But it is not drawn, and has neither a touch, the focus, the keyboard nor TalkBack.
  *   It is so by the view that Android has around all of it, and not by what Compose draws: that comes with
  *   the next frame, and this within the call in which the app closes.
- * - **Nobody else gets anything out of it either** ([keepsToItself]).
+ * - **Nobody else gets anything out of it either** ([keepsToItself]), nor out of any other window that
+ *   the app has open ([restKeepsToItself]).
  * - **The lock's screen lies over it, in a window of its own** ([LockWindow]). Where Android does not open
  *   that, the other two hold all the same.
  *
@@ -62,10 +63,13 @@ internal class LockOnScreen(
     private fun stands(now: LockStands) {
         isOpen = now == LockStands.Open
         hides()
-        if (isOpen) return
-        closedAs = now
-        val window = over ?: LockWindow(screen) { shows(closedAs) }.also { over = it }
-        window.opens()
+        if (!isOpen) {
+            closedAs = now
+            val window = over ?: LockWindow(screen) { shows(closedAs) }.also { over = it }
+            window.opens()
+        }
+        // Last, as the two above have to hold whatever comes of it.
+        screen.windowManager.restKeepsToItself(isClosed = !isOpen)
     }
 
     private fun hides() {
