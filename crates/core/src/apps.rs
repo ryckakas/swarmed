@@ -211,6 +211,10 @@ fn origins(
 /// letters, digits, dashes and dots (or `*.` and such a host) that is no IP address and has at
 /// most [`MAX_HOST_CHARS`], an optional port, and nothing after it but a slash. Written in lower
 /// case.
+///
+/// The phone app reads what an app may reach from the list it is sent with, and opens the way there
+/// itself. So it refuses all that this refuses, and one table of cases holds both to it:
+/// `crates/protocol/cases/origins.json`.
 fn origin_of(entry: &str, schemes: &[&str]) -> Option<String> {
     let entry = entry.trim().to_ascii_lowercase();
     let (scheme, rest) = entry.split_once("://")?;
@@ -222,9 +226,7 @@ fn origin_of(entry: &str, schemes: &[&str]) -> Option<String> {
         Some((host, port)) => (host, Some(port)),
         None => (authority, None),
     };
-    let port_ok = port.is_none_or(|port| {
-        (1..=5).contains(&port.len()) && port.bytes().all(|b| b.is_ascii_digit())
-    });
+    let port_ok = port.is_none_or(is_port);
     let bare = host.strip_prefix("*.").unwrap_or(host);
     let label_ok = |label: &str| {
         !label.is_empty()
@@ -245,6 +247,14 @@ fn origin_of(entry: &str, schemes: &[&str]) -> Option<String> {
         && bare.contains('.')
         && bare.split('.').all(label_ok);
     (port_ok && host_ok).then(|| format!("{scheme}://{authority}"))
+}
+
+/// Whether `port` is a port's number as it is written everywhere: from 1 to 65535, with no sign and
+/// no 0 before it.
+fn is_port(port: &str) -> bool {
+    port.bytes().all(|b| b.is_ascii_digit())
+        && !port.starts_with('0')
+        && port.parse::<u16>().is_ok()
 }
 
 /// An entry as it can be shown in a note: its printable characters, cut short.
@@ -644,6 +654,77 @@ mod tests {
         assert!(!built.policy.contains("plain"));
         assert!(!built.policy.contains("'unsafe-hashes'"));
         assert_eq!(built.policy.matches("script-src").count(), 1);
+    }
+
+    /// The table that the phone app is held to as well, by a test of its own.
+    #[derive(Deserialize)]
+    struct Origins {
+        /// The most that one app may reach.
+        most: usize,
+        origins: Vec<Case>,
+    }
+
+    #[derive(Deserialize)]
+    struct Case {
+        what: String,
+        /// As a list has it, letter by letter.
+        origin: String,
+        opens: bool,
+    }
+
+    fn origins_of_both_sides() -> Origins {
+        let table = include_str!("../../protocol/cases/origins.json");
+        serde_json::from_str(table).expect("the table is JSON")
+    }
+
+    /// The `Connection-Allowlist` of an app with this policy.
+    fn list_of(built: &AppPolicy) -> String {
+        DocumentPolicy::of_app(&built.policy, &built.reaches)
+            .connections()
+            .to_owned()
+    }
+
+    #[test]
+    fn an_origin_is_let_through_as_the_table_for_both_sides_says() {
+        for case in origins_of_both_sides().origins {
+            let (what, origin) = (&case.what, case.origin.as_str());
+            // One that is let through in another writing is never listed in this one.
+            let read = origin_of(origin, &["https"]);
+            assert_eq!(
+                read.as_deref() == Some(origin),
+                case.opens,
+                "{what}: {origin}"
+            );
+            // For connecting a server may declare a socket. The list takes it by its `https` name
+            // alone, so no list has a `wss:` in it, and the app opens the same as without it.
+            let Some(name) = origin.strip_prefix("https://").filter(|_| case.opens) else {
+                continue;
+            };
+            let socket = format!("wss://{name}");
+            let built = app_policy(&csp(&[&socket], &[]));
+            assert_eq!(built.reaches, [socket.as_str()], "{what}");
+            assert_eq!(list_of(&built), format!("(\"{origin}\")"), "{what}");
+            let both = app_policy(&csp(&[&socket, origin], &[]));
+            assert_eq!(both.reaches, [socket.as_str(), origin], "{what}");
+            assert_eq!(list_of(&both), list_of(&built), "{what}");
+        }
+    }
+
+    #[test]
+    fn an_app_reaches_no_more_origins_than_the_table_for_both_sides_says() {
+        let of_kind = |kind: &str| {
+            (0..2 * MAX_DOMAINS)
+                .map(|n| format!("https://{kind}{n}.example.com"))
+                .collect()
+        };
+        let built = app_policy(&AppCsp {
+            connect: of_kind("a"),
+            resources: of_kind("b"),
+            base_uris: of_kind("c"),
+            ..AppCsp::default()
+        });
+        assert_eq!(built.reaches.len(), origins_of_both_sides().most);
+        assert_eq!(list_of(&built).split(' ').count(), built.reaches.len());
     }
 
     #[test]

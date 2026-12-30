@@ -66,6 +66,8 @@ export type PageSays =
     | { type: "draft"; place: string; text?: string }
     /** The user wants the app's own screen, which it shows over the page. */
     | { type: "own-screen" }
+    /** The page is about to open a field for photos, once the app says `choose`. */
+    | { type: "choosing" }
     /** The user pressed Try again. No ask says so: the page makes the same ones by itself. */
     | { type: "try" };
 
@@ -96,6 +98,10 @@ export type AppSays =
     /** With no `cause` the app has nothing to name: the link is only being made. */
     | { type: "standing"; up: false; cause: LinkCause | null }
     | { type: "back" }
+    /** The app has heard `choosing`, and has the user choose for the field that opens next. */
+    | { type: "choose" }
+    /** The document of the frame that was to load `view`, an id of the host's, did not come. */
+    | { type: "view-failed"; view: string }
     /** A newer UI of the host's is there, which the page gets once it is loaded again. */
     | { type: "ui"; fingerprint: string };
 
@@ -144,6 +150,8 @@ const OF_THE_PAGE: ReadonlyMap<unknown, (said: Fields) => AppSays | null> = new 
     ["hello", readHello],
     ["standing", readStanding],
     ["back", (): AppSays => ({ type: "back" })],
+    ["choose", (): AppSays => ({ type: "choose" })],
+    ["view-failed", readViewFailed],
     ["ui", readUi],
 ]);
 
@@ -229,6 +237,10 @@ function readCause(cause: unknown): LinkCause | null {
 
 function readUi({ fingerprint }: Fields): AppSays | null {
     return typeof fingerprint === "string" ? { type: "ui", fingerprint } : null;
+}
+
+function readViewFailed({ view }: Fields): AppSays | null {
+    return typeof view === "string" ? { type: "view-failed", view } : null;
 }
 
 /** The page counts its asks from 1. */

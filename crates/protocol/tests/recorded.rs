@@ -169,7 +169,7 @@ fn requests() -> [(&'static str, Said); 8] {
 }
 
 /// The heads of what a host answers, and the body of a refusal.
-fn answers() -> [(&'static str, Said); 7] {
+fn answers() -> [(&'static str, Said); 8] {
     let head = |status, mime: &str, more: &[(&str, &str)], length| {
         let always = [
             ("Content-Type", mime),
@@ -197,6 +197,7 @@ fn answers() -> [(&'static str, Said); 7] {
     let document = ("Content-Security-Policy", document.as_str());
     let no_cache = ("Cache-Control", "no-cache");
     let no_store = ("Cache-Control", "no-store");
+    let no_connections = ("Connection-Allowlist", "()");
     let (html, script) = ("text/html; charset=utf-8", "text/javascript; charset=utf-8");
     let (json, lines) = ("application/json", "application/x-ndjson");
 
@@ -222,6 +223,15 @@ fn answers() -> [(&'static str, Said); 7] {
         (
             "host-answer-refused.json",
             answered(head(404, json, &[no_store], Some(28))),
+        ),
+        (
+            "host-answer-view-with-a-list.json",
+            answered(head(
+                200,
+                html,
+                &[document, no_connections, no_store],
+                Some(2310),
+            )),
         ),
         (
             "host-answer-view.json",
