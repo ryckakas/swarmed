@@ -35,9 +35,10 @@ notice adds its line under Unreleased.
 - **An MCP server's app no longer reaches an address below `localhost`, or an IP address however it
   is written.** Its server has to name the sites it reaches, and `localhost` and IP addresses were
   refused already. But a name below `localhost`, such as `https://app.localhost`, and an IP address
-  whose last part is written with `0x`, such as `https://127.0.0.0x1`, were let through. If your MCP
-  server declares one like that, its app now shows without it, and the address is named above the
-  app as left out. See [Apps MCP servers attach to their
+  whose last part is written with `0x`, such as `https://127.0.0.0x1`, were let through. So were a
+  name below `invalid`, which nobody can have, and a port that is 0, above 65535 or written with a 0
+  before it. If your MCP server declares one like that, its app now shows without it, and the
+  address is named above the app as left out. See [Apps MCP servers attach to their
   tools](docs/coding-agents.md#apps-mcp-servers-attach-to-their-tools).
 
 ## [0.4.41] - 2026-12-30

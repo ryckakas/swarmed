@@ -816,11 +816,12 @@ too. So it treats the page as somebody else's code:
   own agents' views and MCP servers' apps, as told below. The page reaches no other address,
   whatever way a script in it tries. Three things hold that: the app answers each request itself,
   and refuses one for another address; what WebView would ask the network by itself, the app sends
-  to nowhere; and the app gives WebView a list of what the page may connect to, which WebView goes
-  by from version 152 on (for a test build, read [what it
-  needs](phone/README.md#build-it-and-install-it)). While an MCP server's app is shown that declared
-  addresses, the list alone keeps the page from those. The one exception is a link after a touch, as
-  told below.
+  to nowhere; and the app gives WebView a list of what the page may connect to, which WebView is
+  meant to go by from version 152 on (for a test build, read [what it
+  needs](phone/README.md#build-it-and-install-it)). Once the page has shown an MCP server's app that
+  declared addresses, the way to those is open, as told below. Then only WebView keeps the page from
+  them, by that list and by the policy that comes with it. The one exception is a link after a
+  touch, as told below.
 - **What the app tells it** is the name and the colour you gave this Mac, whether the link stands
   and if not, why, which version of the page it is, which version the app has, and what this Mac's
   last page gave the app to keep: the look, and the text you had not sent, as told below. The app
@@ -870,9 +871,9 @@ its files and what it keeps, and has no way to speak to the app around it.
   what WebView would ask the network by itself, and gives WebView the view's list, on which there is
   nothing. **Two ways out are WebView's alone to shut,** by that list: looking up a name, which can
   carry a few words out, and a connection from one page to another (WebRTC). They pass by whatever
-  the app itself could refuse. WebView goes by the list from version 152 on, and the app asks for
-  that version. So far this was tried on version 149, with the feature turned on by hand, and not
-  yet on 152.
+  the app itself could refuse. WebView is meant to go by the list from version 152 on, and the app
+  asks for that version. So far this was tried on version 149, with the feature turned on by hand,
+  and not yet on 152.
 - **The page looks each time it is loaded** whether WebView goes by the list, as in a paired
   browser, and by the same check. Where it does not, as on an older one in a test build, a view or
   an app says so in its place, and is not loaded before you press **Show**.
@@ -884,14 +885,20 @@ its files and what it keeps, and has no way to speak to the app around it.
   does not say which page the app is in. What you type into the app can go there too. An address is
   a name that nobody here looks up first: it can lead to a device on the network that the phone is
   in.
-- **The way to these addresses is open only while that page is shown.** It shuts as you look at
-  another host, and opens again as you come back. It also shuts as the page is loaded anew or
-  closed. As long as it is open, it is so for all that is in the page: what keeps the page, the
-  views and the other apps from those addresses then is WebView's list for each of them. **What an
-  app has open already goes on,** a web socket or an answer that is still coming in, also while you
-  look at another host and the page waits: nothing in WebView ends either. It leads only to an
-  address you pressed **Show** for, and ends with the app's frame: as that is taken away, or as the
-  page is loaded anew or closed, at the latest.
+- **From then on the way to these addresses is open for as long as that host is the one the app
+  shows.** That is so also while you have another app in front of you, until Android stops this one,
+  and while a screen of the app's own, such as the list of hosts, is over the page. It shuts as you
+  go to another host, and opens again as you come back. It also shuts as the page is loaded anew or
+  closed. The press on **Show** is the page's to wait for: the app itself does not see it.
+- **As long as that way is open, it is so for all that is in the page.** What keeps the page, the
+  views and the other apps from those addresses then is WebView alone, by the list and the policy
+  that come with each of them. The app writes the list itself, and adds to the policy that this Mac
+  sends: a script of the page may fetch from nowhere else, a frame in the page may load only from
+  the address of the views, and a view or an app stays in its sandbox.
+- **What an app has open already goes on,** a web socket or an answer that is still coming in, also
+  while you look at another host and the page waits: nothing in WebView ends either. It leads only
+  to an address you pressed **Show** for, and ends with the app's frame: as that is taken away, or
+  as the page is loaded anew or closed, at the latest.
 - **Neither is kept.** The app holds a document in memory until WebView has read it, and writes it
   neither to the phone's disk nor to its log. What you type into a view or an app, and what an app
   left there for the agent, is gone with the page.
@@ -976,11 +983,13 @@ app gives it to the next page of the same Mac alone.
 
 **Of your conversations the app writes nothing else to the phone,** neither to its disk nor to its
 log: WebView keeps no cache and no cookies for the page, and Android saves no state of it. What an
-MCP server's app loads from its addresses WebView may keep for a while, until the app closes that
-page and has it emptied. What the page itself keeps is told above, numbers and no names. The other
-exceptions are a picture that you take, and what WebView can log of a photo that it cannot open:
-both are told next. And Android keeps a picture of the last screen of each app, for its list of
-recent apps, and so of this one too. The app does not prevent that.
+MCP server's app loads from its addresses WebView may keep on the phone for a while. The app has
+that emptied as it closes the page. Android mostly ends the app without that: then it stays until
+the app next opens a page of that host, which has it emptied first, or until the app forgets the
+host, as you unpair or revoke the phone. What the page itself keeps is told above, numbers and no
+names. The other exceptions are a picture that you take, and what WebView can log of a photo that it
+cannot open: both are told next. And Android keeps a picture of the last screen of each app, for its
+list of recent apps, and so of this one too. The app does not prevent that.
 
 **A picture that you take is in the app's folder for ten minutes at most, or until you come back to
 the app.** A camera app hands over a whole picture in one way only: it writes it into a file. So the
@@ -1041,9 +1050,9 @@ refuses the call or says "try again", nor when the versions do not fit.
 
 - **At once:** the phone's key for this Mac, the relays, the version and the protocol numbers of its
   Swarmed, the files of the page, your look and the text you had not sent. What the page itself kept
-  goes with them, once the page is closed: if the app was not in front of you then, that is when you
-  next open it. The process that drew the page ends then too, and with it what the page had in
-  memory.
+  goes with them, and what WebView kept of what an MCP server's app loaded, once the page is closed:
+  if the app was not in front of you then, that is when you next open it. The process that drew the
+  page ends then too, and with it what the page had in memory.
 - **When Android or WebView ends it, or as the app ends:** the process of a page that was closed
   before that, since you had gone on to a third host or Android had closed the app's screen. WebView
   may keep it, with what the page showed still in its memory, and the app cannot end it any more. No

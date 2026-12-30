@@ -2356,11 +2356,12 @@ in front of you, and for what is not kept: [the rest of it](#what-you-typed-and-
 there again afterwards. The line at the top says what **Reload** would lose: "Reloading now keeps
 it.", "Reloading now loses the photos." or "Reloading now loses it." What is different in the app:
 
-- **Agents' views and MCP servers' apps show by themselves,** since the app only shows a Mac's
-  screens where Android's WebView can keep a view off the network. An MCP server's app that names
-  addresses lists them first and waits for **Show**, as in the window. Your yes holds until the app
-  is started again at most. With a phone app from before it showed them, their place says that it
-  needs a newer one.
+- **Agents' views and MCP servers' apps show by themselves where Android's WebView keeps them off
+  the network.** The page finds that out each time it is loaded. WebView is meant to do so from
+  version 152 on, which the app asks for. Where it does not, each says so in its place and waits for
+  **Show**. An MCP server's app that names addresses lists them first and waits for **Show** in
+  any case, as in the window. Your yes holds until the app is started again at most. With a phone
+  app from before it showed them, their place says that it needs a newer one.
 - **There is no full window.** What the phone screens do not have is on the Mac.
 - **The line about a lost connection says more,** and has a second button, **Phone app**:
   [what it says](#when-the-mac-is-not-there).
