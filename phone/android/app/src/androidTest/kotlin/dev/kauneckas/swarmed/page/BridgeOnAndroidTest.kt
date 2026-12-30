@@ -15,6 +15,8 @@ class BridgeOnAndroidTest : ShowsThePage() {
     @Test
     fun the_page_is_heard_and_no_frame_in_it_whatever_kind_it_is() {
         showPage()
+        // Most of these frames would not even come.
+        comesAnew(::LetsAnyFrame)
         web.says("addFrames()")
         val own = listOf("same_address", "half_sandboxed", "srcdoc")
         val others = listOf("sandboxed", "srcdoc_sandboxed")

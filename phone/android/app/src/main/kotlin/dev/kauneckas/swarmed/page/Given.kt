@@ -85,8 +85,15 @@ private fun withOwn(headers: Map<String, String>): Map<String, String> {
     return hosts + mapOf(name to policy, LIST_HEADER to OWN_LIST)
 }
 
+/**
+ * What a frame of the page may show: an agent's view or an MCP app, and no more. Each of them can take
+ * its frame elsewhere, and only the page's policy says to where. At one of the page's files it would be
+ * without [VIEW_POLICY], and at an origin that an app declared without anything of the app's.
+ */
+internal const val OWN_FRAMES = "frame-src $VIEWS_ADDRESS"
+
 /** The page speaks to nobody but the app, whatever the host's policy leaves open. */
-internal const val OWN_POLICY = "connect-src 'self'"
+internal const val OWN_POLICY = "connect-src 'self'; $OWN_FRAMES"
 
 /** An origin of its own, and a frame of the page's alone, as the host has it for each document too. */
 internal const val VIEW_POLICY = "sandbox allow-scripts; frame-ancestors $PAGE_ADDRESS"

@@ -34,6 +34,8 @@ class LeftOutTest : ShowsThePage() {
 
         showPage()
         assertEquals(NONE, web.says(UNUSED))
+        // Most frames would not even come.
+        comesAnew(::LetsAnyFrame)
         val left = unusedOfFrames(web, FRAMES).filterValues { it != NONE }
         assertEquals(emptyMap<String, String>(), left)
         val unheard = Listener()
@@ -65,6 +67,8 @@ class LeftOutTest : ShowsThePage() {
         }
         assertTrue(refusal, LIST_HEADER in refusal)
         assertEquals(refusal, web.says("tryUnusedInAFrame('${unheard.udp}')"))
+        // Most documents of its own would not even come.
+        comesAnew(::LetsAnyFrame)
         val said = inOwnDocuments { "tryUnusedInAFrame('${unheard.udp}', own.$it.document)" }
         assertEquals(said.mapValues { refusal }, said)
         Thread.sleep(LONG_ENOUGH)

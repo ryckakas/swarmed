@@ -78,6 +78,38 @@ class LosesHeaders(
     }
 }
 
+/**
+ * Has the page's files come without the rule on what a frame of the page may show ([OWN_FRAMES]). All
+ * else stays, and so shows whether it holds by itself, also in frames that the rule keeps from coming.
+ */
+class LetsAnyFrame(
+    own: WebViewClient,
+) : AroundTheClient(own) {
+    override fun shouldInterceptRequest(
+        view: WebView,
+        request: WebResourceRequest,
+    ) = super.shouldInterceptRequest(view, request)?.apply {
+        responseHeaders =
+            responseHeaders.orEmpty().mapValues { (_, value) -> value.replace(OWN_FRAMES, "") }
+    }
+}
+
+/** Hears what is asked for, whatever comes of it. */
+class HearsWhatIsAsked(
+    own: WebViewClient,
+) : AroundTheClient(own) {
+    /** Each address, in order. */
+    val asked: MutableList<String> = Collections.synchronizedList(mutableListOf())
+
+    override fun shouldInterceptRequest(
+        view: WebView,
+        request: WebResourceRequest,
+    ): WebResourceResponse? {
+        asked += request.url.toString()
+        return super.shouldInterceptRequest(view, request)
+    }
+}
+
 /** Has these [documents] at the views' address, by their ids, and nothing that the app would add. */
 class HasViews(
     own: WebViewClient,

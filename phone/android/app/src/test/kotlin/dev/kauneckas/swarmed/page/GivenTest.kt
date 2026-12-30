@@ -52,11 +52,11 @@ class GivenTest {
 
     @Test
     fun `every file has a policy of the app's beside the host's, whatever that says`() {
-        val both = "$POLICY, connect-src 'self'"
+        val both = "$POLICY, $PAGES_POLICY"
         assertEquals(both, headersOf(sent)[POLICY_NAME])
         val small = headersOf(mapOf("content-security-policy" to POLICY))
         assertEquals(both, (small - LIST_NAME).values.single())
-        assertEquals("connect-src 'self'", headersOf(emptyMap())[POLICY_NAME])
+        assertEquals(PAGES_POLICY, headersOf(emptyMap())[POLICY_NAME])
     }
 
     @Test
@@ -72,7 +72,7 @@ class GivenTest {
         assertEquals(403, refused.statusCode)
         assertTrue(refused.reasonPhrase.isNotEmpty())
         assertEquals(0, refused.data.readBytes().size)
-        val own = mapOf(POLICY_NAME to "connect-src 'self'", LIST_NAME to LIST)
+        val own = mapOf(POLICY_NAME to PAGES_POLICY, LIST_NAME to LIST)
         assertEquals("in a frame it is a document too", own, refused.responseHeaders)
     }
 
@@ -147,6 +147,7 @@ class GivenTest {
     private companion object {
         val BODY = "a body".toByteArray()
         const val HOSTS_POLICY = "default-src 'none'; script-src 'unsafe-inline'"
+        const val PAGES_POLICY = "connect-src 'self'; frame-src https://views.swarmed.invalid"
         const val VIEWS_POLICY =
             "sandbox allow-scripts; frame-ancestors https://app.swarmed.invalid"
         const val POLICY_NAME = "Content-Security-Policy"

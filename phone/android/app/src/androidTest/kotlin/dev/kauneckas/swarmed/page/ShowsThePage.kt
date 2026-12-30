@@ -6,6 +6,7 @@ import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Box
 import androidx.compose.runtime.Composable
@@ -323,6 +324,29 @@ open class ShowsThePage(
         val said = listed.says("tryUnusedInAFrame('${Listener().udp}')")
         onMain { listed.destroy() }
         return said.takeIf { it != "made" }
+    }
+
+    /**
+     * Shows the page of another host each time: of one that sends no policy with it, and of one that
+     * sends what every host does. What [does] sees holds for both, so it is the app that sees to it.
+     */
+    protected fun withAndWithoutAPolicy(does: (policy: String) -> Unit) {
+        for ((number, policy) in listOf(emptyMap(), TestPage.policy).withIndex()) {
+            showPage(HostId(ByteArray(32) { (it + number).toByte() }), TestPage.with(policy))
+            does("the host's policy: $policy")
+        }
+    }
+
+    /** Puts what [around] makes of the app's client in its place, and has the page itself come by it. */
+    protected fun <C : AroundTheClient> comesAnew(around: (WebViewClient) -> C): C =
+        web.takes(around).also { reloads() }
+
+    /** Loads the page anew, and returns once that is on the screen, in the same WebView. */
+    protected fun reloads() {
+        val before = drew()
+        onMain { web.reload() }
+        until("the page has loaded anew") { drew() > before }
+        web.until(isWhole("addView"))
     }
 
     protected fun untilSeen() =

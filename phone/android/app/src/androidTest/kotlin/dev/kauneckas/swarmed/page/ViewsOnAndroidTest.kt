@@ -71,9 +71,7 @@ class ViewsOnAndroidTest : ShowsThePage() {
                     )
                 }
             }
-            val before = drew()
-            onMain { web.reload() }
-            until("the page has loaded anew") { drew() > before }
+            reloads()
         }
         Thread.sleep(A_MOMENT)
         assertEquals("another view", emptyList<String>(), host.viewed.filter { it == "other" })
@@ -103,6 +101,44 @@ class ViewsOnAndroidTest : ShowsThePage() {
         }
         val found = FINDS.mapValues { (_, code) -> saysIn(path, code) }
         assertEquals(where, emptyMap<String, String>(), found.filter { it.value == "came" } - FRAME)
+    }
+
+    /**
+     * There it would be without the policy that each view comes with. To another view it may go, as
+     * here: each frame of the page may show any of them, and has nothing there of the one before.
+     */
+    @Test
+    fun neither_a_view_nor_an_app_takes_its_frame_to_a_file_of_the_page() {
+        host.views["view"] = TestView.view()
+        host.views["app"] = TestView.app()
+        host.views["other"] = TestView.view("const its = 'the other';")
+        val names = listOf("view", "app")
+        val files = listOf("$PAGE_ADDRESS/", "$PAGE_ADDRESS/frame.html")
+        showPage()
+        web.takes(::LetsAnyFrame)
+        val unheld = comesAnew(::HearsWhatIsAsked).asked
+        for (name in names) {
+            unheld.clear()
+            web.takesItsFrame(name, files.last())
+            until("$name goes there where nothing holds it") { files.last() in unheld }
+        }
+
+        withAndWithoutAPolicy { policy ->
+            val asked = web.takes(::HearsWhatIsAsked).asked
+            for (name in names) {
+                for (file in files) {
+                    web.takesItsFrame(name, file)
+                    Thread.sleep(A_MOMENT)
+                }
+                val of = "$name, $policy"
+                assertEquals(of, emptyList<String>(), asked.filter { it in files })
+
+                web.takesItsFrame(name, "$VIEWS_ADDRESS/other")
+                web.until("views.$name.isThere")
+                assertEquals(of, "the other", web.saysIn(name, "its"))
+                assertEquals(of, "null", web.saysIn(name, "origin"))
+            }
+        }
     }
 
     @Test

@@ -46,7 +46,8 @@ class WaysOutOfViewsTest : ShowsThePage() {
         // Nothing but the list keeps a peer connection in, and that is among them.
         val shut = Shut(leadOutOfABareWebView(), leavesOut = peersIf(true))
         showPage()
-        web.takes(::LosesHeaders)
+        // The page's own too, which else keep a frame where it is.
+        comesAnew(::LosesHeaders)
         shut.holds("allow-scripts")
     }
 
@@ -96,7 +97,7 @@ class WaysOutOfViewsTest : ShowsThePage() {
         val took = leadOutOfABareWebView()
         showPage()
         val (declared, other) = server("a") to server("b")
-        web.takes(::LosesHeaders)
+        comesAnew(::LosesHeaders)
         host.views["reaches"] = TestView.app(declared.at)
         web.addView("reaches")
         assertEquals(SecureListener.HELLO, web.saysIn("reaches", asks(declared)))
@@ -107,6 +108,32 @@ class WaysOutOfViewsTest : ShowsThePage() {
         assertEquals(emptyList<String>(), other.requests)
         Shut(took, peersIf(true), also = listOf("reaches")).holds("allow-scripts")
     }
+
+    /** The way there is open, and what is there would have neither a policy nor a list of the app's. */
+    @Test
+    fun an_app_does_not_take_its_frame_to_what_its_server_declared() {
+        if (!namesLeadHere()) return leftOut()
+        showPage()
+        val declared = server("a")
+        host.views["reaches"] = TestView.app(declared.at)
+        comesAnew(::LetsAnyFrame)
+        web.addView("reaches")
+        assertEquals(SecureListener.HELLO, web.saysIn("reaches", asks(declared)))
+        web.takesItsFrame("reaches", "https://${declared.at}/unheld")
+        until("it goes there where nothing holds it") { declared.wasAskedFor("/unheld") }
+
+        withAndWithoutAPolicy { policy ->
+            web.takes(::AcceptsTheTests)
+            web.addView("reaches")
+            assertEquals(SecureListener.HELLO, web.saysIn("reaches", asks(declared)))
+            web.takesItsFrame("reaches", "https://${declared.at}/held")
+            Thread.sleep(LAST)
+            assertFalse(policy, declared.wasAskedFor("/held"))
+        }
+    }
+
+    private fun SecureListener.wasAskedFor(path: String) =
+        synchronized(requests) { requests.any { " $path " in it } }
 
     @Test
     fun the_way_is_shut_while_another_host_is_shown() {
@@ -141,9 +168,7 @@ class WaysOutOfViewsTest : ShowsThePage() {
         until("both have ended with the frame") { declared.open == 0 }
 
         opensBoth(declared)
-        val before = drew()
-        onMain { web.reload() }
-        until("the page has loaded anew") { drew() > before }
+        reloads()
         until("both have ended with that load") { declared.open == 0 }
 
         opensBoth(declared)
@@ -190,6 +215,10 @@ class WaysOutOfViewsTest : ShowsThePage() {
         assertEquals("no full version", 0, said.optJSONArray("fullVersionList")?.length() ?: 0)
     }
 
+    /**
+     * What WebView's cache has is not seen here: it keeps nothing that came with a certificate which
+     * nobody signed, and these servers have no other. [EmptiedCacheTest] looks at that.
+     */
     @Test
     fun nothing_of_an_app_or_its_server_is_left_on_the_disk_or_in_the_log() {
         if (!namesLeadHere()) return leftOut()

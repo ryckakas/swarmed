@@ -56,6 +56,8 @@ class PageLifeTest : ShowsThePage() {
     @Test
     fun back_closes_the_layers_then_leaves_the_app_and_never_goes_through_the_history() {
         showPage()
+        // The page can look into a frame of its own address alone, and that would not even come.
+        comesAnew(::LetsAnyFrame)
         web.says("add('iframe', { id: 'inside', src: '/frame.html?a' })")
         web.until("inside.contentWindow.location.search === '?a'")
         web.says("inside.contentWindow.location.assign('/frame.html?b')")
