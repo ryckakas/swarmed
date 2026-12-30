@@ -17,7 +17,9 @@ import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.webkit.CustomHeader
 import androidx.webkit.JavaScriptReplyProxy
+import androidx.webkit.Profile
 import androidx.webkit.ProfileStore
 import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebSettingsCompat
@@ -41,6 +43,8 @@ import kotlin.math.roundToInt
  * - **Nothing of it stays on the phone** but what the page keeps in the web's own storage, such as how
  *   wide its columns are. No cookie, no cache, no state that Android saves, no line in its log.
  * - **What does stay is for the pages of the same host alone** ([movesTo]).
+ * - **What an MCP app asks for says little of the phone,** and not that it has this app
+ *   ([saysNoMoreThan] and [namesNoApp]).
  * - **It rests while its host is not the one that is shown** ([isAt]).
  *
  * The steps below are in the order in which they were tried together. What is set once for the whole
@@ -148,6 +152,8 @@ internal class PageView(
         closed = true
         way.close()
         photos.close()
+        // It is told not to take anything from there. It may keep what an MCP app was sent all the same.
+        web.clearCache(true)
         // A WebView may only be destroyed once it is out of the window.
         (web.parent as? ViewGroup)?.removeView(web)
         web.destroy()
@@ -222,6 +228,7 @@ private fun WebView.movesTo(profile: String) {
         val its = ProfileStore.getInstance().getOrCreateProfile(profile)
         WebViewCompat.setProfile(this, profile)
         refuse(its.cookieManager, its.serviceWorkerController)
+        its.namesNoApp()
     } else {
         error("a page would share what it keeps with other hosts' pages")
     }
@@ -250,6 +257,30 @@ private fun refuse(
     )
 }
 
+/**
+ * WebView puts the app's ID into a header of whatever it asks the network for, and nothing turns that
+ * off any more. One of the app's own by the same name takes its place, and has nothing in it. That
+ * counts for each frame that is loaded after this.
+ *
+ * A WebView that cannot do it goes on to name the app. That is no reason to show no page at all.
+ */
+private fun Profile.namesNoApp() {
+    if (WebViewFeature.isFeatureSupported(WebViewFeature.CUSTOM_REQUEST_HEADERS)) {
+        addCustomHeader(CustomHeader("X-Requested-With", "", setOf("*")))
+    }
+}
+
+/**
+ * A browser's name for itself, [userAgent], as Chrome has it for everybody on Android: without the
+ * phone's model and build and the full version of either. Once WebView has another one than its own, it
+ * says none of that when a script asks for it either.
+ */
+internal fun saysNoMoreThan(userAgent: String): String =
+    userAgent
+        .replace(Regex("""\(Linux; [^)]*\)"""), "(Linux; Android 10; K)")
+        .replace(Regex("""Version/\S+ """), "")
+        .replace(Regex("""Chrome/(\d+)\S*"""), "Chrome/$1.0.0.0")
+
 /** What the WebView may do by itself, which is as little as the page can do with. */
 @SuppressLint("SetJavaScriptEnabled") // The page is a program.
 internal fun WebView.shutIn() {
@@ -268,6 +299,7 @@ internal fun WebView.shutIn() {
         setSupportZoom(false)
         builtInZoomControls = false
         displayZoomControls = false
+        userAgentString = saysNoMoreThan(userAgentString.orEmpty())
     }
     if (WebViewFeature.isFeatureSupported(WebViewFeature.WEBVIEW_MEDIA_INTEGRITY_API_STATUS)) {
         val off = WebViewMediaIntegrityApiStatusConfig.WEBVIEW_MEDIA_INTEGRITY_API_DISABLED

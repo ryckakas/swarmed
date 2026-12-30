@@ -18,8 +18,8 @@ import kotlin.time.Duration.Companion.seconds
  * - **As long as it is open, it is so for all that is in the page.** A request does not say which frame
  *   asks. What keeps the page itself, the views and the other apps in it from those origins is the list
  *   that each document has ([given]), which WebView alone goes by.
- * - **A web socket that is open stays open** as this shuts, until its frame is gone: nothing in WebView
- *   ends one.
+ * - **What is under way goes on** as this shuts, until its frame is gone: a web socket that is open, or
+ *   an answer that still comes in. Nothing in WebView ends one.
  *
  * But for [opens] and [leadsTo] all of it is for Android's main thread, which also is where [main] runs
  * things, in their order.
