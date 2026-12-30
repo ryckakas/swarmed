@@ -24,17 +24,25 @@ How it is built is in [Architecture](../architecture.md). These are the rules a 
   plugin's own commands are in no capability.
 - **Little leaves this machine by a client of Swarmed's own.** The core has one HTTP client that
   does, the trackers' MCP client (`trackers.rs`), which downloads nothing; the app has the updater;
-  and `swarmed-serve` has the phone app's iroh endpoint (`phone/`), which also listens on every
-  interface. That one opens only where `Core::phone_endpoint_wanted` says so, which is while a phone
-  is paired or being paired and the user has it on, and in one function, which turns off what iroh
-  does by default: `clippy.toml` refuses opening one anywhere else. Tests hold each part off
+  and `swarmed-serve` has two for the phone app: the client that sends pushes, below, and the iroh
+  endpoint (`phone/`), which also listens on every interface. The endpoint opens only where
+  `Core::phone_endpoint_wanted` says so, which is while a phone is paired or being paired and the
+  user has it on, and in one function, which turns off what iroh does by default: `clippy.toml`
+  refuses opening one anywhere else. Tests hold each part off
   (`phone_quiet.rs`) but port mapping, which the ban on its crate in `deny.toml` keeps out of the
   build. Nor is [a log call of iroh's](lints-and-ci.md#dependencies) in any build.
   [What runs where](../architecture.md#what-runs-where) lists them, and the clients that stay on
   `127.0.0.1`.
-- **TLS is the system's, for all but iroh.** The updater and the trackers use the certificates macOS
-  trusts; iroh brings rustls and Mozilla's. Both are in one `reqwest`, which prefers the system's
-  unless its `http3` is on, so `deny.toml` refuses that feature.
+- **Pushes to phones go to one host, by a client that one function makes** (`push/` in
+  `swarmed-serve`): over `https` alone, with no redirect followed and no proxy of the environment's
+  used. `clippy.toml` refuses making one anywhere else. A phone names the address, so the core alone
+  judges it (`phone_push/address.rs`), as the phone registers and again before each push. What the
+  client says of a failure is passed on without its text, which can hold the address. No setting,
+  variable or parameter of a released Swarmed changes the host: the stand-in for Google's push
+  service is in the tests alone.
+- **TLS is the system's, for all but iroh.** The updater, the trackers and the pushes use the
+  certificates macOS trusts; iroh brings rustls and Mozilla's. Both are in one `reqwest`, which
+  prefers the system's unless its `http3` is on, so `deny.toml` refuses that feature.
 
 ## Projects, tasks and the disk
 
@@ -77,8 +85,8 @@ What each does beside the others is in
 A change keeps to this:
 
 - **What is done once for all is the house's** (`presence.rs`): settling busy sessions, stopping
-  every stack and browser on quitting, notices of what others run, and the followers. Any other
-  Swarmed, and the command line, stops only what it started.
+  every stack and browser on quitting, notices of what others run, pushes to phones, and the
+  followers. Any other Swarmed, and the command line, stops only what it started.
 - **Each process publishes only on its own stream** (`elsewhere.rs`). A window learns of another's
   work only from what that one stored (events, the tree's rows, run records, configuration files),
   through `Core::notice_others`.

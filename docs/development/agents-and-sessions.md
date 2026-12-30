@@ -39,9 +39,10 @@ to agents, sessions, roles or Swarmed's own tools keeps to.
   proposed to the user, not reachable. A new setting goes into one on purpose; when unsure,
   propose. Out of reach: what widens what an agent may do or spend, what lets other devices in
   (`remote_access`, `remote_port`, `remote_shell`, `remote_phone`, pairing), says where they find
-  the Mac (`remote_relays`) or keeps it awake for them (`remote_keep_awake`), not even as a
-  proposal, what acts by itself (sending messages, stopping agents: `continue_after_limit`, the
-  put-away rules), and what holds secrets.
+  the Mac (`remote_relays`), tells them through Google's push service what waits (`remote_push`)
+  or keeps the Mac awake for them (`remote_keep_awake`), not even as a proposal, what acts by itself
+  (sending messages, stopping agents: `continue_after_limit`, the put-away rules), and what holds
+  secrets.
   The exceptions: a schedule or a watch sends by itself, and a repository's secret holds a value,
   but each is only proposed and made on the user's yes; a secret's value is typed into the card
   by the user and never passes through the agent's words (`secrets.rs`). An environment's
