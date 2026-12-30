@@ -144,10 +144,13 @@ class PageClientTest : StartsPages() {
         }
 
     @Test
-    fun `the app's own addresses never go out, whatever an app declared`() =
-        with { client, _ ->
+    fun `the app's own addresses never go out, also with a way open to them`() =
+        with { client, loads ->
             client.asks("$PAGE_ADDRESS/", isPage = true)
-            link.answers = { document("""("https://*.swarmed.invalid")""") }
+            link.answers = { document("()") }
+            // No list opens this one: see `ReachTest`.
+            assertTrue(way.opens(setOf(Reach("*.swarmed.invalid", 443)), loads.begun.value))
+            assertNull("the way is open", client.asks("https://other.swarmed.invalid/"))
             assertEquals("a view", client.asks("$VIEWS_ADDRESS/1122").text())
             assertEquals("index.html of one", client.asks("$PAGE_ADDRESS/").text())
             assertRefused(client.asks("$PAGE_ADDRESS/", method = "POST"))
