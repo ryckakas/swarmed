@@ -106,6 +106,7 @@ import type {
     Usage,
     UsageAsk,
     UsageOfAccount,
+    ViewAnswer,
     Watch,
     WindowClosed,
 } from "./types";
@@ -523,6 +524,10 @@ export function commandsOver(invoke: Invoke, addresses: Addresses = IN_THE_APP):
         sessionConfigure: (id, settings) =>
             invoke<Session>("session_configure", { id, how: settings }),
         viewUrl: async (document) => addresses.view(await invoke<string>("view_put", { document })),
+        viewRule: async (found) => {
+            const told = await invoke<ViewAnswer>("view_rule", { found });
+            return "check" in told ? { check: await addresses.view(told.check) } : told;
+        },
         viewOpen: (document) => invoke("view_open", { document }),
         appUrl: async (id, toolUseId, document, csp) => {
             const shown = await invoke<AppShown>("app_put", { id, toolUseId, document, csp });

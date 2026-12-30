@@ -1,11 +1,15 @@
 import { type RefObject, useLayoutEffect, useRef, useState } from "react";
 import {
+    ASKED_BAR,
+    AT_BOTTOM,
+    atBottom,
     FOLLOWING,
     forgetMoves,
     glided,
     type Hand,
     type Held,
     heldSpot,
+    inSight,
     type Look,
     letGoSpot,
     movedFrom,
@@ -54,6 +58,13 @@ export interface ScrollControl {
  * So does a fold opened or closed in the transcript, which is a change of rows too
  * (`watchFolds`): WebKit moves a following view up by a fold's line as its body is first drawn.
  *
+ * While a bar in sight asks something for a view or an app (`AskedBar.tsx`), a following view
+ * pauses at the row it is at, as if scrolled up, or each line written below would move the bar from
+ * under the press that answers it. It follows again once no such bar is in sight. Its reader is free
+ * meanwhile: a move of theirs or an ask for the latest ends the pause, and the bars that stood then
+ * never pause it again (`passBy`). They are looked for among the rows each time those change size,
+ * so none can be left over once it is gone.
+ *
  * While it is `held`, as something fills the screen over it, it stays at the row it is at, whatever
  * arrives, is asked for (`askLatest`) or moves it: none of that is its reader's (`heldSpot`). Let
  * go, it follows again only if it is still at the end (`letGoSpot`).
@@ -71,6 +82,7 @@ export function useScrollSpot(
     const hand = useRef<Hand>({ until: 0, held: false, framed: false });
     // When rows last changed, size or which there are, by `performance.now()`.
     const changed = useRef(Number.NEGATIVE_INFINITY);
+    const passed = useRef<Bars>(new WeakSet());
     useHeld(scroller, held, { kept, setAtEnd });
 
     useLayoutEffect(() => {
@@ -88,13 +100,14 @@ export function useScrollSpot(
         const settle = () => {
             const now = performance.now();
             changed.current = now;
-            placeView(element, list, kept.current, {
-                first,
-                user: userMoved(hand.current, now, now),
-            });
+            const look = { first, user: userMoved(hand.current, now, now) };
+            if (kept.current.paused && scrolledSince(kept.current, element)) {
+                kept.current = moved(element, list, kept.current, look.user, passed.current);
+            }
+            placeView(element, list, kept.current, look, passed.current);
             first = false;
             anchorFor(element, kept.current.spot);
-            setAtEnd(kept.current.spot.following);
+            setAtEnd(isAtEnd(element, kept.current));
         };
         settle();
         const observer = new ResizeObserver(settle);
@@ -120,6 +133,7 @@ export function useScrollSpot(
         const meant = asked !== seen.current && !held;
         seen.current = asked;
         if (meant) {
+            passBy(scroller.current, passed.current);
             kept.current = latest(scroller.current, kept.current, hand.current);
             setAtEnd(true);
         }
@@ -133,20 +147,16 @@ export function useScrollSpot(
         if (!(element && list && scrolledSince(kept.current, element))) {
             return;
         }
-        const top = element.scrollTop;
         const now = performance.now();
         Object.assign(hand.current, glided(hand.current, now));
         const user = userMoved(hand.current, changed.current, now);
-        const move = { up: top < kept.current.last, following: kept.current.spot.following, user };
-        const spot = spotOf(scrolledOf(element), rowAt(element, list), move);
-        // A move up the user did not make, from the bottom, was the browser's: back down at once.
-        const back = move.up && !user && spot.following;
-        kept.current = { spot, last: back ? put(element, element.scrollHeight) : top };
+        kept.current = moved(element, list, kept.current, user, passed.current);
         anchorFor(element, kept.current.spot);
-        setAtEnd(kept.current.spot.following);
+        setAtEnd(isAtEnd(element, kept.current));
     };
 
     const toLatest = () => {
+        passBy(scroller.current, passed.current);
         kept.current = latest(scroller.current, kept.current, hand.current);
         setAtEnd(true);
     };
@@ -160,6 +170,8 @@ interface Kept {
     spot: ScrollSpot;
     /** Where the view was last known to be: put there by the hook, or scrolled there. */
     last: number;
+    /** The row it stands at while a bar pauses it, as it follows; absent while none does. */
+    paused?: ScrollSpot | undefined;
     /** How it stood as it came to be held (`useHeld`); absent while it is not. */
     held?: Held;
 }
@@ -172,28 +184,86 @@ function scrolledSince(kept: Kept, element: HTMLElement): boolean {
     return kept.held === undefined && movedFrom(kept.last, element.scrollTop);
 }
 
+/** Bars that ask something, whose reader went on from them. */
+type Bars = WeakSet<Element>;
+
+/** Notes that the reader goes on from every bar that stands now. */
+function passBy(element: Element | null, passed: Bars) {
+    for (const bar of element?.getElementsByClassName(ASKED_BAR) ?? []) {
+        passed.add(bar);
+    }
+}
+
+/**
+ * How much of the view is above the first bar in sight, in pixels, but for those that its reader
+ * went on from; `null` where none is in sight.
+ */
+function roomAbove(element: Element, passed: Bars): number | null {
+    const view = element.getBoundingClientRect();
+    const first = Array.from(element.getElementsByClassName(ASKED_BAR))
+        .filter((bar) => !passed.has(bar))
+        .map((bar) => bar.getBoundingClientRect())
+        .find((bar) => inSight(bar, view));
+    return first ? Math.max(0, first.top - view.top) : null;
+}
+
+/** Whether nothing is below the view, or only what it is about to go to. */
+function isAtEnd(element: HTMLElement, { spot, paused }: Kept): boolean {
+    return paused ? atBottom(scrolledOf(element), AT_BOTTOM) : spot.following;
+}
+
+/**
+ * What the hook keeps once the view was moved by something else: by the `user`, or by the browser.
+ * One that is paused goes on from the bars with any move of its reader's, and stands or follows from
+ * where that came to. The browser moves it up alone, as it does one that follows, and it goes back.
+ */
+function moved(element: HTMLElement, list: Element, kept: Kept, user: boolean, passed: Bars): Kept {
+    const top = element.scrollTop;
+    const up = top < kept.last;
+    if (kept.paused && up && !user) {
+        placeView(element, list, kept, { first: false, user }, passed);
+        return kept;
+    }
+    const following = kept.spot.following && !kept.paused;
+    const spot = spotOf(scrolledOf(element), rowAt(element, list), { up, following, user });
+    if (!(following && spot.following)) {
+        passBy(element, passed);
+    }
+    // A move up the user did not make, from the bottom, was the browser's: back down at once.
+    const back = up && !user && spot.following;
+    return { spot, last: back ? put(element, element.scrollHeight) : top };
+}
+
 /**
  * Puts the view where `placeFor` says now that rows changed size, and keeps what that came to:
  * on the first look since the transcript was drawn or a later one, and whether a move of the
- * view would be the user's (`userMoved`).
+ * view would be the user's (`userMoved`). One that follows pauses there while a bar in sight asks
+ * something: the bar makes its row taller as it comes, so the view goes to the bottom once more, but
+ * no further than leaves the bar whole at its top.
  */
 function placeView(
     element: HTMLElement,
     list: Element,
     kept: Kept,
     look: Pick<Look, "first" | "user">,
+    passed: Bars,
 ) {
-    const placing = placeFor(kept.spot, {
+    const room = kept.spot.following ? roomAbove(element, passed) : null;
+    const paused = room === null ? undefined : kept.paused;
+    const placing = placeFor(paused ?? kept.spot, {
         ...look,
-        held: kept.held !== undefined,
+        held: kept.held !== undefined || paused !== undefined,
         scrolled: scrolledOf(element),
         last: kept.last,
         rowAtTop: () => rowAt(element, list),
         rowTop: (row) => topOfRow(element, list, row),
     });
-    const wanted = placing.top === "bottom" ? element.scrollHeight : placing.top;
-    kept.spot = placing.spot;
+    kept.spot = paused ? kept.spot : placing.spot;
+    const bottom = room === null ? element.scrollHeight : element.scrollTop + room;
+    const wanted = placing.top === "bottom" ? bottom : placing.top;
     kept.last = wanted === null ? element.scrollTop : put(element, wanted);
+    kept.paused =
+        room === null ? undefined : (paused ?? heldSpot(scrolledOf(element), rowAt(element, list)));
 }
 
 /** Holds a transcript at the row it is at for as long as it is `held`, and then lets it go. */

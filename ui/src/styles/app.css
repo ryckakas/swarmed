@@ -9149,33 +9149,113 @@ button.diff-author:focus-visible {
     margin: var(--space-2);
 }
 
-/* An app an MCP server attached to a call: what it asks the user, and the yes it needs to
-   reach the network before it loads. */
-.mcp-app-asked {
+/* What a view or an app asks the user, over its frame (`AskedBar`). A view can stand among an
+   agent's own words, whose look is none of this. */
+.html-view-asked {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-1) var(--space-2);
 }
 
-.mcp-app-asked blockquote {
-    flex-basis: 100%;
+/* While it takes no press yet it comes in from faint, so that it does not look broken. */
+.html-view > .request-safe {
+    animation: request-settles 600ms ease-in;
+}
+
+@keyframes request-settles {
+    from {
+        opacity: 0.55;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .html-view > .request-safe {
+        animation: none;
+    }
+}
+
+.html-view .html-view-asked :is(blockquote, .html-view-address) {
     margin: 0;
     padding: var(--space-1) var(--space-2);
     border-left: 2px solid var(--pollen);
+    border-radius: 0;
+    background: none;
     color: var(--text);
+}
+
+.html-view-asked > blockquote {
+    flex-basis: 100%;
     white-space: pre-wrap;
 }
 
-.mcp-app-choices {
+.html-view-to {
+    flex: 1 1 0;
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+.html-view-to > p {
+    margin: 0;
+}
+
+.html-view-to strong {
+    color: var(--bright);
+}
+
+/* Only the address scrolls: whose it is stays in sight above it, however long it is. */
+.html-view-address {
+    display: block;
+    max-height: calc(3lh + 2 * var(--space-1));
+    margin-top: var(--space-1);
+    overflow: auto;
+}
+
+.html-view-choices {
     display: flex;
     gap: var(--space-1);
     margin-left: auto;
 }
 
+/* In the place of a view or an app where the page cannot keep it off the network, in the room that
+   one starts with (`AfterPress`), so that nothing moves as it is shown. */
+.after-press {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--space-2);
+    box-sizing: border-box;
+    padding: var(--space-3) var(--space-4);
+    color: var(--muted);
+    font-size: var(--text-sm);
+    text-align: center;
+}
+
+.after-press p {
+    max-width: 60ch;
+    margin: 0;
+    text-wrap: balance;
+}
+
+/* The check of what the browser keeps in (`viewRule.ts`), out of sight and in nobody's way. */
+.view-check {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 1px;
+    height: 1px;
+    border: 0;
+    visibility: hidden;
+    pointer-events: none;
+}
+
+/* An app an MCP server attached to a call: the yes it needs to reach the network before it loads. */
 .mcp-app-consent {
     display: grid;
+    align-content: center;
     justify-items: start;
+    box-sizing: border-box;
     gap: var(--space-2);
     padding: var(--space-3);
     color: var(--text);

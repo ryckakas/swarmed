@@ -19,6 +19,10 @@ vi.mock("./useFocusBack", () => ({ useFocusBack: () => undefined }));
 vi.mock("./Dock", () => ({ Dock: () => null }));
 vi.mock("./MessageBox", () => ({ MessageBox: () => null }));
 vi.mock("./NextStrip", () => ({ NextStrip: () => null }));
+vi.mock("../viewRule", async (original) => ({
+    ...(await original<typeof import("../viewRule")>()),
+    useViewRule: () => "held",
+}));
 vi.mock("../api", async () => {
     const { createMockApi } = await import("../api/mock");
     return { api: { ...createMockApi(""), viewUrl: async () => "view:1" } };
@@ -200,7 +204,9 @@ describe("a view over the full screen", () => {
         const [, over = ""] = html.split(HEAD);
         expect(over.indexOf("asks to open")).toBeGreaterThan(0);
         expect(over.indexOf("asks to open")).toBeLessThan(over.indexOf("<iframe"));
-        expect(over).toMatch(/<div class="request-safe"><p class="html-view-note">This view asks/);
+        expect(over).toMatch(
+            /<div class="request-safe"><div class="html-view-note[^>]*>.*asks to open/,
+        );
     });
 
     it("is opened and closed by nothing that its page sends", async () => {

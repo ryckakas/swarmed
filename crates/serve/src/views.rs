@@ -17,11 +17,17 @@
 //!   as in the app: `VIEW_POLICY` for a view, and for an app the one its server's declaration
 //!   came to (`app_policy`); then `frame-ancestors` of the UI's own origin, at the name the
 //!   document was asked for by, so that only the UI's page frames it.
-//! - **Random ids, in memory.** `view_put` and `app_put` make the same call of the core as the
-//!   app's commands of those names (`Run::Shown` in `table.rs`); the server then hands the
-//!   browser a random 128-bit id in place of the core's, which for a view is a hash of its
-//!   document, the same for anyone who knows it. The map from random ids to the core's is held
-//!   in [`Documents`]. It is shared with the phone app's way in (`desk.rs`), and there until
+//! - **Kept off the network by a second header.** Every answer here has a `Connection-Allowlist`
+//!   too, which a browser that heeds it goes by whatever a document tries: what an app declared, and
+//!   nothing for a view, a refusal and everything else (`DocumentPolicy::connections`). Not every
+//!   browser heeds it. So a page has that checked before it shows anything ([`Kind::Check`]), by a
+//!   document of Swarmed's own, handed out and served as every view is, and the core says which rule
+//!   it goes by then (`views/rule.rs` there).
+//! - **Random ids, in memory.** `view_put`, `app_put` and `view_rule` make a call of the core, the
+//!   first two that of the app's commands of those names (`Run::Shown` in `table.rs`); the server
+//!   then hands the browser a random 128-bit id in place of the core's, which for a view is a hash
+//!   of its document, the same for anyone who knows it. The map from random ids to the core's is
+//!   held in [`Documents`]. It is shared with the phone app's way in (`desk.rs`), and there until
 //!   Swarmed quits, so a frame goes on being served when the server listens anew.
 //! - **Each device has its own newest [`MAX_SHOWN`],** so that one which draws its views again and
 //!   again drops no other's. The documents themselves are the core's, which keeps the same one only
@@ -47,13 +53,16 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use hyper::body::Incoming;
 use hyper::header::{
-    CACHE_CONTROL, CONTENT_SECURITY_POLICY, CONTENT_TYPE, HeaderValue, REFERRER_POLICY,
-    X_CONTENT_TYPE_OPTIONS,
+    CACHE_CONTROL, CONTENT_SECURITY_POLICY, CONTENT_TYPE, HeaderName, HeaderValue, REFERRER_POLICY,
+    X_CONTENT_TYPE_OPTIONS, X_DNS_PREFETCH_CONTROL,
 };
 use hyper::http::request::Parts;
 use hyper::{Method, Request, Response, StatusCode};
 use serde_json::Value;
-use swarmed_core::{Core, DeviceKind, PairedDevice, VIEW_POLICY, remote_views_port};
+use swarmed_core::{
+    Core, DeviceKind, DocumentPolicy, NO_CONNECTIONS, PairedDevice, VIEW_CHECK, remote_views_port,
+};
+use swarmed_protocol::VIEWS_ADDRESS;
 
 use crate::desk::Desk;
 use crate::guard;
@@ -73,6 +82,9 @@ const ID_LENGTH: usize = 32;
 /// What every document's policy ends with, after its own: an origin of its own, scripts run.
 const SANDBOX: &str = "sandbox allow-scripts";
 
+/// The header that says what anything in a document may connect to.
+const CONNECTION_ALLOWLIST: HeaderName = HeaderName::from_static("connection-allowlist");
+
 /// What a command that hands over a document for a frame hands over.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
@@ -80,13 +92,17 @@ pub(crate) enum Kind {
     View,
     /// An MCP app (`app_put`): its answer is the core's `AppShown`, with the core's id in `id`.
     App,
+    /// What finds out whether a browser keeps a view off the network (`view_rule`): its answer is
+    /// the core's `ViewAnswer`, with the core's id in `check`, or without one the rule itself.
+    Check,
 }
 
-/// A document handed out: the core's id of it, by kind.
+/// A document handed out: the core's id of it, by kind. There is but one check.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Document {
     View(String),
     App(String),
+    Check,
 }
 
 /// The documents handed out, by the random id each was given, with the device it was given to.
@@ -124,12 +140,16 @@ pub(crate) struct Documents(Mutex<Shown>);
 
 impl Documents {
     /// What `kind`'s command answered for the device `device`, with the core's id in it swapped
-    /// for a random one, handed out to that device. None if the answer names no document, or
-    /// the system gave no random bytes.
+    /// for a random one, handed out to that device. None if the answer names no document and
+    /// should, or the system gave no random bytes.
     pub(crate) fn handed(&self, device: i64, kind: Kind, mut answer: Value) -> Option<Value> {
+        if kind == Kind::Check && answer.get("rule").is_some() {
+            return Some(answer);
+        }
         let place = match kind {
             Kind::View => Some(&mut answer),
             Kind::App => answer.get_mut("id"),
+            Kind::Check => answer.get_mut("check"),
         }?;
         let core_id = place.as_str()?.to_owned();
         let id = random_id()?;
@@ -137,6 +157,7 @@ impl Documents {
         let document = match kind {
             Kind::View => Document::View(core_id),
             Kind::App => Document::App(core_id),
+            Kind::Check => Document::Check,
         };
         self.lock().put(id, device, document);
         Some(answer)
@@ -178,6 +199,15 @@ impl Documents {
     }
 }
 
+/// Where a document is given out and shown, as its policy names both.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Place<'a> {
+    /// The origin the documents come from.
+    pub(crate) documents: &'a str,
+    /// The origin of the page that alone frames them.
+    pub(crate) page: &'a str,
+}
+
 /// The documents that were handed to one device, to be read and for nothing else.
 ///
 /// The phone app's door to them is given this in place of a core (`phone/requests/view.rs`). The core
@@ -189,14 +219,18 @@ pub(crate) struct Own<'a> {
 }
 
 impl Own<'_> {
-    /// The document handed to the device under `id`, and the policy it is shown under in a frame
-    /// of the page at `ancestor`. None for one that was handed to another device, as for one that
-    /// is gone.
-    pub(crate) async fn read(self, id: &str, ancestor: &str) -> Option<(String, String)> {
+    /// The document handed to the device under `id`, and what it is sent with to be shown in a
+    /// frame of the page at `ancestor`. None for one that was handed to another device, as for one
+    /// that is gone.
+    pub(crate) async fn read(self, id: &str, ancestor: &str) -> Option<(String, DocumentPolicy)> {
         let found = self.documents.found(id)?;
         let device = self.device;
         let own = move |owner: &PairedDevice| owner.id == device;
-        found.read(self.core, own, ancestor).await
+        let place = Place {
+            documents: VIEWS_ADDRESS,
+            page: ancestor,
+        };
+        found.read(self.core, own, place).await
     }
 }
 
@@ -207,7 +241,7 @@ pub(crate) struct Found {
 }
 
 impl Found {
-    /// The document, and the policy it is shown under in a frame of the page at `ancestor`.
+    /// The document, and what it is sent with to be shown at `place`.
     ///
     /// None once `core` no longer has it, once its device is no longer paired, and for a device
     /// that `may` says no to.
@@ -215,12 +249,13 @@ impl Found {
         self,
         core: Arc<Core>,
         may: impl Fn(&PairedDevice) -> bool + Send + 'static,
-        ancestor: &str,
-    ) -> Option<(String, String)> {
-        let read = tokio::task::spawn_blocking(move || shown_now(&core, &self, may));
+        place: Place<'_>,
+    ) -> Option<(String, DocumentPolicy)> {
+        let origin = place.documents.to_owned();
+        let read = tokio::task::spawn_blocking(move || shown_now(&core, &self, may, &origin));
         let (html, policy) = read.await.ok()??;
-        let policy = format!("{policy}; {SANDBOX}; frame-ancestors {ancestor}");
-        Some((html, policy))
+        let framed = format!("{SANDBOX}; frame-ancestors {}", place.page);
+        Some((html, policy.and(&framed)))
     }
 }
 
@@ -257,6 +292,9 @@ impl ViewsPort {
         headers.insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
         headers.insert(REFERRER_POLICY, HeaderValue::from_static("no-referrer"));
         headers.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+        headers.insert(X_DNS_PREFETCH_CONTROL, HeaderValue::from_static("off"));
+        let none = HeaderValue::from_static(NO_CONNECTIONS);
+        headers.entry(CONNECTION_ALLOWLIST).or_insert(none);
         response
     }
 
@@ -276,12 +314,18 @@ impl ViewsPort {
         };
         let browsers = |device: &PairedDevice| device.kind == DeviceKind::Browser;
         let host = guard::host(&asked.headers).unwrap_or_default();
-        let ancestor = guard::origin_at(&host, self.ui_port);
-        let Some((html, policy)) = found.read(core, browsers, &ancestor).await else {
+        let place = Place {
+            documents: &guard::origin_at(&host, self.port),
+            page: &guard::origin_at(&host, self.ui_port),
+        };
+        let Some((html, sent)) = found.read(core, browsers, place).await else {
             return nothing_here();
         };
-        // A policy that cannot be sent as a header serves nothing, as in the app.
-        let Ok(policy) = HeaderValue::from_str(&policy) else {
+        // What cannot be sent as a header serves nothing, as in the app.
+        let (Ok(policy), Ok(connections)) = (
+            HeaderValue::from_str(&sent),
+            HeaderValue::from_str(sent.connections()),
+        ) else {
             return nothing_here();
         };
         let mut response = Response::new(server::whole(html));
@@ -289,6 +333,7 @@ impl ViewsPort {
         let html = HeaderValue::from_static("text/html; charset=utf-8");
         headers.insert(CONTENT_TYPE, html);
         headers.insert(CONTENT_SECURITY_POLICY, policy);
+        headers.insert(CONNECTION_ALLOWLIST, connections);
         response
     }
 }
@@ -317,21 +362,24 @@ pub(crate) fn views_addresses(addresses: &[SocketAddr]) -> Result<Vec<SocketAddr
         .collect()
 }
 
-/// The document `found`, with its own policy, if its device is still paired and `may` be shown it,
-/// and the core still has it. Reads the store, and an app's file.
+/// The document `found`, with what is its own to be sent with, if its device is still paired and
+/// `may` be shown it, and the core still has it. Documents come from `origin`. Reads the store, and
+/// an app's file.
 fn shown_now(
     core: &Core,
     found: &Found,
     may: impl Fn(&PairedDevice) -> bool,
-) -> Option<(String, String)> {
+    origin: &str,
+) -> Option<(String, DocumentPolicy)> {
     let devices = core.paired_devices().ok()?;
     let device = devices.iter().find(|paired| paired.id == found.device)?;
     if !may(device) {
         return None;
     }
     match &found.document {
-        Document::View(id) => core.view(id).map(|html| (html, VIEW_POLICY.to_owned())),
+        Document::View(id) => core.view(id).map(|html| (html, DocumentPolicy::of_view())),
         Document::App(id) => core.app_document(id),
+        Document::Check => Some((VIEW_CHECK.to_owned(), DocumentPolicy::of_check(origin))),
     }
 }
 

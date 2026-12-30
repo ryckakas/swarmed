@@ -1,7 +1,6 @@
 import type { CSSProperties, ReactNode, RefObject } from "react";
 import { type FullView, VIEW_HEIGHT } from "./fullView";
-import { SafePresses } from "./SafePresses";
-import { Covered, useTouch } from "./touch";
+import { Covered } from "./touch";
 
 interface Props {
     className: string;
@@ -50,16 +49,11 @@ export function FullScreen({ off = false, onPress }: { off?: boolean; onPress: (
     );
 }
 
-/** In the place of a frame whose address is not known yet, as high as that will be. */
-export function FrameAwaited() {
-    return <div className="html-view-frame" aria-hidden="true" />;
-}
-
 /**
- * What a page or an app asks of the user, which comes up whenever it likes: under a finger it takes
- * no press in its first moment (`SafePresses`), nor in that after it `moved`, as when it asks for
- * something else in the same place. With a pointer it is drawn as it is.
+ * In the place of a frame that cannot load yet, as high as that will be: `height` pixels, or `null`
+ * where the stylesheet says it, on the phone screens.
  */
-export function AskedOutside({ moved, children }: { moved: string; children: ReactNode }) {
-    return useTouch() ? <SafePresses moved={moved}>{children}</SafePresses> : children;
+export function FrameAwaited({ height }: { height: number | null }) {
+    const style = height === null ? undefined : { height };
+    return <div className="html-view-frame" style={style} aria-hidden="true" />;
 }

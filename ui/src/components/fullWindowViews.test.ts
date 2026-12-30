@@ -7,11 +7,16 @@ import { HtmlView } from "./HtmlView";
 import { McpAppView } from "./McpAppView";
 
 // What fills the screen on the phone screens (`fullView.ts`) changes nothing in the full window.
-// The markup and the messages here were taken from it before that was built.
+// The markup and the messages here were taken from it before that was built, but for what is asked
+// over the frame, which is the same in both (`AskedBar.tsx`).
 
 vi.mock("react", async (original) => ({
     ...(await original<typeof import("react")>()),
     ...(await import("../testHooks")).hooks,
+}));
+vi.mock("../viewRule", async (original) => ({
+    ...(await original<typeof import("../viewRule")>()),
+    useViewRule: () => "held",
 }));
 vi.mock("../api", async () => {
     const { createMockApi } = await import("../api/mock");
@@ -33,7 +38,7 @@ vi.mock("react/jsx-dev-runtime", async (original) => {
         jsxDEV: (tag: unknown, does: Does, ...more: unknown[]) => {
             parts.push(does);
             if (does.ref) {
-                const box = { clientWidth: 380 };
+                const box = { clientWidth: 380, getBoundingClientRect: () => ({}) };
                 (does.ref as { current: unknown }).current = tag === "iframe" ? FRAME : box;
             }
             return runtime.jsxDEV(tag, does, ...more);
@@ -77,6 +82,8 @@ const CHEVRON =
     '<svg class="fold-chevron" viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 1.5 7 5 3.5 8.5"></path></svg>';
 const button = (says: string) => `<button type="button" class="changes-refresh">${says}</button>`;
 const note = (says: string) => `<p class="html-view-note">${says}</p>`;
+const asked = (what: string, yes: string) =>
+    `<div class="request-safe"><div class="html-view-note html-view-asked">${what}<span class="html-view-choices">${button(yes)}${button("Dismiss")}</span></div></div>`;
 const fold = (open: boolean, name: string) =>
     `<button type="button" class="html-view-fold" aria-expanded="${open}">${CHEVRON}${name}</button>`;
 const frame = (title: string, src: string, rest: string) =>
@@ -86,6 +93,9 @@ beforeEach(() => {
     forgotten();
     told.length = 0;
     vi.stubGlobal("window", page);
+    vi.stubGlobal("document", page);
+    vi.stubGlobal("requestAnimationFrame", () => 0);
+    vi.stubGlobal("cancelAnimationFrame", () => undefined);
     vi.stubGlobal("getComputedStyle", () => ({
         getPropertyValue: () => "",
         fontFamily: "a",
@@ -102,8 +112,9 @@ describe("in the full window", () => {
         const network = note(
             "This view asks for files from the network, which views cannot reach. Parts of it may be missing.",
         );
-        const link = note(
-            `This view asks to open <code>https://example.com/</code> ${button("Open")} ${button("Dismiss")}`,
+        const link = asked(
+            `<div class="html-view-to"><p>This view asks to open <strong>example.com</strong></p><code class="html-view-address">https://example.com/</code></div>`,
+            "Open",
         );
         const at = (rest: string) => frame(NAME, "view:1", rest);
         const html = '<p>Hi</p><img src="https://a.example/b.png">';
@@ -127,7 +138,10 @@ describe("in the full window", () => {
     it("an app is drawn as tall as it asks to be, and told that this is its own to say", async () => {
         const head = `<div class="html-view-head">${fold(true, "App from the invoices server, sandboxed")}</div>`;
         const notes = `${note("Left out of what its server declared: x.")}${note("It asked for camera, which apps are not given here.")}`;
-        const asked = `<div class="html-view-note mcp-app-asked"><span>This app asks to send this to the agent:</span><blockquote>Why?</blockquote><span class="mcp-app-choices">${button("Send")}${button("Dismiss")}</span></div>`;
+        const message = asked(
+            "<span>This app asks to send this to the agent:</span><blockquote>Why?</blockquote>",
+            "Send",
+        );
         const at = (rest: string) => frame("App from invoices", "app:1", rest);
         const app = createElement(McpAppView, { item: APP, sessionId: 1 });
         expect(await drawn(app)).toBe(
@@ -142,7 +156,7 @@ describe("in the full window", () => {
         says({ ...call, id: 3, method: "ui/message", params: { content } });
         says({ ...call, method: "ui/notifications/size-changed", params: { height: 700 } });
         expect(await drawn(app)).toBe(
-            `<div class="html-view mcp-app">${head}${notes}${asked}${at('style="height:700px"')}</div>`,
+            `<div class="html-view mcp-app">${head}${notes}${message}${at('style="height:700px"')}</div>`,
         );
         const [ready, ...later] = told as { method?: string; result?: Does }[];
         expect(ready?.result?.hostContext).toMatchObject({

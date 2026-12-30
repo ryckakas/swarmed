@@ -2941,6 +2941,31 @@ export interface AppCsp {
     base_uris: string[];
 }
 
+/**
+ * Which rule a page shows agents' views and MCP apps by, as the core says: by themselves, since they
+ * are kept off the network there; each after a press of the user's, since they cannot be; or not at
+ * all, with nowhere to load one from.
+ */
+export type ViewRule = "held" | "after_press" | "not_shown";
+
+/**
+ * What a page found out about itself, by which the core says its rule: whether it has anywhere to
+ * load a view from, and then what the check said there, `null` for nothing in time.
+ */
+export type PageFound = "nowhere" | "somewhere" | { checked: unknown };
+
+/**
+ * What a page in the app's own window found on a look at itself instead: whether the two features of
+ * WebKit's are off there that the app turns off for its views.
+ */
+export interface WindowFound {
+    peerConnectionsOff: boolean;
+    preconnectOff: boolean;
+}
+
+/** What a page that asks for its rule is told: that, or the check to load first. */
+export type ViewAnswer = { rule: ViewRule } | { check: string };
+
 /** An app made ready for a frame: its address's id, and what its policy lets it reach. */
 export interface AppShown {
     id: string;

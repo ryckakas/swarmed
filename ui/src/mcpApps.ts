@@ -8,6 +8,8 @@
 // it as its own call of the tool, and only for a tool of the app's own server that the server
 // lets apps call. Anything else is refused.
 
+import { type AskedAddress, askedAddress } from "./askedAddress";
+
 /** The protocol version answered to an app that names none. */
 export const PROTOCOL_VERSION = "2026-01-26";
 
@@ -73,8 +75,8 @@ export type Decision =
     | { kind: "initialized" }
     /** Sizes the frame. */
     | { kind: "size"; height: number }
-    /** Asks the user whether to open `url`. */
-    | { kind: "link"; id: RpcId; url: string }
+    /** Asks the user whether to open the address `to`. */
+    | { kind: "link"; id: RpcId; to: AskedAddress }
     /** Asks the user whether to send `text` to the conversation. */
     | { kind: "message"; id: RpcId; text: string }
     /** Keeps `text` for the agent with the user's next message; `null` takes it away. */
@@ -157,10 +159,11 @@ function requested(
             // It stays as it is: how much of the screen it has is the user's alone to say.
             return { kind: "answer", id, result: { mode } };
         case "ui/open-link": {
-            const url = linkOf(params.url);
-            return url === null
+            const { url } = params;
+            const to = askedAddress(typeof url === "string" ? url.trim() : url);
+            return to === null
                 ? refuse(INVALID_PARAMS, "Only web and mail addresses are opened.")
-                : { kind: "link", id, url };
+                : { kind: "link", id, to };
         }
         case "ui/message":
             return appMessage(id, textOf(params.content));
@@ -234,13 +237,6 @@ export function stillRunning(token: RpcId, count: number) {
         progress: count,
         message: "Waiting for the agent, which may ask the user first.",
     });
-}
-
-/** The address an app asks to open, if it is a web or mail address: anything else is not opened. */
-export function linkOf(url: unknown): string | null {
-    return typeof url === "string" && /^(?:https?:\/\/|mailto:)\S/i.test(url.trim())
-        ? url.trim()
-        : null;
 }
 
 /** The text of MCP content: one block or a list of them, text blocks only, joined by lines. */
@@ -504,8 +500,8 @@ export function initializeResult(
 /**
  * The key a yes to load an app that reaches the network is remembered by: its server and what
  * it reaches. The same server's apps that reach the same places are shown without asking
- * again until Swarmed quits; one that reaches anywhere else asks. Kept in memory only, the
- * user's choice.
+ * again; one that reaches anywhere else asks. Kept in memory only, the user's choice: until
+ * Swarmed quits in its own window, until the page is loaded again elsewhere.
  */
 export function consentKey(server: string, reaches: readonly string[]): string {
     return JSON.stringify([server, [...reaches].sort()]);

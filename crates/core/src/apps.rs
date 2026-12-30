@@ -15,7 +15,8 @@
 //! - **Served under its own policy.** Each shown app gets an address of its own
 //!   (`swarmed-view://app-<id>/`) and a policy built from what the server declared
 //!   ([`app_policy`]): the network only where declared, each entry an `https:` origin (or
-//!   `wss:` for connecting), anything else refused and named. Nested frames are never
+//!   `wss:` for connecting), anything else refused and named. The same origins go beside it as
+//!   what it may connect to at all ([`crate::DocumentPolicy`]). Nested frames are never
 //!   allowed: the window refuses to take any frame off Swarmed's own pages. Views keep
 //!   [`crate::VIEW_POLICY`], unchanged.
 //! - **Its tools only through the agent.** A tool call an app asks for goes to the agent
@@ -37,6 +38,7 @@ use crate::agent::{AgentCommand, AgentEvent};
 use crate::error::{Error, Result};
 use crate::pasted::{created, private_folder, written};
 use crate::paths::Paths;
+use crate::views::DocumentPolicy;
 use crate::{Core, lock};
 
 /// The largest app kept, in megabytes. A larger one is named in a note under its call.
@@ -56,8 +58,8 @@ const MAX_DOMAINS: usize = 32;
 /// one names nothing. A `*.` in front counts too, since every name it stands for is as long or
 /// longer.
 ///
-/// A policy names an origin up to five times and is kept in memory while its app is served, so
-/// without a limit a paired browser or phone could fill this machine's memory.
+/// What an app is served with names an origin many times over and is kept in memory while its app
+/// is served, so without a limit a paired browser or phone could fill this machine's memory.
 const MAX_HOST_CHARS: usize = 253;
 
 /// What every kept app's file name starts with; a hash and `.html` follow.
@@ -360,12 +362,12 @@ fn inside(folder: &Path, path: &Path) -> Result<PathBuf> {
 /// screen is held.
 #[derive(Debug, Default)]
 pub(crate) struct Served {
-    apps: HashMap<String, (PathBuf, String)>,
+    apps: HashMap<String, (PathBuf, DocumentPolicy)>,
     order: VecDeque<String>,
 }
 
 impl Served {
-    fn put(&mut self, id: String, served: (PathBuf, String)) {
+    fn put(&mut self, id: String, served: (PathBuf, DocumentPolicy)) {
         if self.apps.insert(id.clone(), served).is_none() {
             self.order.push_back(id);
         }
@@ -462,14 +464,15 @@ impl Core {
         let real = inside(&self.paths.attachments(id), document)?;
         let policy = app_policy(csp);
         let served = served_id(id, tool_use_id, &real, &policy.policy);
-        lock(&self.apps).put(served.clone(), (real, policy.policy.clone()));
+        let sent = DocumentPolicy::of_app(&policy.policy, &policy.reaches);
+        lock(&self.apps).put(served.clone(), (real, sent));
         Ok(AppShown { id: served, policy })
     }
 
     /// The document and policy of the app served under `id`, if it is still served and its
     /// file still there.
     #[must_use]
-    pub fn app_document(&self, id: &str) -> Option<(String, String)> {
+    pub fn app_document(&self, id: &str) -> Option<(String, DocumentPolicy)> {
         let (path, policy) = lock(&self.apps).apps.get(id).cloned()?;
         let size = std::fs::metadata(&path).ok()?.len();
         if size > MAX_APP_BYTES as u64 {
@@ -844,10 +847,11 @@ mod tests {
         assert_eq!(id, served_id(1, "t1", Path::new("/a"), "p"));
         assert_ne!(id, served_id(1, "t2", Path::new("/a"), "p"));
         assert_ne!(id, served_id(2, "t1", Path::new("/a"), "p"));
+        let sent = DocumentPolicy::of_app("p", &[]);
         let mut served = Served::default();
-        served.put(id.clone(), (PathBuf::from("/a"), "p".into()));
+        served.put(id.clone(), (PathBuf::from("/a"), sent.clone()));
         for n in 0..MAX_SERVED {
-            served.put(format!("{n}"), (PathBuf::from("/b"), "p".into()));
+            served.put(format!("{n}"), (PathBuf::from("/b"), sent.clone()));
         }
         assert_eq!(served.apps.len(), MAX_SERVED);
         assert!(!served.apps.contains_key(&id));

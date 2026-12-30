@@ -3805,15 +3805,25 @@ fn an_agents_html_is_served_from_its_own_origin_under_its_own_policy() {
         .expect("text");
     assert_eq!(policy, swarmed_core::VIEW_POLICY);
     assert!(!policy.contains("connect-src"), "{policy}");
-    assert_eq!(
-        crate::view_response(&core, "localhost", "/missing").status(),
-        404
-    );
+    assert_eq!(found.headers()["connection-allowlist"], "()");
     // A view's id under an app's host is no app.
-    assert_eq!(
-        crate::view_response(&core, &format!("app-{id}"), "/").status(),
-        404
-    );
+    let no_app = format!("app-{id}");
+    for (host, path) in [("localhost", "/missing"), (no_app.as_str(), "/")] {
+        let missing = crate::view_response(&core, host, path);
+        assert_eq!(missing.status(), 404, "{host}");
+        let sent = |name: &str| missing.headers()[name].to_str().expect("text");
+        assert_eq!(sent("content-security-policy"), swarmed_core::VIEW_POLICY);
+        assert_eq!(sent("connection-allowlist"), "()");
+    }
+}
+
+#[test]
+fn a_list_of_connections_that_cannot_be_sent_lets_nothing_through() {
+    let listed = r#"("https://api.example.com")"#;
+    assert_eq!(crate::allowlist(listed), listed);
+    for odd in ["(\"https://a.example.com\"\n)", "(\0)", "()\r\nX: y"] {
+        assert_eq!(crate::allowlist(odd), "()", "{odd:?}");
+    }
 }
 
 /// An app an MCP server attached to a call is served from a host of its own, under the
@@ -3858,6 +3868,8 @@ fn the_ui_can_show_the_app_of_a_call_and_call_its_servers_tools() {
     );
     assert!(policy.contains("frame-src 'none'"), "{policy}");
     assert_ne!(policy, swarmed_core::VIEW_POLICY);
+    let connections = &found.headers()["connection-allowlist"];
+    assert_eq!(connections, r#"("https://api.example.com")"#);
     // Nothing else is served from its host.
     let elsewhere = crate::view_response(&core, &format!("app-{app_id}"), "/app.js");
     assert_eq!(elsewhere.status(), 404);
@@ -3884,6 +3896,18 @@ fn the_ui_can_hand_over_html_for_a_frame() {
     let app = app();
     let id = app.ok("view_put", json!({ "document": "<p>hi</p>" }));
     assert_eq!(id.as_str().map(str::len), Some(16));
+}
+
+#[test]
+fn a_window_shows_views_by_what_its_page_finds_on_a_look_at_itself() {
+    let app = app();
+    let told = |found: Value| app.ok("view_rule", json!({ "found": found }));
+    let off = json!({ "peerConnectionsOff": true, "preconnectOff": true });
+    assert_eq!(told(off), json!({ "rule": "held" }));
+    let one = json!({ "peerConnectionsOff": true, "preconnectOff": false });
+    assert_eq!(told(one), json!({ "rule": "after_press" }));
+    // What a page elsewhere says counts for nothing here, and never has the check loaded.
+    assert_eq!(told(json!("somewhere")), json!({ "rule": "after_press" }));
 }
 
 #[test]

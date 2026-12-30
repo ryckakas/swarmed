@@ -11,6 +11,7 @@ import {
     type Hand,
     type Held,
     heldSpot,
+    inSight,
     type Look,
     letGoSpot,
     movedFrom,
@@ -222,6 +223,22 @@ describe("where the view goes when rows change size", () => {
         expect(placeFor(FOLLOWING, { ...ended, user: true })).toEqual({ spot: own, top: null });
         // A view at a row of its own that the browser moved stands where it was moved, as before.
         expect(placeFor(spot, ended)).toEqual({ spot: own, top: null });
+    });
+});
+
+describe("what is in sight", () => {
+    const view = { top: 100, bottom: 700 };
+
+    it("is what has a part in the view, however little", () => {
+        expect(inSight({ top: 200, bottom: 355 }, view)).toBe(true);
+        expect(inSight({ top: -54, bottom: 101 }, view)).toBe(true);
+        expect(inSight({ top: 699, bottom: 854 }, view)).toBe(true);
+    });
+
+    it("is nothing above it, below it or not drawn", () => {
+        expect(inSight({ top: -55, bottom: 100 }, view)).toBe(false);
+        expect(inSight({ top: 700, bottom: 855 }, view)).toBe(false);
+        expect(inSight({ top: 300, bottom: 300 }, view)).toBe(false);
     });
 });
 

@@ -3495,6 +3495,25 @@ describe("the mock's remote access", () => {
         await expect(api.sessionImageOpen(3, "/tmp/a.png")).rejects.toBe(ON_THE_MAC);
     });
 
+    it("goes by each rule for agents' views that its address asks for", async () => {
+        const rule = (search: string) => createMockApi(search).viewRule("somewhere");
+        expect(await rule("")).toEqual({ rule: "held" });
+        expect(await rule("?remote")).toEqual({ rule: "held" });
+        expect(await rule("?views=press")).toEqual({ rule: "after_press" });
+        expect(await rule("?touch&remote&views=press")).toEqual({ rule: "after_press" });
+
+        const none = createMockApi("?remote&views=none");
+        expect(none.remote?.offers("view_put")).toBe(false);
+        expect(none.remote?.offers("app_put")).toBe(false);
+        expect(none.remote?.offers("session_image")).toBe(true);
+        expect(await none.viewRule("nowhere")).toEqual({ rule: "not_shown" });
+
+        const said = vi.fn();
+        createMockApi("?views=wait").viewRule("somewhere").then(said, said);
+        await Promise.resolve();
+        expect(said).not.toHaveBeenCalled();
+    });
+
     it("keeps terminals and the task's browser off, the switch turning them on and off", async () => {
         const api = createMockApi();
         const settings = await api.settings();
@@ -3615,6 +3634,7 @@ describe("commandOf", () => {
         expect(commandOf("sessionClose")).toBe("session_close");
         expect(commandOf("overview")).toBe("overview");
         expect(commandOf("viewUrl")).toBe("view_put");
+        expect(commandOf("viewRule")).toBe("view_rule");
         expect(commandOf("appUrl")).toBe("app_put");
     });
 });

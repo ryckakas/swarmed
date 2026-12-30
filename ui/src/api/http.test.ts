@@ -210,6 +210,7 @@ const WITH_VIEWS = {
     commands: [
         ...LISTING.commands,
         { name: "view_put", ordered: true },
+        { name: "view_rule", ordered: false },
         { name: "app_put", ordered: true },
         { name: "session_app_call", ordered: false },
         { name: "session_image", ordered: false },
@@ -263,6 +264,23 @@ describe("agents' documents in a window elsewhere", () => {
             document: "<html></html>",
             csp,
         });
+    });
+
+    it("loads the check of what this browser keeps in from there as well, and hands on the rule", async () => {
+        const said: unknown[] = [WITH_VIEWS, { check: VIEW_ID }, { rule: "after_press" }];
+        const { api, asked } = elsewhere(() => json(said.shift()));
+        expect(await api.viewRule("somewhere")).toEqual({
+            check: `http://100.101.12.34:24288/${VIEW_ID}`,
+        });
+        const word = { swarmedViewListHeld: false };
+        expect(await api.viewRule({ checked: word })).toEqual({ rule: "after_press" });
+        expect(asked.map(({ url }) => url)).toEqual([
+            "/api",
+            "/api/call/view_rule",
+            "/api/call/view_rule",
+        ]);
+        const found = asked.slice(1).map(({ init }) => JSON.parse(String(init?.body)));
+        expect(found).toEqual([{ found: "somewhere" }, { found: { checked: word } }]);
     });
 
     it("is offered agents' views, apps and images by a Mac that serves them", async () => {

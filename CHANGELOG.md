@@ -189,6 +189,12 @@ notice adds its line under Unreleased.
   reach it from any network. The app is not released, and this code is off: it connects to nothing
   and listens on nothing until you turn it on yourself to pair a phone.
   [SECURITY.md](SECURITY.md#the-phone-app-not-released) says what it does then.
+- **In Firefox and Safari, agents' views and MCP servers' apps wait for a press.** Neither browser
+  can keep one off the network whole, so one that wants to can send out what is in it. When you pair
+  such a browser, it now says so in the view's place and loads it once you press **Show**, which
+  holds until you load the page again. In Chrome, and in Swarmed on the Mac, they show by themselves
+  as before; a Chrome too old to keep them in asks as well. See
+  [What a paired device can do](docs/configuration.md#what-a-paired-device-can-do).
 - **Paired devices have the whole width in Settings.** In Settings → Remote access the list stands
   below its label now, with one line for each device under its name. A name or a line that is too
   long is cut, and shown whole as you hover over it. If you turned on the phone app, this is so for
@@ -196,6 +202,33 @@ notice adds its line under Unreleased.
 
 ### Fixed
 
+- **In a paired Chrome, agents' views and MCP servers' apps are kept off the network whole.** The
+  limits they had there did not cover every way a browser has to reach it. A view now reaches nothing
+  at all, and an app only what its server declared. Swarmed checks that your Chrome keeps to this
+  each time the page is loaded. See [SECURITY.md](SECURITY.md#remote-access).
+- **In Swarmed on the Mac, agents' views and MCP servers' apps are kept off the network there too.**
+  The limits they had did not cover every way either. Swarmed now also turns off two features of the
+  web view macOS gives it, and none of the ways we tried gets out any more. Should a version of macOS
+  not allow that, each view and app waits for you to press **Show**, and says why.
+- **A view you open in the browser stays in its frame.** **Open in browser** now shows an agent's view
+  in a sandboxed frame on a page of Swarmed's own, so it can no longer send the page elsewhere. As in
+  the window, it keeps nothing in the browser, saves no file and puts up no dialog, and when it is
+  printed, a very wide view can be cut at the edge of the paper. A browser cannot be told in a file
+  to keep a view off the network whole: [SECURITY.md](SECURITY.md) says what is left.
+- **A long view opened in the browser scrolls.** The wheel did nothing there. Now the wheel and the
+  keys both scroll it.
+- **Links in a view opened in the browser work.** Pressing a web or mail link there did nothing. The
+  page now shows the site it leads to and the whole address, and opens it in a new tab once you press
+  **Open**.
+- **You see where a link in an agent's view or an MCP server's app leads before you open it.** The
+  line that asks now shows the site by itself, above the whole address as your browser reads it. The
+  address stays as it is until you answer, and a press just as the line comes up or moves does
+  nothing, so **Open** opens what you read. While it is in sight, the conversation waits where it is
+  and goes on to the latest once you have answered. So it is with **Send**, when an app asks to send
+  a message.
+- **Links that nobody touched are no longer looked up.** Some browsers look up the names of links
+  ahead of a press, and agents write the links in a conversation. Swarmed's page in a paired browser,
+  the views in it and a conversation exported as HTML now tell them not to.
 - **Extra usage of another subscription no longer stays on show.** After signing in to a Claude
   subscription without extra usage, the coins, the context card and `swarmed limits` kept the
   amount and the monthly cap of the one before. Both now go as soon as Claude Code says that the

@@ -1457,7 +1457,8 @@ can read them when the app shows nothing.
 - **What an app may do by itself:** size its frame and learn what its call was given and
   returned, in the window's colours. Nothing else happens without you or the agent's own
   permission check:
-  - **A link** it asks to open is shown with its address, and opens when you press **Open**.
+  - **A link** it asks to open is shown with the site it leads to and its whole address, and opens
+    when you press **Open**.
   - **A message** it asks to send is shown in full, and goes to the agent, or waits in the
     queue if the agent is busy, only when you press **Send**. A message is never a command:
     one starting with `/` is refused.
@@ -1470,10 +1471,13 @@ can read them when the app shows nothing.
 - **The network:** an app reaches nothing unless its server declares where (`https:` origins
   by name, and `wss:` for connecting; never an IP address, nor every subdomain of a whole
   top-level domain). Swarmed lists those addresses and loads the app only when you
-  press **Show**; your yes holds for that server's apps that reach the same addresses until
-  Swarmed quits. Anything declared that is not such an origin, and frames of other pages inside
-  the app, are left out and named above it. Camera, microphone, location and the clipboard are
-  never given, whatever the app asks for.
+  press **Show**; your yes holds for that server's apps that reach the same addresses, in Swarmed's
+  own window until Swarmed quits and in a paired browser until you load the page again. A [paired
+  browser](configuration.md#what-a-paired-device-can-do) that cannot keep an app to those addresses,
+  such as Firefox or Safari, says so, and asks for that press before every app. So does Swarmed's
+  own window, should a version of macOS not keep an app to them. Anything declared that is not such
+  an origin, and frames of other pages inside the app, are left out and named above it. Camera,
+  microphone, location and the clipboard are never given, whatever the app asks for.
 - **Where:** the app's HTML is kept in `attachments/<session id>/` in the data directory, once
   per distinct document, up to 4 MB, readable by you alone, and deleted with the session. A
   larger one is named in a note under the call. It is shown from the file, so a conversation

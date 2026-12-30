@@ -12,6 +12,10 @@ vi.mock("react", async (original) => ({
     ...(await original<typeof import("react")>()),
     ...(await import("../testHooks")).hooks,
 }));
+vi.mock("../viewRule", async (original) => ({
+    ...(await original<typeof import("../viewRule")>()),
+    useViewRule: () => "held",
+}));
 vi.mock("../api", async () => {
     const { createMockApi } = await import("../api/mock");
     const served = { id: "a", policy: "", reaches: [], refused: [], address: "app:1" };

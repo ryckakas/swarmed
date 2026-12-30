@@ -1856,7 +1856,10 @@ The same window, in the browser, for what you do while away, or on a narrow scre
 - agents' HTML views and MCP servers' apps, each in a sandboxed frame from the views port, an
   origin of its own, under the same policy as in the window; an app's tool calls go through the
   session's agent, as they do from the window, and a permission request one brings is answered
-  there too;
+  there too. Not every browser can keep them off the network. Swarmed checks that as the page loads:
+  in Chrome they show by themselves, while Firefox, Safari and an older Chrome say in their place
+  that they cannot, and load each once you press **Show**. That holds until you load the page again
+  ([why](../SECURITY.md#remote-access));
 - the images pasted into a conversation and those tools returned, and pasting images into a
   message, kept on the Mac in the session's folder: about 6 MB of images a message (8 MB as
   sent, in base64). The [phone's own screens](#on-a-phone) add photos too, made smaller to fit;

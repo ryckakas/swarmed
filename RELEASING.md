@@ -13,7 +13,7 @@ and fails if there is none, so a release's `swarmed` always serves the UI.
 | GitHub release | `Swarmed-X.Y.Z-macos-universal.app.tar.gz` and its `.sig`, and `latest.json`, which installed apps update from | `release.yml` |
 | `install.sh` | the zip from the latest release, checked against its `.sha256` | read from `main` |
 | `ryckakas/homebrew-tap` | `Casks/swarmed.rb`, from `packaging/homebrew/swarmed.rb` | `release.yml` |
-| crates.io | `swarmed-protocol`, `swarmed-core`, `swarmed-serve`, then `swarmed` (the command alone, without the window's files, so its `swarmed serve` refuses to start); `swarmed-app`, `swarmed-dictation`, `swarmed-phone`, `swarmed-phone-ffi` and `swarmed-phone-bindgen` are not published | `release.yml` |
+| crates.io | `swarmed-protocol`, `swarmed-core`, `swarmed-serve`, then `swarmed` (the command alone, without the window's files, so its `swarmed serve` refuses to start); `swarmed-app`, `swarmed-webkit`, `swarmed-dictation`, `swarmed-phone`, `swarmed-phone-ffi` and `swarmed-phone-bindgen` are not published | `release.yml` |
 
 ## Every release
 
@@ -109,7 +109,8 @@ release and the cask do not wait for it. Set the secret and rerun the job.
 `swarmed-phone`, the phone's side, is never published. `swarmed-serve` uses it in its tests alone
 and names it by its path, without a version, so cargo leaves it out of the published manifest.
 Neither are the two crates that put it into the app, `swarmed-phone-ffi` and
-`swarmed-phone-bindgen`, which nothing published uses.
+`swarmed-phone-bindgen`, which nothing published uses, nor is `swarmed-webkit`, which is a part of
+the app alone.
 
 ## Signing
 

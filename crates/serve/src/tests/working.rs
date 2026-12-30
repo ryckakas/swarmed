@@ -30,6 +30,8 @@ fn the_ui_comes_under_its_policy_and_says_what_it_is() {
     assert_eq!(page.header("Referrer-Policy"), Some("no-referrer"));
     // Asked again each time, so that after an update no page asks for assets that are gone.
     assert_eq!(page.header("Cache-Control"), Some("no-cache"));
+    // Agents write links in it, whose names are not to be looked up while nobody touches them.
+    assert_eq!(page.header("X-DNS-Prefetch-Control"), Some("off"));
     let script = served.send(&Asked::new("GET", "/app.js"));
     assert_eq!(script.header("Content-Type"), Some("text/javascript"));
     assert_eq!(

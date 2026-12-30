@@ -332,8 +332,10 @@ pub use trackers::{
 pub use usage::{ProcessUsage, SessionUsage, Usage, WorktreeUsage};
 pub use usage_copy::UsageAsk;
 pub use versions::{FileVersion, VersionSide};
-pub use views::VIEW_POLICY;
 use views::ViewStore;
+pub use views::{
+    DocumentPolicy, NO_CONNECTIONS, PageFound, VIEW_CHECK, VIEW_POLICY, ViewAnswer, ViewRule,
+};
 pub use watches::{
     LOOK_EVERY, MAX_PER_HOUR, NewWatch, PER_HOUR, Watch, WatchFor, WatchRun, Watched, WatchedKind,
     follow_watches,

@@ -17,6 +17,8 @@ crates/
 │               swarmed-phone-bindgen: writes the Kotlin code for that, never published
 ├── serve/      swarmed-serve: the server for paired browsers and the phone app's way in, published
 │               for the command
+├── webkit/     swarmed-webkit: turns two features of WebKit's off in the app's windows, never
+│               published
 └── dictation/  swarmed-dictation: voice input's recogniser, a program the app carries
 ui/             the app's front end: React and TypeScript, built by Vite
 phone/          the phone app, for Android: Kotlin, built by Gradle, with crates/phone in it
@@ -116,7 +118,25 @@ An agent can answer with HTML. Swarmed shows it in a sandboxed frame (`allow-scr
 from `swarmed-view://`, a scheme the app serves with a policy of its own (`VIEW_POLICY` in
 `views.rs`): no requests, no forms, nothing but inline styles, scripts, and images and fonts
 from `data:`. The app's own policy allows frames from that scheme and nowhere else. A link
-pressed in a view is shown with its address and opened only when the user says so.
+pressed in a view is shown with the site it leads to and its whole address, both as the browser
+reads them, and opened only when the user says so.
+
+Whether a view shows by itself is the core's to say, by one of three rules (`views/rule.rs`): it is
+kept off the network and does; it cannot be kept off it, and waits for a press; or there is nowhere
+to load it from, and it shows on the Mac. The page asks with `view_rule` and draws what it is told
+(`ui/src/viewRule.ts`), an MCP app by the same rule as a view.
+
+In the window it is the first, as long as two features of WebKit's are off there: connections from
+one page to another, and connections made ahead for a link. The app turns both off in every web view
+it makes (`webkit.rs`, by `crates/webkit`), for the page and the frames in it. The switches are
+WebKit's own and may be gone in any macOS, so nobody relies on having turned them: the page looks at
+itself for both and says what it found, and unless both are off, views wait for a press there too.
+How a page in a paired browser comes by its rule is under [Remote access](#remote-access).
+
+**Open in browser** writes the view to a file among the system's temporary ones, as a page of
+Swarmed's own that holds one sandboxed frame with the view in it, both under the same policy. The
+page does there what the window does here: it asks before a link is opened, and it also has the view
+scroll and print whole (`views/opened.rs`, with the page beside it).
 
 A view an agent shows with `show_html` and an `id` can be kept up to date: shown again under
 that id, its new HTML replaces it in place, and data sent alone is posted into its frame by the
@@ -162,7 +182,7 @@ listens at two ports, both or neither: `remote_port` for the UI and its API, and
 | UI | `POST /api/call/<command>` | yes | the command's answer, called by the names and argument names `tauri.ts` sends; `{error}` on failure; `404` for a command it does not serve, in words that say whether it is one of `SHELL` with `remote_shell` off, one done only on the Mac itself, or none. With the headers `Swarmed-Press` and `Swarmed-Run` it is a [press](#what-a-device-pressed-is-done-once), which is done once |
 | UI | `POST /api/press` | yes | what came of the press that the same two headers name. It never starts it |
 | UI | `GET /api/events` | yes | every session's events as they are published, one JSON object a line (NDJSON), with a ping every 15 seconds; while `remote_shell` is on, also what the terminals print (`terminal`, `claude_terminal`) and what the tasks' browsers and Device panes show (`browser`, `device`), their pictures only to a device that shows that pane |
-| views | `GET /<id>` | none | the view or MCP app handed out under that id, sandboxed by its policy header; `404` for anything else |
+| views | `GET /<id>` | none | the view, MCP app or check handed out under that id, sandboxed by its policy header; `404` for anything else |
 
 - **Checked first** (`guard.rs`): on every request, the `Host` must be one of the server's own
   addresses (no DNS rebinding), so a MagicDNS name is refused; on the API (`/api` and under it),
@@ -189,10 +209,21 @@ listens at two ports, both or neither: `remote_port` for the UI and its API, and
   views, 64 MB of them at most, and the newest 200 apps, the same one only once, for the window and
   all devices together. `GET /<id>` on the views port serves the document only while that device is
   paired, as `text/html` under its policy (`VIEW_POLICY`, or the app's from `app_policy`) followed
-  by `sandbox allow-scripts` and `frame-ancestors` of the UI's origin. `sandbox` in the header gives
-  every document an opaque origin of its own, so views and apps need no port each, and none can read
-  another's page or storage. The UI's page frames them with `sandbox="allow-scripts"`, as the window
-  does, and its own policy allows frames from the views port alone.
+  by `sandbox allow-scripts` and `frame-ancestors` of the UI's origin, and with the origins it may
+  connect to in a `Connection-Allowlist`, `()` for none, as on every other answer of that port
+  (`views/policy.rs` in the core). `sandbox` in the header gives every document an opaque origin of
+  its own, so views and apps need no port each, and none can read another's page or storage. The
+  UI's page frames them with `sandbox="allow-scripts"`, as the window does, and its own policy
+  allows frames from the views port alone.
+- **A paired browser is checked before it shows a view.** Not every browser heeds
+  `Connection-Allowlist`, and none says that it does not. So a page asks for its rule as soon as it
+  is paired (`view_rule`), and is handed the id of a document of Swarmed's own, the check, which it
+  loads in a frame out of sight from the views port, with the headers of a view, but that its policy
+  lets it ask its own server. The check finds out whether the list keeps it from that and from
+  connecting to anybody, and says so once. The page takes that from the check's own frame alone, and
+  asks again with it: one word makes the core say that views are held, and silence or anything else
+  that each waits for a press. A page that lost its link asks once more when that is back; one that
+  knows its rule does not, until it is loaded again.
 - **Served, served behind `remote_shell`, or not, never forgotten** (`table.rs`). `SERVED` is the
   commands it always serves, to a phone app too, among them those that read what a task or one turn
   changed, as lists of files and their diffs; `SHELL` those served only to a browser, and only while

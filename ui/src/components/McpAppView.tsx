@@ -1,7 +1,8 @@
 import { type RefObject, useEffect, useRef, useState } from "react";
 import { sendOrQueue } from "../actions";
 import { api } from "../api";
-import type { AppShown } from "../api/types";
+import type { AppShown, ViewRule } from "../api/types";
+import type { AskedAddress } from "../askedAddress";
 import { type FrameSize, INITIAL_FRAME, nextFrameSize } from "../htmlview";
 import { appearanceOf } from "../look";
 import {
@@ -31,10 +32,13 @@ import {
 import { useOffered } from "../phoneApp";
 import { useStore } from "../store";
 import type { AppItem } from "../transcript";
+import { useViewRule } from "../viewRule";
+import { AfterPress, here } from "./AfterPress";
+import { AskedBar, LinkAsked } from "./AskedBar";
 import { useFullView } from "./fullView";
 import { NeedsHost } from "./NeedsHost";
 import { OnTheMac, onMacOnly } from "./OnTheMac";
-import { AskedOutside, FrameAwaited, FullScreen, ViewBox } from "./ViewBox";
+import { FrameAwaited, FullScreen, ViewBox } from "./ViewBox";
 
 /** How often an app waiting on a tool call is told it still runs, in milliseconds. */
 const STILL_RUNNING_EVERY = 20_000;
@@ -75,7 +79,7 @@ function said(error: unknown): string {
 
 /** What an app asked that waits for the user's yes. */
 type Asked =
-    { kind: "link"; id: RpcId; url: string } | { kind: "message"; id: RpcId; text: string };
+    { kind: "link"; id: RpcId; to: AskedAddress } | { kind: "message"; id: RpcId; text: string };
 
 /** Everything the bridge needs to act on one message of an app's. */
 interface Bridge {
@@ -364,7 +368,7 @@ function answerAsked(asked: Asked, yes: boolean, sessionId: number, post: (m: un
     }
     const { report } = useStore.getState();
     if (asked.kind === "link") {
-        api.openLink(asked.url).then(
+        api.openLink(asked.to.whole).then(
             () => post(answer(asked.id, {})),
             (error: unknown) => {
                 report(error);
@@ -400,9 +404,7 @@ function AppFrame(props: {
     return (
         <>
             {!hidden && asked !== null && (
-                <AskedOutside moved={`${full} ${asked.id}`}>
-                    <AskedNote asked={asked} settle={settle} />
-                </AskedOutside>
+                <AskedNote asked={asked} moved={`${full} ${asked.id}`} settle={settle} />
             )}
             <iframe
                 ref={frame}
@@ -421,33 +423,25 @@ function AppFrame(props: {
     );
 }
 
-/** What an app asks the user, with the yes and the no. */
-function AskedNote({ asked, settle }: { asked: Asked; settle: (yes: boolean) => void }) {
-    const yes = (
-        <button type="button" className="changes-refresh" onClick={() => settle(true)}>
-            {asked.kind === "link" ? "Open" : "Send"}
-        </button>
+/** What an app asks the user: whether to open an address, or to send what it says to the agent. */
+function AskedNote(props: { asked: Asked; moved: string; settle: (yes: boolean) => void }) {
+    const { asked, moved, settle } = props;
+    if (asked.kind === "link") {
+        return <LinkAsked by="app" to={asked.to} moved={moved} onAnswer={settle} />;
+    }
+    // Opening an address is this browser's own to do; sending needs the Mac.
+    const send = (
+        <NeedsHost>
+            <button type="button" className="changes-refresh" onClick={() => settle(true)}>
+                Send
+            </button>
+        </NeedsHost>
     );
     return (
-        <div className="html-view-note mcp-app-asked">
-            {asked.kind === "link" ? (
-                <span>
-                    This app asks to open <code>{asked.url}</code>
-                </span>
-            ) : (
-                <>
-                    <span>This app asks to send this to the agent:</span>
-                    <blockquote>{asked.text}</blockquote>
-                </>
-            )}
-            <span className="mcp-app-choices">
-                {/* A link is opened by this browser. */}
-                {asked.kind === "link" ? yes : <NeedsHost>{yes}</NeedsHost>}
-                <button type="button" className="changes-refresh" onClick={() => settle(false)}>
-                    Dismiss
-                </button>
-            </span>
-        </div>
+        <AskedBar moved={moved} yes={send} onDismiss={() => settle(false)}>
+            <span>This app asks to send this to the agent:</span>
+            <blockquote>{asked.text}</blockquote>
+        </AskedBar>
     );
 }
 
@@ -471,11 +465,49 @@ function AppNotes({ item, shown }: { item: AppItem; shown: AppShown | null }) {
     );
 }
 
-/** Asks before an app that reaches the network is loaded, and names where it reaches. */
-function Consent({ server, reaches }: { server: string; reaches: string[] }) {
+/** What Consent says of an app that this page keeps to the addresses it names. */
+function keptToThem(): string {
+    return `Showing it lets it reach these addresses, and nothing else. Your yes holds for this server's apps that reach the same addresses, ${here().until}.`;
+}
+
+/** What it says where this page cannot. */
+function notKeptToThem(): string {
+    const { cannot, until } = here();
+    return `${cannot} keep an app to the addresses it names: one that wants to can send out what is in it to others too. Your yes holds for this server's apps that name the same addresses, ${until}.`;
+}
+
+/** How far a yes to an app that names no address goes. */
+function holdsFor(): string {
+    return `Your yes holds for this server's apps that name no address they load from or connect to, ${here().until}.`;
+}
+
+/**
+ * Asks before an app is loaded that reaches the network, and names where it reaches; and before any
+ * app where this page cannot keep one off it (`held`), in the room the app starts with, `height`
+ * pixels high.
+ */
+function Consent(props: {
+    server: string;
+    reaches: string[];
+    held: boolean;
+    height: number | null;
+}) {
+    const { server, reaches, held, height } = props;
     const allowApps = useStore((state) => state.allowApps);
+    const show = () => allowApps(consentKey(server, reaches));
+    if (reaches.length === 0) {
+        return (
+            <AfterPress what="an app" height={height} onShow={show}>
+                <p className="mcp-app-consent-note">{holdsFor()}</p>
+            </AfterPress>
+        );
+    }
+    // The room the app starts with, so that nothing moves as it is shown.
+    const room = held
+        ? undefined
+        : { "data-room": true, style: { minHeight: height ?? undefined } };
     return (
-        <div className="mcp-app-consent">
+        <div className="mcp-app-consent" {...room}>
             <p>
                 This app from the <strong>{server}</strong> server loads files from or connects to:
             </p>
@@ -486,15 +518,8 @@ function Consent({ server, reaches }: { server: string; reaches: string[] }) {
                     </li>
                 ))}
             </ul>
-            <p className="mcp-app-consent-note">
-                Showing it lets it reach these addresses, and nothing else. Your yes holds for this
-                server's apps that reach the same addresses until Swarmed quits.
-            </p>
-            <button
-                type="button"
-                className="changes-refresh"
-                onClick={() => allowApps(consentKey(server, reaches))}
-            >
+            <p className="mcp-app-consent-note">{held ? keptToThem() : notKeptToThem()}</p>
+            <button type="button" className="changes-refresh" onClick={show}>
                 Show
             </button>
         </div>
@@ -505,15 +530,17 @@ function Consent({ server, reaches }: { server: string; reaches: string[] }) {
  * The app an MCP server attached to a tool call, drawn under the call. Its HTML is a third
  * party's: it is served from an address of its own, sandboxed, under a policy built from what
  * its server declared, and speaks to Swarmed only through the messages `mcpApps.ts` decides on.
- * One that reaches the network loads only once the user says so. In a window elsewhere it loads
- * from the Mac's port for agents' documents, an origin of its own there too (`http.ts`); one
- * whose Mac does not serve apps only says it shows on the Mac, and so does one inside a phone app
- * that does not bring them yet. On the phone screens it stands at one height, in which it scrolls by
- * itself, and can fill the screen (`fullView.ts`).
+ * One that reaches the network loads only once the user says so, and so does every one where this
+ * page cannot keep an app off it (`viewRule.ts`). In a window elsewhere it loads from the Mac's port
+ * for agents' documents, an origin of its own there too (`http.ts`); one whose Mac does not serve
+ * apps only says it shows on the Mac, and so does one inside a phone app that does not bring them
+ * yet. On the phone screens it stands at one height, in which it scrolls by itself, and can fill the
+ * screen (`fullView.ts`).
  */
 export function McpAppView({ item, sessionId }: { item: AppItem; sessionId: number }) {
     const offered = useOffered("views");
-    if (onMacOnly("app_put")) {
+    const rule = useViewRule();
+    if (onMacOnly("app_put") || (offered && rule === "not_shown")) {
         return <AppOnTheMac item={item} said="This app shows in Swarmed on the Mac." />;
     }
     if (!offered) {
@@ -524,7 +551,7 @@ export function McpAppView({ item, sessionId }: { item: AppItem; sessionId: numb
             />
         );
     }
-    return <AppHere item={item} sessionId={sessionId} />;
+    return <AppHere item={item} sessionId={sessionId} rule={rule} />;
 }
 
 /** An MCP app in a window elsewhere that cannot show it: its head, and where it shows (`said`). */
@@ -540,7 +567,8 @@ function AppOnTheMac({ item, said }: { item: AppItem; said: string }) {
 }
 
 /** An MCP app drawn in its frame: in the Mac's own window, or one elsewhere served apps. */
-function AppHere({ item, sessionId }: { item: AppItem; sessionId: number }) {
+function AppHere(props: { item: AppItem; sessionId: number; rule: ViewRule | null }) {
+    const { item, sessionId, rule } = props;
     const view = useFullView();
     const holder = useRef<HTMLDivElement>(null);
     const [folded, setFolded] = useState(false);
@@ -563,12 +591,15 @@ function AppHere({ item, sessionId }: { item: AppItem; sessionId: number }) {
         };
     }, [sessionId, toolUseId, document, declared]);
 
+    const held = rule === "held";
     const allowed = useStore(
         (state) =>
             shown !== null &&
-            (shown.reaches.length === 0 ||
+            rule !== null &&
+            ((held && shown.reaches.length === 0) ||
                 state.appsAllowed.includes(consentKey(server, shown.reaches))),
     );
+    const height = view === null ? FIRST_APP_HEIGHT : null;
 
     const name = `App from the ${server} server, sandboxed`;
     const fill = () => {
@@ -593,10 +624,12 @@ function AppHere({ item, sessionId }: { item: AppItem; sessionId: number }) {
                 {view && allowed && <FullScreen onPress={fill} />}
             </div>
             {!folded && <AppNotes item={item} shown={shown} />}
-            {!folded && shown !== null && !allowed && (
-                <Consent server={server} reaches={shown.reaches} />
+            {!folded && shown !== null && rule !== null && !allowed && (
+                <Consent server={server} reaches={shown.reaches} held={held} height={height} />
             )}
-            {view && !folded && document !== null && shown === null && <FrameAwaited />}
+            {!folded && document !== null && (shown === null ? view !== null : rule === null) && (
+                <FrameAwaited height={height} />
+            )}
             {/* Kept while folded, so an app the user has worked in is as they left it. */}
             {shown !== null && allowed && (
                 <AppFrame

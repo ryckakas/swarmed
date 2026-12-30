@@ -50,6 +50,9 @@
 //!   call of the core. What the core answers names the document by the core's own id;
 //!   `Desk::run` (`desk.rs`) then swaps it for a random one, kept with the device that asked,
 //!   which the document is served by (`views.rs`).
+//! - **`view_rule` is the one command that asks the core for something else than the app's does.**
+//!   Whether views are kept off the network is another question in the app's own window than in a
+//!   page elsewhere, and the window's answer is not to be had here.
 //! - **One definition of a start.** What a session runs with and how a task is started
 //!   (`Running`, `Start`, `TaskChoice`) are the core's (`start_options.rs`), which the app's
 //!   commands take too: a field added there reaches both.
@@ -70,8 +73,8 @@ use serde_json::Value;
 use swarmed_core::agent::Auth;
 use swarmed_core::{
     AccountChoice, AppCsp, Attached, BrowserGo, Core, DeviceKey, DevicePlatform, DeviceTouch,
-    DeviceWheel, EnvironmentChoice, KeyInput, MouseInput, ROLES, Running, SiteChoice, Start,
-    TaskChoice, Viewport, hooks,
+    DeviceWheel, EnvironmentChoice, KeyInput, MouseInput, PageFound, ROLES, Running, SiteChoice,
+    Start, TaskChoice, Viewport, hooks,
 };
 
 use crate::events::HookLine;
@@ -522,6 +525,12 @@ struct ViewPut {
 
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
+struct ViewRuleOf {
+    found: PageFound,
+}
+
+#[derive(serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct AppPut {
     id: i64,
     tool_use_id: String,
@@ -792,9 +801,11 @@ pub(crate) static SERVED: &[Command] = &[
     Command { name: "task_descendants_elsewhere", run: Run::Blocking(|core, a| answer(a, |a: OfTask| core.task_descendants_elsewhere(&a.project, &a.name))) },
     Command { name: "task_done", run: Run::Awaited(|core, hooks, a| Box::pin(async move { task_done(core, hooks, taken(a)?).await })) },
     Command { name: "task_undone", run: Run::Ordered(|core, a| answer(a, |a: OfTask| core.task_undone(&a.project, &a.name))) },
-    // Agents' views and MCP apps, each handed out under an id of the server's (`views.rs`),
-    // an app's tool calls, decided by the agent as its own, and images, shown and pasted.
+    // Agents' views and MCP apps, each handed out under an id of the server's (`views.rs`), and
+    // the rule a page shows them by; an app's tool calls, decided by the agent as its own; and
+    // images, shown and pasted.
     Command { name: "view_put", run: Run::Shown(Kind::View, |core, a| answer(a, |a: ViewPut| Ok(core.view_put(a.document)))) },
+    Command { name: "view_rule", run: Run::Shown(Kind::Check, |core, a| answer(a, |a: ViewRuleOf| Ok(core.view_rule_elsewhere(&a.found)))) },
     Command { name: "app_put", run: Run::Shown(Kind::App, |core, a| answer(a, |a: AppPut| core.app_put(a.id, &a.tool_use_id, &a.document, &a.csp))) },
     Command { name: "session_app_call", run: Run::Awaited(|core, _, a| awaited(a, move |a: AppCall| async move { core.session_app_call(a.id, &a.tool_use_id, &a.tool, a.arguments).await })) },
     Command { name: "session_image", run: Run::Blocking(|core, a| answer(a, |a: ImageOf| core.session_image(a.id, &a.path))) },
