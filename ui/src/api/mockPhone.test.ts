@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Api } from "./client";
 import { createMockApi } from "./mock";
 import {
     CODE_ENDS,
@@ -12,7 +13,7 @@ import {
     SAMPLE_PHONE_CODE,
     SCANNED_AFTER,
 } from "./mockPhone";
-import type { AgentEvent, PhonePairingEvent } from "./types";
+import type { AgentEvent, PhonePairingEvent, Settings } from "./types";
 
 /** The sample with `?phone=` asking for `sample`, a pairing started in it, and what was told. */
 async function pairing(sample: string) {
@@ -34,6 +35,7 @@ describe("the sample's phone app", () => {
         for (const search of ["", "?phone", "?phone=rubbish"]) {
             const api = createMockApi(search);
             expect(await api.settings()).not.toHaveProperty("remote_phone");
+            expect(await api.settings()).not.toHaveProperty("remote_push");
             expect((await api.phoneStatus()).shown).toBe(false);
             const devices = await api.pairingDevices();
             expect(devices.map(({ kind }) => kind)).toEqual(["browser", "browser"]);
@@ -207,5 +209,46 @@ describe("the sample's phone app", () => {
         const byTime = await pairing("expired");
         await vi.advanceTimersByTimeAsync(RELAY_AFTER + CODE_ENDS);
         expect(byTime.stages()).toEqual(["connecting", "waits", "over"]);
+    });
+});
+
+describe("notices in the sample's phone app", () => {
+    /** How they stand for each device that `api` lists. */
+    const listed = async (api: Api) => (await api.pairingDevices()).map(({ push }) => push);
+
+    it("are off, and nothing is said of them, but where the address asks for them", async () => {
+        for (const sample of PHONE_SAMPLES.filter((sample) => sample !== "notices")) {
+            const api = createMockApi(`?phone=${sample}`);
+            expect(await api.settings(), sample).not.toHaveProperty("remote_push");
+            expect(new Set(await listed(api)), sample).toEqual(new Set([undefined]));
+        }
+    });
+
+    it("are on for one phone, stopped for one and not there for one, while they are on", async () => {
+        const api = createMockApi("?phone=notices");
+        const heard: AgentEvent[] = [];
+        await api.onSessionEvent(({ event }) => void heard.push(event));
+        const changed = async (change: Partial<Settings>) => {
+            await api.setSettings({ ...(await api.settings()), ...change });
+            return listed(api);
+        };
+        const browsers = [undefined, undefined];
+        const nothing = [...browsers, undefined, undefined, undefined];
+        expect(await changed({})).toEqual([...browsers, "on", "lost", undefined]);
+        expect(heard).toEqual([]);
+        expect(await changed({ remote_push: false })).toEqual(nothing);
+        // So that a list on screen is read again at once.
+        expect(heard).toEqual([{ type: "config_changed", kind: "paired_devices" }]);
+        expect(await changed({ remote_push: true })).toEqual([
+            ...browsers,
+            "on",
+            "lost",
+            undefined,
+        ]);
+        for (const off of [{ remote_phone: false }, { remote_phone: true, remote_access: false }]) {
+            heard.length = 0;
+            expect(await changed(off)).toEqual(nothing);
+            expect(heard).toContainEqual({ type: "config_changed", kind: "paired_devices" });
+        }
     });
 });

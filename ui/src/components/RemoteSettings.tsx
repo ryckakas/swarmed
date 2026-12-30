@@ -15,7 +15,7 @@ import {
     revokingSaid,
     secondsLeft,
     shellSwitchLocked,
-    toUpdateSaid,
+    toDoSaid,
     viewsPortOf,
 } from "../remoteAccess";
 import { remoteParts } from "../settingsMenu";
@@ -23,7 +23,13 @@ import { useStore } from "../store";
 import { useNow } from "../useNow";
 import { useWords } from "../useWords";
 import { Copyable } from "./Copyable";
-import { KeepAwakeSwitch, PhonePairRow, PhoneReach, PhoneSwitch } from "./PhoneSettings";
+import {
+    KeepAwakeSwitch,
+    NoticesSwitch,
+    PhonePairRow,
+    PhoneReach,
+    PhoneSwitch,
+} from "./PhoneSettings";
 import { QrCode } from "./QrCode";
 import { SettingsParts } from "./SettingsParts";
 import { ChangesRow, Row } from "./SettingsRow";
@@ -89,6 +95,7 @@ function Phones({ settings, devices }: { settings: Settings; devices: Paired }) 
             <PhoneSwitch settings={settings} />
             <PhoneReach />
             <PhonePairRow settings={settings} />
+            <NoticesSwitch settings={settings} />
             <KeepAwakeSwitch settings={settings} />
             <Devices listed="phones" devices={devices.list} onRevoke={devices.revoke} />
         </>
@@ -367,10 +374,10 @@ function DeviceLine({ device, now, kinds, wide }: DeviceDrawn) {
  * It comes and goes as phones connect, so it stands last in its part, below the last Revoke, where
  * it moves no control. Nothing may come after it.
  */
-function ToUpdate(props: { devices: PairedDevice[]; idOf(device: PairedDevice): string }) {
+function ToDo(props: { devices: PairedDevice[]; idOf(device: PairedDevice): string }) {
     const { devices, idOf } = props;
     const marked = devices.flatMap((device) => {
-        const said = toUpdateSaid(device);
+        const said = toDoSaid(device);
         return said === null ? [] : [{ device, said }];
     });
     if (marked.length === 0) {
@@ -416,16 +423,16 @@ function DevicesAwaited({ wide }: { wide: boolean }) {
 }
 
 /**
- * One device. What has to be updated is said below the list, by this id (`updateId`) where there is
+ * One device. What is to be done about it is said below the list, by this id (`toDoId`) where there is
  * something: for a screen reader it belongs to the row, and to Revoke, which alone takes the
  * keyboard.
  */
-function DeviceRow(props: DeviceDrawn & { updateId: string; onRevoke(id: number): void }) {
-    const { updateId, onRevoke, ...drawn } = props;
+function DeviceRow(props: DeviceDrawn & { toDoId: string; onRevoke(id: number): void }) {
+    const { toDoId, onRevoke, ...drawn } = props;
     const { device, wide } = drawn;
-    const update = toUpdateSaid(device) === null ? undefined : updateId;
+    const toDo = toDoSaid(device) === null ? undefined : toDoId;
     return (
-        <li className="remote-device" aria-describedby={update}>
+        <li className="remote-device" aria-describedby={toDo}>
             <span className="remote-device-name" title={wide ? device.name : undefined}>
                 {device.name}
             </span>
@@ -434,7 +441,7 @@ function DeviceRow(props: DeviceDrawn & { updateId: string; onRevoke(id: number)
                 type="button"
                 className="button button-danger"
                 aria-label={`Revoke ${device.name}`}
-                aria-describedby={update}
+                aria-describedby={toDo}
                 onClick={() => onRevoke(device.id)}
             >
                 Revoke
@@ -452,8 +459,8 @@ interface DevicesProps {
 
 /**
  * The devices paired that are `listed`, each with when it was paired and last seen, and Revoke; with
- * a phone app among them, also with what each is, how a phone is connected, and whether its app or
- * this Swarmed has to be updated.
+ * a phone app among them, also with what each is, how a phone is connected, whether its app or this
+ * Swarmed has to be updated, and how its notices stand.
  *
  * Where phones can be listed, the list has the whole width below its label (`wide`): a phone's line
  * needs it, and every row is one height. Browsers alone stand beside the label, on as many lines as
@@ -488,13 +495,13 @@ export function Devices({ listed, devices: paired, onRevoke }: DevicesProps) {
                             now={now}
                             kinds={kinds}
                             wide={wide}
-                            updateId={idOf(device)}
+                            toDoId={idOf(device)}
                             onRevoke={onRevoke}
                         />
                     ))}
                 </ul>
             )}
-            {devices !== null && <ToUpdate devices={devices} idOf={idOf} />}
+            {devices !== null && <ToDo devices={devices} idOf={idOf} />}
         </div>
     );
 }

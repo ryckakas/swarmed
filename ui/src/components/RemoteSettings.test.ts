@@ -75,9 +75,32 @@ describe("the list of paired devices", () => {
         expect(html).not.toMatch(/aria-live|role="(status|alert)"/);
     });
 
-    it("has nothing below it while nothing has to be updated", () => {
+    it("names a phone whose notices stopped below it, and only marks one that has them on", () => {
+        const html = drawn([
+            { ...PHONE, id: 3, name: "Told", push: "on" },
+            { ...PHONE, id: 4, name: "Lost", push: "lost" },
+            PHONE,
+        ]);
+        const said = sentences(html);
+        expect([...said.values()]).toEqual([
+            `${NAME}Lost</bdi>: Notices stopped: open the app on this phone once.`,
+        ]);
+        const [told = "", lost = "", neither = ""] = html.split("<li").slice(1);
+        expect(told).toContain("Phone app · Notices on · Paired ");
+        expect(told).not.toMatch(/data-mark|aria-describedby/);
+        expect(lost).toContain(
+            '<span class="remote-device-mark" data-mark="notices_stopped">Notices stopped</span>',
+        );
+        const [id] = said.keys();
+        expect(lost.split(`aria-describedby="${id}"`)).toHaveLength(3);
+        expect(neither.slice(0, neither.indexOf("</li>"))).not.toMatch(/notices|aria-describedby/i);
+        expect(html.indexOf("<p id=")).toBeGreaterThan(html.lastIndexOf("</button>"));
+    });
+
+    it("has nothing below it while nothing is to be done", () => {
         const fits = { ...PHONE, app: { version: "0.4.41" } };
-        for (const devices of [null, [], [BROWSER], [BROWSER, PHONE, fits]]) {
+        const told = { ...fits, push: "on" as const };
+        for (const devices of [null, [], [BROWSER], [BROWSER, PHONE, fits, told]]) {
             expect(drawn(devices)).toMatch(/<\/ul><\/div>$/);
         }
     });

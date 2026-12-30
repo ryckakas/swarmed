@@ -2110,6 +2110,12 @@ export interface Settings {
      */
     remote_keep_awake?: boolean;
     /**
+     * Whether a paired phone is told by Google's push service that sessions wait, also while its
+     * app is closed, with remote access and the phone app on. Left out while it is off, as it is by
+     * default. Agents cannot change it, not even by proposing it.
+     */
+    remote_push?: boolean;
+    /**
      * The relays the phone app finds this Mac at in place of the default ones, as the user wrote
      * them in the file, the only place they are changed. Left out while there are none, and always
      * for a paired device.
@@ -2165,7 +2171,15 @@ export interface PairedDevice {
     connected?: "direct" | "relay";
     /** What a phone app said of itself as it last connected; left out before that, and for a browser. */
     app?: PhoneAppSaid;
+    /**
+     * Whether notices reach a phone app while it is closed (`remote_push`), or are `lost`: Google's
+     * push service does not take them for it any more, until its user opens the app. Left out where
+     * there is nothing to say of them, and for a browser.
+     */
+    push?: PhonePush;
 }
+
+export type PhonePush = "on" | "lost";
 
 /** What a phone app said of itself (`phone_app.rs`). */
 export interface PhoneAppSaid {
