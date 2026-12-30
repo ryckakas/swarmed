@@ -321,6 +321,24 @@ async fn a_question_that_is_given_up_ends_and_the_link_goes_on() {
     assert_eq!(soon(standings.next()).await, None);
 }
 
+/// As the app does that is locked, and is opened after a while.
+#[tokio::test]
+async fn a_link_that_begins_at_rest_calls_nobody_before_the_app_wants_it() {
+    let small = SmallHost::new().await;
+    let phone = phone(&engine());
+    let kept = phone.keep_at_rest(&small.found());
+    let standings = kept.standings();
+    let first = soon(standings.next()).await;
+    assert_eq!(first, Some(Standing::Reaching { why: None }));
+    let called = timeout(Duration::from_millis(400), small.welcomes()).await;
+    assert!(called.is_err(), "the phone calls");
+
+    assert_eq!(kept.try_now(), Ok(()));
+    let _connection = soon(small.welcomes()).await;
+    let is_up = |standing: &Standing| matches!(standing, Standing::Up { .. });
+    stands(&standings, is_up).await;
+}
+
 /// As the app does that goes to the background and comes back.
 #[tokio::test]
 async fn a_phone_that_was_shut_has_ended_its_link_and_keeps_one_again() {

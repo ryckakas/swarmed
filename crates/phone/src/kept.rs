@@ -31,6 +31,9 @@
 //!   moment later anyway. Only [`Kept::try_now`] wakes it. What waits for a link goes on waiting,
 //!   and its time stands still meanwhile, so that a press whose answer was lost is asked after once
 //!   the user is back.
+//! - **One that is not wanted yet begins at rest** ([`Phone::keep_at_rest`]). To have it rest right
+//!   after it began may be too late: it goes on beside the app at once, and may have opened an
+//!   endpoint some milliseconds later.
 //! - **Nothing is sent late, and nothing twice, that does anything.** While there is no link, what
 //!   only reads waits for one. Anything else is [`AskError::NotSent`] at once, so that the user
 //!   decides whether it is still wanted. Only what reads is asked again when a link was lost under
@@ -73,7 +76,7 @@ use crate::words::Words;
 /// The status with which a host says that it cannot tell now who is asking.
 const CANNOT_TELL: u16 = 503;
 
-/// A link to a host that is kept up, from [`Phone::keep`].
+/// A link to a host that is kept up, from [`Phone::keep`] or [`Phone::keep_at_rest`].
 ///
 /// It goes on by itself. Dropping it ends it, and so does [`Kept::end`]. So does whatever else the
 /// app has the same [`Phone`] do: reach, pair, keep again, or close.
@@ -166,13 +169,26 @@ impl Phone {
     /// runtime.
     #[must_use]
     pub fn keep(&self, host: &Host) -> Kept {
+        self.begins(host, false)
+    }
+
+    /// The same, for a link that is not wanted yet: it begins as [`Kept::rest`] leaves one.
+    ///
+    /// What this phone had open ends all the same. Nothing is opened and nobody is called before
+    /// [`Kept::try_now`].
+    #[must_use]
+    pub fn keep_at_rest(&self, host: &Host) -> Kept {
+        self.begins(host, true)
+    }
+
+    fn begins(&self, host: &Host, rests: bool) -> Kept {
         let keeping = Arc::new(Keeping {
             caller: Arc::clone(&self.caller),
             host: watch::Sender::new(host.clone()),
             turn: self.caller.next_turn(),
             state: watch::Sender::new(State::Reaching(None)),
             wanted: Wanted::default(),
-            rests: watch::Sender::new(false),
+            rests: watch::Sender::new(rests),
         });
         let keeps = Keeps(Arc::clone(&keeping));
         let task = tokio::spawn(async move { keeps.0.keep().await });
@@ -479,8 +495,10 @@ impl Keeping {
     /// Reaches the host again and again. False once it is over, and not only to rest.
     async fn tries_until_rest(&self) -> bool {
         tokio::select! {
-            () = self.tries_on() => false,
+            // The rest first: a try that is only looked at has begun, and may open something.
+            biased;
             () = self.comes_to_rest(true) => true,
+            () = self.tries_on() => false,
         }
     }
 
@@ -757,6 +775,27 @@ mod tests {
 
         keeping.wanted.now();
         assert_eq!(keeping.waits(Duration::from_secs(3600)).await, of(1));
+    }
+
+    /// How many tries begin of twenty that may: an order left to chance would be right half the time.
+    ///
+    /// A try takes up the app's wish as it begins, long before there is an endpoint to be seen.
+    async fn begun_of_twenty(keeping: &Keeping) -> usize {
+        let mut begun = 0;
+        for _ in 0..20 {
+            keeping.wanted.now();
+            assert!(keeping.tries_until_rest().await, "it is not over");
+            let wish = timeout(Duration::ZERO, keeping.wanted.comes()).await;
+            begun += usize::from(wish.is_err());
+        }
+        begun
+    }
+
+    #[tokio::test]
+    async fn no_try_begins_while_it_rests() {
+        let keeping = keeping(Limits::default());
+        keeping.rests.send_replace(true);
+        assert_eq!(begun_of_twenty(&keeping).await, 0);
     }
 
     /// The task alone, without [`Kept::end`], which would say so itself.

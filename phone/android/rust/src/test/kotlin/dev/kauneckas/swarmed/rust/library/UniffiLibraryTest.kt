@@ -200,23 +200,44 @@ class UniffiLibraryTest {
     @Test
     fun `a relay's name is looked up in Kotlin, for both kinds of address`() =
         soon {
-            val asked = ConcurrentHashMap.newKeySet<Pair<String, Family>>()
-            val names =
-                object : Lookup {
-                    override suspend fun addresses(
-                        name: String,
-                        family: Family,
-                    ): List<ByteArray> {
-                        asked += name to family
-                        throw LookupException.NotFound()
-                    }
-                }
-            val named = rust.host(ID, listOf("https://relay.invalid/")) as HostRead.Found
-            val kept = phone(UniffiRust("0", Engine.start(), names)).keep(named.host)
-            val name = "relay.invalid"
-            until { asked == setOf(name to Family.V4, name to Family.V6) }
+            val names = FindsNone()
+            val kept = phone(UniffiRust("0", Engine.start(), names)).keep(named())
+            until { names.asked == bothKinds }
             kept.end()
         }
+
+    /** The first thing that a link does is to look up its relay, so that shows when it begins. */
+    @Test
+    fun `a link that begins at rest does nothing before it is tried`() =
+        soon {
+            val names = FindsNone()
+            val phone = phone(UniffiRust("0", Engine.start(), names))
+            val kept = phone.keep(named(), atRest = true)
+            assertEquals(Standing.Reaching(null), kept.standing.first())
+            delay(500.milliseconds)
+            assertEquals(emptySet<Pair<String, Family>>(), names.asked)
+            kept.tryNow()
+            until { names.asked == bothKinds }
+            kept.end()
+        }
+
+    /** Notes what it is asked for. */
+    private class FindsNone : Lookup {
+        val asked: MutableSet<Pair<String, Family>> = ConcurrentHashMap.newKeySet()
+
+        override suspend fun addresses(
+            name: String,
+            family: Family,
+        ): List<ByteArray> {
+            asked += name to family
+            throw LookupException.NotFound()
+        }
+    }
+
+    private val bothKinds = setOf(Family.V4, Family.V6).map { "relay.invalid" to it }.toSet()
+
+    private fun named(): Host =
+        (rust.host(ID, listOf("https://relay.invalid/")) as HostRead.Found).host
 
     private fun phone(rust: Rust = this.rust): Phone =
         rust.phone((rust.newKey() as KeyRead.Key).key, "0.1.0")
