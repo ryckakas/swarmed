@@ -96,7 +96,7 @@ class NewerLineTest : ShowsHosts() {
     fun `the words of one host's page never stand under the name of another`() {
         hosts.all.value = listOf(mac, studio)
         val app = compose.app
-        val running = Running(app.hosts, app.pairer, app.pages, app.list)
+        val running = Running(app.hosts, app.pairer, app.pages, app.list, app.lock)
         for ((of, count) in listOf(mac to 0, studio to 1)) {
             compose.draw {
                 val page = PageBehind(host = of.id, newer = listOf("Photos"))

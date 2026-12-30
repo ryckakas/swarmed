@@ -213,7 +213,7 @@ class ShownRowTest : ShowsHosts() {
         hosts.gone.value = listOf(RemovedHost(attic.id, "Attic", HostColour.Green, isAsked = false))
         var newer by mutableStateOf(emptyList<String>())
         val app = compose.app
-        val running = Running(app.hosts, app.pairer, app.pages, app.list)
+        val running = Running(app.hosts, app.pairer, app.pages, app.list, app.lock)
         compose.draw {
             val page = PageBehind(Sight(saysWhy = true), stands, studio.id, newer)
             ListScreens(running, now, network, page)
