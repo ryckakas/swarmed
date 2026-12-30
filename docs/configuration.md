@@ -88,6 +88,11 @@ system's `PATH` and the folders `/opt/homebrew/bin`, `/usr/local/bin`, `~/.local
 runs already keeps the `PATH` it was started with. If no answer comes at all, that stays so until
 you start Swarmed again. `run/shell-path.log` in the data directory says when either happened.
 
+In the same question Swarmed asks for the variables that turn an agent's own updates off, such as
+`DISABLE_AUTOUPDATER`, to leave that agent at the version it has
+([Kept up to date](coding-agents.md#kept-up-to-date)). It asks for no other variable, and gives these
+to nothing it starts.
+
 ### What Swarmed cannot understand
 
 One key Swarmed cannot understand never stops it, whether it is misspelt or written by a newer version of Swarmed. It works with the rest, and names each problem with its file in the window, when the window opens and whenever the configuration changes. The command line notes them on stderr.
@@ -1564,9 +1569,9 @@ window forward.
 - **Where the SDK is**: the folder `android_sdk` names, else `ANDROID_HOME` or
   `ANDROID_SDK_ROOT` in the environment Swarmed was started with, else where Android Studio puts
   it (`~/Library/Android/sdk`). The AVDs offered to pick from are read the same way, from
-  `ANDROID_AVD_HOME`, else `avd` in `ANDROID_USER_HOME`, else `~/.android/avd`. Swarmed takes
-  only `PATH` from your shell: the app opened from the Finder or the Dock has none of your
-  shell's other variables, so with the SDK anywhere else, set **Android SDK** in Settings.
+  `ANDROID_AVD_HOME`, else `avd` in `ANDROID_USER_HOME`, else `~/.android/avd`. The app opened from
+  the Finder or the Dock does not know what your shell sets these to, so with the SDK anywhere
+  else, set **Android SDK** in Settings.
 - **Quick boot** (`android_quick_boot`) is off unless you turn it on. Off, an emulator boots
   afresh in about 15 seconds, and what the task installed and wrote survives even a crash or a
   killed emulator. On, it starts in a few seconds from the snapshot it saved as it last closed,

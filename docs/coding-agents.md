@@ -102,8 +102,11 @@ is left at the version it has:
 | Grok Build | `grok update` | `auto_update = false` under `[cli]` in `~/.grok/config.toml`; the variable `GROK_DISABLE_AUTOUPDATER` |
 | Cursor | `cursor-agent update` | |
 
-- **A variable counts where Swarmed itself has it.** The app opened from the Finder or the Dock has
-  none of your shell's.
+- **A variable counts where your shell sets it,** such as in `.zshrc`, or where Swarmed itself has
+  it. The app opened from the Finder or the Dock has none of your shell's, so it asks your shell for
+  these, and for no others, together with [its `PATH`](configuration.md#your-shells-path), as it
+  starts. No agent is updated until the shell has answered; if it never does, only what Swarmed
+  itself has counts. Start Swarmed again after you change one.
 - **Left alone too** is an agent that runs on a command of your own in `agents.toml`, and one
   installed in another way, such as with npm: Swarmed does not know how to update those. Their
   models are read all the same. OpenCode's never are: you pick them.
@@ -112,8 +115,14 @@ is left at the version it has:
   any Swarmed on the same data; until then Settings says which version is out. A session you start
   in the moments it takes to put the new version in place is refused, and says to try again in a
   moment. The others are updated while sessions run, as they do it by themselves too, and a session
-  gets the new version at its next start. A Codex or OpenCode you run in a terminal of your own is
-  not seen, and is not waited for.
+  gets the new version at its next start. An agent of your own in `agents.toml` whose command is the
+  same program counts as that agent, and waits and is waited for as it is. A Codex or OpenCode you
+  run in a terminal of your own is not seen and not waited for, nor is one that a script of your own
+  starts, such as one that is the command of an agent in `agents.toml`.
+- **What is sent in those moments waits.** Where nobody is there to try again, the message waits in
+  the session's queue and goes by itself once the new version is in place, as one does that you put
+  in the queue: a session that goes on after a usage limit, a schedule, a watch, news of a pull
+  request, a new task's first prompt, and what another session's agent starts or writes to.
 - **When.** The app or `swarmed serve`, whichever
   [keeps house](architecture.md#several-swarmeds-on-one-data-directory), looks half a minute after it
   starts and then every minute, and does what is due. Whatever became overdue while the Mac slept
@@ -125,9 +134,13 @@ is left at the version it has:
   is offered, and what else you wrote in `agents.toml` stays as it is. When an agent cannot be
   asked, the models it offered before stay.
 - **What fails is tried again** after an hour, then after four, then once a day, and Settings says
-  what the program said of it. An update that takes longer than 10 minutes is ended.
-- **When you quit,** an update under way is ended, and done again after the next launch. Only
-  Homebrew putting a new version in place is waited for, 20 seconds at most.
+  what the program said of it. An update that takes longer than 10 minutes is ended; Homebrew, once
+  it puts a new version in place, is asked to stop first and has 30 seconds to do so.
+- **When you quit,** an update under way is ended, and done again after the next launch. Not so
+  Homebrew putting a new version in place: cut off there, it could leave you without the agent.
+  Swarmed waits for it, 20 seconds at most, and if it takes longer it finishes on its own. No session
+  starts on that agent before it has, also once you open Swarmed again. Settings then says that
+  Swarmed ended before the update was done, until the next look an hour later finds the new version.
 - **Agents cannot turn it on or off:** `configure` does not reach it, and `swarmed agent updates on`
   and `off` are refused in an agent's shell.
 
