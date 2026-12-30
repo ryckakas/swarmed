@@ -12,7 +12,14 @@ function answerTo(reply, said) {
     parent.postMessage({ reply, said: String(said) }, "*");
 }
 
-addEventListener("message", ({ data }) => {
+/** Whom it hears: the page, and a frame around it or within it, in a sandbox or not. */
+const heard = ["https://app.swarmed.invalid", "https://views.swarmed.invalid", "null"];
+
+addEventListener("message", (event) => {
+    if (!heard.includes(event.origin)) {
+        return;
+    }
+    const { data } = event;
     if (data.reply) {
         parent.postMessage(data, "*");
     } else if (data.within?.length > 0) {

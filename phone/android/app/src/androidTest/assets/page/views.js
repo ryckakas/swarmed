@@ -6,13 +6,13 @@
 const views = {};
 
 /** What the documents in them answered, by the number of each question. */
-const answers = {};
+const answers = new Map();
 
 /** What each of them said last by itself, by the name of its frame. */
 const viewSaid = {};
 addEventListener("message", ({ data, source }) => {
     if (data?.reply) {
-        answers[data.reply] = data.said;
+        answers.set(data.reply, data.said);
         return;
     }
     for (const [name, frame] of Object.entries(views)) {

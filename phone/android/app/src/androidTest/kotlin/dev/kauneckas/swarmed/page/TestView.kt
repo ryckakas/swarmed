@@ -99,6 +99,19 @@ fun WebView.addWithin(
     return "$name/inner"
 }
 
+/**
+ * Shows the document with this [id] in a frame anew, and has it take that frame to [address], which
+ * only a policy of the page's could keep it from. It says nothing of what came of that.
+ */
+fun WebView.takesItsFrame(
+    id: String,
+    address: String,
+) {
+    addView(id)
+    says("views['$id'].isThere = false")
+    asksIn(id, "location.assign('$address')")
+}
+
 /** Has the frame at [path] run [code], and does not wait for what comes of it. Gives its number. */
 fun WebView.asksIn(
     path: String,
@@ -115,8 +128,8 @@ fun WebView.saysIn(
     code: String,
 ): String {
     val number = asksIn(path, code)
-    until("$number in answers")
-    return says("answers[$number]")
+    until("answers.has($number)")
+    return says("answers.get($number)")
 }
 
 /**

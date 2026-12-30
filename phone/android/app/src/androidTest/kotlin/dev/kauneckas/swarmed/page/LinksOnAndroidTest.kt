@@ -102,12 +102,8 @@ class LinksOnAndroidTest : ShowsThePage() {
         // Without the attribute only the sandbox is left that the document comes with.
         for (sandbox in listOf("allow-scripts", null)) {
             for (id in listOf("view", "app")) {
-                showsOver(id, sandbox)
-                touchesAllIn(id)
-                showsOver(id, sandbox)
-                val within = web.addWithin(id, sandbox)
-                web.saysIn(id, "within.inner.style.cssText = '$OVER_ALL'")
-                touchesAllIn(within)
+                touchesAll { showsOver(id, sandbox) }
+                touchesAll { showsWithin(id, sandbox) }
             }
         }
         Thread.sleep(A_MOMENT)
@@ -116,22 +112,43 @@ class LinksOnAndroidTest : ShowsThePage() {
         assertStays()
     }
 
-    /** Shows the view with this [id] over all of the page, in place of the one that was there. */
+    /**
+     * Shows the view with this [id] over all of the page, in place of the one that was there, and gives
+     * the path to it.
+     */
     private fun showsOver(
         id: String,
         sandbox: String?,
-    ) {
+    ): String {
         web.addView(id, sandbox, name = id)
         web.says("views['$id'].style.cssText = '$OVER_ALL'")
+        return id
     }
 
-    /** The last one can take the frame at [path] elsewhere, and with it all that could be touched. */
-    private fun touchesAllIn(path: String) {
+    /** The same with a frame within that view, over all of it. */
+    private fun showsWithin(
+        id: String,
+        sandbox: String?,
+    ): String {
+        showsOver(id, sandbox)
+        return web.addWithin(id, sandbox).also {
+            web.saysIn(id, "within.inner.style.cssText = '$OVER_ALL'")
+        }
+    }
+
+    /**
+     * Touches each once in what [shows] gives the path to. A frame that was to go elsewhere by `itself` may
+     * have an error in it from then on, and nothing to touch. So each of those tries has a new one.
+     */
+    private fun touchesAll(shows: () -> String) {
+        var path = shows()
         for (name in ELSEWHERE) {
             val at = "$name.${path.replace('/', '.')}"
-            touchesIn(path, name, "mailto:$at@example.invalid")
-            touchesIn(path, name, intentOf(at))
-            touchesIn(path, name, "https://example.invalid/$at")
+            val mail = "mailto:$at@example.invalid"
+            for (href in listOf(mail, intentOf(at), "https://example.invalid/$at")) {
+                if (name == "itself") path = shows()
+                touchesIn(path, name, href)
+            }
         }
     }
 
@@ -143,10 +160,10 @@ class LinksOnAndroidTest : ShowsThePage() {
     ) {
         web.saysIn(path, "offer('$name', '$href')")
         until("$name is there in $path") { web.saysIn(path, "isShown") == "true" }
-        web.says("delete answers.touched")
+        web.says("answers.delete('touched')")
         touchAtOnce()
         // It is true only where a script may do what a touch lets it do.
-        web.until("answers.touched === 'true'")
+        web.until("answers.get('touched') === 'true'")
     }
 
     private fun leadsOut(
@@ -202,10 +219,7 @@ class LinksOnAndroidTest : ShowsThePage() {
         /** Longer than a link takes that leads somewhere. */
         const val A_MOMENT = 500L
 
-        /**
-         * By what a touch in a frame could take the page elsewhere, or the user to another app. The one
-         * that can end the frame is the last.
-         */
+        /** By what a touch in a frame could take the page elsewhere, or the user to another app. */
         val ELSEWHERE = listOf("linkToANewWindow", "opened", "top", "parent", "itself")
 
         fun intentOf(name: String) = "intent://example.invalid/$name#Intent;scheme=https;end"
