@@ -60,6 +60,7 @@ first word of an app that kept it, to a later page of the same host.
 `app-hello-with-drafts.json` is that of one that also keeps what the user typed and has not sent. A
 page says `page-drafts.json` to it once, `page-draft.json` for a text that changed, and
 `page-draft-gone.json` for one that is gone.
+`app-hello-with-a-clock.json` is the first word of an app that says how the phone writes its times.
 
 Both sides keep to these rules:
 
@@ -104,6 +105,11 @@ Both sides keep to these rules:
   finds without a mark was then never sent. If the disk cannot be written, the app deletes what it
   had there, and the press goes out. After 5 seconds it goes out in any case, and there alone a
   text without a mark may have been sent.
+- **The `clock` of the app's `hello` is the phone's own setting** for the times it writes: 12 or 24
+  hours. The page writes its times so too, since a WebView goes by the language alone. An app that
+  sends no `clock`, or anything but these two numbers, leaves the page to its language. The page takes
+  it from the `hello` alone, so a setting that is changed while a page is open holds from the page's
+  next load on.
 - **An app that offers `photos` has the user choose them for a field for files,** which no message is
   about. It does so only where the field's `accept` is `image/*`, word for word: for one, for several
   with `multiple`, or for one from the camera with `capture`, and never for the last two together.

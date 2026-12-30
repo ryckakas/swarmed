@@ -1,6 +1,7 @@
 package dev.kauneckas.swarmed.page
 
 import android.os.SystemClock
+import android.text.format.DateFormat
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.webkit.WebView
@@ -178,7 +179,8 @@ open class ShowsThePage(
         profile: String,
     ): OnePage {
         val known = KnownHost(id, "Studio", HostColour.Blue, Stands.Paired, profile)
-        val bridge = Bridge("0.1.0", MutableStateFlow(Network.There(1)))
+        val network = MutableStateFlow(Network.There(1))
+        val bridge = Bridge("0.1.0", network, { DateFormat.is24HourFormat(app) })
         val page = HostPage(over(known), pageFiles.of(known), bridge)
         tell("WebView ${WebViewCompat.getCurrentWebViewPackage(app)?.versionName}")
         scope.launch { page.ui.follow(link, files) }

@@ -14,6 +14,7 @@ import "./styles/layouts.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { api } from "./api";
+import { takeClock } from "./clock";
 import { RemoteGate } from "./components/PairScreen";
 import { Screens } from "./components/Screens";
 import { keepDrafts } from "./keepDrafts";
@@ -28,6 +29,8 @@ if (!root) {
 }
 // Before React, which would draw the first frame in the default look.
 takeKeptLook(api.remote?.app, document);
+// And with times as the browser writes them, not as the phone does.
+takeClock(api.remote?.app);
 // And in empty boxes, where the phone app kept what was typed before.
 keepDrafts(api, document);
 // A session's own window loads the same page, with its session in the address. A window in a

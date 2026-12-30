@@ -318,6 +318,7 @@ class Bridge implements Carrier {
         said: () => this.hello !== null,
         offers: (offer) => this.hello?.offers.includes(offer) ?? false,
         host: () => this.hello?.host ?? null,
+        clock: () => this.hello?.clock ?? null,
         look: () => this.look,
         keepLook: (look) => this.keepLook(look),
         drafts: () => this.hello?.drafts ?? [],

@@ -106,6 +106,11 @@ of what the page may connect to. An older one does so only with two flags, which
 `phone/device-test.sh` sets for its run, and only on a test image of Android. So whoever uses a test
 build on a phone needs WebView 152 or newer there for the same protection.
 
+**A picture from the emulator can lack parts of a row**, as seen with WebView 149 there: its software
+graphics lose them with multisampling, and the page is not at fault. To tell, put
+`_ --gpu-rasterization-msaa-sample-count=0` into `/data/local/tmp/webview-command-line` on a test
+image, start the app anew, look whether they are back, and then delete the file.
+
 **The tests that need a real Android** are in `phone/android/app/src/androidTest`. They are few, and
 none needs a host:
 

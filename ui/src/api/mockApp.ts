@@ -1,5 +1,5 @@
 import { type Look, lookText } from "../look";
-import type { Api, AppDraft, AppHost, AppLook, AppOffer, PhoneApp } from "./client";
+import type { Api, AppClock, AppDraft, AppHost, AppLook, AppOffer, PhoneApp } from "./client";
 
 // The sample inside the phone app, where the address of a window elsewhere asks for that. The app is
 // one that brings photos, which this browser's own window for files gives, and no views. It calls its
@@ -14,6 +14,8 @@ import type { Api, AppDraft, AppHost, AppLook, AppOffer, PhoneApp } from "./clie
 // - `?remote&app&look`: the app kept a look of its host, dark and in plum with large text, in which
 //   the screens stand until the host says its own. With `app=slow` that takes as long as the listing.
 // - `?remote&app&drafts`: the app kept unsent text of a page before (`unsent`).
+// - `?remote&app&clock=12` or `=24`: the phone is set to write its times so. Without it the app says
+//   nothing of that, as an older one, and the times are written as the browser's language does.
 //
 // The phone's Back is `pressBack()` in the console. It says how many layers were open, and closes the
 // one on top; with none the app itself would close. The app's own screen lies over them all.
@@ -66,6 +68,12 @@ function unsent(): AppDraft[] {
     return Object.entries(texts).map(([place, text]) => ({ place, text: JSON.stringify(text) }));
 }
 
+/** What the phone can be set to, by the word in the address. */
+const CLOCKS: ReadonlyMap<string | null, AppClock> = new Map([
+    ["12", 12],
+    ["24", 24],
+]);
+
 /** What the app brings whatever the address asks for. */
 const BRINGS: ReadonlySet<AppOffer> = new Set<AppOffer>(["own-screen", "photos", "drafts"]);
 
@@ -85,12 +93,13 @@ export class MockApp implements PhoneApp {
 
     /**
      * One that keeps looks has the one it `kept`, or `null`; one that keeps none has nothing. The
-     * `drafts` are those a page before this one handed it.
+     * `drafts` are those a page before this one handed it, and `hours` what the phone is set to.
      */
     constructor(
         saidIn = 0,
         private kept?: AppLook | null,
         drafts: readonly AppDraft[] = [],
+        private readonly hours: AppClock | null = null,
     ) {
         this.unsent = new Map(drafts.map(({ place, text }) => [place, text]));
         this.greeted = saidIn === 0;
@@ -107,6 +116,8 @@ export class MockApp implements PhoneApp {
     said = () => this.greeted;
 
     host = () => (this.greeted ? HOST : null);
+
+    clock = () => (this.greeted ? this.hours : null);
 
     look = () => (this.greeted ? (this.kept ?? null) : null);
 
@@ -184,7 +195,8 @@ export function inMockApp(api: Api, search: string): Api {
     }
     const slow = asked === "slow";
     const kept = words.has("look") ? { text: lookText(KEPT), background: null } : undefined;
-    const app = new MockApp(slow ? FIRST_WORD : 0, kept, words.has("drafts") ? unsent() : []);
+    const drafts = words.has("drafts") ? unsent() : [];
+    const app = new MockApp(slow ? FIRST_WORD : 0, kept, drafts, CLOCKS.get(words.get("clock")));
     Object.assign(globalThis, { pressBack: app.pressBack, keptDrafts: app.keptDrafts });
     const inApp = { ...api, remote: { ...api.remote, app } };
     if (!slow) {

@@ -130,6 +130,8 @@ class RecordedMessagesTest {
                 "hello-with-own-screen" to only("own-screen").hello(),
                 "hello-with-all-offers" to only("look", "own-screen", "photos").hello(look = look),
                 "hello-with-drafts" to AppSays.ThisApp("0.1.0").hello(drafts = drafts()),
+                "hello-with-a-clock" to
+                    AppSays.ThisApp("0.1.0", clock = PhoneClock.Of24).hello(),
                 "hello-without-a-number" to first.hello(picked = null),
                 "standing-up" to AppSays.UP,
                 "standing-down" to AppSays.DOWN,

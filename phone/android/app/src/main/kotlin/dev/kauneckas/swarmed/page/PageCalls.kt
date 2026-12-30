@@ -144,7 +144,8 @@ class PageCalls internal constructor(
     private fun begins(hello: PageSays.Hello) {
         end()
         val picked = picked(hello.speaks)
-        val app = AppSays.ThisApp(around.appVersion)
+        val clock = if (around.isIn24Hours()) PhoneClock.Of24 else PhoneClock.Of12
+        val app = AppSays.ThisApp(around.appVersion, clock = clock)
         val drafts = page.drafts.meets()
         // One that says nothing more could not take care of what was typed.
         val given = if (picked == null) emptyList() else drafts.given
@@ -194,6 +195,8 @@ class PageCalls internal constructor(
         val network: StateFlow<Network>,
         /** How much of what a page said may wait to be read: see [PageCalls.mostWaiting]. */
         val mostWaiting: Long,
+        /** Whether the phone writes its times in 24 hours now. The user may change that at any time. */
+        val isIn24Hours: () -> Boolean,
     )
 
     /**

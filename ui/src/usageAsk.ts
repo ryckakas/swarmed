@@ -11,6 +11,7 @@
 // word, from the core (`UsageShown.no_answer`).
 
 import type { AccountUsage, AgentEvent } from "./api/types";
+import { timeOfDay } from "./clock";
 
 /** How many usage figures a session has heard: a new one is the answer to asking. */
 export function usageFigures(events: AgentEvent[]): number {
@@ -40,7 +41,7 @@ export type Asked =
 
 /** A time to the second, for a wait of under a minute. */
 function toTheSecond(at: Date): string {
-    return at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    return at.toLocaleTimeString([], timeOfDay("medium"));
 }
 
 /** Where asking stands at `now`: a question held back until a time now past has gone. */

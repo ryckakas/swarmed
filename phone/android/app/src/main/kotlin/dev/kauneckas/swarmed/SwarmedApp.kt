@@ -3,6 +3,7 @@ package dev.kauneckas.swarmed
 import android.app.Application
 import android.content.Context
 import android.os.Build
+import android.text.format.DateFormat
 import android.util.Log
 import dev.kauneckas.swarmed.hosts.AndroidKeySafe
 import dev.kauneckas.swarmed.hosts.Hosts
@@ -121,7 +122,7 @@ open class SwarmedApp(
             hosts = hosts,
             files = files(),
             web = web,
-            bridge = Bridge(version, watch.network),
+            bridge = Bridge(version, watch.network, { DateFormat.is24HourFormat(this) }),
             watch = watch,
             scope = onTheScreen(),
         )

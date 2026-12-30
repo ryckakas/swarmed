@@ -46,10 +46,21 @@ class PageCallsTest : StartsPages() {
             val expected =
                 """{"type":"hello","picked":1,"version":"0.1.0","ui":"${one.fingerprint}",""" +
                     """"offers":["drafts","look","own-screen","photos"],""" +
-                    """"host":{"name":"Studio","colour":"blue"}}"""
+                    """"host":{"name":"Studio","colour":"blue"},"clock":24}"""
             assertEquals(JSONObject(expected).plain(), page.log.first().plain())
             assertFalse(page.log.last().getBoolean("up"))
             assertEquals(Talks.Together, page.calls.talks.value)
+        }
+
+    @Test
+    fun `each hello says what the phone writes its times in at that moment`() =
+        bridged { app ->
+            val page = app.loads()
+            for (isIn24Hours in listOf(true, false, true)) {
+                app.isIn24Hours = isIn24Hours
+                page.says(hello)
+            }
+            assertEquals(listOf(24, 12, 24), page.told("hello").map { it["clock"] })
         }
 
     @Test

@@ -88,7 +88,10 @@ const HOUR_MS = 60 * MINUTE_MS;
 
 const two = (n: number) => String(n).padStart(2, "0");
 
-/** A time, in seconds since 1970, as a local time of day: "09:00". */
+/**
+ * A time, in seconds since 1970, as a local time of day: "09:00". In 24 hours for everybody, not as
+ * `clock.ts` has it: it stands beside the times of a schedule's rule, which the core writes so.
+ */
 export function clockOf(at: number): string {
     const date = new Date(at * 1000);
     return `${two(date.getHours())}:${two(date.getMinutes())}`;

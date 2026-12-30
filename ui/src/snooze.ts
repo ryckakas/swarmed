@@ -29,6 +29,7 @@ import type {
     Settings,
     Task,
 } from "./api/types";
+import { timeOfDay } from "./clock";
 import { standing } from "./deciding";
 import { addedUp, anyInBackground } from "./inBackground";
 import { clockTime, LONGEST_WAIT_MS } from "./rateLimit";
@@ -310,7 +311,7 @@ export function wakeTime(at: number, now: Date): string {
     }
     const when = new Date(at * 1000);
     const day = when.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
-    const time = when.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const time = when.toLocaleTimeString([], timeOfDay());
     return `${day} ${time}`;
 }
 

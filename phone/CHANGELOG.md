@@ -13,6 +13,12 @@ Swarmed it was built from. Each entry begins with one of these:
 
 ## 2026-12-30
 
+**New APK worth installing**: times as your phone writes them.
+
+- **The times on a host's screens follow your phone's setting for 12 or 24 hours,** as the app's own
+  screens did already. If you change it while the screens are open, they follow once they are loaded
+  again. The host needs a Swarmed that has this too.
+
 **New APK worth installing**: on Android 10 and 11, pairing with a host no longer puts your other hosts
 at risk.
 
