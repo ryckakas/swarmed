@@ -11,14 +11,14 @@ const answers = new Map();
 /** What each of them said last by itself, by the name of its frame. */
 const viewSaid = {};
 addEventListener("message", ({ data, source }) => {
-    if (data?.reply) {
-        answers.set(data.reply, data.said);
+    const from = Object.keys(views).find((name) => views[name].contentWindow === source);
+    if (from === undefined) {
         return;
     }
-    for (const [name, frame] of Object.entries(views)) {
-        if (frame.contentWindow === source) {
-            viewSaid[name] = JSON.stringify(data);
-        }
+    if (data?.reply) {
+        answers.set(data.reply, data.said);
+    } else {
+        viewSaid[from] = JSON.stringify(data);
     }
 });
 

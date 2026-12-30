@@ -12,17 +12,18 @@ function answerTo(reply, said) {
     parent.postMessage({ reply, said: String(said) }, "*");
 }
 
-/** Whom it hears: the page, and a frame around it or within it, in a sandbox or not. */
-const heard = ["https://app.swarmed.invalid", "https://views.swarmed.invalid", "null"];
-
-addEventListener("message", (event) => {
-    if (!heard.includes(event.origin)) {
+addEventListener("message", ({ data, source }) => {
+    // An answer comes from a frame within, and whatever is to be done from the page or frame around.
+    if (Object.values(within).some((frame) => frame.contentWindow === source)) {
+        if (data.reply) {
+            parent.postMessage(data, "*");
+        }
         return;
     }
-    const { data } = event;
-    if (data.reply) {
-        parent.postMessage(data, "*");
-    } else if (data.within?.length > 0) {
+    if (source !== parent) {
+        return;
+    }
+    if (data.within?.length > 0) {
         const [name, ...rest] = data.within;
         within[name].contentWindow.postMessage({ ...data, within: rest }, "*");
     } else if (data.code) {
