@@ -472,9 +472,9 @@ async fn a_view_and_an_app_come_as_from_a_real_host() {
     let csp = json!({ "connect": [], "resources": [], "frames": [], "base_uris": [] });
     let app = json!({ "id": DRAWS, "toolUseId": "a", "document": REACHES, "csp": csp });
     let (_, app) = calls(&link, "app_put", app).await;
-    assert_eq!(app["reaches"], json!(["https://example.org"]));
+    assert_eq!(app["reaches"], json!(["https://tides.example"]));
     let own = app["policy"].as_str().expect("a policy");
-    let list = "(\"https://example.org\")";
+    let list = "(\"https://tides.example\")";
     comes_with(&link, &app["id"], "<!doctype html>", own, list).await;
 
     let nothing = Request::view(format!("/{}", "0".repeat(32)));

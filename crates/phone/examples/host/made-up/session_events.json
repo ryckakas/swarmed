@@ -409,7 +409,7 @@
           "note": null,
           "csp": {
             "connect": [
-              "https://example.org/"
+              "https://tides.example/"
             ],
             "resources": [],
             "frames": [],

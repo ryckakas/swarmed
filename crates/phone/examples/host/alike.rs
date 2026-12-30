@@ -170,20 +170,27 @@ fn ids_of(sessions: &Value) -> Vec<i64> {
         .collect()
 }
 
-/// Every path in them is one below `/sample`, or within a repository. A link leads to
-/// `example.org`, and so does an app, or to `example.net`. Neither is anybody's: both are reserved for
-/// examples.
+/// Every path in them is one below `/sample`, or within a repository. A link leads to `example.org`,
+/// which is reserved for examples and still has a server, so nothing is loaded from there. The app
+/// loads from two names below `.example`, which no server has.
 #[test]
 fn what_is_made_up_names_no_real_place() {
     let files = fs::read_dir(made_up()).expect("the folder");
     let files = files.map(|file| file.expect("a file").path());
     for path in files.chain([made_up().with_file_name("app.html")]) {
         let mut text = fs::read_to_string(&path).expect("text");
-        for ending in ["org/", "org\"", "org;", "net/"] {
-            text = text.replace(&format!("https://example.{ending}"), "");
+        // Each with what ends it, so that none passes as the beginning of another. The last one is what
+        // an MCP server calls its app by, which leads nowhere.
+        for known in [
+            "https://example.org/",
+            "https://tides.example/",
+            "https://tides.example\"",
+            "https://tides.example;",
+            "https://elsewhere.example/",
+            "ui://tides/",
+        ] {
+            text = text.replace(known, "");
         }
-        // What an MCP server calls its app by, which leads nowhere.
-        text = text.replace("ui://tides/", "");
         for real in ["/Users/", "/home/", "/private/", "://"] {
             assert!(!text.contains(real), "{real} is in {}", path.display());
         }

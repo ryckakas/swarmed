@@ -21,8 +21,8 @@
     <button id="ask">Ask the agent about it</button>
     <button id="keep">Keep the highest for the agent</button>
     <button id="docs">Open the docs</button>
-    <button id="declared">Load from example.org</button>
-    <button id="other">Load from example.net</button>
+    <button id="declared">Load from tides.example</button>
+    <button id="other">Load from elsewhere.example</button>
 </div>
 <p id="said">Nothing is loaded from the network until a button is pressed.</p>
 <p id="host"></p>
@@ -98,15 +98,23 @@
         await request("ui/open-link", { url: "https://example.org/tides" });
         return "Opened.";
     });
-    for (const [id, address] of [
-        ["declared", "https://example.org/"],
-        ["other", "https://example.net/"],
-    ]) {
-        pressed(id, async () => {
+    // No server has either name, so both loads fail. What tells the two apart is whether the policy
+    // refused one, which the browser says by an event of its own, apart from the failure.
+    const refused = new Set();
+    addEventListener("securitypolicyviolation", ({ blockedURI }) => refused.add(blockedURI));
+    const load = async (address) => {
+        try {
             await fetch(address, { mode: "no-cors" });
-            return `${address} answered.`;
-        });
-    }
+            return `Something answered for ${address}`;
+        } catch {
+            await new Promise((resolve) => setTimeout(resolve, 200));
+            return refused.has(address)
+                ? `The policy refused ${address}`
+                : `The policy let ${address} through, and nobody answered.`;
+        }
+    };
+    pressed("declared", () => load("https://tides.example/"));
+    pressed("other", () => load("https://elsewhere.example/"));
     const page = document.documentElement;
     new ResizeObserver(() => post({
         method: "ui/notifications/size-changed",
