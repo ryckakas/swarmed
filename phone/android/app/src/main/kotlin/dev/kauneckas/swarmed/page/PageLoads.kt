@@ -51,7 +51,7 @@ class PageLoads(
     /** Whether the page was to be loaded and there was nothing to load it from. It shows nothing. */
     val missed: StateFlow<Boolean> = none.asStateFlow()
 
-    /** Whether the page that was loaded last has had a document in one of its frames. */
+    /** Whether the page that was loaded last has had a view or an app in one of its frames. */
     internal val hasDocuments: Boolean get() = frames?.isUsed == true
 
     /** What stands behind the page that spoke last, or null as long as none has. */

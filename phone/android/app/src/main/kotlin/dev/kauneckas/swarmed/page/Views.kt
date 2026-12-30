@@ -38,7 +38,7 @@ class Views internal constructor(
 ) : AutoCloseable {
     private val closed = MutableStateFlow(false)
 
-    /** Whether any document came of all that were asked for. */
+    /** Whether a view or an app came. The check is neither: every page asks for it first. */
     @Volatile
     var isUsed = false
         private set
@@ -91,7 +91,7 @@ class Views internal constructor(
                 synchronized(lent) { lent -= it }
             }
         val isLent = synchronized(lent) { !closed.value && lent.add(document) }
-        if (isLent) isUsed = true
+        if (isLent && !document.isCheck) isUsed = true
         return document.takeIf { isLent }
     }
 
@@ -123,6 +123,13 @@ internal class Document(
     /** What the host has it do and leave, or null if it said nothing of that. */
     val policy: String? = answer.header(POLICY_HEADER)
 
+    /**
+     * Whether it is the check by which the page finds out what WebView heeds, and so nobody else's. It
+     * alone may ask the address that all of these come from: a view asks nobody, and that is no address
+     * which an app can declare.
+     */
+    val isCheck: Boolean = policy.orEmpty().split(';').any { it.trim() == ASKS_ITS_OWN }
+
     /** What it may connect to: of a view that is nothing. */
     val reaches: Set<Reach> = reachesOf(answer.header(LIST_HEADER))
 
@@ -152,6 +159,9 @@ internal class Document(
 
     private companion object {
         const val END = -1
+
+        /** As `DocumentPolicy::of_check` in `crates/core` writes it. */
+        const val ASKS_ITS_OWN = "connect-src $VIEWS_ADDRESS"
     }
 }
 

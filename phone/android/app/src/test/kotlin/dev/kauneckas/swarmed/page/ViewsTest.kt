@@ -12,8 +12,10 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -60,6 +62,22 @@ class ViewsTest {
         }
         assertEquals("each is asked for once", answers.size, link.asked.size)
         assertAllIsLeft()
+    }
+
+    @Test
+    fun `the page's own check counts as no view, and what comes after it does`() {
+        val ofAnApp = "connect-src https://api.example.com wss://api.example.com"
+        for (others in listOf("", "; connect-src 'none'", "; $ofAnApp")) {
+            Views(host, Room(memory)).use { views ->
+                val ofCheck = "$OF_ALL; connect-src $VIEWS_ADDRESS; $FRAMED"
+                link.answers = { document("the check", ofCheck) }
+                assertEquals("the check", views.document("/check")?.text())
+                assertFalse("the check alone", views.isUsed)
+                link.answers = { document("a view", "$OF_ALL$others; $FRAMED") }
+                assertEquals("a view", views.document("/1122")?.text())
+                assertTrue("with $others", views.isUsed)
+            }
+        }
     }
 
     @Test
@@ -166,8 +184,19 @@ class ViewsTest {
         val LEFT = Room.mostHeld(LARGE_HEAP)
         const val MANY = 14
         const val LONGEST = 5L
+        const val OF_ALL = "default-src 'none'; style-src 'unsafe-inline'"
+        const val FRAMED = "sandbox allow-scripts; frame-ancestors $PAGE_ADDRESS"
 
         fun document(text: String): Asked =
             Asked.Answered(Answer(200, emptyMap(), text.toByteArray()))
+
+        /** As a host sends one: `phone_asks.rs` in `crates/serve` holds how the check's reads. */
+        fun document(
+            text: String,
+            policy: String,
+        ): Asked {
+            val headers = mapOf("Content-Security-Policy" to policy)
+            return Asked.Answered(Answer(200, headers, text.toByteArray()))
+        }
     }
 }
