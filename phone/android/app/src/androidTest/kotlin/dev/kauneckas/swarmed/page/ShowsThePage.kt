@@ -39,8 +39,10 @@ import dev.kauneckas.swarmed.rust.Standing
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.emptyFlow
@@ -101,10 +103,11 @@ open class ShowsThePage(
     }
     private var pageFiles = made()
 
-    /** A host's page in these tests, and what shows it on the screen. */
+    /** A host's page in these tests, what shows it on the screen, and what follows its host's link. */
     protected class OnePage internal constructor(
         internal val page: HostPage,
         internal val view: PageOnScreen,
+        internal val follows: Job,
     ) {
         /** The WebView that the page is in now. */
         internal val web: WebView get() = checkNotNull(view.inView.value).view.view as WebView
@@ -120,6 +123,9 @@ open class ShowsThePage(
     )
 
     private val there = MutableStateFlow(There())
+
+    /** Every page since the app's last start, also those that are not on the screen any more. */
+    private val sinceStart = mutableListOf<OnePage>()
 
     /** The page that is shown. */
     protected val shown: OnePage get() = checkNotNull(there.value.shown)
@@ -150,9 +156,30 @@ open class ShowsThePage(
         profile: String = PageFiles.nameOf(id),
     ) = shows(made(id, files, profile), beside = null)
 
-    /** The next page is as after a new start of the app, which has only what is on the phone. */
+    /**
+     * The next page is as after a new start of the app, which has only what is on the phone. What there
+     * was ends first, as with its process: a write that is still under way would else change the files
+     * beside the new start, which no two of the app ever do.
+     */
     protected fun startsAnew() {
+        there.value = There()
+        until("no page is in a WebView") { sinceStart.none { it.isInView } }
+        runBlocking { sinceStart.forEach { it.follows.cancelAndJoin() } }
+        sinceStart.forEach { it.page.ui.letGo() }
+        sinceStart.clear()
         pageFiles = made()
+    }
+
+    /**
+     * What a new start of the app would find of what was typed on the page that is shown, by its place,
+     * or null if there is nothing that it could read. It only looks: to load it as the app does would
+     * delete a file that is being written.
+     */
+    protected fun onDisk(): Map<String, String>? {
+        val (id, profile) = shown.page.id to shown.page.profile
+        val safe = AndroidKeySafe(AndroidKeySafe.Key.Drafts)
+        val file = DraftsFile(File(folder, PageFiles.nameOf(id)), id, profile, safe)
+        return if (file.isThere) file.read()?.associate { it.place to it.text } else null
     }
 
     /** What the phone has of the host with this [id] goes, as when it is unpaired or revokes the phone. */
@@ -183,8 +210,9 @@ open class ShowsThePage(
         val bridge = Bridge("0.1.0", network, { DateFormat.is24HourFormat(app) })
         val page = HostPage(over(known), pageFiles.of(known), bridge)
         tell("WebView ${WebViewCompat.getCurrentWebViewPackage(app)?.versionName}")
-        scope.launch { page.ui.follow(link, files) }
-        return OnePage(page, PageOnScreen(page, AndroidWeb(app), flowOf(true)))
+        val follows = scope.launch { page.ui.follow(link, files) }
+        return OnePage(page, PageOnScreen(page, AndroidWeb(app), flowOf(true)), follows)
+            .also { sinceStart += it }
     }
 
     /** Shows [page], and [beside] beneath it, as the app's own screens do with the two of them. */
