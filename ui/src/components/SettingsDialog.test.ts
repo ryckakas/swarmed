@@ -361,7 +361,7 @@ describe("once the phone app is on or a phone is paired", () => {
         for (const words of [
             "one that needs you, stopped with an error, or finished. Each phone turns it on in the app too.",
             "Notices go to Google's push service, fcm.googleapis.com, and nowhere else.",
-            "Google cannot read them. It learns that the phone has the app, this Mac's IP address, a key that stands for this Mac, and when a notice is sent.",
+            "Google cannot read them. It learns that the phone has the app, this Mac's IP address, a key that stands for this Mac, when a notice is sent, and whether it is urgent.",
             "An agent may have chosen such a name. Nothing else that an agent said is in it, nor which tool it asks about.",
             "is called by the beginning of your first message.",
             "The phone may show those names while it is locked",

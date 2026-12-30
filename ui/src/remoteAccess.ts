@@ -171,20 +171,24 @@ export function toUpdateSaid({ app, connected }: PairedDevice): string | null {
 const NOTICES: Record<PhonePush, string> = {
     on: "Notices on",
     lost: "Notices stopped: open the app on this phone once",
+    unusable_key:
+        "Notices stopped: phone-push.key cannot be used. Delete it in the data directory, then open the app on this phone once",
 };
 
 /** The same in the few words that a phone app's own line has room for. */
 const NOTICES_IN_SHORT: Record<PhonePush, DevicePart> = {
     on: { said: NOTICES.on },
     lost: { said: "Notices stopped", mark: "notices_stopped" },
+    unusable_key: { said: "Notices stopped", mark: "notices_stopped" },
 };
 
 /** All that the user is to do about a device, in full sentences; `null` where that is nothing. */
 export function toDoSaid(device: PairedDevice): string | null {
     const update = toUpdateSaid(device);
+    const { push = "on" } = device;
     const said = [
         ...(update === null ? [] : [update]),
-        ...(device.push === "lost" ? [`${NOTICES.lost}.`] : []),
+        ...(push === "on" ? [] : [`${NOTICES[push]}.`]),
     ];
     return said.length === 0 ? null : said.join(" ");
 }

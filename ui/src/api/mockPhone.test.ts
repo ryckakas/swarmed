@@ -224,7 +224,7 @@ describe("notices in the sample's phone app", () => {
         }
     });
 
-    it("are on for one phone, stopped for one and not there for one, while they are on", async () => {
+    it("stand in each way for one phone, and are not there for one, while they are on", async () => {
         const api = createMockApi("?phone=notices");
         const heard: AgentEvent[] = [];
         await api.onSessionEvent(({ event }) => void heard.push(event));
@@ -233,18 +233,14 @@ describe("notices in the sample's phone app", () => {
             return listed(api);
         };
         const browsers = [undefined, undefined];
-        const nothing = [...browsers, undefined, undefined, undefined];
-        expect(await changed({})).toEqual([...browsers, "on", "lost", undefined]);
+        const nothing = [...browsers, undefined, undefined, undefined, undefined];
+        const each = [...browsers, "on", "lost", "unusable_key", undefined];
+        expect(await changed({})).toEqual(each);
         expect(heard).toEqual([]);
         expect(await changed({ remote_push: false })).toEqual(nothing);
         // So that a list on screen is read again at once.
         expect(heard).toEqual([{ type: "config_changed", kind: "paired_devices" }]);
-        expect(await changed({ remote_push: true })).toEqual([
-            ...browsers,
-            "on",
-            "lost",
-            undefined,
-        ]);
+        expect(await changed({ remote_push: true })).toEqual(each);
         for (const off of [{ remote_phone: false }, { remote_phone: true, remote_access: false }]) {
             heard.length = 0;
             expect(await changed(off)).toEqual(nothing);

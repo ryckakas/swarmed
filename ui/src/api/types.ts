@@ -2172,14 +2172,15 @@ export interface PairedDevice {
     /** What a phone app said of itself as it last connected; left out before that, and for a browser. */
     app?: PhoneAppSaid;
     /**
-     * Whether notices reach a phone app while it is closed (`remote_push`), or are `lost`: Google's
-     * push service does not take them for it any more, until its user opens the app. Left out where
+     * Whether notices reach a phone app while it is closed (`remote_push`). They are `lost` once
+     * Google's push service does not take them for it any more, until its user opens the app. With an
+     * `unusable_key` none can be signed, until the user deletes the file it is in. Left out where
      * there is nothing to say of them, and for a browser.
      */
     push?: PhonePush;
 }
 
-export type PhonePush = "on" | "lost";
+export type PhonePush = "on" | "lost" | "unusable_key";
 
 /** What a phone app said of itself (`phone_app.rs`). */
 export interface PhoneAppSaid {

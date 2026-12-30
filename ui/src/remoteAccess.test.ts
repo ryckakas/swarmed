@@ -254,8 +254,10 @@ describe("a device's line", () => {
         expect(on).toEqual({ said: "Notices on" });
         expect(paired?.said).toMatch(/^Paired /);
         expect(rest).toHaveLength(1);
-        const [, lost] = deviceParts({ ...phone, push: "lost" }, now, true);
-        expect(lost).toEqual({ said: "Notices stopped", mark: "notices_stopped" });
+        for (const push of ["lost", "unusable_key"] as const) {
+            const [, stopped] = deviceParts({ ...phone, push }, now, true);
+            expect(stopped).toEqual({ said: "Notices stopped", mark: "notices_stopped" });
+        }
         for (const without of [device, phone]) {
             expect(deviceSaid(without, now, true)).not.toMatch(/notices/i);
         }
@@ -327,6 +329,12 @@ describe("toDoSaid", () => {
         expect(toDoSaid({ ...phone, push: "on" })).toBeNull();
         expect(toDoSaid(phone)).toBeNull();
         expect(toDoSaid({ ...phone, kind: "browser" })).toBeNull();
+    });
+
+    it("has a key that cannot be used deleted before the app is opened", () => {
+        expect(toDoSaid({ ...phone, push: "unusable_key" })).toBe(
+            "Notices stopped: phone-push.key cannot be used. Delete it in the data directory, then open the app on this phone once.",
+        );
     });
 
     it("says what to update too, and that first", () => {

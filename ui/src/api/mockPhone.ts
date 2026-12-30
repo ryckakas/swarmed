@@ -30,8 +30,9 @@ import type {
  * - `versions`: phones with apps of every age beside the browsers: the two that have to be updated in
  *   time, one of which is connected, the two that cannot connect, one that is as new as this Mac's
  *   Swarmed, and one that has not connected yet. All else is as with `paired`.
- * - `notices`: notices on a locked phone are on, and three phones are paired: one that gets them, one
- *   whose notices stopped, and one that never turned them on. All else is as with `paired`.
+ * - `notices`: notices on a locked phone are on, and four phones are paired: one that gets them, one
+ *   whose notices stopped, one whose notices stopped as this Mac's key for them cannot be used, and
+ *   one that never turned them on. All else is as with `paired`.
  * - `own`: the user names relays of their own, as many as a phone takes and some with a long address.
  *   This Mac is still at a default one, and at the first of theirs after `MOVES_AFTER`. A pairing
  *   that is open then ends as it does when the list is changed, so that this can be seen too.
@@ -120,12 +121,16 @@ function phonesOfEveryAge(phone: PairedDevice, seconds: number): PairedDevice[] 
     ];
 }
 
-/** Phones like `phone` with each way that their notices can stand, `seconds` being now. */
+/**
+ * Phones like `phone` with each way that their notices can stand, `seconds` being now. On a Mac a key
+ * that cannot be used stops the notices of all of them; here one alone has it, to show them all.
+ */
 function phonesWithNotices(phone: PairedDevice, seconds: number): PairedDevice[] {
     const app = { version: "0.4.41" };
     return [
         { ...phone, app, push: "on" },
         { ...phone, app, id: 4, name: "Galaxy S26", push: "lost" },
+        { ...phone, app, id: 6, name: "Pixel Fold", push: "unusable_key" },
         {
             ...phone,
             app,

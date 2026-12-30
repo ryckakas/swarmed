@@ -143,7 +143,7 @@ export function NoticesSwitch({ settings }: { settings: Settings }) {
             said="Tells a paired phone that sessions wait for you, also while the app is closed: one that needs you, stopped with an error, or finished. Each phone turns it on in the app too."
             changes={[
                 "Notices go to Google's push service, fcm.googleapis.com, and nowhere else.",
-                "Google cannot read them. It learns that the phone has the app, this Mac's IP address, a key that stands for this Mac, and when a notice is sent.",
+                "Google cannot read them. It learns that the phone has the app, this Mac's IP address, a key that stands for this Mac, when a notice is sent, and whether it is urgent.",
                 "A notice names the session, its repository and its task. An agent may have chosen such a name. Nothing else that an agent said is in it, nor which tool it asks about. A session without a name of its own is called by the beginning of your first message.",
                 "The phone may show those names while it is locked, as its own settings say.",
                 "What is quiet, off, muted or snoozed here is not sent, and nothing goes to a phone that has the app open.",
