@@ -8,6 +8,7 @@
 //!   program came by one of the ways its entry lists, told by where the program really is. How each
 //!   is updated, and when it is left alone, is in `updating.rs`; [`AgentUpkeep`] says it to front
 //!   ends. An agent left alone still has its models read.
+//! - **Which models are read,** and what has them read before their day comes, is in `reading.rs`.
 //! - **One Swarmed looks**, the one that keeps house ([`follow_agent_upkeep`]): first half a minute
 //!   after it started, then every minute, by the wall clock. However long the Mac slept or Swarmed
 //!   was closed, what is overdue is done once.
@@ -50,6 +51,7 @@ use crate::installers::installer_said;
 use crate::plain_text::plain;
 use crate::store::Store;
 
+pub(crate) mod reading;
 pub(crate) mod updating;
 
 /// How long after its start a Swarmed looks for the first time: once what it starts with is done.
@@ -194,7 +196,7 @@ struct Kept {
     tries: i64,
     /// An [`UpkeepLook`], as JSON.
     result: Option<String>,
-    /// The files its models were read with.
+    /// The files its models were read with (`reading.rs`).
     mark: Option<String>,
 }
 
@@ -427,7 +429,8 @@ impl Core {
         let mut looked = self.upkeep_settle();
         for agent in KNOWN {
             let updated = self.update_due(agent).await;
-            looked = looked.and(updated);
+            let read = self.models_due(agent).await;
+            looked = looked.and(updated).and(read);
         }
         looked
     }

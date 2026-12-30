@@ -19,9 +19,11 @@
 //!   as one the command line made or a run or a look of the house's, is published as
 //!   [`AgentEvent::ConfigChanged`] of kind `schedule` (`schedules.rs`) or `watch`
 //!   (`watches.rs`).
-//! - **Claude Code's models.** The lists kept per account are read again with the tree's, and
-//!   one stored or forgotten elsewhere, as `swarmed agent models claude` or removing an account
-//!   does, is published as [`AgentEvent::ConfigChanged`] of kind `models` (`claude_models.rs`).
+//! - **The models agents offer.** Claude Code's lists, kept per account, are read again with the
+//!   tree's, and one stored or forgotten elsewhere, as `swarmed agent models claude` or removing an
+//!   account does, is published as [`AgentEvent::ConfigChanged`] of kind `models`
+//!   (`claude_models.rs`). So is a changed `agents.toml`, which holds the other agents' models, and
+//!   a change of how keeping the agents up to date stands (`agent_upkeep.rs`).
 //! - **The browser's sites.** The lists of sites agents may open are read again with the
 //!   tree's, and a change, such as `swarmed sites allow`, is published as
 //!   [`AgentEvent::ConfigChanged`] of kind `browser_sites` (`browser/sites.rs`).
@@ -228,6 +230,15 @@ impl Store {
         Ok(hasher.finish())
     }
 
+    /// A fingerprint of how keeping each agent up to date stands (`agent_upkeep.rs`), not of when
+    /// it is next looked at, which no front end shows.
+    fn upkeep_print(&self) -> Result<u64> {
+        let mut hasher = DefaultHasher::new();
+        let sql = "SELECT agent, kind, result FROM agent_upkeep ORDER BY id";
+        self.hash_rows(sql, &mut hasher)?;
+        Ok(hasher.finish())
+    }
+
     /// Adds every row of `table` to a fingerprint, in the order of their ids.
     fn hash_table(&self, table: &str, hasher: &mut DefaultHasher) -> Result<()> {
         self.hash_rows(&format!("SELECT * FROM {table} ORDER BY id"), hasher)
@@ -332,6 +343,8 @@ struct Seen {
     watches: u64,
     /// Claude Code's models kept per account (`claude_models.rs`).
     models: u64,
+    /// How keeping each agent up to date stands (`agent_upkeep.rs`).
+    upkeep: u64,
     /// The browser's lists of sites (`browser/sites.rs`).
     sites: u64,
 }
@@ -343,17 +356,21 @@ struct Changes {
     agents: bool,
     /// The kinds of configuration that changed, as [`AgentEvent::ConfigChanged`] tells them:
     /// `file` for a file, `schedule` for the schedules, `watch` for the watches, `models` for
-    /// Claude Code's models, `browser_sites` for the browser's sites.
+    /// the models agents offer and how keeping the agents up to date stands, `browser_sites` for
+    /// the browser's sites.
     config: Vec<&'static str>,
 }
 
 impl Changes {
     fn between(last: &Seen, now: &Seen, agents_file: &Path) -> Self {
-        let agents = |files: &[FileSeen]| files.iter().find(|file| file.0 == agents_file).cloned();
+        let entries = |files: &[FileSeen]| files.iter().find(|file| file.0 == agents_file).cloned();
+        let agents = entries(&last.files) != entries(&now.files);
         let files = last.files != now.files || last.stylesheet != now.stylesheet;
         let schedules = last.schedules != now.schedules;
         let watches = last.watches != now.watches;
-        let models = last.models != now.models;
+        // An ACP agent's models are in `agents.toml`, and what reads them again on a change of
+        // the models, such as an open picker, does not on a change of any file.
+        let models = agents || last.models != now.models || last.upkeep != now.upkeep;
         let sites = last.sites != now.sites;
         let config = [
             ("file", files),
@@ -364,7 +381,7 @@ impl Changes {
         ];
         Self {
             tree: last.tree != now.tree || last.stacks != now.stacks,
-            agents: agents(&last.files) != agents(&now.files),
+            agents,
             config: config
                 .into_iter()
                 .filter_map(|(kind, changed)| changed.then_some(kind))
@@ -440,7 +457,8 @@ impl Core {
     /// order, with status and unread state, never one this core published itself;
     /// [`AgentEvent::TreeChanged`] when repositories, tasks or sessions changed or a stack was
     /// started or stopped; and [`AgentEvent::ConfigChanged`] when a configuration file changed
-    /// on disk, or the schedules, the watches, Claude Code's models or the browser's sites did.
+    /// on disk, or the schedules, the watches, the models agents offer, how keeping the agents up
+    /// to date stands or the browser's sites did.
     /// A model, effort or supervision stored
     /// elsewhere for a session whose agent runs here is passed on to that agent
     /// (`settings_from_elsewhere`). Messages queued for a session whose agent ran elsewhere are
@@ -598,13 +616,14 @@ impl Core {
         let version = self.store().data_version()?;
         let mut seen = lock(&self.elsewhere.seen);
         // The rows are read again only after another process committed.
-        let (tree, stylesheet, schedules, watches, models, sites) = match seen.as_ref() {
+        let (tree, stylesheet, schedules, watches, models, upkeep, sites) = match seen.as_ref() {
             Some(last) if last.version == version => (
                 last.tree,
                 last.stylesheet,
                 last.schedules,
                 last.watches,
                 last.models,
+                last.upkeep,
                 last.sites,
             ),
             _ => {
@@ -618,6 +637,7 @@ impl Core {
                     store.schedules_print()?,
                     store.watches_print()?,
                     store.claude_models_print()?,
+                    store.upkeep_print()?,
                     store.browser_sites_print()?,
                 )
             }
@@ -636,6 +656,7 @@ impl Core {
             schedules,
             watches,
             models,
+            upkeep,
             sites,
         };
         let agents = self.paths.agents_config();
@@ -1009,6 +1030,7 @@ mod tests {
             schedules: 5,
             watches: 7,
             models: 9,
+            upkeep: 13,
             sites: 11,
         };
         let before = seen(vec![file("agents.toml", 1), file("settings.toml", 1)]);
@@ -1018,7 +1040,8 @@ mod tests {
         let changed = Changes::between(&before, &settings, path);
         assert!(changed.config == ["file"] && !changed.agents && !changed.tree);
         let changed = Changes::between(&before, &agents, path);
-        assert!(changed.config == ["file"] && changed.agents);
+        // It holds the models of every agent but Claude Code, which pickers read again for.
+        assert!(changed.config == ["file", "models"] && changed.agents);
         // A stylesheet accepted writes no file, and counts as a file changed.
         let accepted = Seen {
             stylesheet: 4,
@@ -1044,6 +1067,12 @@ mod tests {
             ..seen(vec![file("agents.toml", 1), file("settings.toml", 1)])
         };
         let changed = Changes::between(&before, &listed, path);
+        assert!(changed.config == ["models"] && !changed.agents && !changed.tree);
+        let kept_up = Seen {
+            upkeep: 14,
+            ..seen(vec![file("agents.toml", 1), file("settings.toml", 1)])
+        };
+        let changed = Changes::between(&before, &kept_up, path);
         assert!(changed.config == ["models"] && !changed.agents && !changed.tree);
         let sites = Seen {
             sites: 12,

@@ -19,6 +19,7 @@ use crate::agent::{
     AgentBackend, AgentCommand, AgentEvent, Auth, BackgroundState, Effort, Naming, PLAN_TOOL,
     SessionSpec, Supervision,
 };
+use crate::agent_upkeep::reading::listed;
 use crate::agents::CLAUDE;
 use crate::apps;
 use crate::background::{self, BackgroundCount};
@@ -204,6 +205,7 @@ impl SessionStatus {
             | AgentEvent::Beside { .. }
             | AgentEvent::RemoteControl { .. }
             | AgentEvent::Heard { .. }
+            | AgentEvent::ModelsListed { .. }
             | AgentEvent::SentToBackground { .. }
             | AgentEvent::MemoryFolder { .. }
             // A sub-agent in the foreground works inside its starter's turn, which is busy
@@ -4165,8 +4167,9 @@ fn dropped_when_late(event: &AgentEvent) -> bool {
 /// answer to sending work to the background goes to whoever asked, whichever run gave it, and
 /// nowhere else: the move itself is reported apart, and so does the answer to a tool call an
 /// app asked for. The memory folder a `/memory` screen named is kept as the repository's and
-/// goes no further (`memories.rs`). The images a tool returned, and an app read for a call,
-/// are kept in the session's folder before the event is stored ([`returned::kept`],
+/// goes no further (`memories.rs`), and the models an agent listed as it opened go only to what
+/// keeps the agents up to date (`agent_upkeep/reading.rs`). The images a tool returned, and an app
+/// read for a call, are kept in the session's folder before the event is stored ([`returned::kept`],
 /// [`apps::kept`]), unless the session is gone.
 fn take(shared: &Shared, (id, run): (i64, u64), ending: &Ending, event: AgentEvent) {
     if let AgentEvent::SentToBackground {
@@ -4181,6 +4184,10 @@ fn take(shared: &Shared, (id, run): (i64, u64), ending: &Ending, event: AgentEve
     }
     if let AgentEvent::MemoryFolder { path } = event {
         memories::learned(&lock(&shared.store), id, &path);
+        return;
+    }
+    if let AgentEvent::ModelsListed { models } = event {
+        listed(&shared.store, &shared.paths, &shared.agent, &models);
         return;
     }
     if let AgentEvent::AppCalled {

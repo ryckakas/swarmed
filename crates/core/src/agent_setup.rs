@@ -27,6 +27,7 @@ use crate::agent_models;
 use crate::agent_upkeep::AgentUpkeep;
 use crate::agent_upkeep::updating::{Updates, Version};
 use crate::agents::{Agents, CLAUDE, picks_first};
+use crate::config::edit;
 use crate::error::{Error, Result};
 use crate::hooks::{self, OutputSink};
 use crate::shellenv;
@@ -45,6 +46,9 @@ pub(crate) struct Known {
     pub(crate) updates: &'static [Updates],
     /// The variables that turn its own updates off, wherever Swarmed's environment has them.
     pub(crate) updates_off: &'static [&'static str],
+    /// Programs that decide which models it offers besides its own, each looked for like it and
+    /// none of them needed: its models are read again when one changes.
+    pub(crate) beside: &'static [&'static str],
     /// The arguments that put it into ACP mode.
     args: &'static [&'static str],
     /// The environment variables it is started with, written into its `agents.toml` entry,
@@ -132,6 +136,7 @@ pub(crate) const KNOWN: &[Known] = &[
             Updates::cask("Caskroom/claude-code@latest", "claude-code@latest"),
         ],
         updates_off: &["DISABLE_AUTOUPDATER", "DISABLE_UPDATES"],
+        beside: &[],
         args: &[],
         env: &[],
         install: Install::Script("curl -fsSL https://claude.ai/install.sh | bash"),
@@ -151,6 +156,9 @@ pub(crate) const KNOWN: &[Known] = &[
         program: "codex-acp",
         updates: &[Updates::formula("Cellar/codex-acp", "codex-acp")],
         updates_off: &[],
+        // The Codex CLI, which the adapter does without: it carries a Codex of its own. Both keep
+        // the models OpenAI offers the account in `~/.codex`, and a newer one is told of more.
+        beside: &["codex"],
         args: &[],
         env: &[],
         install: Install::Brew("codex-acp"),
@@ -174,6 +182,7 @@ pub(crate) const KNOWN: &[Known] = &[
             "anomalyco/tap/opencode-v2",
         )],
         updates_off: &["OPENCODE_DISABLE_AUTOUPDATE"],
+        beside: &[],
         args: &["acp"],
         env: &[],
         install: Install::Brew("anomalyco/tap/opencode-v2"),
@@ -201,6 +210,7 @@ pub(crate) const KNOWN: &[Known] = &[
             Version::Asked,
         )],
         updates_off: &["AGY_CLI_DISABLE_AUTO_UPDATE"],
+        beside: &[],
         args: &["acp"],
         env: &[],
         install: Install::Script("curl -fsSL https://antigravity.google/cli/install.sh | bash"),
@@ -225,6 +235,7 @@ pub(crate) const KNOWN: &[Known] = &[
             Version::Asked,
         )],
         updates_off: &["GROK_DISABLE_AUTOUPDATER"],
+        beside: &[],
         // `--no-leader` keeps one process per session, even with Grok's leader mode turned on.
         args: &["--no-auto-update", "agent", "--no-leader", "stdio"],
         env: &[
@@ -256,6 +267,7 @@ pub(crate) const KNOWN: &[Known] = &[
             Version::InPath,
         )],
         updates_off: &[],
+        beside: &[],
         args: &["acp"],
         env: &[],
         install: Install::Script("curl https://cursor.com/install -fsS | bash"),
@@ -654,6 +666,7 @@ impl Core {
         })?;
         let config = read_config(&self.paths.agents_config())?;
         self.agent_configure(id, Some(self.default_kept(agent, &config, models)))?;
+        self.upkeep_read_by_hand(agent.id)?;
         let config = read_config(&self.paths.agents_config())?;
         Ok(self.setup_of(agent, &config))
     }
@@ -677,6 +690,41 @@ impl Core {
             Some(chosen) => put_first(models, &chosen),
             None => models,
         }
+    }
+
+    /// Asks `agent` which models it offers, started as its sessions are (`runs`), and offers those
+    /// from now on: what the upkeep does by itself (`agent_upkeep.rs`). Unlike
+    /// [`Core::agent_models_refresh`], whose user is there to see it, it writes nothing in
+    /// `agents.toml` but the entry's `models`, and that only if they changed: a command, arguments
+    /// and comments of the user's own stay. The `Err` within says why they could not be had, and
+    /// nothing changed then.
+    pub(crate) async fn agent_models_reread(
+        &self,
+        agent: &Known,
+        runs: &Runs,
+    ) -> Result<std::result::Result<(), String>> {
+        let models = match self.models_of(runs).await? {
+            Ok(models) => models,
+            Err(reason) => return Ok(Err(reason)),
+        };
+        // Read only now: the user may have changed it while the agent was asked.
+        let path = self.paths.agents_config();
+        let config = read_config(&path)?;
+        let models = self.default_kept(agent, &config, models);
+        if !config.contains_key(agent.id) || models_listed(&config, agent.id) == models {
+            return Ok(Ok(()));
+        }
+        let unchanged = |message| Error::Config {
+            path: path.clone(),
+            message,
+        };
+        let text = std::fs::read_to_string(&path)?;
+        let models: toml_edit::Value = models.into_iter().collect();
+        let text = edit::with(&text, (Some(agent.id), "models"), models).map_err(unchanged)?;
+        whole_file::write(&path, &text)?;
+        // What of another entry cannot be read is said where the user sees it, not here.
+        self.reload_agents().ok();
+        Ok(Ok(()))
     }
 
     /// Makes `model` what a session on agent `id` that picks no model runs on, by listing it

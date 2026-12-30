@@ -19,6 +19,7 @@ mod action_runs;
 mod agent_browser;
 mod agent_devices;
 mod agent_setup;
+mod agent_upkeep;
 mod apps;
 mod beside;
 mod browser;
