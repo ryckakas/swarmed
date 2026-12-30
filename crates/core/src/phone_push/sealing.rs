@@ -7,18 +7,18 @@
 //!   could not read an earlier one again either.
 //! - **One record, and no padding.** Every push is as long as every other before it comes here
 //!   (`PUSH_LENGTH`), and what is added is always the same: 103 bytes.
-//! - **Nothing here makes up a random number:** they are given in, so that the standard's own example
-//!   holds these functions to every byte.
+//! - **Encrypting makes up no random number by itself:** the salt and what makes the key pair are given
+//!   in, so that the standard's own example holds it to every byte.
 
 use ring::aead::{AES_128_GCM, Aad, LessSafeKey, NONCE_LEN, Nonce, UnboundKey};
 use ring::agreement::{ECDH_P256, EphemeralPrivateKey, UnparsedPublicKey, agree_ephemeral};
 use ring::error::Unspecified;
 use ring::hkdf::{HKDF_SHA256, KeyType, Prk, Salt};
-use ring::rand::SecureRandom;
+use ring::rand::{SecureRandom, generate};
 use swarmed_protocol::{PushKey, PushSecret};
 
 /// How many random bytes make each push's keys its own.
-pub(super) const SALT_LENGTH: usize = 16;
+const SALT_LENGTH: usize = 16;
 
 /// How long a record may be, which is said at the start of every push. One is all there is, and it
 /// is shorter.
@@ -42,6 +42,11 @@ pub(super) fn is_a_point(key: &PushKey, random: &dyn SecureRandom) -> Result<boo
     let own = EphemeralPrivateKey::generate(&ECDH_P256, random)?;
     let theirs = UnparsedPublicKey::new(&ECDH_P256, key.bytes());
     Ok(agree_ephemeral(own, &theirs, |_| ()).is_ok())
+}
+
+/// A salt for one push, from `random`.
+pub(super) fn fresh_salt(random: &dyn SecureRandom) -> Result<[u8; SALT_LENGTH], Unspecified> {
+    Ok(generate(random)?.expose())
 }
 
 /// `content` encrypted for the phone with this `key` and `secret`: the body of a push. `random` makes
@@ -146,15 +151,9 @@ mod tests {
         let (key, secret) = (PushKey::read(PHONE_KEY), PushSecret::read(PHONE_SECRET));
         let (key, secret) = (key.expect("a key"), secret.expect("a secret"));
         let random = SystemRandom::new();
-        let body = || {
-            sealed(
-                &[b' '; PUSH_LENGTH],
-                &key,
-                &secret,
-                [7; SALT_LENGTH],
-                &random,
-            )
-        };
+        // The same for both, so that the key pair alone has to tell them apart.
+        let salt = fresh_salt(&random).expect("random bytes");
+        let body = || sealed(&[b' '; PUSH_LENGTH], &key, &secret, salt, &random);
         let (one, other) = (body().expect("seals"), body().expect("seals"));
         assert_eq!((one.len(), other.len()), (2151, 2151));
         assert_ne!(one, other);
@@ -173,7 +172,8 @@ mod tests {
             let none = PushKey::new(none);
             assert_eq!(is_a_point(&none, &random), Ok(false));
             let secret = PushSecret::new([1; 16]);
-            assert!(sealed(b"a", &none, &secret, [7; SALT_LENGTH], &random).is_err());
+            let salt = fresh_salt(&random).expect("random bytes");
+            assert!(sealed(b"a", &none, &secret, salt, &random).is_err());
         }
     }
 }

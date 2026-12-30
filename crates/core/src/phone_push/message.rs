@@ -11,13 +11,13 @@
 use std::fmt;
 
 use ring::error::Unspecified;
-use ring::rand::{SecureRandom, SystemRandom};
+use ring::rand::SystemRandom;
 use swarmed_protocol::{PushKey, PushSecret};
 use url::Url;
 
 use super::address;
 use super::kept::Registered;
-use super::sealing::{SALT_LENGTH, is_a_point, sealed};
+use super::sealing::{fresh_salt, is_a_point, sealed};
 use super::signing::{SigningKey, no_randomness};
 use super::waiting::Told;
 use crate::error::Result;
@@ -119,10 +119,7 @@ pub(super) fn made(
     now: i64,
 ) -> Result<PhonePushMessage> {
     let random = SystemRandom::new();
-    let mut salt = [0; SALT_LENGTH];
-    random
-        .fill(&mut salt)
-        .map_err(|Unspecified| no_randomness())?;
+    let salt = fresh_salt(&random).map_err(|Unspecified| no_randomness())?;
     let body = sealed(content.body, &to.key, &to.secret, salt, &random)
         .map_err(|Unspecified| no_randomness())?;
     let origin = to.address.origin().ascii_serialization();
@@ -141,4 +138,40 @@ pub(super) fn made(
         body,
         told: content.told,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The salt, and the public key made for this push alone, as they stand at the start of its body.
+    fn its_own(push: &PhonePushMessage) -> (&[u8], &[u8]) {
+        let (header, _) = push.body().split_at(16 + 4 + 1 + 65);
+        (&header[..16], &header[21..])
+    }
+
+    #[test]
+    fn two_pushes_with_the_same_content_share_neither_salt_nor_key() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let signer = SigningKey::read_or_made(&dir.path().join("push.key")).expect("makes one");
+        let push = || {
+            let address = "https://fcm.googleapis.com/fcm/send/made-up";
+            let to = Recipient {
+                address: Url::parse(address).expect("an address"),
+                // Any key on the curve will do for the phone's.
+                key: signer.public().clone(),
+                secret: PushSecret::new([1; 16]),
+            };
+            let content = Content {
+                body: b"the same",
+                urgent: true,
+                told: None,
+            };
+            made(1, to, content, &signer, 1_800_000_000).expect("is made")
+        };
+        let (one, other) = (push(), push());
+        let ((salt, key), (other_salt, other_key)) = (its_own(&one), its_own(&other));
+        assert_ne!(salt, other_salt);
+        assert_ne!(key, other_key);
+    }
 }
