@@ -12,9 +12,10 @@ to agents, sessions, roles or Swarmed's own tools keeps to.
   config). `agent/claude.rs` alone knows Claude Code's JSON shapes, and tolerates unknown
   messages.
 - **What Swarmed reads of an agent's own files** is one `OwnConfig` per agent
-  (`own_config.rs`); how it speaks is detected from what it says (`agent/acp.rs`), never looked
-  up by id. Claude Code's are read from the session's account's directory (`ClaudeDirs`,
-  `accounts.rs`); only what no session asks for reads the main account's.
+  (`own_config.rs`), such as whether the user turned its own updates off (`holds_updates`); how it
+  speaks is detected from what it says (`agent/acp.rs`), never looked up by id. Claude Code's are
+  read from the session's account's directory (`ClaudeDirs`, `accounts.rs`); only what no session
+  asks for reads the main account's.
 - **Guidance has one way in** (`Core::guidance`, `SessionSpec::append_system_prompt`): Claude
   Code takes it as its system prompt, an ACP agent with its first message after each start.
 - **A `UserMessage` is what the user typed** (`send_text` in `sessions.rs`). What Swarmed adds

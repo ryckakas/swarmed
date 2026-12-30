@@ -86,6 +86,10 @@ A change keeps to this:
   stopping, closing, deleting or answering a session, and removing its task or repository even by
   force, is refused with `Error::RunsElsewhere` while another process runs it
   (`none_run_elsewhere`, `or_elsewhere`).
+- **An agent's program is replaced only under its lock** (`run/agents/<id>.lock`, `claim_agent`),
+  and what runs on the agent is asked once that is held, as `claim_run` asks for it once it holds the
+  session's: whichever comes second sees the other. A start is refused with `Error::AgentUpdating`
+  meanwhile.
 - **Lock order:** the store is never held while the lock on the running sessions is taken
   (`Core::settings_told`); the lock on `Queues::kept` is taken before the store's, never after.
   `Live::deciding` is taken before the store's and the one on the open requests, and those two are

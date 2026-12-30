@@ -81,6 +81,10 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   in and keeps no GitHub token: it uses each agent's own login and your `gh`. Its one sign-in of
   its own, should you want it, is to Linear or Jira, to list their issues. See
   [The agents Swarmed knows](coding-agents.md#the-agents-swarmed-knows).
+- **Agents that stay up to date.** Once a day Swarmed updates the agents you installed and reads
+  which models they offer, never under a running session where that would break it. Settings says
+  what was updated, what waits and what failed; one switch turns it off, and an agent whose own
+  updates you turned off is left alone. See [Kept up to date](coding-agents.md#kept-up-to-date).
 - **One pool of MCP servers and skills.** A server set up for Claude Code, Codex, OpenCode, Grok
   Build or Cursor reaches the other agents too, and so does a skill, without copying anything
   into their configuration. See [MCP servers: one pool](coding-agents.md#mcp-servers-one-pool)

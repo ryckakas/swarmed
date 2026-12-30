@@ -80,6 +80,60 @@ An agent other than Claude Code is offered for a session only while its program 
 your shell's `PATH`, or in `/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin`,
 `~/.opencode/bin` or `~/.grok/bin`.
 
+### Kept up to date
+
+Once a day Swarmed updates the agents that are installed and set up, and reads again which models
+they offer, so that a new model is there to choose without you doing anything. Settings → Agents →
+Updates says how each agent stands: from which version to which it was updated and when, what
+waits, what failed and why, and what is left alone. Turn **Automatic agent updates** off there
+(`agent_updates`, or `swarmed agent updates off`) and Swarmed updates nothing by itself. It then
+reads no models by itself either, except once for an account of Claude Code's that has none yet; the
+buttons in Settings and `swarmed agent models` still read them.
+
+How an agent is updated goes by how it was installed, and an agent whose own updates you turned off
+is left at the version it has:
+
+| Agent | Updated with | Left alone with |
+| --- | --- | --- |
+| Claude Code | `claude update`; Homebrew, for its casks `claude-code` and `claude-code@latest` | `DISABLE_AUTOUPDATER` or `DISABLE_UPDATES`, as a variable or under `env` in `~/.claude/settings.json` |
+| Codex | Homebrew | `brew pin codex-acp` |
+| OpenCode | Homebrew | in its `opencode.json`, `update` at `"disable"` or `"notify"`, or in older versions `autoupdate` at `false` or `"notify"`; the variable `OPENCODE_DISABLE_AUTOUPDATE`; `brew pin opencode-v2` |
+| Antigravity | `agy update` | the variable `AGY_CLI_DISABLE_AUTO_UPDATE` |
+| Grok Build | `grok update` | `auto_update = false` under `[cli]` in `~/.grok/config.toml`; the variable `GROK_DISABLE_AUTOUPDATER` |
+| Cursor | `cursor-agent update` | |
+
+- **A variable counts where Swarmed itself has it.** The app opened from the Finder or the Dock has
+  none of your shell's.
+- **Left alone too** is an agent that runs on a command of your own in `agents.toml`, and one
+  installed in another way, such as with npm: Swarmed does not know how to update those. Their
+  models are read all the same. OpenCode's never are: you pick them.
+- **Homebrew's wait for your sessions.** An upgrade takes away the files of the version before,
+  which a running agent still loads from. So it goes in only while no session runs on that agent, in
+  any Swarmed on the same data; until then Settings says which version is out. A session you start
+  in the moments it takes to put the new version in place is refused, and says to try again in a
+  moment. The others are updated while sessions run, as they do it by themselves too, and a session
+  gets the new version at its next start. A Codex or OpenCode you run in a terminal of your own is
+  not seen, and is not waited for.
+- **When.** The app or `swarmed serve`, whichever
+  [keeps house](architecture.md#several-swarmeds-on-one-data-directory), looks half a minute after it
+  starts and then every minute, and does what is due. Whatever became overdue while the Mac slept
+  or Swarmed was closed is done once.
+- **Models are also read** right after an update, within a minute once an agent's program changed on
+  disk, as after you updated it in a terminal (for Codex, the separate `codex` counts too), and once
+  a session on Codex, Antigravity, Grok Build or Cursor lists a model that Swarmed does not offer
+  yet, though not twice within 10 minutes. The default model you chose stays first for as long as it
+  is offered, and what else you wrote in `agents.toml` stays as it is. When an agent cannot be
+  asked, the models it offered before stay.
+- **What fails is tried again** after an hour, then after four, then once a day, and Settings says
+  what the program said of it. An update that takes longer than 10 minutes is ended.
+- **When you quit,** an update under way is ended, and done again after the next launch. Only
+  Homebrew putting a new version in place is waited for, 20 seconds at most.
+- **Agents cannot turn it on or off:** `configure` does not reach it, and `swarmed agent updates on`
+  and `off` are refused in an agent's shell.
+
+`swarmed agent updates` prints whether it is on, then a line per agent: its id, how its program
+stands and how reading its models went.
+
 ## Claude Code
 
 Claude Code is built in. Swarmed runs your installed `claude` with your own login, settings and
@@ -158,7 +212,8 @@ Claude Code's own `/model` lists them, with an `availableModels` in its settings
 aliases, such as `fable`, which follow the newest version of their kind, and pinned versions,
 such as `claude-fable-5-1` or `claude-opus-4-8`, which stay that version. Swarmed asks Claude
 Code for the list by starting it briefly with no message, so no model is called and nothing is
-spent, and keeps each account's apart. A list is read again by itself when a session starts on
+spent, and keeps each account's apart. A list is read again by itself once a day and after an
+update (see [Kept up to date](#kept-up-to-date)), and when a session starts on
 an account with none kept yet, or finds Claude Code at a new version; in Settings → Agents,
 under Claude Code, which says how many models each account offers, with **Read the models
 again**; and with `swarmed agent models claude`, `--account NAME` for an account's, which prints
@@ -167,9 +222,9 @@ or when asking fails, Claude Code offers `opus`, `sonnet`, `haiku` and `fable`.
 
 A session started with `--auth api-key` or `--auth inherit` is offered its account's list all
 the same (the main account's for a session on none, or the four aliases where none was read),
-and has nothing read again by itself, since it does not run on that sign-in. So if you run
-Claude Code only that way, a list is read only from Settings or with
-`swarmed agent models claude`, which ask under the account's sign-in: for `main` your own, in
+and has nothing read again as it starts, since it does not run on that sign-in. So if you run
+Claude Code only that way, a list is read only once a day, from Settings or with
+`swarmed agent models claude`, which all ask under the account's sign-in: for `main` your own, in
 `~/.claude`.
 
 A model menu lists the aliases first, under **Latest versions**, and folds the pinned versions
