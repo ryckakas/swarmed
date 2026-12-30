@@ -2,6 +2,7 @@ import { useSyncExternalStore } from "react";
 import { api } from "./api";
 import { LinkError } from "./api/client";
 import type { PageFound, ViewRule, WindowFound } from "./api/types";
+import { loadedFrom } from "./htmlview";
 import { leftToMac } from "./remoteAccess";
 
 // Which rule this page shows agents' views and MCP apps by: whether they are kept off the network
@@ -18,15 +19,21 @@ import { leftToMac } from "./remoteAccess";
 // - It is asked once for each load of the page, as soon as there is anything to ask and before any
 //   view is there (`RemoteGate`). A check that has spoken is not run again: what it said goes to the
 //   core once the link is back, if that was down. One that was silent while the link went down is.
+//   So is one that never came into its frame, once more: that says nothing of the browser.
 // - Whatever goes wrong otherwise comes out as a press for each. Only the core says that none is
 //   needed.
 
 /**
- * How long the check has to say its word once its frame is put in, in milliseconds. It gives up by
- * itself 2 seconds after it has loaded, and the slowest browser took less than one: the rest is for a
- * slow link.
+ * How long the check has to say its word once it has loaded, in milliseconds. It gives up by itself
+ * after 2 seconds, and the slowest browser took less than one.
  */
 export const CHECK_WITHIN = 3000;
+
+/**
+ * How long it has to load, in milliseconds. A slow link says nothing of what the browser keeps in,
+ * and one taken for a no costs a press for every view for as long as the page is there.
+ */
+export const LOADED_WITHIN = 10_000;
 
 /** How long after a call failed for want of the link that is looked at, in milliseconds. */
 export const LOOK_AGAIN = 1000;
@@ -35,7 +42,13 @@ let rule: ViewRule | null = null;
 let learning: Promise<void> | null = null;
 const listeners = new Set<() => void>();
 
-/** Loads the check from an address, and gives what it says; `undefined` where it says nothing. */
+/** In the place of the check's word: that its document did not come, by the phone app's word. */
+const NEVER_CAME = Symbol("the check did not come into its frame");
+
+/**
+ * Loads the check from an address, and gives what it says; `undefined` where it says nothing, and
+ * `NEVER_CAME`.
+ */
 type Check = (address: string) => Promise<unknown>;
 
 /**
@@ -78,9 +91,12 @@ async function learnt(check: Check): Promise<ViewRule | null> {
     }
 }
 
-/** What the check said, once it has said anything. */
+/** What came of the check so far. */
 interface Heard {
+    /** What it said, once it has said anything. */
     word?: unknown;
+    /** Whether one did not come. */
+    missed?: boolean;
 }
 
 /** Asks the core for the rule, and has the check speak first where the core asks for that. */
@@ -89,10 +105,23 @@ async function askedThrough(check: Check, heard: Heard): Promise<ViewRule> {
     const { word } = heard;
     let told = await api.viewRule(word === undefined ? atFirst() : { checked: word });
     if ("check" in told) {
-        heard.word = await check(told.check);
+        heard.word = await checkedBy(check, told.check, heard);
         told = await api.viewRule({ checked: heard.word ?? null });
     }
     return "rule" in told ? told.rule : "after_press";
+}
+
+/** What the check at `address` says. The first that did not come is like a call that failed. */
+async function checkedBy(check: Check, address: string, heard: Heard): Promise<unknown> {
+    const word = await check(address);
+    if (word !== NEVER_CAME) {
+        return word;
+    }
+    if (heard.missed) {
+        return undefined;
+    }
+    heard.missed = true;
+    throw new LinkError();
 }
 
 /** What this page finds out before it is asked for anything. */
@@ -144,6 +173,7 @@ function wordOfCheck(address: string): Promise<unknown> {
         const over = (word?: unknown) => {
             clearTimeout(limit);
             window.removeEventListener("message", hear);
+            unheard?.();
             frame.remove();
             done(word);
         };
@@ -152,8 +182,18 @@ function wordOfCheck(address: string): Promise<unknown> {
                 over(data);
             }
         };
-        const limit = setTimeout(over, CHECK_WITHIN);
+        let limit = setTimeout(over, LOADED_WITHIN);
+        const loaded = () => {
+            clearTimeout(limit);
+            limit = setTimeout(over, CHECK_WITHIN);
+        };
+        frame.addEventListener("load", loaded, { once: true });
         window.addEventListener("message", hear);
+        const unheard = api.remote?.app?.onViewFailed((view) => {
+            if (loadedFrom(address, view)) {
+                over(NEVER_CAME);
+            }
+        });
         document.body.append(frame);
     });
 }

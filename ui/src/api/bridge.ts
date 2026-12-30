@@ -42,6 +42,11 @@ import { PRESS_HEADER } from "./presses";
 //   was given says nothing.
 // - The page is told of a press right before it goes out (`PhoneApp.onPress`), to say first what it
 //   has not said of its drafts: the app holds a press until its disk has all that was said before.
+// - A field for photos is announced to an app that shows views (`choosing`), and opened as that says
+//   that it knows (`choose`). Somebody else's HTML is in the page there, and could ask for files too.
+//   A browser opens such a field only for a while after the press, so it is not waited for long.
+// - Which document did not come into its frame only the app knows (`view-failed`): to the page a frame
+//   that was refused one has loaded like any other.
 
 /** The app's end of the bridge, as Android puts it into the page. */
 export interface AppPort {
@@ -63,16 +68,18 @@ export interface PageAround {
  * What each offer of the app brings the user, for an app that does not have it yet: a few words. Not
  * the look, which is no thing to do with the app: only the page's first moments are another without.
  * Nor its own screen, which every app shows when it has to: only the way there from the page is new.
- * Nor agents' views and MCP apps: no phone app can show them yet, so it would be untrue that a newer
- * one adds them. #867 puts them back.
  *
  * The app shows four at most, each of at most 48 letters, digits, spaces and `' ’ , - ( ) &`, and
  * leaves out one with any other sign (`page/PlainLines.kt`): so none can be an address.
  */
 const BRINGS: Partial<Record<AppOffer, string>> = {
+    views: "Agents' views and MCP apps",
     photos: "Photos in a message",
     drafts: "Unsent text that stays when Android ends the app",
 };
+
+/** How long the app has to say that it knows of a field for photos, in milliseconds. */
+export const CHOOSE_WITHIN = 1000;
 
 /** The statuses that come without a body, with which a `Response` takes none. */
 const WITHOUT_BODY: ReadonlySet<number> = new Set([204, 205, 304]);
@@ -91,7 +98,7 @@ function tellAll(listeners: ReadonlySet<() => void>) {
 }
 
 /** Adds a listener, and returns what takes it out again. */
-function added(listeners: Set<() => void>, listener: () => void): Unsubscribe {
+function added<Listener>(listeners: Set<Listener>, listener: Listener): Unsubscribe {
     listeners.add(listener);
     return () => void listeners.delete(listener);
 }
@@ -308,6 +315,9 @@ class Bridge implements Carrier {
     private readonly pressListeners = new Set<() => void>();
     private readonly standingListeners = new Set<() => void>();
     private readonly uiListeners = new Set<() => void>();
+    private readonly viewListeners = new Set<(view: string) => void>();
+    /** Opens the field for photos that the app was told of last; `null` once it did. */
+    private opensField: (() => void) | null = null;
 
     constructor(private readonly port: AppPort) {
         port.onmessage = ({ data }) => this.heard(readApp(data));
@@ -337,6 +347,8 @@ class Bridge implements Carrier {
                 this.say({ type: "own-screen" });
             }
         },
+        announceChoice: (open) => this.announceChoice(open),
+        onViewFailed: (listener) => added(this.viewListeners, listener),
     };
 
     /** Says it to an app that goes by a number the page speaks, and to no other. */
@@ -368,6 +380,12 @@ class Bridge implements Carrier {
                 break;
             case "back":
                 tellAll(this.backListeners);
+                break;
+            case "choose":
+                this.opensField?.();
+                break;
+            case "view-failed":
+                this.viewFailed(said.view);
                 break;
             case "ui":
                 this.newest = said.fingerprint;
@@ -415,6 +433,28 @@ class Bridge implements Carrier {
     private sayOfDrafts(says: PageSays) {
         if (this.app.offers("drafts")) {
             this.say(says);
+        }
+    }
+
+    private announceChoice(open: () => void) {
+        if (!this.app.offers("views")) {
+            open();
+            return;
+        }
+        const once = () => {
+            if (this.opensField === once) {
+                this.opensField = null;
+                open();
+            }
+        };
+        this.opensField = once;
+        this.say({ type: "choosing" });
+        setTimeout(once, CHOOSE_WITHIN);
+    }
+
+    private viewFailed(view: string) {
+        for (const listener of this.viewListeners) {
+            listener(view);
         }
     }
 

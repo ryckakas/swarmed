@@ -427,6 +427,12 @@ export function roomContext({ mode, width, height }: AppRoom) {
     };
 }
 
+/** What a device is used with: whether it takes a finger, and has something that points at things. */
+export interface Pointer {
+    touch: boolean;
+    hover: boolean;
+}
+
 /** Where the app is shown, as MCP Apps' host context says it. */
 export interface Placement {
     toolUseId: string;
@@ -435,6 +441,8 @@ export interface Placement {
     width: number;
     /** Its room on the phone screens; `null` anywhere else, where it is as high as the app asks. */
     room: AppRoom | null;
+    /** How the phone is used, as its browser says; `null` anywhere but on the phone screens. */
+    pointer: Pointer | null;
     locale: string;
     timeZone: string;
 }
@@ -461,8 +469,8 @@ export function hostContext(theme: AppTheme, placement: Placement) {
         locale: placement.locale,
         timeZone: placement.timeZone,
         userAgent: "Swarmed",
-        platform: "desktop",
-        deviceCapabilities: { touch: false, hover: true },
+        platform: placement.pointer === null ? "desktop" : "mobile",
+        deviceCapabilities: placement.pointer ?? { touch: false, hover: true },
     };
 }
 

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { api } from "../api";
 import { handOverDrafts } from "../keepDrafts";
 import type { Draft } from "../sending";
 import { choosing } from "./choosing";
@@ -21,7 +22,8 @@ function chooserGone() {
 
 /**
  * Opens the browser's own chooser on `source`, and hands on what is picked there. To be called
- * straight from a press, or the browser opens nothing.
+ * straight from a press, or the browser opens nothing. A phone app that shows views is told first,
+ * and is waited for a moment (`PhoneApp.announceChoice`): a browser remembers a press for longer.
  *
  * The field is the page's, not a component's, and listens by itself: the user can be in the camera
  * for minutes, and what drew the button may be gone by then. An older browser does not say that the
@@ -59,7 +61,13 @@ export function choosePhotos(source: Source, onPicked: (photos: File[]) => void)
     });
     document.body.append(field);
     chooser = field;
-    field.click();
+    const open = () => field.click();
+    const app = api.remote?.app;
+    if (app === undefined) {
+        open();
+    } else {
+        app.announceChoice(open);
+    }
 }
 
 /**

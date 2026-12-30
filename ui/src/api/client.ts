@@ -395,6 +395,17 @@ export interface PhoneApp {
      * where the app does not offer `own-screen`.
      */
     showOwnScreen(): void;
+    /**
+     * Tells the app that the page is about to open a field for photos, and calls `open`, which opens
+     * it, once the app has heard that: after a second at most, and in place of one that still waits.
+     * At once where the app does not offer `views`, as only one that shows them has to be told.
+     */
+    announceChoice(open: () => void): void;
+    /**
+     * Calls `listener` with the id of each view or app, as the host gave it one, whose document did
+     * not come into its frame.
+     */
+    onViewFailed(listener: (view: string) => void): Unsubscribe;
 }
 
 /** Everything the UI asks of the app. The Tauri shell implements it; so does the mock. */

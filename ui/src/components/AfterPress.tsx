@@ -1,6 +1,7 @@
 import { type ReactNode, useEffect, useState } from "react";
 import { api } from "../api";
 import type { ViewRule } from "../api/types";
+import { inPhoneApp } from "../phoneApp";
 import { useStore } from "../store";
 
 // What stands in the place of a view or an app where this page cannot keep it off the network
@@ -28,11 +29,19 @@ export function useMayShow(rule: ViewRule | null, key: string) {
 
 /**
  * What it is that cannot keep a view in here, where one is not kept in, and until when a yes holds,
- * be it kept in or not. Both go by where the page is: in the app's own window, or elsewhere.
+ * be it kept in or not. Both go by where the page is: in the app's own window, in the phone app, or
+ * in a browser. In the phone app nobody knows of a page, and what draws it has a name of its own,
+ * which the user updates it by.
  */
 export function here(): { cannot: string; until: string } {
-    return api.remote === undefined
-        ? { cannot: "This version of macOS cannot", until: "until Swarmed quits" }
+    if (api.remote === undefined) {
+        return { cannot: "This version of macOS cannot", until: "until Swarmed quits" };
+    }
+    return inPhoneApp()
+        ? {
+              cannot: "Android System WebView on this phone cannot",
+              until: "until the phone app is started again",
+          }
         : { cannot: "This browser cannot", until: "until this page is loaded again" };
 }
 

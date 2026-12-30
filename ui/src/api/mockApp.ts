@@ -2,8 +2,8 @@ import { type Look, lookText } from "../look";
 import type { Api, AppClock, AppDraft, AppHost, AppLook, AppOffer, PhoneApp } from "./client";
 
 // The sample inside the phone app, where the address of a window elsewhere asks for that. The app is
-// one that brings photos, which this browser's own window for files gives, and no views. It calls its
-// host "Studio". It shows its own screen where the page asks for that, which only `pressBack()` tells
+// one that brings photos, which this browser's own window for files gives, and views, which this
+// browser loads. It calls its host "Studio". It shows its own screen where the page asks for that, which only `pressBack()` tells
 // here. What the page hands it of unsent text it keeps in its memory, which goes with the page:
 // `keptDrafts()` in the console shows it.
 //
@@ -13,6 +13,9 @@ import type { Api, AppClock, AppDraft, AppHost, AppLook, AppOffer, PhoneApp } fr
 //   before the listing came.
 // - `?remote&app&look`: the app kept a look of its host, dark and in plum with large text, in which
 //   the screens stand until the host says its own. With `app=slow` that takes as long as the listing.
+// - `?remote&app=old`: the app is one from before those showed views.
+// - `?remote&app&views=lost`: the first document of each view and app does not come into its frame.
+//   Load again has it come, and so has the link as it is back.
 // - `?remote&app&drafts`: the app kept unsent text of a page before (`unsent`).
 // - `?remote&app&clock=12` or `=24`: the phone is set to write its times so. Without it the app says
 //   nothing of that, as an older one, and the times are written as the browser's language does.
@@ -75,7 +78,15 @@ const CLOCKS: ReadonlyMap<string | null, AppClock> = new Map([
 ]);
 
 /** What the app brings whatever the address asks for. */
-const BRINGS: ReadonlySet<AppOffer> = new Set<AppOffer>(["own-screen", "photos", "drafts"]);
+const BRINGS: ReadonlySet<AppOffer> = new Set<AppOffer>([
+    "own-screen",
+    "photos",
+    "drafts",
+    "views",
+]);
+
+/** How long after a frame was given an address the app says that nothing came of it. */
+const VIEW_LOST = 500;
 
 /** How long after the page was opened a slow app says its first word, and its host lists anything. */
 const FIRST_WORD = 1000;
@@ -89,17 +100,20 @@ export class MockApp implements PhoneApp {
     private own = false;
     private readonly saidTo = new Set<() => void>();
     private readonly backs = new Set<() => void>();
+    private readonly viewsFailed = new Set<(view: string) => void>();
     private readonly unsent: Map<string, string>;
 
     /**
      * One that keeps looks has the one it `kept`, or `null`; one that keeps none has nothing. The
-     * `drafts` are those a page before this one handed it, and `hours` what the phone is set to.
+     * `drafts` are those a page before this one handed it, and `hours` what the phone is set to. An
+     * `old` one shows no views.
      */
     constructor(
         saidIn = 0,
         private kept?: AppLook | null,
         drafts: readonly AppDraft[] = [],
         private readonly hours: AppClock | null = null,
+        private readonly old = false,
     ) {
         this.unsent = new Map(drafts.map(({ place, text }) => [place, text]));
         this.greeted = saidIn === 0;
@@ -110,7 +124,7 @@ export class MockApp implements PhoneApp {
 
     offers = (offer: AppOffer) => {
         const brings = offer === "look" ? this.kept !== undefined : BRINGS.has(offer);
-        return this.greeted && brings;
+        return this.greeted && brings && !(this.old && offer === "views");
     };
 
     said = () => this.greeted;
@@ -162,6 +176,21 @@ export class MockApp implements PhoneApp {
         this.own = true;
     };
 
+    /** This browser gives the field for photos its own window, whoever asks. */
+    announceChoice = (open: () => void) => open();
+
+    onViewFailed = (listener: (view: string) => void) => {
+        this.viewsFailed.add(listener);
+        return () => this.viewsFailed.delete(listener);
+    };
+
+    /** Says that nothing came into the frame that loads `address`. */
+    viewLost(address: string) {
+        for (const listener of this.viewsFailed) {
+            listener(address.slice(address.lastIndexOf("/") + 1));
+        }
+    }
+
     /** The phone's Back, which the app keeps to itself while no layer is open. */
     pressBack = (): string => {
         const { open, own } = this;
@@ -186,6 +215,33 @@ export class MockApp implements PhoneApp {
     }
 }
 
+/**
+ * What hands a view or an app over, as `api` does, with the first document of each lost by `app`. All
+ * of the first moment count as the first: in development React has each handed over twice.
+ */
+function withLostViews(api: Api, app: MockApp): Pick<Api, "viewUrl" | "appUrl"> {
+    const since = new Map<string, number>();
+    const loses = (what: string, address: string) => {
+        const first = since.get(what) ?? Date.now();
+        since.set(what, first);
+        if (Date.now() - first < VIEW_LOST) {
+            setTimeout(() => app.viewLost(address), VIEW_LOST);
+        }
+    };
+    return {
+        viewUrl: async (document) => {
+            const address = await api.viewUrl(document);
+            loses(document, address);
+            return address;
+        },
+        appUrl: async (id, toolUseId, document, csp) => {
+            const shown = await api.appUrl(id, toolUseId, document, csp);
+            loses(toolUseId, shown.address);
+            return shown;
+        },
+    };
+}
+
 /** `api` inside the phone app where the address `search` asks for that, else as it is. */
 export function inMockApp(api: Api, search: string): Api {
     const words = new URLSearchParams(search);
@@ -196,9 +252,11 @@ export function inMockApp(api: Api, search: string): Api {
     const slow = asked === "slow";
     const kept = words.has("look") ? { text: lookText(KEPT), background: null } : undefined;
     const drafts = words.has("drafts") ? unsent() : [];
-    const app = new MockApp(slow ? FIRST_WORD : 0, kept, drafts, CLOCKS.get(words.get("clock")));
+    const clock = CLOCKS.get(words.get("clock"));
+    const app = new MockApp(slow ? FIRST_WORD : 0, kept, drafts, clock, asked === "old");
     Object.assign(globalThis, { pressBack: app.pressBack, keptDrafts: app.keptDrafts });
-    const inApp = { ...api, remote: { ...api.remote, app } };
+    const views = words.get("views") === "lost" ? withLostViews(api, app) : {};
+    const inApp = { ...api, ...views, remote: { ...api.remote, app } };
     if (!slow) {
         return inApp;
     }

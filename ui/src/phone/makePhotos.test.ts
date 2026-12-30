@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { api } from "../api";
+import type { RemoteLink } from "../api/client";
 import { sampleProjects } from "../api/mock";
 import type { PastedImage } from "../images";
 import { type Draft, isMaking, NO_DRAFT } from "../sending";
@@ -516,6 +518,10 @@ describe("another box than a session's", () => {
 });
 
 describe("the browser's own chooser", () => {
+    afterEach(() => {
+        delete api.remote;
+    });
+
     /** A field as a page has one, as far as the chooser needs it. */
     class Field extends EventTarget {
         type = "";
@@ -597,6 +603,22 @@ describe("the browser's own chooser", () => {
         expect(picked).toEqual(["1.jpg", "2.jpg"]);
         expect(fields.size).toBe(0);
         expect(isChoosing()).toBe(false);
+    });
+
+    it("opens in the phone app once that has heard of it, and not a moment before", () => {
+        const fields = page();
+        const opens: (() => void)[] = [];
+        const announceChoice = (open: () => void) => void opens.push(open);
+        api.remote = { app: { announceChoice } } as unknown as RemoteLink;
+        choosePhotos("gallery", () => undefined);
+        const field = opened(fields);
+        expect(field.opened).toBe(false);
+        expect(isChoosing()).toBe(true);
+        for (const open of opens) {
+            open();
+        }
+        expect(field.opened).toBe(true);
+        field.dispatchEvent(new Event("cancel"));
     });
 
     it("counts as open until whoever opened it has the photos", () => {

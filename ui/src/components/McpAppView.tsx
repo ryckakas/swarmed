@@ -3,7 +3,7 @@ import { sendOrQueue } from "../actions";
 import { api } from "../api";
 import type { AppShown, ViewRule } from "../api/types";
 import type { AskedAddress } from "../askedAddress";
-import { type FrameSize, INITIAL_FRAME, nextFrameSize } from "../htmlview";
+import { type FrameSize, INITIAL_FRAME, loadedFrom, nextFrameSize } from "../htmlview";
 import { appearanceOf } from "../look";
 import {
     type AppRoom,
@@ -21,6 +21,7 @@ import {
     MAX_APP_HEIGHT,
     notification,
     type Placement,
+    type Pointer,
     REFUSED,
     type RpcId,
     readMessage,
@@ -36,6 +37,7 @@ import { useViewRule } from "../viewRule";
 import { AfterPress, here } from "./AfterPress";
 import { AskedBar, LinkAsked } from "./AskedBar";
 import { useFullView } from "./fullView";
+import { DidNotLoad, useTries, useViewFailed } from "./LoadAgain";
 import { NeedsHost } from "./NeedsHost";
 import { OnTheMac, onMacOnly } from "./OnTheMac";
 import { FrameAwaited, FullScreen, ViewBox } from "./ViewBox";
@@ -60,6 +62,14 @@ function themeOf(element: HTMLElement): AppTheme {
     };
 }
 
+/** How this device is used, as its browser says. */
+function pointerHere(): Pointer {
+    return {
+        touch: window.matchMedia("(any-pointer: coarse)").matches,
+        hover: window.matchMedia("(any-hover: hover)").matches,
+    };
+}
+
 /** Where the app is drawn, as it is told: in `element`, and on the phone screens in `room`. */
 function placementOf(element: HTMLElement, item: AppItem, room: AppRoom | null): Placement {
     return {
@@ -67,6 +77,7 @@ function placementOf(element: HTMLElement, item: AppItem, room: AppRoom | null):
         tool: item.tool,
         width: element.clientWidth,
         room,
+        pointer: room === null ? null : pointerHere(),
         locale: navigator.language,
         timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
     };
@@ -533,8 +544,8 @@ function Consent(props: {
  * One that reaches the network loads only once the user says so, and so does every one where this
  * page cannot keep an app off it (`viewRule.ts`). In a window elsewhere it loads from the Mac's port
  * for agents' documents, an origin of its own there too (`http.ts`); one whose Mac does not serve
- * apps only says it shows on the Mac, and so does one inside a phone app that does not bring them
- * yet. On the phone screens it stands at one height, in which it scrolls by itself, and can fill the
+ * apps only says it shows on the Mac, and so does one inside a phone app from before those showed
+ * any. On the phone screens it stands at one height, in which it scrolls by itself, and can fill the
  * screen (`fullView.ts`).
  */
 export function McpAppView({ item, sessionId }: { item: AppItem; sessionId: number }) {
@@ -547,7 +558,7 @@ export function McpAppView({ item, sessionId }: { item: AppItem; sessionId: numb
         return (
             <AppOnTheMac
                 item={item}
-                said="This app comes with the next version of the phone app. For now it shows in Swarmed on the Mac."
+                said="This app needs a newer version of the phone app. Until then it shows in Swarmed on the Mac."
             />
         );
     }
@@ -566,30 +577,62 @@ function AppOnTheMac({ item, said }: { item: AppItem; said: string }) {
     );
 }
 
+/**
+ * What the host made of an app's document, with the address a frame loads it from; `null` before it
+ * has, and once that did not come into the frame (`LoadAgain.tsx`).
+ */
+function useHandedOver({ document, toolUseId, csp }: AppItem, sessionId: number) {
+    const [shown, setShown] = useState<(AppShown & { address: string }) | null>(null);
+    const { at, failed, begun, fail, again } = useTries();
+    // The transcript draws its items again with every event: what the server declared is the
+    // same app only by what it says.
+    const declared = JSON.stringify(csp);
+    const gone = () => {
+        setShown(null);
+        fail();
+    };
+
+    // biome-ignore lint/correctness/useExhaustiveDependencies: handed over again with each try
+    useEffect(() => {
+        if (document === null) {
+            return;
+        }
+        let current = true;
+        begun();
+        api.appUrl(sessionId, toolUseId, document, JSON.parse(declared))
+            .then((made) => {
+                if (current) {
+                    // Again, as an older one may have failed meanwhile.
+                    begun();
+                    setShown(made);
+                }
+            })
+            .catch((problem: unknown) => {
+                if (current) {
+                    gone();
+                }
+                useStore.getState().report(problem);
+            });
+        return () => {
+            current = false;
+        };
+    }, [sessionId, toolUseId, document, declared, at]);
+    useViewFailed((view) => {
+        if (shown !== null && loadedFrom(shown.address, view)) {
+            gone();
+        }
+    });
+    return { shown, failed, again, tried: at > 0 };
+}
+
 /** An MCP app drawn in its frame: in the Mac's own window, or one elsewhere served apps. */
 function AppHere(props: { item: AppItem; sessionId: number; rule: ViewRule | null }) {
     const { item, sessionId, rule } = props;
     const view = useFullView();
     const holder = useRef<HTMLDivElement>(null);
     const [folded, setFolded] = useState(false);
-    const [shown, setShown] = useState<(AppShown & { address: string }) | null>(null);
-    const { document, toolUseId, server } = item;
-    // The transcript draws its items again with every event: what the server declared is the
-    // same app only by what it says.
-    const declared = JSON.stringify(item.csp);
-
-    useEffect(() => {
-        if (document === null) {
-            return;
-        }
-        let current = true;
-        api.appUrl(sessionId, toolUseId, document, JSON.parse(declared))
-            .then((made) => current && setShown(made))
-            .catch(useStore.getState().report);
-        return () => {
-            current = false;
-        };
-    }, [sessionId, toolUseId, document, declared]);
+    const { shown, failed, again, tried } = useHandedOver(item, sessionId);
+    const { document, server } = item;
 
     const held = rule === "held";
     const allowed = useStore(
@@ -600,6 +643,8 @@ function AppHere(props: { item: AppItem; sessionId: number; rule: ViewRule | nul
                 state.appsAllowed.includes(consentKey(server, shown.reaches))),
     );
     const height = view === null ? FIRST_APP_HEIGHT : null;
+    // In the full window its room is kept only once it was said there that it did not load.
+    const awaited = !failed && (shown === null ? view !== null || tried : rule === null);
 
     const name = `App from the ${server} server, sandboxed`;
     const fill = () => {
@@ -627,9 +672,8 @@ function AppHere(props: { item: AppItem; sessionId: number; rule: ViewRule | nul
             {!folded && shown !== null && rule !== null && !allowed && (
                 <Consent server={server} reaches={shown.reaches} held={held} height={height} />
             )}
-            {!folded && document !== null && (shown === null ? view !== null : rule === null) && (
-                <FrameAwaited height={height} />
-            )}
+            {!folded && failed && <DidNotLoad what="app" height={height} onAgain={again} />}
+            {!folded && document !== null && awaited && <FrameAwaited height={height} />}
             {/* Kept while folded, so an app the user has worked in is as they left it. */}
             {shown !== null && allowed && (
                 <AppFrame

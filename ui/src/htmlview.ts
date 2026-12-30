@@ -300,9 +300,10 @@ export interface ViewTheme {
 // Last, a click on a web or mail link is handed to the host, which shows the address and opens
 // it in the user's browser once they agree. The frame cannot go there itself: it may not leave
 // its own origin, nor open a window. The link is looked for along the whole way the click came: of
-// one inside a shadow root, the event's target is only the element around it. A link to a place in
-// the view (`#…`) is left to the browser, but for a view opened there: it has no address of its own
-// in that page, so the browser would look for the place in the page round it.
+// one inside a shadow root, the event's target is only the element around it. To a place in the view
+// (`#…`) it goes itself, from whatever address it was loaded. Whole, such a link is a web link to the
+// view's own address where that is one, and must not be handed on. In a view opened in the browser,
+// which has no address of its own, the browser would look for the place in the page round it.
 const REPORT_HEIGHT = `(() => {
     const FRAME_UNITS = /\\d\\s*(?:[sld]?vh|vmin|vmax)\\b/;
     const tame = (style) => {
@@ -349,7 +350,7 @@ const REPORT_HEIGHT = `(() => {
         const link = event.composedPath().find((one) => one instanceof Element && one.matches("a[href]"));
         if (!link || event.defaultPrevented) return;
         const to = link.getAttribute("href").trim();
-        if (to.startsWith("#") && location.protocol === "about:") {
+        if (to.startsWith("#")) {
             event.preventDefault();
             location.assign(location.href.replace(/#.*/, "") + to);
             return;
@@ -624,6 +625,20 @@ export function afterLoad(frames: BuiltView[], address: string): BuiltView[] {
         return [{ ...pending, loaded: true }];
     }
     return shown?.address === address && !shown.loaded ? [{ ...shown, loaded: true }] : frames;
+}
+
+/** Whether a frame loads `view`, as the host names a document it has, from `address`. */
+export function loadedFrom(address: string, view: string): boolean {
+    return address.endsWith(`/${view}`);
+}
+
+/**
+ * A view's frames once the document of `view` did not come: without the frame that was to load it,
+ * as that has nothing in it, or an earlier document's place that this one took.
+ */
+export function withoutFailed(frames: BuiltView[], view: string): BuiltView[] {
+    const left = frames.filter(({ address }) => !loadedFrom(address, view));
+    return left.length === frames.length ? frames : left;
 }
 
 /**

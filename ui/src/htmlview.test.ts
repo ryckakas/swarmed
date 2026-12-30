@@ -19,6 +19,7 @@ import {
     viewHeading,
     viewIdOf,
     withBuilt,
+    withoutFailed,
 } from "./htmlview";
 
 const theme = {
@@ -581,6 +582,25 @@ describe("a view's frames", () => {
         expect(afterLoad(frames, "b")).toBe(frames);
     });
 
+    describe("one of which did not come", () => {
+        const [ONE, OTHER] = ["0a".repeat(16), "0b".repeat(16)];
+        const at = (id: string) => built(`https://views.swarmed.invalid/${id}`);
+
+        it("keep the other, whichever it was", () => {
+            const frames = [at(ONE), at(OTHER)];
+            expect(withoutFailed(frames, OTHER)).toEqual([at(ONE)]);
+            expect(withoutFailed(frames, ONE)).toEqual([at(OTHER)]);
+            expect(withoutFailed([at(ONE)], ONE)).toEqual([]);
+        });
+
+        it("stay as they are for one that is none of theirs", () => {
+            const frames = [at(ONE)];
+            for (const view of [OTHER, "", ONE.slice(1), `x/${ONE}`]) {
+                expect(withoutFailed(frames, view)).toBe(frames);
+            }
+        });
+    });
+
     it("send data to the frame shown only once it has loaded the HTML the data is for", () => {
         expect(dataGoesToShown(a, "<p>a</p>")).toBe(true);
         expect(dataGoesToShown(built("a"), "<p>a</p>")).toBe(false);
@@ -623,19 +643,19 @@ describe("the script that hands a view's links to its host", () => {
         expect(told.at(-1)).toEqual({ swarmedViewLink: "https://example.test/" });
     });
 
-    it("leaves a link to a place in the view to the browser", () => {
-        const { press, told } = runMeasure({ y: 0 });
+    it.each([
+        "swarmed-view://localhost/1",
+        "http://192.0.2.7:24288/0123456789abcdef0123456789abcdef",
+        "https://views.swarmed.invalid/0123456789abcdef0123456789abcdef",
+        "about:srcdoc",
+    ])("goes to a place in the view itself, and asks nobody, at %s", (at) => {
+        const { press, place, told } = runMeasure({ y: 0 }, at);
         const before = told.length;
-        expect(press("#part")).toBe(false);
-        expect(told).toHaveLength(before);
-    });
-
-    it("goes to that place itself where the view has no address of its own", () => {
-        const { press, place } = runMeasure({ y: 0 }, "about:srcdoc");
         expect(press("#part")).toBe(true);
-        expect(place.href).toBe("about:srcdoc#part");
+        expect(place.href).toBe(`${at}#part`);
         press(" #another");
-        expect(place.href).toBe("about:srcdoc#another");
+        expect(place.href).toBe(`${at}#another`);
+        expect(told).toHaveLength(before);
     });
 });
 

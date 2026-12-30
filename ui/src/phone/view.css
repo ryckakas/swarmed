@@ -10,6 +10,7 @@
 }
 
 .html-view-room .after-press,
+.html-view-room .view-not-loaded,
 .html-view-room .mcp-app-consent[data-room] {
     min-height: var(--view-height);
 }
@@ -75,6 +76,11 @@
 
 .html-view[data-full="true"] > .html-view-next {
     height: 100%;
+}
+
+.html-view[data-full="true"] > .view-not-loaded {
+    flex: 1 1 0;
+    min-height: 0;
 }
 
 /* What is said and asked over the frame. */
