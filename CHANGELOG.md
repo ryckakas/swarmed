@@ -29,6 +29,9 @@ notice adds its line under Unreleased.
 - **A link to a place in the same view works in a paired browser.** A press on a link such as a table
   of contents has asked whether to open the view's own address, which led nowhere. It now goes to
   that place, as it does in the window.
+- **A view that only has a link no longer says that something is missing.** Under a view with a link
+  to a website stood that it asks for files from the network, and that parts of it may be missing. A
+  link loads nothing, so that line now comes only where a view does ask for such files.
 - **An MCP server's app no longer reaches an address below `localhost`, or an IP address however it
   is written.** Its server has to name the sites it reaches, and `localhost` and IP addresses were
   refused already. But a name below `localhost`, such as `https://app.localhost`, and an IP address

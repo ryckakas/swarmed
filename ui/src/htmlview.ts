@@ -8,13 +8,31 @@ export const VIEW_LANGUAGE = "html-view";
 /** The language of ordinary HTML code, which can be shown as a view when the reader asks. */
 export const HTML_LANGUAGE = "html";
 
+/** An attribute as a browser reads it: its name, and a value in quotes of either kind or in none. */
+const ATTRIBUTE = /([^\s/>=]+)(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'>][^\s>]*))?/g;
+/**
+ * The tag of a link up to its end, which no `>` within a value is. It asks for no end, so that there
+ * is none to look for again and again in HTML that is cut short.
+ */
+const LINK_TAG = new RegExp(`<a(?:rea)?(?=[\\s/])(?:[\\s/=]|${ATTRIBUTE.source})*`, "gi");
+
+/** `html` without the addresses its links lead to, and with all else that their tags have. */
+function withoutLinks(html: string): string {
+    return html.replace(LINK_TAG, (tag) =>
+        tag.replace(ATTRIBUTE, (attribute, name) =>
+            /^(?:xlink:)?href$/i.test(name) ? "" : attribute,
+        ),
+    );
+}
+
 /**
  * Whether the HTML asks for something from the network: a script, style, image or font by
  * address, or a request of its own. A view cannot reach the network, so that part stays empty.
+ * The address of an `<a>` or an `<area>` is only a link: nothing is loaded from there.
  */
 export function needsNetwork(html: string): boolean {
     return /(?:src|href)\s*=\s*["']?(?:https?:)?\/\/|@import|url\(\s*["']?https?:|\bfetch\s*\(/i.test(
-        html,
+        withoutLinks(html),
     );
 }
 

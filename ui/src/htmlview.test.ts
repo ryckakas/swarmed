@@ -229,6 +229,85 @@ describe("needsNetwork", () => {
         );
         expect(needsNetwork("<svg><path d='M0 0'/></svg><script>let x = 1;</script>")).toBe(false);
     });
+
+    it.each([
+        ["in double quotes", '<a href="https://example.org/tides">Tides</a>'],
+        ["in single quotes", "<a href='https://example.org/tides'>Tides</a>"],
+        ["in no quotes", "<a href=https://example.org/tides>Tides</a>"],
+        ["without a scheme", '<a href="//example.org/tides">Tides</a>'],
+        ["in capitals", '<A HREF="HTTPS://EXAMPLE.ORG/">Tides</A>'],
+        [
+            "behind other attributes",
+            '<a class="more" target=_blank href="https://example.org/">T</a>',
+        ],
+        ["before other attributes", '<a href="https://example.org/" rel="noopener" download>T</a>'],
+        [
+            "over several lines",
+            '<a\n    class="more"\n    href =\n    "https://example.org/"\n>T</a>',
+        ],
+        [
+            "behind a > in a value",
+            `<a title="a > b" data-more='c > d' href="https://example.org/">T</a>`,
+        ],
+        [
+            "behind a quote in a value without quotes",
+            "<a title=it's href=https://example.org/>T</a>",
+        ],
+        ["of an area", '<map name="m"><area shape="rect" href="https://example.org/" /></map>'],
+        ["in a drawing", '<svg><a xlink:href="https://example.org/"><path d="M0 0"/></a></svg>'],
+        [
+            "in a script",
+            `<script>p.innerHTML = "<a href=\\"https://example.org/\\">T</a>";</script>`,
+        ],
+        [
+            "whose address has another in it",
+            '<a href="https://example.org/?u=url(https://a.example)">T</a>',
+        ],
+        ["twice", '<a href="https://example.org/">T</a> and <a href="https://example.com/">C</a>'],
+    ])("leaves a link alone, %s", (_, html) => {
+        expect(needsNetwork(html)).toBe(false);
+    });
+
+    it.each([
+        ["a font", '<link href="https://fonts.example/a.css" rel="stylesheet">'],
+        ["an image in the link", '<img src="https://example.org/tides.png" alt="">'],
+        ["what a drawing uses", '<svg><use href="https://example.org/icons.svg#a"/></svg>'],
+        ["a drawing's image", '<svg><image xlink:href="https://example.org/a.png"/></svg>'],
+        ["a request", '<script>fetch("https://example.org/tides")</script>'],
+        ["an import", "<style>@import 'https://example.org/a.css';</style>"],
+        ["a style's image", "<style>p { background: url(https://example.org/a.png) }</style>"],
+        [
+            "an element that only begins as a link does",
+            '<a-card href="https://example.org/a"></a-card>',
+        ],
+    ])("still spots %s beside a link and in it", (_, loads) => {
+        const link = '<a href="https://example.org/">T</a>';
+        expect(needsNetwork(`${link}${loads}`)).toBe(true);
+        expect(needsNetwork(`${loads}${link}`)).toBe(true);
+        expect(needsNetwork(`<a href="https://example.org/">${loads}</a>`)).toBe(true);
+        expect(
+            needsNetwork(`<a title=it's href=https://example.org/>T</a>${loads}<p>it's</p>`),
+        ).toBe(true);
+    });
+
+    it("still spots what a link's own style loads", () => {
+        const style = "background: url(https://example.org/a.png)";
+        expect(needsNetwork(`<a href="https://example.org/" style="${style}">T</a>`)).toBe(true);
+        expect(needsNetwork(`<a style='${style}' href='https://example.org/'>T</a>`)).toBe(true);
+        // A value that looks like an attribute hides none that follows it.
+        expect(needsNetwork(`<a title=' href="' style='${style}' alt='"'>T</a>`)).toBe(true);
+    });
+
+    it("reads HTML that is cut short in a moment, however long it is", () => {
+        const long = 200_000;
+        const began = performance.now();
+        for (const piece of ["<a ", '<a "', "<a href='", "<a = ", '<a b="', "<a b "]) {
+            expect(needsNetwork(piece.repeat(long))).toBe(false);
+        }
+        expect(needsNetwork(`<a ${" ".repeat(long)}`)).toBe(false);
+        expect(needsNetwork(`<a href="${"b".repeat(long)}`)).toBe(false);
+        expect(performance.now() - began).toBeLessThan(5000);
+    });
 });
 
 describe("linksOut", () => {
