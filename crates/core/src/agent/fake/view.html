@@ -1,0 +1,21 @@
+<style>
+    #far { height: 1600px; border-left: 2px solid var(--line); margin: 12px 0; }
+</style>
+<h3>A view to try</h3>
+<p>Pressed <b id="count">0</b> times.</p>
+<p><button id="press">Press</button></p>
+<p><a href="https://example.org/">A website</a></p>
+<p><a href="#below">Further down</a></p>
+<p><button id="never">Never end</button> A script without an end: it stops the page that shows this.</p>
+<div id="far"></div>
+<h3 id="below">Further down</h3>
+<p>This is the end of the view.</p>
+<script>
+    const count = document.getElementById("count");
+    document.getElementById("press").onclick = () => {
+        count.textContent = Number(count.textContent) + 1;
+    };
+    document.getElementById("never").onclick = () => {
+        for (;;);
+    };
+</script>

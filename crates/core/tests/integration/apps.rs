@@ -126,3 +126,38 @@ async fn an_app_is_kept_served_under_its_policy_and_calls_only_its_own_servers_t
     core.session_delete(session.id).expect("deletes");
     assert!(!document.exists());
 }
+
+/// What the app that the scripted agent shows on `asks` is served under: where it reaches, and what
+/// of its server's declaration is left out.
+async fn declared(core: &Core, session: i64, asks: &str) -> (Vec<String>, Vec<String>) {
+    let mut bus = core.subscribe();
+    core.session_message(session, asks, &Attached::default(), Auth::Subscription)
+        .expect("sends");
+    let events = turn(&mut bus, session).await;
+    let document = kept(&events);
+    let declared = events.iter().find_map(|event| match event {
+        AgentEvent::App {
+            tool_use_id, csp, ..
+        } => Some((tool_use_id, csp)),
+        _ => None,
+    });
+    let (call, csp) = declared.expect("an app");
+    let shown = core.app_put(session, call, &document, csp).expect("served");
+    (shown.policy.reaches, shown.policy.refused)
+}
+
+#[tokio::test]
+async fn an_app_to_try_reaches_the_origin_asked_for_and_none_that_no_app_may_have() {
+    let fx = fixture();
+    let core = core_with_project(&fx).await;
+    let session = session_in(&core, "demo", "one").await.id;
+    let (reaches, refused) = declared(&core, session, "app: https://tides.example").await;
+    assert_eq!(reaches, ["https://tides.example"]);
+    assert_eq!(refused, [""; 0]);
+    let (reaches, refused) = declared(&core, session, "app: https://a.localhost").await;
+    assert_eq!(reaches, [""; 0]);
+    assert_eq!(
+        refused,
+        ["https://a.localhost (connecting: not an https origin)"]
+    );
+}
