@@ -60,7 +60,7 @@ async function run({ fetched, connects = () => {}, offers = async () => ({}) }: 
         },
         RTCPeerConnection: Peer,
     };
-    const [, script] = /<script>([\s\S]*)<\/script>/.exec(checked) ?? [];
+    const script = checked.split("<script>")[1]?.split("</script>")[0];
     new Function(...Object.keys(own), script as string)(...Object.values(own));
     await vi.advanceTimersByTimeAsync(0);
     expect(asked).toEqual([[ITS_OWN, { mode: "no-cors" }]]);

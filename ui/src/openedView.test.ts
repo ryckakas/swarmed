@@ -70,7 +70,7 @@ function page() {
         },
         window: { open: (...how: unknown[]) => tabs.push(how) },
     };
-    const [, script] = /<script>([\s\S]*?)<\/script>/.exec(opened) ?? [];
+    const script = opened.split("<script>")[1]?.split("</script>")[0];
     new Function(...Object.keys(own), script as string)(...Object.values(own));
     return {
         asked,

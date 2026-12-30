@@ -17,7 +17,7 @@ pub(crate) fn switches<R: Runtime>() -> TauriPlugin<R> {
         .build()
 }
 
-/// There is no WebKit with these switches elsewhere, so views wait for a press there.
+/// There is no `WebKit` with these switches elsewhere, so views wait for a press there.
 #[cfg(not(target_os = "macos"))]
 pub(crate) fn switches<R: Runtime>() -> TauriPlugin<R> {
     named().build()
