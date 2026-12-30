@@ -3,7 +3,8 @@
 // knows says no more than that there was a look. Pure, so it can be tested.
 
 import type { AgentSetup, AgentUpkeep, UpkeepHeld, UpkeepLook, UpkeepOutcome } from "./api/types";
-import { whenSaid } from "./schedules";
+import { timeOfDay } from "./clock";
+import { daySaid } from "./schedules";
 import type { Words } from "./wording";
 
 /** What the words of a line go by, besides the agent itself. */
@@ -83,9 +84,15 @@ function heldSaid({ why, place }: UpkeepHeld): string {
     }
 }
 
+/** When a look was or is to be, `at` in seconds since 1970, as seen from `now`: "today 9:12 AM". */
+function whenLooked(at: number, now: Date): string {
+    const date = new Date(at * 1000);
+    return `${daySaid(date, now)} ${date.toLocaleTimeString([], timeOfDay())}`;
+}
+
 /** How the last look for a newer version went, at `at`. */
 function lookSaid(outcome: UpkeepOutcome, at: number, seen: UpkeepSeen): string {
-    const when = whenSaid(at, seen.now);
+    const when = whenLooked(at, seen.now);
     switch (outcome.kind) {
         case "current":
             return `Up to date at ${outcome.version}, looked at ${when}.`;
@@ -110,7 +117,7 @@ function modelsSaid(look: UpkeepLook | null, seen: UpkeepSeen): string | null {
         return null;
     }
     const what = `Reading its ${seen.words.terms.models} failed`;
-    return failedSaid(what, look.outcome, whenSaid(look.at, seen.now), seen);
+    return failedSaid(what, look.outcome, whenLooked(look.at, seen.now), seen);
 }
 
 /**
@@ -123,7 +130,7 @@ function failedSaid(
     when: string,
     { on, now }: UpkeepSeen,
 ): string {
-    const again = retry_at * 1000 > now.getTime() ? whenSaid(retry_at, now) : "soon";
+    const again = retry_at * 1000 > now.getTime() ? whenLooked(retry_at, now) : "soon";
     return `${what} ${when}${on ? `, tried again ${again}` : ""}: ${reason}`;
 }
 

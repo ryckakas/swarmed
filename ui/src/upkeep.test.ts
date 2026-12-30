@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentSetup, AgentUpkeep, UpkeepOutcome } from "./api/types";
 import { roomiest, type UpkeepSeen, upkeepLine } from "./upkeep";
 import { wordsFor } from "./wording";
@@ -26,6 +26,19 @@ const read = (outcome: UpkeepOutcome, seen = ON) => {
     const update = { at: at(9, 12), outcome: { kind: "current", version: "2.1.350" } } as const;
     return upkeepLine(setup({ update, models: { at: at(9, 13), outcome } }), seen);
 };
+
+// The times are written as the reader's language does: here British English, whatever the computer's.
+beforeEach(() => {
+    const written = Date.prototype.toLocaleTimeString;
+    vi.spyOn(Date.prototype, "toLocaleTimeString").mockImplementation(function (
+        this: Date,
+        _,
+        options,
+    ) {
+        return written.call(this, "en-GB", options);
+    });
+});
+afterEach(() => vi.restoreAllMocks());
 
 const REASON = "Error: <b>no</b> `bottle` for **this** Mac";
 const FAILED: UpkeepOutcome = { kind: "failed", reason: REASON, retry_at: at(13, 12) };
