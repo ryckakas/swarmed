@@ -68,8 +68,6 @@ class Views internal constructor(
         place: Room.Place,
     ): Answer? =
         room.view {
-            // Its turn may have come only because the page is gone, and with it what was under way.
-            if (closed.value) return@view null
             val first = ask(path, place)
             val isLost = first is AskFailed.NotSent || first is AskFailed.NoAnswer
             val asked = if (isLost) ask(path, place) else first
@@ -81,7 +79,9 @@ class Views internal constructor(
         place: Room.Place,
     ): Asked =
         place.ask { left ->
-            host.value.asks.ask(Request.view(path).atMost(minOf(left, LARGEST)))
+            // Its turn may have come only because the page is gone, and with it what was under way.
+            val link = if (closed.value) NoLink else host.value.asks
+            link.ask(Request.view(path).atMost(minOf(left, LARGEST)))
         }
 
     /** Null once this is closed. */

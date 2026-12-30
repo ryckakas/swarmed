@@ -23,6 +23,7 @@ import org.robolectric.annotation.Config
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.CoroutineContext
 
 /** What the frames of a page are given, on threads that wait as WebView's do. */
 @RunWith(RobolectricTestRunner::class)
@@ -141,6 +142,46 @@ class ViewsTest {
         for (one in all) assertNull(one.comes())
         assertEquals("nothing more is asked for", 2, link.asked.size)
         assertAllIsLeft()
+    }
+
+    /**
+     * Each hears by itself that nobody wants it any more, and may come to its turn before that. Here
+     * the page goes right then, on the very thread that would hear of it.
+     */
+    @Test
+    fun `whatever comes to its turn as the page goes is not asked for, nor a second time`() {
+        val goes =
+            listOf<(Views) -> Unit>(
+                { it.close() },
+                { host.value = Shown.OnHost(host.value.host, MutableStateFlow(null)) },
+            )
+        val shown = host.value
+        link.answers = { AskFailed.NotSent }
+        for (go in goes) {
+            for (before in 0..1) {
+                host.value = shown
+                link.asked.clear()
+                lateinit var views: Views
+                var turns = 0
+                val turn = Turns { if (turns++ == before) go(views) }
+                views = Views(host, Room(memory(copies = turn)))
+                assertNull(views.document("/1122"))
+                assertEquals("asked for before that", before, link.asked.size)
+            }
+        }
+    }
+
+    /** Runs all right where it is, each after [first]. */
+    private class Turns(
+        private val first: () -> Unit,
+    ) : CoroutineDispatcher() {
+        override fun dispatch(
+            context: CoroutineContext,
+            block: Runnable,
+        ) {
+            first()
+            block.run()
+        }
     }
 
     @Test
