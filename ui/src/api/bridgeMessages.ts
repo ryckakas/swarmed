@@ -1,4 +1,4 @@
-import type { AppDraft, AppHost, AppLook, HostColour, LinkCause } from "./client";
+import type { AppClock, AppDraft, AppHost, AppLook, HostColour, LinkCause } from "./client";
 
 // What the page and the phone app around it say to each other, as JSON text, each with a `type`:
 // what the page says is written here, and what the app says is read. When each is said, and why, is
@@ -80,6 +80,8 @@ export type AppSays =
           ui: string | null;
           offers: string[];
           host: AppHost | null;
+          /** The hours of the phone's times; `null` where the app says none, or others than these. */
+          clock: AppClock | null;
           /** What the app kept of the user's look; `null` for none. */
           look: AppLook | null;
           /** What the app kept of what was typed and not sent. */
@@ -170,7 +172,8 @@ function readPiece(id: number, { text, last }: Fields): AppSays | null {
 }
 
 /** Whatever else is broken in it, the app has answered: without that the page would wait for good. */
-function readHello({ picked, version, ui, offers, host, look, drafts }: Fields): AppSays {
+function readHello(said: Fields): AppSays {
+    const { picked, version, ui, offers, host, clock, look, drafts } = said;
     return {
         type: "hello",
         picked: typeof picked === "number" ? picked : null,
@@ -178,6 +181,7 @@ function readHello({ picked, version, ui, offers, host, look, drafts }: Fields):
         ui: typeof ui === "string" ? ui : null,
         offers: Array.isArray(offers) ? offers.filter((offer) => typeof offer === "string") : [],
         host: readHost(fieldsOf(host)),
+        clock: CLOCKS.find((one) => one === clock) ?? null,
         look: readLook(fieldsOf(look)),
         drafts: Array.isArray(drafts) ? drafts.flatMap(readDraft) : [],
     };
@@ -188,6 +192,8 @@ function readDraft(draft: unknown): AppDraft[] {
     const { place, text } = fieldsOf(draft);
     return typeof place === "string" && typeof text === "string" ? [{ place, text }] : [];
 }
+
+const CLOCKS: readonly AppClock[] = [12, 24];
 
 const COLOURS: readonly HostColour[] = ["blue", "green", "violet", "berry", "grey"];
 

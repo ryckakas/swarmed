@@ -1,5 +1,8 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { AppClock } from "./api/client";
+import { MockApp } from "./api/mockApp";
 import type { Snapshot, Stylesheet } from "./api/types";
+import { hourCycle, takeClock, timeOfDay } from "./clock";
 import { asOf, clockTime, resetWhen } from "./rateLimit";
 import { screenHtml } from "./screens";
 import { takenAt } from "./snapshots";
@@ -36,6 +39,9 @@ function speaks(language: string) {
     }
 }
 
+/** The page is in an app on a phone that is set to `clock`, or that does not say. */
+const phoneSays = (clock: AppClock | null) => takeClock(new MockApp(0, null, [], clock));
+
 const MIDNIGHT = new Date(2026, 4, 4, 0, 5, 9);
 const MORNING = new Date(2026, 4, 4, 7, 5, 9);
 const NOON = new Date(2026, 4, 4, 12, 0, 9);
@@ -45,16 +51,41 @@ const EVENING = new Date(2026, 4, 4, 19, 22, 9);
 const written = () =>
     [MIDNIGHT, MORNING, NOON, EVENING].map((at) => plain(clockTime(at.getTime() / 1000, at)));
 
-afterEach(() => vi.restoreAllMocks());
+beforeEach(() => phoneSays(null));
+
+afterEach(() => {
+    vi.restoreAllMocks();
+    vi.useRealTimers();
+});
 
 describe("a time of day", () => {
-    it.each([
-        ["en-US", ["12:05 AM", "7:05 AM", "12:00 PM", "7:22 PM"]],
-        ["en-GB", ["00:05", "07:05", "12:00", "19:22"]],
-        ["de-DE", ["00:05", "07:05", "12:00", "19:22"]],
-    ])("in %s is %j", (language, times) => {
+    it.each<[string, AppClock | null, string[]]>([
+        ["en-US", null, ["12:05 AM", "7:05 AM", "12:00 PM", "7:22 PM"]],
+        ["en-US", 12, ["12:05 AM", "7:05 AM", "12:00 PM", "7:22 PM"]],
+        ["en-US", 24, ["00:05", "07:05", "12:00", "19:22"]],
+        ["en-GB", null, ["00:05", "07:05", "12:00", "19:22"]],
+        ["en-GB", 24, ["00:05", "07:05", "12:00", "19:22"]],
+        ["de-DE", null, ["00:05", "07:05", "12:00", "19:22"]],
+        ["de-DE", 12, ["12:05 AM", "07:05 AM", "12:00 PM", "07:22 PM"]],
+    ])("in %s, with a phone that says %j, is %j", (language, clock, times) => {
         speaks(language);
+        phoneSays(clock);
         expect(written()).toEqual(times);
+    });
+
+    it("is the language's in a browser, where no app says anything", () => {
+        speaks("en-US");
+        takeClock(undefined);
+        expect(written()).toEqual(["12:05 AM", "7:05 AM", "12:00 PM", "7:22 PM"]);
+    });
+
+    it("is the phone's from the app's first word on", () => {
+        vi.useFakeTimers();
+        takeClock(new MockApp(1000, null, [], 24));
+        expect(hourCycle()).toEqual({});
+        vi.advanceTimersByTime(1000);
+        expect(hourCycle()).toEqual({ hourCycle: "h23" });
+        expect(timeOfDay()).toEqual({ timeStyle: "short", hourCycle: "h23" });
     });
 });
 
@@ -95,6 +126,21 @@ describe("every time on the screens", () => {
             snapshot: "May 4, 2026, 7:22 PM",
             stylesheet: "May 4, 2026, 7:22 PM",
             screen: "Resets Mon, May 4, 7:22 PM",
+        });
+    });
+
+    it("is in 24 hours with a phone that is set to them", () => {
+        speaks("en-US");
+        phoneSays(24);
+        expect(said()).toEqual({
+            clockTime: "Mon 19:22",
+            resetWhen: "on Mon, May 4 at 19:22",
+            asOf: "as of Mon, May 4, 19:22",
+            wakeTime: "Mon, May 4 19:22",
+            asked: "Claude Code gave new figures at 19:22:09.",
+            snapshot: "May 4, 2026, 19:22",
+            stylesheet: "May 4, 2026, 19:22",
+            screen: "Resets Mon, May 4, 19:22",
         });
     });
 

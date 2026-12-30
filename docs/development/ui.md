@@ -25,8 +25,9 @@ The front end is React and TypeScript, in `ui/`. These are the rules a change to
   `attach.rs`): a menu opened by a sign, a token in the text, a fixed list under the words that
   front ends read back. A new kind reuses it. Sending asks the network nothing.
 - **A time of day is written by `ui/src/clock.ts` alone** (`timeOfDay`), as the reader's language
-  does. `clock.test.ts` finds a file that does it by itself, the sample data and the game left out. A
-  schedule's times are always in 24 hours, as the core writes them.
+  does, and in the phone app by the phone's setting of 12 or 24 hours. `clock.test.ts` finds a file
+  that does it by itself, the sample data and the game left out. A schedule's times are always in 24
+  hours, as the core writes them.
 - **No built-in button for one person's workflow**: that is what an action is for
   (`actions.rs`).
 - **The game is walled off** (`ui/src/game/`): it imports nothing of the app, and the app reaches
@@ -385,7 +386,8 @@ them without the Mac, with `&app` also `connecting`, `no-relay`, `app-too-old` a
 words in `ui/src/api/mockLink.ts` lose the link for a while.
 `?remote&app` shows them inside the phone app, and `?remote&app=slow` holds the listing back a few
 seconds; with `&look` they start in a look that the app kept, until the host says the sample's own,
-and with `&drafts` text is back that was typed before and not sent, some of it maybe sent.
+with `&drafts` text is back that was typed before and not sent, some of it maybe sent, and with
+`&clock=12` or `&clock=24` the phone is set to write its times so.
 `keptDrafts()` in the console is what the app has of what is typed.
 `pressBack()` in the console is the phone's Back there (`ui/src/api/mockApp.ts`). What gives way to
 the on-screen keyboard shows as the page is made lower with a field focused: from 770 to 477 px at

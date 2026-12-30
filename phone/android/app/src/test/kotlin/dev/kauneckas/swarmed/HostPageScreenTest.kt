@@ -1,6 +1,7 @@
 package dev.kauneckas.swarmed
 
 import android.content.res.Configuration
+import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
 import androidx.compose.ui.graphics.Color
@@ -28,6 +29,7 @@ import dev.kauneckas.swarmed.rust.Request
 import dev.kauneckas.swarmed.rust.Standing
 import dev.kauneckas.swarmed.rust.Unreached
 import kotlinx.coroutines.flow.MutableStateFlow
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -93,6 +95,19 @@ class HostPageScreenTest {
             assertOnPage()
         }
         assertEquals(1, web.opened.size)
+    }
+
+    @Test
+    fun `the page is told how this phone writes its times, as it is set at that moment`() {
+        now(ui.up)
+        for (hours in listOf("12", "24")) {
+            val settings = compose.activity.contentResolver
+            Settings.System.putString(settings, Settings.System.TIME_12_24, hours)
+            draws(hours)
+        }
+        val told = page.told.map { (way, text) -> way to JSONObject(text) }
+        val hellos = told.filter { (_, said) -> said["type"] == "hello" }
+        assertEquals(listOf("12" to 12, "24" to 24), hellos.map { (way, it) -> way to it["clock"] })
     }
 
     @Test

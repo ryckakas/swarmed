@@ -4,6 +4,7 @@ import { answerRequest } from "../actions";
 import { api } from "../api";
 import type { AgentEvent, Session } from "../api/types";
 import { placeName } from "../chats";
+import { hourCycle } from "../clock";
 import { matchHotkey } from "../hotkeys";
 import {
     errorSaid,
@@ -259,7 +260,7 @@ function Waited({ session }: { session: Session }) {
         <time
             className="inbox-age"
             dateTime={since.toISOString()}
-            title={`Since ${since.toLocaleString()}`}
+            title={`Since ${since.toLocaleString([], hourCycle())}`}
         >
             {waitedSaid(session, now)}
         </time>

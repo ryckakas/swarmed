@@ -19,6 +19,8 @@ class Bridge(
     appVersion: String,
     /** What Android says of the phone's network. */
     network: StateFlow<Network>,
+    /** Whether the phone writes its times in 24 hours, asked for anew with each page. */
+    isIn24Hours: () -> Boolean,
     /** Where messages are read and written, which can take a while for a large one. */
     beside: CoroutineDispatcher = Dispatchers.Default,
     /** How much memory Android gives the app, in bytes. */
@@ -26,7 +28,8 @@ class Bridge(
     /** Where the link copies what came, one at a time. */
     copies: CoroutineDispatcher = copiesOneByOne,
 ) {
-    private val around = PageCalls.Around(appVersion, network, PageCalls.mostWaiting(heap))
+    private val around =
+        PageCalls.Around(appVersion, network, PageCalls.mostWaiting(heap), isIn24Hours)
     private val memory = Memory(Room.mostHeld(heap), copies)
     private val scope = CoroutineScope(SupervisorJob() + beside.limitedParallelism(1))
 

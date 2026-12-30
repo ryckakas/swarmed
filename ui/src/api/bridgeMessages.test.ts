@@ -149,6 +149,7 @@ const HELLO = {
     ui: "5f1d7a84db00d2fce00b31a7fc73224f".repeat(2),
     offers: [],
     host: { name: "Studio", colour: "blue" },
+    clock: null,
     look: null,
     drafts: [],
 } satisfies AppSays;
@@ -162,6 +163,11 @@ const BY_APP: Record<string, AppSays> = {
         ...HELLO,
         offers: ["look", "own-screen", "photos"],
         look: KEPT,
+    },
+    "app-hello-with-a-clock": {
+        ...HELLO,
+        offers: ["drafts", "look", "own-screen", "photos"],
+        clock: 24,
     },
     "app-hello-with-drafts": {
         ...HELLO,
@@ -312,6 +318,7 @@ describe("readApp", () => {
             ui: null,
             offers: [],
             host: null,
+            clock: null,
             look: null,
             drafts: [],
         };
@@ -319,6 +326,18 @@ describe("readApp", () => {
         expect(read({ ...broken, offers: ["views", 3, null] })).toMatchObject({
             offers: ["views"],
         });
+    });
+
+    it.each([
+        [12, 12],
+        [24, 24],
+        ["24", null],
+        [23, null],
+        [true, null],
+        [null, null],
+        [undefined, null],
+    ])("takes %j for a clock of %j", (clock, hours) => {
+        expect(read({ type: "hello", picked: 1, clock })).toMatchObject({ clock: hours });
     });
 
     it("takes a look by its text, with a background only where that is one", () => {

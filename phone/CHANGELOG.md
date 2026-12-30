@@ -11,6 +11,14 @@ Swarmed it was built from. Each entry begins with one of these:
 - **New APK needed**: the app you have stops working with a newer Swarmed.
 - **New APK worth installing**: the app you have keeps working, without what is new.
 
+## 2026-12-30
+
+**New APK worth installing**: times as your phone writes them.
+
+- **The times on a host's screens follow your phone's setting for 12 or 24 hours,** as the app's own
+  screens did already. If you change it while the screens are open, they follow once they are loaded
+  again. The host needs a Swarmed that has this too.
+
 ## 2026-12-29
 
 **New APK worth installing**: what you typed and did not send stays when Android ends the app.
