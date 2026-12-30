@@ -1,9 +1,9 @@
 //! What is said of the phone app, in the words the command and Settings share.
 //!
-//! How its way in stands, how a pairing goes, how a phone is connected, and whether its app or this
-//! Swarmed has to be updated. The command prints these words (`phone_pairing.rs`, `serve.rs` and
-//! `pairing.rs` in `crates/cli`), and Settings shows them (`phone_settings.rs`), so that nobody is
-//! told the same thing in two ways.
+//! How its way in stands, how a pairing goes, how a phone is connected, whether its app or this
+//! Swarmed has to be updated, and how its notices stand. The command prints these words
+//! (`phone_pairing.rs`, `serve.rs` and `pairing.rs` in `crates/cli`), and Settings shows them
+//! (`phone_settings.rs`), so that nobody is told the same thing in two ways.
 //!
 //! - **What to do next is each front end's own.** A terminal names a command, and a window a switch
 //!   beside the text. So what is said for both ends before that, or takes it.
@@ -17,7 +17,7 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 
 use crate::error::Error;
-use crate::{PhoneAppMark, PhoneConnection, PhonePairingStage, PhoneUnserved, PhoneWay};
+use crate::{PhoneAppMark, PhoneConnection, PhonePairingStage, PhonePush, PhoneUnserved, PhoneWay};
 
 /// For how many seconds no relay, or no word from the Swarmed that answers phones, is nothing to
 /// speak of: both take a moment always.
@@ -161,6 +161,15 @@ pub const fn connected(way: PhoneWay) -> &'static str {
     match way {
         PhoneWay::Direct => "Connected directly",
         PhoneWay::Relay => "Connected through a relay",
+    }
+}
+
+/// How the notices of a phone stand, which it gets while its app is closed.
+#[must_use]
+pub const fn notices(push: PhonePush) -> &'static str {
+    match push {
+        PhonePush::On => "Notices on",
+        PhonePush::Lost => "Notices stopped: open the app on this phone once",
     }
 }
 
@@ -481,6 +490,14 @@ mod tests {
     fn how_a_phone_is_connected_is_said_in_the_window_as_in_the_command() {
         for way in [PhoneWay::Direct, PhoneWay::Relay] {
             let said = format!("\"{}\"", connected(way));
+            assert!(REMOTE_ACCESS_TS.contains(&said), "{said}");
+        }
+    }
+
+    #[test]
+    fn how_notices_stand_is_said_in_the_window_as_in_the_command() {
+        for push in [PhonePush::On, PhonePush::Lost] {
+            let said = format!("\"{}\"", notices(push));
             assert!(REMOTE_ACCESS_TS.contains(&said), "{said}");
         }
     }

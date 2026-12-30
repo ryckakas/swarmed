@@ -456,6 +456,7 @@ fn every_end_has_a_wording_of_its_own() {
         last_seen_at: None,
         connected: None,
         app: None,
+        push: None,
     };
     let said = dialogue().at(Stage::Paired(device.clone()), NOW);
     assert_eq!(said.next, Next::Paired(device.clone()));

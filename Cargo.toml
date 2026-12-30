@@ -140,6 +140,10 @@ rmcp = { version = "3.14.0", default-features = false, features = [
     "reqwest-native-tls",
     "transport-streamable-http-client-reqwest",
 ] }
+# Encrypts what a phone is told while its app is closed, and signs it for Google's push service
+# (`phone_push/`): P-256, HKDF, AES-128-GCM and ECDSA. The version iroh already brings in, so no
+# second one and no crate more.
+ring = { version = "0.17.14", default-features = false }
 rusqlite = { version = "0.43.0", features = ["bundled"] }
 # A paired device's token and a pairing code, stored only as their SHA-256 (`pairing.rs`). The
 # version rmcp already brings in, so no second one.

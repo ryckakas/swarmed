@@ -317,6 +317,14 @@ pub struct Settings {
     /// Left out of what is written while it is off, as `remote_phone` is.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub remote_keep_awake: bool,
+    /// Whether a paired phone is told by Google's push service that sessions wait, also while its
+    /// app is closed (`phone_push.rs`): it counts only while `remote_access` and `remote_phone` are
+    /// on too. Off by default. Turned off again, what the phones registered is kept, and nothing is
+    /// sent. Not reachable through `configure`, not even as a proposal, as they are not.
+    ///
+    /// Left out of what is written while it is off, as `remote_phone` is.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub remote_push: bool,
     /// The addresses of the relays the phone app finds this Mac at, in place of the default ones
     /// (`phone_relays.rs`). Empty means those. Kept as the user wrote them, also those that cannot
     /// be used, which are said and left out by [`Core::phone_relays`](crate::Core::phone_relays).
@@ -569,6 +577,9 @@ const REMOTE_PHONE: &str = "remote_phone";
 /// The key of [`Settings::remote_keep_awake`], which is written only while it is on.
 const REMOTE_KEEP_AWAKE: &str = "remote_keep_awake";
 
+/// The key of [`Settings::remote_push`], which is written only while it is on.
+const REMOTE_PUSH: &str = "remote_push";
+
 /// The key of [`Settings::remote_relays`], which is written only while there are some.
 const REMOTE_RELAYS: &str = "remote_relays";
 
@@ -652,6 +663,7 @@ impl Default for Settings {
             remote_shell: false,
             remote_phone: false,
             remote_keep_awake: false,
+            remote_push: false,
             remote_relays: Vec::new(),
         }
     }
@@ -1173,7 +1185,7 @@ fn overlaid(
 /// The keys this version of the settings file has: every field, as it is written, and those
 /// that are not written while they have their default: the role defaults, naming and side
 /// question models and notices' levels, whether the phone app is on, whether the Mac is kept
-/// awake for it, and the relays it goes by.
+/// awake for it, whether it gets notices, and the relays it goes by.
 fn known_keys() -> Vec<String> {
     let written = toml::Value::try_from(Settings::default()).ok();
     let table = written.as_ref().and_then(toml::Value::as_table);
@@ -1187,6 +1199,7 @@ fn known_keys() -> Vec<String> {
         NOTIFY,
         REMOTE_PHONE,
         REMOTE_KEEP_AWAKE,
+        REMOTE_PUSH,
         REMOTE_RELAYS,
     ];
     keys.extend(unwritten.map(String::from));
@@ -1451,6 +1464,7 @@ mod tests {
             remote_shell: true,
             remote_phone: true,
             remote_keep_awake: true,
+            remote_push: true,
             remote_relays: vec!["https://relay.example/".to_string()],
         };
         chosen.save(&path).expect("saves");
@@ -2097,6 +2111,36 @@ mod tests {
         let (read, problems) = Settings::read(&path).expect("reads");
         assert!(!read.remote_keep_awake);
         assert!(problems[0].contains("remote_keep_awake"), "{problems:?}");
+    }
+
+    #[test]
+    fn notices_on_a_phone_are_off_and_named_in_the_file_only_while_they_are_on() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("settings.toml");
+        let named = || {
+            std::fs::read_to_string(&path)
+                .expect("reads")
+                .contains("remote_push")
+        };
+        assert!(!Settings::load(&path).expect("defaults").remote_push);
+        Settings::default().save(&path).expect("saves");
+        assert!(!named());
+        let on = Settings {
+            remote_push: true,
+            ..Settings::default()
+        };
+        on.save(&path).expect("saves");
+        assert!(named());
+        let (read, problems) = Settings::read(&path).expect("reads");
+        assert_eq!((read, problems.len()), (on, 0));
+        // Turned off again, it is not taken for a newer Swarmed's setting and written back.
+        Settings::default().save(&path).expect("saves");
+        assert!(!named());
+        // A value it cannot take is off, and is said.
+        std::fs::write(&path, "remote_push = \"on\"\n").expect("writes");
+        let (read, problems) = Settings::read(&path).expect("reads");
+        assert!(!read.remote_push);
+        assert!(problems[0].contains("remote_push"), "{problems:?}");
     }
 
     #[test]

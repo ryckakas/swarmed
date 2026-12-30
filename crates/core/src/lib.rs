@@ -66,6 +66,7 @@ mod inbox;
 mod installers;
 mod issues;
 mod keep_awake;
+mod key_file;
 mod layouts;
 mod leftovers;
 mod lenient;
@@ -98,6 +99,7 @@ mod paths;
 mod peers;
 mod phone_app;
 mod phone_pairing;
+mod phone_push;
 mod phone_relays;
 mod phone_settings;
 pub mod phone_words;
@@ -267,6 +269,10 @@ pub use phone_app::{
     PhoneHostKey, PhoneWay,
 };
 pub use phone_pairing::{PhonePairing, PhonePairingStage, PhonePairingTimes, PhoneUnserved};
+pub use phone_push::{
+    PHONE_PUSH_ANSWER_WITHIN, PhonePush, PhonePushAnswer, PhonePushMessage, PhonePushNext,
+    PhonePushTime,
+};
 pub use phone_relays::PHONE_RELAYS;
 pub use phone_settings::{
     PhonePairingSeen, PhonePairingShown, PhonePairingSink, PhoneRelay, PhoneStatus,
@@ -417,6 +423,8 @@ pub struct Core {
     upkeep: agent_upkeep::Upkeep,
     /// What keeps this Mac awake for the phone app, while anything does (`keep_awake.rs`).
     keep_awake: keep_awake::KeepAwake,
+    /// How it stands with the notices for each phone while its app is closed (`phone_push.rs`).
+    phone_push: phone_push::Phones,
     /// How long the parts of pairing a phone app last (`phone_pairing.rs`).
     phone_pairing_times: PhonePairingTimes,
     /// The pairing of a phone app that a window has open (`phone_settings.rs`).
@@ -489,6 +497,7 @@ impl Core {
             remote_server: remote_access::RemoteServer::default(),
             upkeep: agent_upkeep::Upkeep::default(),
             keep_awake: keep_awake::KeepAwake::default(),
+            phone_push: phone_push::Phones::default(),
             phone_pairing_times: PhonePairingTimes::default(),
             phone_pairing_watched: Mutex::default(),
             phone_pairing_starts: std::sync::atomic::AtomicU64::new(0),

@@ -12,7 +12,7 @@
 //! was last seen, or how it is connected for a phone app that is. That comes from the store, since
 //! the Swarmed the phone is connected to is another process. Only once a phone app is among them,
 //! each line goes on with which kind it is, and that of a phone app that has connected since with its
-//! version and, last, what has to be updated.
+//! version and what has to be updated. Last is how its notices stand, if it gets any or did.
 //! `revoke` takes a device's id, of either kind: its token or key is unknown from its next
 //! request on.
 //!
@@ -215,8 +215,9 @@ fn line(device: &PairedDevice, now: i64) -> String {
     )
 }
 
-/// What a phone app's line ends with: what it is, its version, and what has to be updated. The two
-/// that it has to say itself are left out until it has.
+/// What a phone app's line ends with: what it is, its version, what has to be updated, and how its
+/// notices stand. The two that it has to say itself are left out until it has, and the last where
+/// there is nothing to say of it.
 fn phone_app(device: &PairedDevice) -> String {
     let mut fields = vec!["phone app".to_string()];
     if let Some(app) = &device.app {
@@ -226,6 +227,11 @@ fn phone_app(device: &PairedDevice) -> String {
         });
         fields.extend(app.mark.map(|mark| to_update(mark, device)));
     }
+    fields.extend(
+        device
+            .push
+            .map(|push| phone_words::notices(push).to_string()),
+    );
     fields.join("\t")
 }
 
@@ -286,7 +292,7 @@ async fn run_by(core: &Core, command: &DeviceCommand, by_the_user: Result<()>) -
 #[cfg(test)]
 mod tests {
     use clap::CommandFactory;
-    use swarmed_core::{PhoneAppSaid, PhoneWay};
+    use swarmed_core::{PhoneAppSaid, PhonePush, PhoneWay};
     use tempfile::TempDir;
 
     use super::*;
@@ -373,6 +379,7 @@ mod tests {
             last_seen_at: None,
             connected: None,
             app: None,
+            push: None,
         };
         let said = line(&device, 2_000);
         assert!(said.starts_with("7\tPhone]0;x\tpaired "), "{said}");
@@ -394,6 +401,7 @@ mod tests {
             last_seen_at: None,
             connected: None,
             app: None,
+            push: None,
         };
         let browser = || device(3, DeviceKind::Browser);
         let alone = listed(&[browser()], 2_000);
@@ -447,6 +455,7 @@ mod tests {
                 version: version.to_string(),
                 mark,
             }),
+            push: None,
         };
         let ends = |device: PairedDevice| {
             let listed = listed(std::slice::from_ref(&device), 2_000);
@@ -475,6 +484,19 @@ mod tests {
             ends(phone(too_old, None)),
             "phone app\t0.4.41\tToo old for this Swarmed, so it cannot connect. Install a newer \
              phone app on it. As of its last try to connect."
+        );
+        // How its notices stand comes after that, also for one that has not said what it is.
+        let with = |push, device| PairedDevice {
+            push: Some(push),
+            ..device
+        };
+        assert_eq!(
+            ends(with(PhonePush::On, phone(None, None))),
+            "phone app\tNotices on"
+        );
+        assert_eq!(
+            ends(with(PhonePush::Lost, phone(behind, Some(PhoneWay::Direct)))),
+            format!("{said}\tNotices stopped: open the app on this phone once")
         );
     }
 

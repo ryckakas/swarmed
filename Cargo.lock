@@ -5732,6 +5732,7 @@ dependencies = [
  "pty-process",
  "pulldown-cmark",
  "qrcode",
+ "ring",
  "rmcp",
  "rusqlite",
  "rustix",

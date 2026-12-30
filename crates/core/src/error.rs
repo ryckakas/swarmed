@@ -828,6 +828,35 @@ pub enum Error {
         .0.display()
     )]
     HostKeyGone(PathBuf),
+    /// The key that notices to phones are signed with is there and cannot be used
+    /// (`phone_push/signing.rs`): it cannot be read, or is not a key.
+    #[error(
+        "the key that notices to phones are signed with, {}, cannot be used: {reason}. Until it is, \
+         no phone gets any. Delete it: a new one is then made, and each phone gets notices again once \
+         its app was opened",
+        .path.display()
+    )]
+    PushKeyUnusable {
+        /// The key's file.
+        path: PathBuf,
+        /// What is wrong with it, for the user. Nothing of what it holds.
+        reason: String,
+    },
+    /// Notices to phones are off, or not sent from here (`phone_push.rs`).
+    #[error("notices on a locked phone are off")]
+    PhonePushOff,
+    /// Where or how a phone wants its notices is not taken (`phone_push.rs`); says why, and nothing
+    /// of what it was.
+    #[error("this phone cannot get notices: {0}")]
+    PhonePushNotTaken(&'static str),
+    /// A phone wants a sample of its notices, and has no address that they could go to
+    /// (`phone_push.rs`).
+    #[error("this phone is not registered for notices")]
+    PhonePushNotRegistered,
+    /// A phone wants a sample of its notices, and the one before is under way or was a moment ago
+    /// (`phone_push.rs`).
+    #[error("the sample before this one was only a moment ago")]
+    PhonePushTooSoon,
     /// The user names relays for the phone app, in these settings, and none of them can be used
     /// (`phone_relays.rs`).
     #[error(
