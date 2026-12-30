@@ -229,7 +229,7 @@ class MadeUpLink(
 
 /**
  * Turns every byte over, by which key it has, and puts what it is bound to in front, so that a test sees
- * that.
+ * that. Behind it stands which key it was, since no other opens it.
  */
 class MadeUpSafe : KeySafe {
     @Volatile
@@ -241,6 +241,15 @@ class MadeUpSafe : KeySafe {
     var seals = true
     var opens = true
 
+    /**
+     * Whether it finds its key as it looks for it. It is not gone if not, and a test can have it found
+     * again. But the Keystore is back as soon as a key is made, and that one takes its place.
+     */
+    var findsKey = true
+
+    /** Whether there is none where it finds none, as since Android 12. */
+    var missingIsCertain = true
+
     /** How often it was asked to open something. */
     var opened = 0
         private set
@@ -248,6 +257,7 @@ class MadeUpSafe : KeySafe {
     /** From now on it has another key. */
     fun replacesKey() {
         keysMade++
+        findsKey = true
     }
 
     /** Called before it encrypts something. */
@@ -259,9 +269,19 @@ class MadeUpSafe : KeySafe {
     ): ByteArray? {
         before()
         if (!seals) return null
+        if (!findsKey) replacesKey()
         lengths += secret.size
-        return boundTo + turned(secret)
+        return boundTo + turned(secret) + keysMade.toByte()
     }
+
+    override fun sealWithKept(
+        secret: ByteArray,
+        boundTo: ByteArray,
+    ): Sealed =
+        when {
+            !findsKey && !missingIsCertain -> Sealed.KeyNotFound
+            else -> seal(secret, boundTo)?.let(Sealed::With) ?: Sealed.Not
+        }
 
     override fun open(
         sealed: ByteArray,
@@ -269,7 +289,8 @@ class MadeUpSafe : KeySafe {
     ): ByteArray? {
         opened++
         val own = sealed.copyOf(boundTo.size).contentEquals(boundTo)
-        return if (opens && own) turned(sealed.copyOfRange(boundTo.size, sealed.size)) else null
+        val can = opens && findsKey && own && sealed.last() == keysMade.toByte()
+        return if (can) turned(sealed.copyOfRange(boundTo.size, sealed.size - 1)) else null
     }
 
     private fun turned(bytes: ByteArray) =

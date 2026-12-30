@@ -28,9 +28,17 @@ import javax.crypto.spec.GCMParameterSpec
  * - **What it encrypts is bound** to a host, and to more where the caller says so. So no file can be
  *   passed off as another's.
  * - **[Key] says whether one that does not work may be replaced.**
+ * - **A key that is not found may be there all the same before Android 12.** Android 10 and 11 give
+ *   the same answer where there is none and where the Keystore did not say, as while its service starts
+ *   anew. To make a key deletes the old one there first, so it would be gone for good if the service is
+ *   back by then. So [sealWithKept] makes none on these two. Since Android 12 the Keystore throws where
+ *   it does not know, and only a key that is not there is not found. All of this is known from Android's
+ *   source: nobody saw a key go like this.
  */
 class AndroidKeySafe(
     private val key: Key,
+    /** Whether there is none where the Keystore finds none. */
+    private val missingIsCertain: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S,
 ) : KeySafe {
     /** The keys that the app has. */
     enum class Key(
@@ -40,8 +48,9 @@ class AndroidKeySafe(
         internal val isReplaceable: Boolean,
     ) {
         /**
-         * For the keys that hosts know the phone by. It is never replaced: that would make each of them
-         * unreadable for good, and with it each pairing.
+         * For the keys that hosts know the phone by. One that does not work is never replaced: that would
+         * make each of them unreadable for good, and with it each pairing. Where it is not found,
+         * [Phones] says when another may be made.
          */
         Hosts("hosts", isReplaceable = false),
 
@@ -66,6 +75,24 @@ class AndroidKeySafe(
         val sealed = orNull({ why = it }) { sealed(kept() ?: made(), secret, boundTo) }
         val mayBeTheKey = key.isReplaceable && why?.isOfTheKey() == true
         return if (sealed == null && mayBeTheKey) again(secret, boundTo) else sealed
+    }
+
+    override fun sealWithKept(
+        secret: ByteArray,
+        boundTo: ByteArray,
+    ): Sealed {
+        var isFound = true
+        val sealed =
+            orNull {
+                val found = kept() ?: if (missingIsCertain) made() else null
+                isFound = found != null
+                found?.let { sealed(it, secret, boundTo) }
+            }
+        return when {
+            sealed != null -> Sealed.With(sealed)
+            isFound -> Sealed.Not
+            else -> Sealed.KeyNotFound
+        }
     }
 
     override fun open(
@@ -103,6 +130,7 @@ class AndroidKeySafe(
         return cipher.iv + cipher.doFinal(secret)
     }
 
+    /** Null where it is not found: see [missingIsCertain]. */
     private fun kept(): SecretKey? {
         val store = KeyStore.getInstance(STORE).apply { load(null) }
         return store.getKey(key.alias, null) as SecretKey?
