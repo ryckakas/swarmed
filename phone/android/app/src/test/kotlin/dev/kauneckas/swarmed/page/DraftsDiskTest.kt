@@ -20,6 +20,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -150,6 +151,27 @@ class DraftsDiskTest {
             assertEquals(DraftsDisk.Keeps.Yes, texts.disk.keeps.value)
             assertEquals(mapOf(MESSAGE to "Please"), texts.found)
         }
+
+    /** As when a host is forgotten while its files are still being opened, and then paired anew. */
+    @Test
+    fun `once it was let go it reads nothing and leaves alone what a later pairing has there`() {
+        val disk = DraftsDisk(fileOf("host"), CoroutineScope(Job()))
+        disk.letGo()
+        val folder = temporary.root.resolve("host")
+        val anew = DraftsFile(folder, StartedApp.HOST, "a new profile", made.safe)
+        for (file in listOf(fileOf("host"), anew)) {
+            assertTrue(file.put(listOf(Draft(MESSAGE, "Please", made.now))))
+        }
+        val there = folder.contents()
+        assertEquals(2, there.size)
+
+        assertEquals(emptyMap<String, Draft>(), disk.load())
+        assertEquals(there, folder.contents())
+        assertFalse(disk.isLost.value)
+        assertTrue("and has nothing of it", disk.has(emptyMap()))
+    }
+
+    private fun File.contents() = listFiles().orEmpty().associate { it.name to it.readText() }
 
     /** On real threads, since the write that is under way holds up its own. */
     @Test
