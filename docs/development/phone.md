@@ -236,9 +236,20 @@ rules:
   declared, while the way there is open. It never gives a stream that waits, since a few of those
   hold up all others for good. What has to wait does so before the answer.
 - **A view or an MCP app comes from the page's own host, and nothing of it stays** (`Views.kt`): not
-  on the disk, not in the log, and in memory only until WebView has read it. Two are under way at a
-  time, so that the page's own files never wait behind them (`Room.kt`). One that does not come is
-  told to the page, which has **Load again** for it.
+  on the disk, not in the log, and in memory only until WebView has read it. One that does not come
+  is told to the page, which has **Load again** for it.
+- **Two views are under way at a time** (`Room.kt`), and each that waits holds one of WebView's
+  threads, by which the page's own files come too. WebView makes more threads for that
+  (crbug.com/404563944), but not at once: with 14 views at the same time the files once waited for
+  2.2 seconds. The wait in line has no limit of its own, since what waits there comes by itself once
+  the link is back.
+- **WebView's cache is emptied as a page closes and before one loads** (`PageView.kt`). It is told to
+  take nothing from there, but keeps what an MCP app was sent all the same, and Android mostly ends
+  the app without closing a page.
+- **A frame of the page shows a view or an MCP app, and nothing else** (`OWN_FRAMES` in `Given.kt`),
+  whatever the host's policy says. Each of them can take its own frame elsewhere, and only the page's
+  policy says to where. At a file of the page it would be without the policy that each view has, and
+  at an origin that an app declared without anything of the app's. To another view it may go.
 - **Of the host's headers a view gets two, and the app sees to both** (`Given.kt`): the policy, with
   the app's own beside it, and the list of what it may connect to, written anew from what the app
   read in it. A list that is missing or cannot be read becomes the one that lets nothing through.
@@ -250,12 +261,14 @@ rules:
   itself whatever the core refuses, and `crates/protocol/cases/origins.json` holds both to the same
   rule. What a name leads to is not looked up, so a declared one can lead to a machine on the
   phone's own network. Say nowhere that it cannot.
-- **An MCP app has a way out only while its page is shown** (`WayOut.kt`): straight from the phone,
-  to what its server declared. Two locks open and shut together, the proxy's and WebView's own. The
-  way opens before the app is given to its frame. It shuts as another host is shown, as the page is
-  loaded anew and as it is closed, and opens again as its host is shown again. What was open before
-  goes on until its frame is gone, since nothing in WebView ends a web socket or an answer that is
-  still coming.
+- **An MCP app has a way out as long as its host is the one that the app shows** (`WayOut.kt`):
+  straight from the phone, to what its server declared. That is so too while the user has another app
+  before them, or while a screen of the app's own is over the page (`Place.Behind`): what is asked for
+  just then would fail, and nothing would have it asked again. Two locks open and shut together, the
+  proxy's and WebView's own. The way opens before the app is given to its frame. It shuts as another
+  host is shown, as the page is loaded anew and as it is closed, and opens again as its host is shown
+  again. What was open before goes on until its frame is gone, since nothing in WebView ends a web
+  socket or an answer that is still coming.
 - **WebView's list alone shuts two ways out of a view,** a connection from one page to another and
   the lookup of a name. While an app has an origin open, that list is also all that keeps the page,
   the views and the other apps from it, since a request does not say which frame it is from. So a

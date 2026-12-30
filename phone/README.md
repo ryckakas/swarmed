@@ -24,10 +24,11 @@ commands to build a test build and to install it over `adb`, are in
 [Building, running and checking](../docs/development/commands.md#the-phone-app).
 
 **The app needs Android System WebView 152 or newer.** That is the part of Android that shows the
-page, and it is updated as an app is. From that version on it goes itself by the app's lists of what
-the page, and each agent's view in it, may connect to. A test build shows the page in an older one
-too, so that an emulator will do, and there the lists do not hold. A view then says so in its place
-and waits for you to press **Show**. So whoever puts a test build on a phone needs 152 there for the
+page, and it is updated as an app is. From that version on it is to go itself by the app's lists of
+what the page, and each agent's view in it, may connect to. **That has not been tried on 152 yet,**
+only on older ones that were told to. Where a WebView does not go by them, a view says so in its place
+and waits for you to press **Show**. A test build shows the page in an older one too, so that an
+emulator will do, and there it is so. Whoever puts a test build on a phone needs 152 there for the
 same protection.
 
 - **Its ID is `dev.kauneckas.swarmed.dev`** and its name is "Swarmed Dev". The real app has another

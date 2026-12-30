@@ -101,11 +101,12 @@ adb -s <serial> install -r phone/android/app/build/outputs/apk/debug/app-debug.a
 `-r` installs over the build that is there and keeps its data.
 
 **A test build shows a host's page in an older WebView than the real app does:** from version 119 on,
-so that an emulator will do, where the real app needs 152. From 152 on WebView goes by the app's list
-of what the page may connect to. An older one does so only with two features turned on by hand, as
-`phone/device-test.sh` does for its run, and only on a test image of Android. So whoever uses a test
-build on a phone needs WebView 152 or newer there for the same protection. In an older one the page
-says in the place of each view that it cannot be kept off the network, and waits for **Show**.
+so that an emulator will do, where the real app needs 152. From 152 on WebView is to go by the app's
+list of what the page may connect to, which nobody has tried on that version yet. An older one does
+so only with two features turned on by hand, as `phone/device-test.sh` does for its run, and only on a
+test image of Android. So whoever uses a test build on a phone needs WebView 152 or newer there for
+the same protection. In an older one the page says in the place of each view that it cannot be kept
+off the network, and waits for **Show**.
 
 **A picture from the emulator can lack parts of a row**, as seen with WebView 149 there: its software
 graphics lose them with multisampling, and the page is not at fault. To tell, put
@@ -169,6 +170,10 @@ are) the command sets flags for the WebView, and takes them away at the end:
 - **Where names lead.** Any below `reach.example`, which nobody can have, is the device itself, and
   no other is found. So the tests have a server there for their MCP apps, with a certificate that
   they make as they run and that they alone accept. No name server is asked for anything.
+
+One of those names, `kept.reach.example`, is also reached by `http:`, in a test build alone
+(`src/debug/res/xml/network_security.xml`). WebView's cache keeps nothing that came with such a
+certificate, so what empties it is tried with that.
 
 A phone that is no test image reads no flags. The tests that need such a server then print that
 nothing was looked at, and all others run there too. That is where to try a view's ways out on the
