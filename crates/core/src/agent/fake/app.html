@@ -21,7 +21,8 @@
         waiting.set(id, { resolve, reject });
         post({ id, method, params });
     });
-    addEventListener("message", ({ data }) => {
+    addEventListener("message", ({ source, data }) => {
+        if (source !== parent) return;
         const asked = data?.method ? undefined : waiting.get(data?.id);
         if (data?.error) {
             asked?.reject(new Error(data.error.message));

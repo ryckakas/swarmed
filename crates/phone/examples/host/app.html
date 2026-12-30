@@ -57,7 +57,8 @@
         const said = { platform, deviceCapabilities, displayMode, containerDimensions };
         at("host").textContent = `The host says: ${JSON.stringify(said)}`;
     };
-    addEventListener("message", ({ data }) => {
+    addEventListener("message", ({ source, data }) => {
+        if (source !== parent) return;
         if (waiting.has(data?.id) && !data.method) {
             const { resolve, reject } = waiting.get(data.id);
             return data.error ? reject(new Error(data.error.message)) : resolve(data.result);
