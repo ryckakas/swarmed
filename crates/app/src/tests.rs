@@ -2821,7 +2821,14 @@ fn the_ui_can_see_which_agents_can_be_set_up_and_choose_their_models() {
     assert_eq!(setups[0]["built_in"], true);
     assert_eq!(setups[2]["id"], "opencode");
     assert_eq!(setups[2]["configured"], false);
-    // Whether they are kept up to date by themselves is the UI's to change.
+    // Each says how it is kept up to date, which the UI can turn off. Nothing looks here.
+    let kept_up = |setup: &Value| {
+        let upkeep = &setup["upkeep"];
+        let has = |key| upkeep.get(key).is_some();
+        has("method") && has("held") && upkeep["update"].is_null() && upkeep["models"].is_null()
+    };
+    let all = setups.as_array().expect("a list");
+    assert!(all.iter().all(kept_up), "{setups}");
     let mut settings = app.ok("settings", json!({}));
     assert_eq!(settings["agent_updates"], true);
     settings["agent_updates"] = json!(false);

@@ -760,6 +760,10 @@ pub enum Error {
          that Swarmed has quit"
     )]
     RunsElsewhere(i64),
+    /// The agent's program is being replaced by a newer version, by this Swarmed or another on the
+    /// same data (`agent_upkeep.rs`): no session starts on it meanwhile.
+    #[error("{0} is being updated: try again in a moment")]
+    AgentUpdating(String),
     /// No browser that speaks Chrome's DevTools protocol is on this machine.
     #[error(
         "no Google Chrome, Chromium, Microsoft Edge or Brave was found: install one, or set \

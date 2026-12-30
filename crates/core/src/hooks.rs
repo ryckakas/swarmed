@@ -64,10 +64,23 @@ pub(crate) async fn run_in_group(
 }
 
 /// Runs a hook as [`run`] does, for no longer than `limit`: `None` when it took longer. It is
-/// then killed with everything it started that is still in its process group, which it is
-/// given for that: killing the shell alone leaves what the shell was waiting for.
+/// then killed, as [`run_until`] says.
 pub(crate) async fn run_within(
     limit: Duration,
+    hook: &'static str,
+    command: &str,
+    cwd: &Path,
+    env: &[(String, String)],
+    sink: OutputSink<'_>,
+) -> Option<Result<()>> {
+    run_until(tokio::time::sleep(limit), hook, command, cwd, env, sink).await
+}
+
+/// Runs a hook as [`run`] does, until `over` is done: `None` when that came first. The hook is
+/// then killed with everything it started that is still in its process group, which it is
+/// given for that: killing the shell alone leaves what the shell was waiting for.
+pub(crate) async fn run_until(
+    over: impl Future<Output = ()>,
     hook: &'static str,
     command: &str,
     cwd: &Path,
@@ -82,9 +95,10 @@ pub(crate) async fn run_within(
         Err(error) => return Some(Err(error.into())),
     };
     let group = child.id();
-    let ran = tokio::time::timeout(limit, follow(hook, &mut child, None, sink))
-        .await
-        .ok();
+    let ran = tokio::select! {
+        ran = follow(hook, &mut child, None, sink) => Some(ran),
+        () = over => None,
+    };
     if let (None, Some(group)) = (&ran, group) {
         kill_group(group).await;
     }

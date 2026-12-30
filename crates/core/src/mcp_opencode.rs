@@ -52,6 +52,20 @@ impl OwnConfig for OpenCode {
         let dir = &paths.opencode_config_dir;
         vec![dir.join("skill"), dir.join("skills")]
     }
+
+    /// `update`, or, without one, `autoupdate`, its earlier name, as OpenCode 2.3 reads them: it is
+    /// held by `disable` and by `notify`, with which OpenCode only says that there is a newer one.
+    fn holds_updates(&self, paths: &Paths) -> Option<PathBuf> {
+        let (file, config) = config_in(&paths.opencode_config_dir)?;
+        let held = match (config.get("update"), config.get("autoupdate")) {
+            (Some(update), _) => matches!(update.as_str(), Some("disable" | "notify")),
+            (None, Some(before)) => {
+                before.as_bool() == Some(false) || before.as_str() == Some("notify")
+            }
+            (None, None) => false,
+        };
+        held.then_some(file)
+    }
 }
 
 /// The servers in OpenCode's configuration directory `dir`, by name. None if there is no
@@ -84,9 +98,19 @@ pub(crate) fn opencode_model(dir: &Path) -> Option<String> {
 
 /// The configuration in `dir`, or nothing if there is none or it cannot be read.
 fn config(dir: &Path) -> Value {
-    let read = |name: &str| std::fs::read_to_string(dir.join(name)).ok();
-    let text = read("opencode.json").or_else(|| read("opencode.jsonc"));
-    serde_json::from_str(&plain_json(&text.unwrap_or_default())).unwrap_or_default()
+    config_in(dir).map_or(Value::Null, |(_, config)| config)
+}
+
+/// The configuration in `dir`, with the file it is in; `None` if there is none.
+fn config_in(dir: &Path) -> Option<(PathBuf, Value)> {
+    let read = |name: &str| {
+        let file = dir.join(name);
+        let text = std::fs::read_to_string(&file).ok()?;
+        Some((file, text))
+    };
+    let (file, text) = read("opencode.json").or_else(|| read("opencode.jsonc"))?;
+    let config = serde_json::from_str(&plain_json(&text)).unwrap_or_default();
+    Some((file, config))
 }
 
 /// What the configuration in `dir` holds for each server, by name.

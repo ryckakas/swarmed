@@ -32,7 +32,9 @@
 //! A session's agent runs in one process at a time. The process that starts it holds a lock on
 //! `run/sessions/<id>.lock` until the agent has gone, and the system lets go of it when the
 //! process ends, however it ends. Another process refuses to start that session meanwhile, and
-//! a message queued for it waits until that run is over.
+//! a message queued for it waits until that run is over. An agent's program has a lock too,
+//! `run/agents/<id>.lock`, held while a newer version takes its place: no session starts on the agent
+//! meanwhile ([`claim_run`], [`claim_agent`]).
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs::{File, OpenOptions, TryLockError};
@@ -48,6 +50,7 @@ use rusqlite::types::ValueRef;
 use rusqlite::{Connection, params};
 
 use crate::agent::{AgentEvent, Auth};
+use crate::agent_setup::name_of;
 use crate::browser::sites::SITES_CHANGED;
 use crate::error::{Error, Result};
 use crate::paths::Paths;
@@ -63,6 +66,10 @@ const LOOK_EVERY: Duration = Duration::from_secs(1);
 
 /// Where, in the data directory, the lock on each session's run is.
 const RUN_LOCKS: &str = "run/sessions";
+
+/// Where, in the data directory, the lock on each agent's program is, which is held while a newer
+/// version takes its place (`agent_upkeep.rs`).
+const AGENT_LOCKS: &str = "run/agents";
 
 /// Where, in the data directory, the record of each running stack is (`stacks.rs`).
 const STACK_RECORDS: &str = "run/stacks";
@@ -737,6 +744,21 @@ impl Core {
         ids.filter(|id| self.runs_elsewhere(*id)).collect()
     }
 
+    /// Whether a session runs on `agent`, here or in another Swarmed on the same data. One whose
+    /// run is claimed and whose agent has not started yet counts, and so does one of which it
+    /// cannot be told what it runs on.
+    pub(crate) fn agent_runs(&self, agent: &str) -> bool {
+        let mut ids: Vec<i64> = lock(&self.live.runs_held).keys().copied().collect();
+        ids.extend(self.sessions_run_elsewhere());
+        let store = self.store();
+        let on_it = |id: &i64| {
+            store
+                .session_by_id(*id)
+                .map_or(true, |found| found.agent == agent)
+        };
+        ids.iter().any(on_it)
+    }
+
     /// Whether this process shows the notices of session `id`, whose event another process
     /// stored. Only the Swarmed that keeps house does, so that two windows do not both
     /// interrupt the user; and not while the agent runs in a Swarmed that shows its own.
@@ -804,25 +826,27 @@ pub(crate) fn let_go_run(held: &mut HashMap<i64, File>, id: i64) {
     }
 }
 
-/// Takes the lock that says session `id`'s agent runs in this process, which `live` holds
+/// Takes the lock that says session `id`'s agent, `agent`, runs in this process, which `live` holds
 /// until the agent has gone. Refused while another process holds it. Taking it again changes
 /// nothing.
-pub(crate) fn claim_run(live: &Live, paths: &Paths, id: i64) -> Result<()> {
+///
+/// Refused too while `agent`'s program is being replaced ([`Error::AgentUpdating`]). That is asked
+/// once the session's lock is held, as [`Core::agent_runs`] is asked once the agent's is
+/// ([`claim_agent`]): whichever of the two came second sees the other, so neither a session starts
+/// on half a program, nor is a program replaced under a session.
+pub(crate) fn claim_run(live: &Live, paths: &Paths, id: i64, agent: &str) -> Result<()> {
     let mut held = lock(&live.runs_held);
     if held.contains_key(&id) {
         return Ok(());
     }
-    let path = run_lock(paths, id);
-    if let Some(folder) = path.parent() {
-        std::fs::create_dir_all(folder)?;
-    }
-    let mut file = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(&path)?;
+    let mut file = lock_file(&run_lock(paths, id))?;
     if !taken(&file)? {
         return Err(Error::RunsElsewhere(id));
+    }
+    if held_elsewhere(&agent_lock(paths, agent)) {
+        // Unlocked before it is closed, as in `let_go_run`.
+        file.unlock().ok();
+        return Err(Error::AgentUpdating(name_of(agent).to_string()));
     }
     // Who holds it, for whoever reads the file, whether that one shows notices itself, and
     // whether it passes on a change of settings made elsewhere.
@@ -845,6 +869,43 @@ pub(crate) fn claim_run(live: &Live, paths: &Paths, id: i64) -> Result<()> {
     Ok(())
 }
 
+/// The file at `path`, to lock, made with its folder if it is not there.
+fn lock_file(path: &Path) -> Result<File> {
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    let mut options = OpenOptions::new();
+    options.create(true).truncate(false).write(true);
+    Ok(options.open(path)?)
+}
+
+/// Where the lock on `agent`'s program is.
+fn agent_lock(paths: &Paths, agent: &str) -> PathBuf {
+    paths
+        .data_dir
+        .join(AGENT_LOCKS)
+        .join(format!("{agent}.lock"))
+}
+
+/// The lock on an agent's program, held for as long as this is there: no session starts on the
+/// agent meanwhile, in any Swarmed on the same data.
+#[derive(Debug)]
+pub(crate) struct AgentHeld(File);
+
+impl Drop for AgentHeld {
+    fn drop(&mut self) {
+        // Unlocked before it is closed, as in `let_go_run`.
+        self.0.unlock().ok();
+    }
+}
+
+/// Takes the lock on `agent`'s program, or `None` while another has it. What runs on the agent is
+/// asked after that and not before ([`claim_run`]).
+pub(crate) fn claim_agent(paths: &Paths, agent: &str) -> Result<Option<AgentHeld>> {
+    let file = lock_file(&agent_lock(paths, agent))?;
+    Ok(taken(&file)?.then(|| AgentHeld(file)))
+}
+
 /// Locks `file` for this process alone, trying again for a moment. Whether it was locked.
 pub(crate) fn taken(file: &File) -> Result<bool> {
     for attempt in 1..=CLAIM_TRIES {
@@ -863,6 +924,7 @@ pub(crate) fn taken(file: &File) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::own_config::tests::paths_in;
 
     #[test]
     fn a_site_question_another_process_asked_is_followed_over_the_row_the_look_finds() {
@@ -994,27 +1056,40 @@ mod tests {
     #[test]
     fn a_lock_held_by_one_holder_is_refused_to_another_until_let_go() {
         let dir = tempfile::tempdir().expect("test setup");
-        let paths = Paths {
-            data_dir: dir.path().to_path_buf(),
-            worktrees_root: dir.path().join("worktrees"),
-            claude_config: dir.path().join("claude.json"),
-            codex_config: dir.path().join("codex.toml"),
-            opencode_config_dir: dir.path().join("opencode"),
-            grok_config: dir.path().join("grok/config.toml"),
-            cursor_mcp: dir.path().join("cursor/mcp.json"),
-            chrome_caches: None,
-        };
+        let paths = paths_in(dir.path());
         let (here, there) = (Live::default(), Live::default());
-        claim_run(&here, &paths, 4).expect("taken");
-        claim_run(&here, &paths, 4).expect("taken again");
+        claim_run(&here, &paths, 4, "claude").expect("taken");
+        claim_run(&here, &paths, 4, "claude").expect("taken again");
         assert!(held_elsewhere(&run_lock(&paths, 4)));
-        let refused = claim_run(&there, &paths, 4);
+        let refused = claim_run(&there, &paths, 4, "claude");
         assert!(
             matches!(refused, Err(Error::RunsElsewhere(4))),
             "{refused:?}"
         );
         let_go_run(&mut lock(&here.runs_held), 4);
         assert!(!held_elsewhere(&run_lock(&paths, 4)));
-        claim_run(&there, &paths, 4).expect("taken once let go");
+        claim_run(&there, &paths, 4, "claude").expect("taken once let go");
+    }
+
+    #[test]
+    fn no_session_starts_on_an_agent_whose_program_is_being_replaced() {
+        let dir = tempfile::tempdir().expect("test setup");
+        let paths = paths_in(dir.path());
+        let live = Live::default();
+        let held = claim_agent(&paths, "codex").expect("asks");
+        assert!(held.is_some());
+        assert!(claim_agent(&paths, "codex").expect("asks").is_none());
+        let refused = claim_run(&live, &paths, 4, "codex");
+        assert!(
+            matches!(&refused, Err(Error::AgentUpdating(name)) if name == "Codex"),
+            "{refused:?}"
+        );
+        // The refusal keeps no lock, here or for others, and another agent's sessions start.
+        assert!(lock(&live.runs_held).is_empty());
+        assert!(!held_elsewhere(&run_lock(&paths, 4)));
+        claim_run(&live, &paths, 5, "claude").expect("taken");
+        drop(held);
+        claim_run(&live, &paths, 4, "codex").expect("taken once it is done");
+        assert!(claim_agent(&paths, "codex").expect("asks").is_some());
     }
 }

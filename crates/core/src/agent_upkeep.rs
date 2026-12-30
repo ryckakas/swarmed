@@ -5,8 +5,9 @@
 //! `Settings::agent_updates` is on, which it is unless the user turns it off:
 //!
 //! - **What is updated.** An agent of `KNOWN` (`agent_setup.rs`) that is installed and set up, whose
-//!   program came by one of the ways its entry lists, told by where the program really is.
-//!   [`AgentUpkeep`] says it to front ends. An agent left alone still has its models read.
+//!   program came by one of the ways its entry lists, told by where the program really is. How each
+//!   is updated, and when it is left alone, is in `updating.rs`; [`AgentUpkeep`] says it to front
+//!   ends. An agent left alone still has its models read.
 //! - **One Swarmed looks**, the one that keeps house ([`follow_agent_upkeep`]): first half a minute
 //!   after it started, then every minute, by the wall clock. However long the Mac slept or Swarmed
 //!   was closed, what is overdue is done once.
@@ -38,15 +39,18 @@ use rusqlite::{OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 use tokio::time::MissedTickBehavior;
+use toml::Table;
 
 use crate::Core;
 use crate::account_usage::seconds_now;
-use crate::agent_setup::KNOWN;
+use crate::agent_setup::{KNOWN, Known, Runs, read_config};
 use crate::claude_models::models_changed;
 use crate::error::Result;
 use crate::installers::installer_said;
 use crate::plain_text::plain;
 use crate::store::Store;
+
+pub(crate) mod updating;
 
 /// How long after its start a Swarmed looks for the first time: once what it starts with is done.
 const FIRST_LOOK: Duration = Duration::from_secs(30);
@@ -394,6 +398,19 @@ impl Store {
 }
 
 impl Core {
+    /// How `agent` is kept up to date, by `config`, `agents.toml` as a table.
+    pub(crate) fn upkeep_of(&self, agent: &Known, config: &Table) -> AgentUpkeep {
+        let (method, held) = self.updated_how(agent, config);
+        let store = self.store();
+        let look = |kind| store.upkeep(agent.id, kind).ok().flatten()?.look();
+        AgentUpkeep {
+            method,
+            held,
+            update: look(Kind::Update),
+            models: look(Kind::Models),
+        }
+    }
+
     /// Updates the agents' programs, and reads again which models they offer, where their time has
     /// come: nothing unless this Swarmed keeps house and `Settings::agent_updates` is on. Called
     /// every minute by [`follow_agent_upkeep`]; a call while another goes on does nothing.
@@ -407,7 +424,12 @@ impl Core {
         if !self.house_here() {
             return Ok(());
         }
-        self.upkeep_settle()
+        let mut looked = self.upkeep_settle();
+        for agent in KNOWN {
+            let updated = self.update_due(agent).await;
+            looked = looked.and(updated);
+        }
+        looked
     }
 
     /// Whether looks go on: the setting is on, and Swarmed does not quit. Settings that cannot be
@@ -415,6 +437,16 @@ impl Core {
     fn upkeep_goes_on(&self) -> bool {
         let leaving = *self.upkeep.leaving.borrow();
         !leaving && self.settings().is_ok_and(|settings| settings.agent_updates)
+    }
+
+    /// What sessions on `agent` are started with, if looks go on and it is set up and there.
+    fn upkeep_runs(&self, agent: &Known) -> Option<Runs> {
+        if !self.upkeep_goes_on() {
+            return None;
+        }
+        // An `agents.toml` that is no TOML sets up no agent; Claude Code goes on without it.
+        let config = read_config(&self.paths.agents_config()).unwrap_or_default();
+        self.runs(agent, &config)
     }
 
     /// Says of the looks a Swarmed left running that they failed: only the one that keeps house
@@ -680,5 +712,44 @@ mod tests {
         assert!(!kept(now + 1).is_due(now));
         assert!(!kept(now + DAY).is_due(now));
         assert!(kept(now + DAY + 1).is_due(now));
+    }
+
+    #[tokio::test]
+    async fn an_update_that_takes_too_long_is_ended_with_all_it_started() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let started = dir.path().join("started");
+        let script = format!(
+            "#!/bin/sh\n[ \"$1\" = update ] || exit 1\nsleep 60 &\necho $! >'{}'\nwait\n",
+            started.display()
+        );
+        let mut core = with_cursor(dir.path(), &script);
+        core.upkeep.limit = Duration::from_secs(1);
+        core.agents_upkeep_due().await.expect("looks");
+        let kept = core.store().upkeep(CURSOR.0, CURSOR.1).expect("reads");
+        let look = kept.and_then(|kept| kept.look()).expect("looked at");
+        let expected = UpkeepOutcome::Failed {
+            reason: "it was not done after 1 minutes, and was ended".to_string(),
+            retry_at: look.at + HOUR,
+        };
+        assert_eq!(look.outcome, expected);
+        let child = std::fs::read_to_string(started).expect("it began");
+        let gone = tokio::time::timeout(Duration::from_secs(5), end_of(child.trim()));
+        gone.await.expect("what it started is ended too");
+    }
+
+    /// Waits until the process `id` has gone.
+    async fn end_of(id: &str) {
+        while runs(id) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }
+
+    /// Whether the process `id` runs.
+    fn runs(id: &str) -> bool {
+        let asked = std::process::Command::new("kill")
+            .args(["-0", id])
+            .stderr(std::process::Stdio::null())
+            .status();
+        asked.expect("asks").success()
     }
 }
