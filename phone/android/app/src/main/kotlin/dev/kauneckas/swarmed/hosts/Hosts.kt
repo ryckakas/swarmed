@@ -39,8 +39,16 @@ interface Hosts {
     /** What WebView may still have of hosts that the phone has forgotten. */
     val profilesLeft: ProfilesLeft
 
-    /** Makes ready to pair with the host that shows [code]. The key is kept before [Ready.Go]. */
-    suspend fun ready(code: Code): Ready
+    /**
+     * Makes ready to pair with the host that shows [code]. The key is kept before [Ready.Go].
+     *
+     * [mayLoseOthers] is the user's yes to losing the pairings with all other hosts, for this one call.
+     * Only after [Ready.KeyNotFound] is there a reason to ask for it.
+     */
+    suspend fun ready(
+        code: Code,
+        mayLoseOthers: Boolean = false,
+    ): Ready
 
     /**
      * Shows the host that is shown once more, as at a start of the app: its key is read again and a
@@ -214,6 +222,13 @@ sealed interface Ready {
 
     /** The phone could not keep a key. The code is not used yet. */
     data object KeyNotKept : Ready
+
+    /**
+     * The phone did not find the key that encrypts those of all hosts. It may be found a moment later, or
+     * after a restart of the phone. To make another could cost other hosts theirs, so nothing was changed.
+     * The code is not used yet.
+     */
+    data object KeyNotFound : Ready
 
     /** Something broke in Rust. The code is not used yet. */
     class Bug(

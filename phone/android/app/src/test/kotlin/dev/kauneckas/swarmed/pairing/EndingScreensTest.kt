@@ -63,6 +63,19 @@ class EndingScreensTest {
         )
     }
 
+    /** Another code would not help either before the key is there. */
+    @Test
+    fun `a key that is not found has the same code tried first, and a new key only after that`() {
+        assertSays(
+            Ending.KeyNotFound,
+            listOf("Try the same code", "Make a new key"),
+            "This phone cannot read its key for now",
+            "So it called nobody, and the code is not used yet.",
+            "restart the phone, then scan or paste a code again",
+            "the key may be gone for good. Only then make a new one.",
+        )
+    }
+
     @Test
     fun `versions that do not fit are both said, with what to do and that nothing was deleted`() {
         val runs = "The host runs Swarmed 0.9.1"

@@ -31,6 +31,9 @@ import java.util.UUID
  *   user is asked, the next code of that host finds out whether they said yes.
  * - **No failed pairing loses a host.** Until a yes, a try leaves all that is kept of the host as it
  *   is, and has its key beside the old one if that cannot be read.
+ * - **Nor does it cost the others their keys.** One key in the Keystore encrypts those of all hosts. On
+ *   Android 10 and 11 it may be there though it is not found, and to make another deletes it. So one is
+ *   made there only where no other host can lose its own by it, or once the user said yes to that.
  * - **One link at a time,** to the host that is shown. A try with another host leaves it alone; one
  *   with the same host ends it, since a phone does one thing at a time, and it is kept again after.
  * - **A host that is not shown is left alone:** no link, no try and no lookup, but for the one call
@@ -127,14 +130,18 @@ class KeptHosts internal constructor(
             files.names()?.minus(unpaired.map { it.id.hashed() }.toSet())
         }
 
-    override suspend fun ready(code: Code): Ready =
+    override suspend fun ready(
+        code: Code,
+        mayLoseOthers: Boolean,
+    ): Ready =
         alone {
             val id = HostId(code.host.id)
             val entry = entries[id] ?: Entry.of(id)
             val keep = { sealed: ByteArray ->
                 entries.save(entry.asked(sealed, code.host.relays, clock()))
             }
-            when (val found = phones.toPair(id, entry, keep)) {
+            val mayMakeKey = mayLoseOthers || !entries.othersMayHaveKey(id)
+            when (val found = phones.toPair(id, entry, mayMakeKey, keep)) {
                 is PhoneFor.One -> {
                     val next = Try(id, found, code.host.relays)
                     tries[id] = next
@@ -143,6 +150,10 @@ class KeptHosts internal constructor(
 
                 is PhoneFor.None -> {
                     Ready.KeyNotKept
+                }
+
+                is PhoneFor.KeyNotFound -> {
+                    Ready.KeyNotFound
                 }
 
                 is PhoneFor.Bug -> {

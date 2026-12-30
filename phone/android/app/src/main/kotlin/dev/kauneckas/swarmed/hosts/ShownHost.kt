@@ -104,7 +104,7 @@ internal class ShownHost(
                 linked(entry, found.phone)
             }
 
-            is PhoneFor.None -> {
+            is PhoneFor.None, is PhoneFor.KeyNotFound -> {
                 Shown.KeyUnreadable(entry.known())
             }
 
