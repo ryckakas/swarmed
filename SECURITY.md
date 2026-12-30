@@ -878,19 +878,27 @@ its files and what it keeps, and has no way to speak to the app around it.
   an app says so in its place, and is not loaded before you press **Show**.
 - **An MCP server's app reaches the addresses its server declared, once you pressed Show for them.**
   It reaches them straight from the phone, not by way of this Mac. So whoever runs such an address
-  learns the phone's IP address and what a browser says of itself with each request, such as the
-  phone's languages, and may learn that it is this app that asks. In a trial no cookie went with it
-  and nothing of the page it is in. What you type into the app can go there too. An address is a
-  name that nobody here looks up first: it can lead to a device on the network that the phone is in.
+  learns with each request the phone's IP address, its languages, and that a WebView on Android
+  asks, of which main version. The app keeps the phone's model and the version of Android out of it,
+  and its own name too, but for a WebView that cannot leave that out. No cookie goes with it, and it
+  does not say which page the app is in. What you type into the app can go there too. An address is
+  a name that nobody here looks up first: it can lead to a device on the network that the phone is
+  in.
 - **The way to these addresses is open only while that page is shown.** It shuts as you look at
-  another host, and as the page is loaded anew or closed. As long as it is open, it is so for all
-  that is in the page: what keeps the page, the views and the other apps from those addresses then
-  is WebView's list for each of them. **A web socket that an app has opened stays open,** also while
-  you look at another host and the page waits: nothing in WebView ends one. It leads only to an
-  address you pressed **Show** for, and ends with the app's frame, so with the page at the latest.
+  another host, and opens again as you come back. It also shuts as the page is loaded anew or
+  closed. As long as it is open, it is so for all that is in the page: what keeps the page, the
+  views and the other apps from those addresses then is WebView's list for each of them. **What an
+  app has open already goes on,** a web socket or an answer that is still coming in, also while you
+  look at another host and the page waits: nothing in WebView ends either. It leads only to an
+  address you pressed **Show** for, and ends with the app's frame: as that is taken away, or as the
+  page is loaded anew or closed, at the latest.
 - **Neither is kept.** The app holds a document in memory until WebView has read it, and writes it
   neither to the phone's disk nor to its log. What you type into a view or an app, and what an app
   left there for the agent, is gone with the page.
+- **One that hangs does not take the page from you for good.** A script in a view that never ends
+  stops the whole page. When Android reports a second time in a row that such a page does not answer
+  you, the app ends it and opens it anew at its first screen, where no view loads by itself, with
+  the text you had not sent.
 
 **It refuses what is not a file of the page.** This Mac gives it a list of the files with the
 SHA-256 of each, and the app takes a file only if it fits. One file is not in the list, the one that
