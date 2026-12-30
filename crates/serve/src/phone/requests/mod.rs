@@ -192,7 +192,7 @@ impl Asking {
             }
             Door::Call => call::given(self, head, request).await,
             Door::Leave => leave::given(self, &head, request).await,
-            Door::Unknown => Err(nothing_here().into()),
+            Door::Push | Door::Unknown => Err(nothing_here().into()),
         }
     }
 

@@ -56,17 +56,19 @@ bytes long: the JSON, and spaces behind it until it is that long. The files leav
   missing says nothing.
 - **`more` is how many wait that did not fit,** the last of the list. It is left out if there are
   none. How many fit depends on how long the names are.
-- **An entry has names, a `kind` and a time.** No word of an agent's is in a push, nor a tool's name
-  or what it was given, and no later field may bring that. The one thing in it that the user may
-  have said is the title: a session without another is called by the beginning of its first message.
-  The kinds are `needs_you`, `failed` and `finished`. A chat has no `repository`, and its `task` is
-  the chat's own name. `since` is in seconds since 1970.
-- **The names are somebody else's words,** which an agent may have chosen. Each is one line of 60
+- **An entry has names, a `kind` and a time.** Nothing from the conversation is in a push but, as
+  the title, perhaps the beginning of the user's first message: a session without another title is
+  called by that. No answer is in it, nor a tool's name or what it was given, and no later field may
+  bring that. The kinds are `needs_you`, `failed` and `finished`. A chat has no `repository`, and
+  its `task` is the chat's own name.
+- **`since` is when the session came to wait in this way,** in seconds since 1970. That the user
+  looks at it on the host does not move it. So the same session with the same `kind` and `since` is
+  the same notice, and any other is a new one.
+- **The names are somebody else's words:** an agent may have chosen one. Each is one line of 60
   characters at most, may be empty, and is shown as text and nothing else.
 - **`quiet` says that the user has seen this one in the app already,** so the phone shows it without
   a sound. It is left out otherwise. The host does not mark what it only sent before: the app knows
-  what it showed. That is the same session with the same `kind` and `since`. For `failed` the time
-  does not count, since it also moves when the user looks at the session on the host.
+  which notices it showed.
 - **`protocol` is the number the push is written for,** the one that the phone picked when it was
   last connected.
 

@@ -375,7 +375,7 @@ impl Visit {
             (Door::Call, _) => self.called(head, talk).await,
             (Door::Leave, _) => self.way_out.takes(&head).map(|()| Given::Off),
             // No agent of this has a document to show.
-            (Door::View | Door::Unknown, _) => Err(Reply::nothing_here()),
+            (Door::View | Door::Push | Door::Unknown, _) => Err(Reply::nothing_here()),
         }
     }
 

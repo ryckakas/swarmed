@@ -8,9 +8,9 @@
 //! - **A push holds all that waits on the host, and no single event** ([`Waits`]). So the newest one
 //!   says everything: one that was lost or came late does no harm, and an answer given on the host
 //!   takes its notice off the phone.
-//! - **No word of an agent's is in it.** An entry has names, a kind and a time, and no field that an
-//!   answer, a tool's name or what a tool was given could go into. Its title may be the beginning of
-//!   the user's first message, by which a session is called that has no other.
+//! - **Nothing from a conversation is in it** but, as a title, perhaps the beginning of the user's
+//!   first message, by which a session is called that has no other. An entry has names, a kind and a
+//!   time, and no field that an answer, a tool's name or what a tool was given could go into.
 //! - **Every push has the same length** ([`PUSH_LENGTH`]), or its length would tell Google how much
 //!   waits. It is filled up with spaces, which JSON may have behind it. The encryption could fill it
 //!   up as well, but then each reader's own library would have to take that away again.
@@ -83,7 +83,8 @@ pub struct Waiting {
     pub task: String,
     /// Why it waits.
     pub kind: WaitingKind,
-    /// Since when it does, in seconds since 1970.
+    /// When it came to wait in this way, in seconds since 1970. That the user looks at it does not
+    /// move this, so the same session with the same kind and time is the same notice.
     pub since: i64,
     /// Whether the user has seen in the app already that it waits, so that the phone shows it
     /// without a sound.
