@@ -104,13 +104,16 @@ androidComponents {
     }
 }
 
-// What the page and the app say to each other is recorded there for both, and the tests read it. Gradle
-// would not see it change, and take the tests for done.
+// What the page and the app say to each other is recorded there for both, beside it are the cases that
+// the host and the app are both held to, and the tests read them. Gradle would not see one change, and
+// take the tests for done.
 tasks.withType<Test>().configureEach {
-    inputs
-        .dir(repository.dir("crates/protocol/recorded"))
-        .withPropertyName("recordedMessages")
-        .withPathSensitivity(PathSensitivity.RELATIVE)
+    for ((name, folder) in mapOf("recordedMessages" to "recorded", "sharedCases" to "cases")) {
+        inputs
+            .dir(repository.dir("crates/protocol/$folder"))
+            .withPropertyName(name)
+            .withPathSensitivity(PathSensitivity.RELATIVE)
+    }
 }
 
 dependencies {
