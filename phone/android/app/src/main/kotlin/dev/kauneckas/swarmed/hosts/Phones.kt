@@ -47,10 +47,16 @@ internal class Phones(
     /**
      * The phone to pair with the host [id]: by the key that the host knows, by that of an earlier try,
      * or by a new one. [keep] puts the encrypted key of the try on the disk, and says whether it did.
+     *
+     * [mayMakeKey] says whether the key in the Keystore, which encrypts those of all hosts, may be made
+     * where it is not found. It may be there all the same before Android 12, and to make another costs
+     * every other host its own ([AndroidKeySafe]). So where one has a key to lose this is only so once the
+     * user said yes to that. Else nothing is made or kept, and [PhoneFor.KeyNotFound] says so.
      */
     suspend fun toPair(
         id: HostId,
         entry: Entry,
+        mayMakeKey: Boolean,
         keep: (ByteArray) -> Boolean,
     ): PhoneFor {
         val known = by(id, entry.key)
@@ -59,20 +65,33 @@ internal class Phones(
         val asked = by(id, entry.askedKey)
         // That it cannot be noted when this try began takes nothing from the key, which is kept.
         if (asked is PhoneFor.One) keep(asked.sealed)
-        return if (asked is PhoneFor.None) new(id, keep) else asked
+        return if (asked is PhoneFor.None) new(id, mayMakeKey, keep) else asked
     }
 
     /** A phone by a new key, once [keep] has its encrypted form on the disk. */
     private suspend fun new(
         id: HostId,
+        mayMakeKey: Boolean,
         keep: (ByteArray) -> Boolean,
     ): PhoneFor =
         when (val new = rust.newKey()) {
             is KeyRead.Key -> {
                 val secret = new.key.bytes()
-                val sealed = safe.seal(secret, id.bytes())
+                val sealed = sealed(secret, id, mayMakeKey)
                 secret.fill(0)
-                if (sealed != null && keep(sealed)) make(id, sealed, new.key) else PhoneFor.None
+                when (sealed) {
+                    is Sealed.With -> {
+                        if (keep(sealed.bytes)) make(id, sealed.bytes, new.key) else PhoneFor.None
+                    }
+
+                    is Sealed.KeyNotFound -> {
+                        PhoneFor.KeyNotFound
+                    }
+
+                    is Sealed.Not -> {
+                        PhoneFor.None
+                    }
+                }
             }
 
             is KeyRead.NotOne -> {
@@ -82,6 +101,17 @@ internal class Phones(
             is Broke -> {
                 PhoneFor.Bug(new)
             }
+        }
+
+    private fun sealed(
+        secret: ByteArray,
+        id: HostId,
+        mayMakeKey: Boolean,
+    ): Sealed =
+        if (mayMakeKey) {
+            safe.seal(secret, id.bytes())?.let(Sealed::With) ?: Sealed.Not
+        } else {
+            safe.sealWithKept(secret, id.bytes())
         }
 
     /** Whether [phone] is the host's still, and no other has taken its place. */
@@ -126,6 +156,12 @@ internal sealed interface PhoneFor {
 
     /** There is no key, it cannot be read, or a new one could not be kept. */
     data object None : PhoneFor
+
+    /**
+     * There is none to pair with, since the key in the Keystore was not found and none may be made. Only
+     * [Phones.toPair] says so.
+     */
+    data object KeyNotFound : PhoneFor
 
     class Bug(
         val broke: Broke,

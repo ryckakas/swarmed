@@ -53,13 +53,27 @@ class EndingScreensTest {
             FIRST_SAME,
             "This phone could not keep its key",
             "the code is not used yet",
-            "remove the app, install it again, and pair again",
+            "If it stays like this, restart the phone.",
+            "If that does not help either, remove the app, install it again, and pair again.",
         )
         assertSays(
             Ending.YesNotKept,
             FIRST_SAME,
             "This phone could not keep the pairing",
             "that finishes it",
+        )
+    }
+
+    /** Another code would not help either before the key is there. */
+    @Test
+    fun `a key that is not found has the same code tried first, and a new key only after that`() {
+        assertSays(
+            Ending.KeyNotFound,
+            listOf("Try the same code", "Make a new key"),
+            "This phone cannot read its key for now",
+            "So it called nobody, and the code is not used yet.",
+            "restart the phone, then scan or paste a code again",
+            "the key may be gone for good. Only then make a new one.",
         )
     }
 

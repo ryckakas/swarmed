@@ -163,6 +163,10 @@ private fun OverScreen(
     step: Step.Over,
     pairer: Pairer,
 ) {
+    if (step.ending is Ending.KeyNotFound) {
+        KeyNotFoundScreen(step, pairer)
+        return
+    }
     val words = step.ending.words()
     val pasteFirst =
         step.ending is Ending.NothingPasted || step.ending is Ending.NoScan.NoPlayServices

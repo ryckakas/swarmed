@@ -21,6 +21,7 @@ internal fun Ending.words(): EndingWords =
     when (this) {
         is Ending.NotPaired -> why.words(afterNumber)
         is Ending.KeyNotKept -> keyNotKept()
+        is Ending.KeyNotFound -> keyNotFound()
         is Ending.YesNotKept -> say(R.string.yes_not_kept_heading, R.string.yes_not_kept_body)
         is Ending.BadCode -> words()
         is Ending.NothingPasted -> words()
@@ -33,6 +34,14 @@ private fun keyNotKept(): EndingWords =
         heading = stringResource(R.string.key_not_kept_heading),
         body = stringResource(R.string.key_not_kept_body),
         more = stringResource(R.string.key_not_kept_more),
+    )
+
+@Composable
+private fun keyNotFound(): EndingWords =
+    EndingWords(
+        heading = stringResource(R.string.key_not_found_heading),
+        body = stringResource(R.string.key_not_found_body),
+        more = stringResource(R.string.key_not_found_more),
     )
 
 @Composable

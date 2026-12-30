@@ -148,10 +148,19 @@ class Pairer internal constructor(
             }
         }
 
-    /** Goes on with the same code, after an ending that allows it. */
-    fun tryAgain() {
-        val again = (stands.value as? Step.Over)?.again ?: return
-        begin(first = { stands.value = Step.Calling }, does = again)
+    /**
+     * Goes on with the same code, after an ending that allows it.
+     *
+     * [withNewKey] is the user's yes to the question whether to make a new key, and does nothing unless
+     * that is open. It counts for this one press: Stop leads back to the ending and not to the question,
+     * and whatever ends this try asks anew.
+     */
+    fun tryAgain(withNewKey: Boolean = false) {
+        val over = stands.value as? Step.Over ?: return
+        val does = if (withNewKey) over.withNewKey.takeIf { over.isAsking } else over.again
+        if (does == null) return
+        over.isAsking = false
+        begin(first = { stands.value = Step.Calling }, does = does)
     }
 
     /**
@@ -177,9 +186,13 @@ class Pairer internal constructor(
         opens.value = false
         none.value = false
         stands.value =
-            when (stands.value) {
+            when (val here = stands.value) {
                 is Step.Calling, is Step.Number, is Step.WaitingForScanner -> before
-                is Step.Start, is Step.Over, is Step.Naming, null -> null
+
+                // From the question to the ending that led to it, and from an ending away.
+                is Step.Over -> here.takeIf { it.isAsking }?.also { it.isAsking = false }
+
+                is Step.Start, is Step.Naming, null -> null
             }
     }
 
@@ -203,18 +216,26 @@ class Pairer internal constructor(
             is CodeRead.Newer -> over(Ending.BadCode.Newer)
             is CodeRead.ForBrowser -> over(Ending.BadCode.ForBrowser)
             is CodeRead.NotOne -> over(Ending.BadCode.NotOne)
-            is Broke -> over(Ending.NotPaired(read, afterNumber = false)) { read(text) }
+            is Broke -> over(Ending.NotPaired(read, afterNumber = false), again = { read(text) })
         }
     }
 
-    private suspend fun pair(code: Code) {
+    private suspend fun pair(
+        code: Code,
+        mayLoseOthers: Boolean = false,
+    ) {
         stands.value = Step.Calling
+        // Without the yes to a new key, also after a try that had it: that was for one press.
         val again = suspend { pair(code) }
         one.withLock {
             // Not to be broken off: an attempt that got lost here would never be ended.
-            when (val ready = withContext(NonCancellable) { hosts.ready(code) }) {
+            when (val ready = withContext(NonCancellable) { hosts.ready(code, mayLoseOthers) }) {
                 is Ready.KeyNotKept -> {
                     over(Ending.KeyNotKept, again)
+                }
+
+                is Ready.KeyNotFound -> {
+                    over(Ending.KeyNotFound, again) { pair(code, mayLoseOthers = true) }
                 }
 
                 is Ready.Bug -> {
@@ -238,8 +259,9 @@ class Pairer internal constructor(
     private suspend fun over(
         ending: Ending,
         again: (suspend () -> Unit)? = null,
+        withNewKey: (suspend () -> Unit)? = null,
     ) {
         currentCoroutineContext().ensureActive()
-        stands.value = Step.Over(ending, again)
+        stands.value = Step.Over(ending, again, withNewKey)
     }
 }

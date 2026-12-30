@@ -87,7 +87,11 @@ How the crates fit together with the core and the server is in
 - **A new key is on the phone's disk before the code is used,** and no try to pair that fails
   changes a host that is paired (`KeptHosts.kt`), nor the file of one that this version cannot read:
   the try sets that aside and puts it back (`HostFile.kt`). So a yes the app never heard of is
-  found out by the next code of that host, and nobody loses a pairing by trying for another.
+  found out by the next code of that host, and nobody loses a pairing by trying for another. There is
+  one exception, on Android 10 and 11: where the phone has no other host with a key and does not find
+  the key in the Keystore, a try to pair that host anew makes one at once. If the old one was there
+  after all, it is gone even if that try fails. The reason: its user has a host that the phone cannot
+  read and wants to pair it anew, and one more question would stand between them and the only way on.
 - **What the app keeps of a host only gets more fields.** The app writes back those it does not know
   (`Entry.kt`), until it forgets the host. A new format number is for a change that an older app
   would misread.
@@ -379,9 +383,16 @@ in the comments there. The rules:
   its bytes again: the copies made on the way are not wiped from memory.
 - **Each kind of secret has a key of its own in the Keystore** (`AndroidKeySafe.Key`), which says
   whether another may take its place once it does not work. That of the hosts' keys is never
-  replaced, since every pairing would be lost with it. That of unsent text is, once in a start, and
-  since Android 13 only where Android says that it is the key (`isOfTheKey`). What is loaded by then
-  is written again with the new one.
+  replaced for that, since every pairing would be lost with it. That of unsent text is, once in a
+  start, and since Android 13 only where Android says that it is the key (`isOfTheKey`). What is
+  loaded by then is written again with the new one. Where Android's Keystore is not there, that says
+  nothing about the key, whatever the version, and it does not end the app: whatever asks the Keystore
+  does it in `fromKeystore`.
+- **A key that is not found may be there all the same** on Android 10 and 11, and to make one deletes
+  it. So the one for the hosts' keys is made there only where no other host may have a key to lose
+  (`Entries.othersMayHaveKey`), or by the user's yes to a question, which counts for that one press
+  (`Pairer.tryAgain`). Everything else goes through `KeySafe.sealWithKept`, which looks for the key and
+  encrypts in one call: a look before that says nothing of a moment later.
 - **No key, code, address or word of the user's is in a log, a `toString` or an error.** So what
   holds one is no `data class`, whose `toString` shows all it has.
 - **The library that ships names no folder of the computer that built it.** rustc writes the paths

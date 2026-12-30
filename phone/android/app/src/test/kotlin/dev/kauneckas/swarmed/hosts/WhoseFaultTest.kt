@@ -73,18 +73,10 @@ class WhoseFaultTest {
     fun `before Android 13 each is taken for the key's`() {
         val failures =
             listOf(InvalidKeyException("failed"), ProviderException("busy"), IOException())
-        val version = Build.VERSION.SDK_INT
-        try {
-            isOfVersion(Build.VERSION_CODES.S_V2)
+        onAndroid(Build.VERSION_CODES.S_V2) {
             for (failure in failures) assertEquals("$failure", true, failure.isOfTheKey())
-        } finally {
-            isOfVersion(version)
         }
     }
-
-    /** The tests have one Android alone, and this is all that is asked of it. */
-    private fun isOfVersion(number: Int) =
-        ReflectionHelpers.setStaticField(Build.VERSION::class.java, "SDK_INT", number)
 
     private fun <T : Exception> T.because(cause: Exception): T = apply { initCause(cause) }
 

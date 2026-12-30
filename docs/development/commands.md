@@ -119,7 +119,8 @@ none needs a host:
 - a link to a host that is not there is tried again until it is ended;
 - Android lets the app look up a name, and says when there is none;
 - the phone's key for a host is in none of the app's files but encrypted, opens again after a new
-  start, and opens for no other host; and the Keystore gives nobody the key it is encrypted with;
+  start, and opens for no other host; and the Keystore gives nobody the key it is encrypted with.
+  Where that one is not found, none is made if it may be there all the same, as on Android 10 and 11;
 - text that was typed and not sent is in none of the app's files but encrypted, and not in the log.
   It is back after a new start, and its file goes once it is sent or cleared or its host is
   forgotten. Without its key it is lost, and the key for the host still opens. A key for it that

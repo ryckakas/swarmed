@@ -75,6 +75,18 @@ internal class Entries(
         }
     }
 
+    /**
+     * Whether a host but this one may have a key that would be lost if the one in the Keystore was
+     * replaced: that of a pairing, or that of a try. A file that cannot be read may have one, and so may
+     * what cannot even be listed.
+     */
+    fun othersMayHaveKey(id: HostId): Boolean {
+        val others = all.values.filter { it.id != id }
+        val read = all.keys.map { it.hashed() }.toSet()
+        val unread = files.names()?.minus(read + id.hashed())
+        return others.any { it.key != null || it.askedKey != null } || unread?.isEmpty() != true
+    }
+
     private companion object {
         val WEEK = 7.days.inWholeMilliseconds
     }
