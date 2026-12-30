@@ -984,12 +984,14 @@ app gives it to the next page of the same Mac alone.
 **Of your conversations the app writes nothing else to the phone,** neither to its disk nor to its
 log: WebView keeps no cache and no cookies for the page, and Android saves no state of it. What an
 MCP server's app loads from its addresses WebView may keep on the phone for a while. The app has
-that emptied as it closes the page. Android mostly ends the app without that: then it stays until
-the app next opens a page of that host, which has it emptied first, or until the app forgets the
-host, as you unpair or revoke the phone. What the page itself keeps is told above, numbers and no
-names. The other exceptions are a picture that you take, and what WebView can log of a photo that it
-cannot open: both are told next. And Android keeps a picture of the last screen of each app, for its
-list of recent apps, and so of this one too. The app does not prevent that.
+WebView empty that as it closes the page. Android mostly ends the app without that: then it stays
+until the app next opens a page of that host, which empties it as it starts, or until the app
+forgets the host, as you unpair or revoke the phone. Each time the app only starts the emptying:
+WebView does it beside the rest, and the app does not wait for it. What the page itself keeps is
+told above, numbers and no names. The other exceptions are a picture that you take, and what WebView
+can log of a photo that it cannot open: both are told next. And Android keeps a picture of the last
+screen of each app, for its list of recent apps, and so of this one too. The app does not prevent
+that.
 
 **A picture that you take is in the app's folder for ten minutes at most, or until you come back to
 the app.** A camera app hands over a whole picture in one way only: it writes it into a file. So the
@@ -1049,10 +1051,10 @@ Beside your own unpairing, nothing else has it delete anything: not when this Ma
 refuses the call or says "try again", nor when the versions do not fit.
 
 - **At once:** the phone's key for this Mac, the relays, the version and the protocol numbers of its
-  Swarmed, the files of the page, your look and the text you had not sent. What the page itself kept
-  goes with them, and what WebView kept of what an MCP server's app loaded, once the page is closed:
-  if the app was not in front of you then, that is when you next open it. The process that drew the
-  page ends then too, and with it what the page had in memory.
+  Swarmed, the files of the page, your look and the text you had not sent. Once the page is closed,
+  the app also has WebView delete what the page itself kept, and what is left there of what an MCP
+  server's app loaded: if the app was not in front of you then, that is when you next open it. The
+  process that drew the page ends then too, and with it what the page had in memory.
 - **When Android or WebView ends it, or as the app ends:** the process of a page that was closed
   before that, since you had gone on to a third host or Android had closed the app's screen. WebView
   may keep it, with what the page showed still in its memory, and the app cannot end it any more. No
