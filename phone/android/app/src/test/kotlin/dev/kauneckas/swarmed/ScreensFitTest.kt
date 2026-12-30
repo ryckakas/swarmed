@@ -19,6 +19,7 @@ import dev.kauneckas.swarmed.hosts.Stands
 import dev.kauneckas.swarmed.list.knowsNoHost
 import dev.kauneckas.swarmed.list.listStates
 import dev.kauneckas.swarmed.list.someMayList
+import dev.kauneckas.swarmed.lock.LockScreen
 import dev.kauneckas.swarmed.page.Sight
 import dev.kauneckas.swarmed.pairing.Ending
 import dev.kauneckas.swarmed.pairing.PairingScreen
@@ -141,6 +142,10 @@ class ScreensFitTest {
                 compose.draw { step.Drawn() }
                 assertAllInSight("$step", words)
             }
+            for ((words, says) in whileLocked) {
+                compose.draw { LockScreen(says) {} }
+                assertAllInSight("locked", words)
+            }
             compose.app.hosts.shown.value = Shown.Nobody
             assertListFits()
         }
@@ -243,6 +248,13 @@ class ScreensFitTest {
                 Step.Over(Ending.KeyNotFound, {}, {}).apply { isAsking = true },
             "Take the code that" to Step.Over(Ending.BadCode.NotOne, null),
             "Blue" to Step.Naming(ScriptedHosts.host("Studio")),
+        )
+
+    /** The last words, and what Android said. */
+    private val whileLocked =
+        listOf(
+            "the way you unlock this phone" to null,
+            "Use screen lock instead" to "Too many attempts. Use screen lock instead.",
         )
 
     private fun on(

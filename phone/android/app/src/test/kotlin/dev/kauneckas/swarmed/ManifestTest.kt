@@ -30,7 +30,7 @@ class ManifestTest {
     private val authority = "${app.packageName}.photos"
 
     @Test
-    fun `asks for the network and for nothing that the user would be asked about`() {
+    fun `asks for the network, its lock and nothing that the user would be asked about`() {
         val asked = declared(PackageManager.GET_PERMISSIONS).requestedPermissions.orEmpty().toSet()
         val expected =
             setOf(
@@ -38,6 +38,8 @@ class ManifestTest {
                 // The app says when the phone is offline, and tries at once when a network comes.
                 // Google's code scanner asks for it too, for when it sends its usage figures.
                 Manifest.permission.ACCESS_NETWORK_STATE,
+                // For the app lock. Android gives it by itself, and asks the user nothing.
+                Manifest.permission.USE_BIOMETRIC,
                 // androidx's, by which only the app itself reaches a receiver that it registers.
                 "${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
             )

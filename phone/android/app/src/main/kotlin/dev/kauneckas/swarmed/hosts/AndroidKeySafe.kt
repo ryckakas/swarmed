@@ -241,7 +241,7 @@ internal class NoKeystore(
  * from a mistake in the app's own code is not taken for it. An [IllegalStateException] comes from a cipher
  * that is used wrongly too. The tests would show that, since nothing could be encrypted then.
  */
-private fun <T> fromKeystore(asks: () -> T): T =
+internal fun <T> fromKeystore(asks: () -> T): T =
     try {
         asks()
     } catch (expected: NullPointerException) {

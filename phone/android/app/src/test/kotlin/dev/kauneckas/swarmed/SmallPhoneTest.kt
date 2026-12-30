@@ -16,6 +16,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import dev.kauneckas.swarmed.hosts.Shown
 import dev.kauneckas.swarmed.list.listStates
 import dev.kauneckas.swarmed.list.someMayList
+import dev.kauneckas.swarmed.lock.LockScreen
 import dev.kauneckas.swarmed.page.Misfit
 import dev.kauneckas.swarmed.page.PageStands
 import dev.kauneckas.swarmed.page.Sight
@@ -87,6 +88,13 @@ class SmallPhoneTest {
     fun `the question whether to make a new key`() {
         val step = Step.Over(Ending.KeyNotFound, {}, {}).apply { isAsking = true }
         assertBegins("a new key") { PairingScreen(step, compose.app.pairer, compose.app.list) }
+    }
+
+    @Test
+    fun `the lock`() {
+        for (says in listOf(null, "Too many attempts. Use screen lock instead.")) {
+            assertBegins("locked, $says") { LockScreen(says) {} }
+        }
     }
 
     @Test

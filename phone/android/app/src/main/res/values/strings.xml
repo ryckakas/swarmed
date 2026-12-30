@@ -14,6 +14,23 @@
     <string name="failed_heading">The phone app cannot start</string>
     <string name="failed_body">A part of it did not load. Close the app and open it again. If that does not help, install it again.</string>
 
+    <!-- The app lock: all that there is to see of the app while it is locked. -->
+    <string name="lock_heading">Swarmed is locked</string>
+    <string name="lock_body">Unlock it the way you unlock this phone.</string>
+    <string name="lock_unlock">Unlock</string>
+    <!-- %1$s is a sentence of Android's own, in the phone's language. -->
+    <string name="lock_failed">Android could not ask. It says: %1$s</string>
+    <!-- What Android's dialog has as its title, above its own words. -->
+    <string name="lock_ask_unlock">Unlock Swarmed</string>
+    <string name="lock_ask_turn_off">Turn off the app lock</string>
+    <!-- What its row in the list of hosts says below its name. -->
+    <string name="lock_row_on">Swarmed asks for your fingerprint, face or PIN before it opens, and again after more than five minutes out of sight. Unlocking the phone counts for five minutes.</string>
+    <!-- Follows the one above on Android 10 to 12. -->
+    <string name="lock_row_no_screenshots">While it is on, this phone takes no screenshots of Swarmed.</string>
+    <string name="lock_row_off">Off. Anyone who holds this phone unlocked can use your hosts.</string>
+    <string name="lock_row_no_screen_lock">This phone has no screen lock, so anyone who holds it can use your hosts. Set one in the phone\'s settings, and Swarmed asks for it.</string>
+    <string name="lock_row_not_kept">It was not kept. Check that the phone has free storage.</string>
+
     <!-- Where a code is scanned or pasted. -->
     <string name="start_heading">Pair with a host</string>
     <!-- %1$s is a command for a terminal. -->
