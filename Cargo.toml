@@ -140,10 +140,18 @@ rmcp = { version = "3.14.0", default-features = false, features = [
     "reqwest-native-tls",
     "transport-streamable-http-client-reqwest",
 ] }
+# Hands the pushes for phones to Google's push service (`crates/serve/src/push`). The version the updater
+# and rmcp already bring in, so no second one, and with the system's TLS as theirs.
+reqwest = { version = "0.13.5", default-features = false, features = ["native-tls"] }
 # Encrypts what a phone is told while its app is closed, and signs it for Google's push service
 # (`phone_push/`): P-256, HKDF, AES-128-GCM and ECDSA. The version iroh already brings in, so no
 # second one and no crate more.
 ring = { version = "0.17.14", default-features = false }
+# What stands in for Google's push service in the tests of `crates/serve`: a server with a certificate
+# of its own on 127.0.0.1. The versions iroh already brings in, so no second ones. `tls12`, since the
+# system's TLS that the client speaks goes no further.
+rcgen = { version = "0.14.12", default-features = false, features = ["ring"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["tls12"] }
 rusqlite = { version = "0.43.0", features = ["bundled"] }
 # A paired device's token and a pairing code, stored only as their SHA-256 (`pairing.rs`). The
 # version rmcp already brings in, so no second one.

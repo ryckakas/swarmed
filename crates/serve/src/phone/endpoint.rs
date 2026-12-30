@@ -40,6 +40,7 @@ use swarmed_core::{PHONE_RELAYS, PhoneHostKey};
 use swarmed_protocol::ALPN;
 
 use super::requests::RequestLimits;
+use crate::push::PushService;
 
 /// A build in which either of the two could still log does not compile. A dependency that brings a
 /// logger then has nothing of iroh's to print.
@@ -74,6 +75,8 @@ pub(crate) struct Ways {
     pub(crate) limits: Limits,
     /// What a phone may ask for once it is in.
     pub(crate) requests: RequestLimits,
+    /// What takes the pushes for phones that are not (`push/`).
+    pub(crate) pushes: PushService,
 }
 
 /// Nameservers for a test.
