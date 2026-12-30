@@ -370,6 +370,28 @@ class LockedScreensTest : ShowsHosts() {
         assertOpen()
     }
 
+    /** Android's choice of photos does, and the recent apps had the page behind it in their picture. */
+    @Test
+    fun `where something lies over the open app it is secure, if the lock is on`() {
+        for (hasScreenLock in listOf(true, false, true)) {
+            phone.hasScreenLock = hasScreenLock
+            isAwayFor(minutes = 1)
+            for (isOn in listOf(true, false, true)) {
+                compose.runOnUiThread { lock.switch.turns(isOn) }
+                compose.waitForIdle()
+                val said = "a lock on the phone: $hasScreenLock, in the app: $isOn"
+                scenario.moveToState(Lifecycle.State.STARTED)
+                assertEquals(said, isOn && hasScreenLock, own.flags and FLAG_SECURE != 0)
+                scenario.moveToState(Lifecycle.State.RESUMED)
+                assertEquals(said, 0, own.flags and FLAG_SECURE)
+            }
+        }
+        scenario.moveToState(Lifecycle.State.STARTED)
+        isLocked()
+        proves()
+        assertOpen()
+    }
+
     /** Any app can open one more of our screens, over its own. */
     @Test
     fun `a second screen of the app stands as the first does`() {

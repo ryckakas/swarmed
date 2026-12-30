@@ -16,17 +16,22 @@ import dev.kauneckas.swarmed.R
  *   screenshot either. Made so as the app leaves, it could come too late for the picture. So it is
  *   for as long as the lock is on.
  *
- * One flag has both reasons before Android 13. So it is only ever set here, by both. The app's other
- * windows have the first alone ([setsOthers]).
+ *   From Android 13 on each activity says it for itself, and Android goes by the one on top. Where that is
+ *   another's and does not cover this one, like Android's choice of photos, this one is in its picture,
+ *   and only black if it is secure. So it is that as well for as long as it is not [isOnTop].
+ *
+ * One flag has both reasons. So for this window it is only ever set here, by both. The app's other windows
+ * have the first alone ([setsOthers]).
  */
 internal fun Activity.keepsToItself(
     isClosed: Boolean,
     hidesPicture: Boolean,
+    isOnTop: Boolean,
     android: Int = Build.VERSION.SDK_INT,
 ) {
     val hasOwnWay = hidesThePictureAlone(android)
     if (hasOwnWay) setRecentsScreenshotEnabled(!hidesPicture)
-    val isSecure = isClosed || (hidesPicture && !hasOwnWay)
+    val isSecure = isClosed || (hidesPicture && !(hasOwnWay && isOnTop))
     window.setFlags(if (isSecure) FLAG_SECURE else 0, FLAG_SECURE)
     // From here on it goes by these reasons, also if it was behind as the app closed.
     window.decorView.setTag(R.id.done_by_the_lock, null)

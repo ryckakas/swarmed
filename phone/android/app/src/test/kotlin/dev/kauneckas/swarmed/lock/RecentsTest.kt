@@ -42,8 +42,22 @@ class RecentsTest {
         for (android in 33..36) {
             val screen = screen()
             for ((isClosed, hidesPicture) in all) {
-                screen.keepsToItself(isClosed, hidesPicture, android)
+                screen.keepsToItself(isClosed, hidesPicture, isOnTop = true, android)
                 assertEquals("Android $android", !hidesPicture, screen.shows.last())
+                assertEquals("Android $android", isClosed, screen.isSecure)
+            }
+        }
+    }
+
+    /** What is hidden is this one's own picture, and not that of what lies over it. */
+    @Test
+    fun `there it is secure as well under something else, if the picture is to be hidden`() {
+        for (android in 33..36) {
+            val screen = screen()
+            for ((isClosed, hidesPicture) in all) {
+                screen.keepsToItself(isClosed, hidesPicture, isOnTop = false, android)
+                assertEquals("Android $android", isClosed || hidesPicture, screen.isSecure)
+                screen.keepsToItself(isClosed, hidesPicture, isOnTop = true, android)
                 assertEquals("Android $android", isClosed, screen.isSecure)
             }
         }
@@ -54,8 +68,10 @@ class RecentsTest {
         for (android in 29..32) {
             val screen = screen()
             for ((isClosed, hidesPicture) in all) {
-                screen.keepsToItself(isClosed, hidesPicture, android)
-                assertEquals("Android $android", isClosed || hidesPicture, screen.isSecure)
+                for (isOnTop in listOf(true, false)) {
+                    screen.keepsToItself(isClosed, hidesPicture, isOnTop, android)
+                    assertEquals("Android $android", isClosed || hidesPicture, screen.isSecure)
+                }
             }
             assertEquals("Android $android", emptyList<Boolean>(), screen.shows)
         }

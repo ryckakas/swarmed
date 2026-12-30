@@ -51,6 +51,10 @@ internal class LockOnScreen(
         }
         screen.lifecycle.addObserver(
             object : DefaultLifecycleObserver {
+                override fun onResume(owner: LifecycleOwner) = hides()
+
+                override fun onPause(owner: LifecycleOwner) = hides()
+
                 override fun onDestroy(owner: LifecycleOwner) {
                     over?.goes()
                 }
@@ -81,7 +85,11 @@ internal class LockOnScreen(
     private fun hides() {
         val all = screen.findViewById<View>(android.R.id.content)
         all.visibility = if (isOpen) View.VISIBLE else View.INVISIBLE
-        screen.keepsToItself(isClosed = !isOpen, hidesPicture = lock.switch.hidesPicture.value)
+        screen.keepsToItself(
+            isClosed = !isOpen,
+            hidesPicture = lock.switch.hidesPicture.value,
+            isOnTop = screen.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED),
+        )
     }
 
     /** To be beside the app's own screens, in the same window: by its frames it tells when they are there. */

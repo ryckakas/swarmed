@@ -283,14 +283,17 @@ class OtherWindowsTest : ShowsHosts() {
     }
 
     @Test
-    fun `a screen that is behind another one is as secure, and as before after the proof`() {
+    fun `a screen that is behind another one is as secure, and as before once it is on top`() {
         val window = choices().view
         val other = another()
         assertEquals(listOf(true, true), listOf(own, window).areSecure)
         proves()
         val its = other.get().window.decorView
-        assertEquals(listOf(false, false, false), listOf(own, window, its).areSecure)
+        assertTrue(own.isSecure)
+        assertEquals(listOf(false, false), listOf(window, its).areSecure)
         other.pause().stop().destroy()
+        isBack()
+        assertFalse(own.isSecure)
     }
 
     /**
