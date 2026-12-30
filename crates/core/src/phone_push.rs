@@ -252,6 +252,20 @@ impl Core {
         Ok(())
     }
 
+    /// Has front ends read the list of devices again if notices were off by the settings `before` and
+    /// are on by those saved `now`, or the other way round, and the list says how they stand for any
+    /// phone.
+    pub(crate) fn phone_pushes_turned(&self, before: &Settings, now: &Settings) {
+        if wanted(before) == wanted(now) {
+            return;
+        }
+        // By no signing key, as in `phone_push_end`.
+        let said = self.store().pushes_standing(None);
+        if said.is_ok_and(|said| !said.is_empty()) {
+            self.paired_devices_changed();
+        }
+    }
+
     /// How the notices of each phone stand, by its id, for the list of devices: nothing of any phone
     /// while they are off.
     pub(crate) fn phone_pushes(&self) -> Result<HashMap<i64, PhonePush>> {

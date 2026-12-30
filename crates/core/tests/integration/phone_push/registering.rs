@@ -70,6 +70,35 @@ async fn front_ends_hear_when_notices_begin_and_end_and_not_when_the_same_is_sai
 }
 
 #[tokio::test]
+async fn front_ends_hear_when_a_switch_changes_what_the_list_says_of_a_phone() {
+    let fx = fixture();
+    let core = sending(&fx).await;
+    let under = host(&core);
+    let mut bus = core.subscribe();
+    // By what the three switches are turned to one after the other, how often that is said.
+    let mut turned = |switches: [bool; 3]| {
+        turn(&core, switches);
+        told_of_devices(&mut bus)
+    };
+    for off in 0..3 {
+        let one_off = [0, 1, 2].map(|switch| switch != off);
+        assert_eq!(turned(one_off), 1, "{off} turned off");
+        assert_eq!(turned([false; 3]), 0, "they were off already");
+        assert_eq!(turned([true; 3]), 1);
+        assert_eq!(turned([true; 3]), 0, "nothing was turned");
+    }
+    // One whose notices stopped has something said of it too, and one that wants none has not.
+    let lost = "UPDATE phone_apps SET push_address = NULL, push_lost = 1";
+    db(&fx).execute(lost, []).expect("writes");
+    assert_eq!(turned([true, true, false]), 1);
+    assert_eq!(turned([true; 3]), 1);
+    core.phone_push_end(&under, &PIXEL.0).expect("ends");
+    assert_eq!(turned([true; 3]), 1, "that it ended");
+    assert_eq!(turned([true, true, false]), 0);
+    assert_eq!(turned([true; 3]), 0);
+}
+
+#[tokio::test]
 async fn an_address_elsewhere_and_a_key_that_is_none_are_refused_and_change_nothing() {
     let fx = fixture();
     let core = sending(&fx).await;
@@ -151,6 +180,7 @@ async fn an_address_that_is_gone_is_forgotten_until_the_phone_registers_again() 
 
     core.phone_push_register(&under, &PIXEL.0, &PIXEL.registration(&[]))
         .expect("registers");
+    assert_eq!(told_of_devices(&mut bus), 1);
     assert_eq!(pushes(&core), [Some(PhonePush::On)]);
     // It never heard of what waits.
     let (message, now) = told(&core, now);

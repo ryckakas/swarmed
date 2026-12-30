@@ -155,7 +155,7 @@ impl Core {
     ///
     /// To be asked too whenever what waits could have changed ([`changes_inbox`](crate::changes_inbox)),
     /// the list of devices did ([`DEVICES_CHANGED`](crate::DEVICES_CHANGED)), and every few seconds,
-    /// since saving the settings publishes no event. While nothing can be sent it reads no more than
+    /// since another Swarmed, or the user by hand, changes the settings without an event here. While nothing can be sent it reads no more than
     /// the settings and the phones.
     ///
     /// An error is for a key or a store that cannot be read, and then nothing is sent.
