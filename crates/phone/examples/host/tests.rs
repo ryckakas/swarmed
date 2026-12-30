@@ -14,8 +14,8 @@ use swarmed_phone::{
     Answer, AskError, CameOf, Code, Ended, Events, Fit, Host, Kept, Link, Pair, PairError, Phone,
     PhoneKey, Press, ReachError, Request, Side, Standing, Unpaired, Unreached, fit,
 };
-use swarmed_protocol::{Door, Method, VIEWS_ADDRESS};
-use tokio::time::timeout;
+use swarmed_protocol::{Door, Method, PAGE_ADDRESS, VIEWS_ADDRESS};
+use tokio::time::{sleep, timeout};
 
 use crate::alike::{made_up, ui};
 use crate::known::Known;
@@ -25,6 +25,7 @@ use crate::moods::Mood;
 use crate::page::Page;
 use crate::reply::HUGE;
 use crate::ui::Ui;
+use crate::views::VIEW_POLICY;
 use crate::{NAME, StandIn, bound, endpoint_on, named, takes_calls};
 
 /// Longer than anything here takes, so that a test that hangs fails.
@@ -36,6 +37,10 @@ const FIRST: i64 = 1;
 /// The session of the made-up ones that waits with a permission request, and the one at work.
 const WAITS: i64 = 2;
 const WORKS: i64 = 3;
+
+/// The session whose conversation has views and apps in it, and the app that reaches an address.
+const DRAWS: i64 = 7;
+const REACHES: &str = "/sample/attachments/7/app-0000000000000002.html";
 
 /// The stand-in with a phone that it has paired with.
 struct Paired {
@@ -328,7 +333,7 @@ fn its_name_is_taken_from_among_the_other_arguments() {
 #[tokio::test(flavor = "multi_thread")]
 async fn without_a_page_no_answer_can_be_huge_or_late() {
     let paired = Paired::with(None).await;
-    for word in ["huge", "slow"] {
+    for word in ["huge", "slow", "nolist"] {
         paired.stand_in.hears(word);
         assert_eq!(*paired.stand_in.mood.borrow(), Mood::Usual, "{word}");
     }
@@ -417,15 +422,150 @@ async fn all_that_is_listed_can_be_called() {
     let commands = listing["commands"].as_array().expect("commands");
     assert!(commands.contains(&json!({ "name": "session_allow", "ordered": true })));
     assert!(commands.contains(&json!({ "name": "overview", "ordered": false })));
-    for command in commands {
+    // That waits for the user, in a test of its own.
+    let waits = |command: &&Value| command["name"] == "session_app_call";
+    assert_eq!(commands.iter().filter(waits).count(), 1);
+    for command in commands.iter().filter(|command| !waits(command)) {
         let name = command["name"].as_str().expect("a name");
         let asked = json!({
             "id": WAITS, "name": "cart-total", "task": "dark-mode", "path": "src/cart/total.ts",
-            "text": "Hello", "project": "sample-garden",
+            "text": "Hello", "project": "sample-garden", "document": REACHES, "found": "somewhere",
         });
         let (status, said) = calls(&link, name, asked).await;
         assert_eq!(status, 200, "{name}: {said}");
     }
+}
+
+/// What the document `id` comes with.
+async fn shown(link: &Link, id: &Value) -> Answer {
+    let path = format!("/{}", id.as_str().expect("an id"));
+    asks(link, Request::view(path)).await
+}
+
+fn header<'a>(answer: &'a Answer, name: &str) -> Option<&'a str> {
+    answer.headers.get(name).map(String::as_str)
+}
+
+/// Sees that the document `id` begins with `starts`, and comes with its `own` policy and its `list`.
+async fn comes_with(link: &Link, id: &Value, starts: &str, own: &str, list: &str) {
+    let shown = shown(link, id).await;
+    assert_eq!(shown.status, 200, "{starts}");
+    assert!(shown.body.starts_with(starts.as_bytes()), "{starts}");
+    let policy = format!("{own}; sandbox allow-scripts; frame-ancestors {PAGE_ADDRESS}");
+    for (name, value) in [
+        ("Content-Type", "text/html; charset=utf-8"),
+        ("Content-Security-Policy", &policy),
+        ("Connection-Allowlist", list),
+        ("Cache-Control", "no-store"),
+    ] {
+        assert_eq!(header(&shown, name), Some(value), "{name} of {starts}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_view_and_an_app_come_as_from_a_real_host() {
+    let paired = Paired::with(Some(page())).await;
+    let link = paired.link().await;
+    let (_, view) = calls(&link, "view_put", json!({ "document": "<p>Hello</p>" })).await;
+    comes_with(&link, &view, "<p>Hello</p>", VIEW_POLICY, "()").await;
+
+    let csp = json!({ "connect": [], "resources": [], "frames": [], "base_uris": [] });
+    let app = json!({ "id": DRAWS, "toolUseId": "a", "document": REACHES, "csp": csp });
+    let (_, app) = calls(&link, "app_put", app).await;
+    assert_eq!(app["reaches"], json!(["https://example.org"]));
+    let own = app["policy"].as_str().expect("a policy");
+    let list = "(\"https://example.org\")";
+    comes_with(&link, &app["id"], "<!doctype html>", own, list).await;
+
+    let nothing = Request::view(format!("/{}", "0".repeat(32)));
+    let another_way = Request::new(Door::View, Method::Post, "/");
+    for (refused, status) in [(nothing, 404), (another_way, 405)] {
+        let refused = asks(&link, refused).await;
+        assert_eq!(refused.status, status);
+        assert_eq!(header(&refused, "Connection-Allowlist"), Some("()"));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_check_comes_as_from_a_real_host_and_its_word_makes_the_rule() {
+    let paired = Paired::with(Some(page())).await;
+    let link = paired.link().await;
+    let (_, told) = calls(&link, "view_rule", json!({ "found": "somewhere" })).await;
+    let own = format!("{VIEW_POLICY}; connect-src {VIEWS_ADDRESS}");
+    let starts = "<!doctype html><script>";
+    comes_with(&link, &told["check"], starts, &own, "()").await;
+    let said = |held: bool| json!({ "checked": { "swarmedViewListHeld": held } });
+    for (found, rule) in [
+        (json!("nowhere"), "not_shown"),
+        (said(true), "held"),
+        (said(false), "after_press"),
+        (json!({ "checked": null }), "after_press"),
+    ] {
+        let told = calls(&link, "view_rule", json!({ "found": found })).await;
+        assert_eq!(told, (200, json!({ "rule": rule })));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn it_can_be_a_host_that_sends_no_list_with_a_view() {
+    let paired = Paired::with(Some(page())).await;
+    let link = paired.link().await;
+    let (_, view) = calls(&link, "view_put", json!({ "document": "<p>Hello</p>" })).await;
+    for (word, list) in [("nolist", None), ("usual", Some("()"))] {
+        let link = paired.link().await;
+        paired.stand_in.hears(word);
+        assert_eq!(within(link.ended()).await, Ended::Going);
+        // It is still there on another link of the same phone.
+        let link = paired.link().await;
+        let shown = shown(&link, &view).await;
+        assert_eq!(shown.status, 200, "{word}");
+        assert_eq!(header(&shown, "Connection-Allowlist"), list);
+        assert!(header(&shown, "Content-Security-Policy").is_some());
+        let refused = asks(&link, Request::view("/1")).await;
+        assert_eq!(header(&refused, "Connection-Allowlist"), list);
+    }
+}
+
+/// Answers the first request that the session `id` waits with by `command`, and gives that.
+async fn says(link: &Link, id: i64, command: &str) -> Value {
+    let mut open = waits(link, id).await;
+    while open == json!([]) {
+        sleep(Duration::from_millis(20)).await;
+        open = waits(link, id).await;
+    }
+    let answer = json!({ "id": id, "requestId": open[0]["request_id"] });
+    assert_eq!(calls(link, command, answer).await.0, 200);
+    open[0].take()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_tool_that_an_app_calls_waits_for_the_user() {
+    let paired = Paired::with(Some(page())).await;
+    let link = paired.link().await;
+    let run = json_of(&asks(&link, Request::listing()).await)["run"].clone();
+    let press = |key: &str| Press {
+        key: key.repeat(16),
+        run: run.as_str().expect("a run").to_owned(),
+    };
+    let call = |tool: &str| {
+        let asked =
+            json!({ "id": DRAWS, "toolUseId": "a", "tool": tool, "arguments": { "days": 7 } });
+        Request::call("session_app_call", asked.to_string())
+    };
+    for (command, key, status) in [("session_allow", "y", 200), ("session_deny", "n", 422)] {
+        let called = call("refresh").with_press(press(key));
+        let (called, request) = tokio::join!(asks(&link, called), says(&link, DRAWS, command));
+        assert_eq!(request["tool_name"], "mcp__tides__refresh");
+        assert_eq!(request["input"], json!({ "days": 7 }));
+        assert_eq!(called.status, status, "{command}");
+        // A page that lost the answer asks what came of the press.
+        let answer = json_of(&called);
+        let came = within(link.came_of(&press(key))).await.expect("a word");
+        assert_eq!(came, CameOf::Done { status, answer });
+    }
+    let other = asks(&link, call("drop_tables")).await;
+    assert_eq!(other.status, 422);
+    assert_eq!(waits(&link, DRAWS).await, json!([]));
 }
 
 #[tokio::test(flavor = "multi_thread")]

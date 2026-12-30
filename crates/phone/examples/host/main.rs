@@ -27,8 +27,9 @@
 //! - **What a phone changes is changed in memory,** and is gone as this ends (`life.rs`). So is what
 //!   makes a conversation large (`lots.rs`).
 //! - **It can be another kind of host** (`moods.rs`), to see what the app says of it: one that is too
-//!   old or too new, that refuses every call, that cannot say now, whose answers are huge or late, or
-//!   that knows no way for a phone to take itself off the list.
+//!   old or too new, that refuses every call, that cannot say now, whose answers are huge or late,
+//!   that knows no way for a phone to take itself off the list, or that sends views without their list.
+//! - **It hands out views, the check and one MCP app** (`views.rs`), with the headers of a real host.
 //! - **It says when a phone took itself off the list** (`way_out.rs`), as its user can in the app.
 //! - **It says which commands were pressed,** which came again and were not done twice
 //!   (`presses.rs`), and how many pictures a message had and how large each was (`pictures.rs`), but
@@ -52,6 +53,7 @@ mod reply;
 mod starts;
 mod talk;
 mod ui;
+mod views;
 mod way_out;
 
 #[cfg(test)]
@@ -108,8 +110,9 @@ const WORDS_OF_A_PAGE: &str = "For the page, type ask to have a session ask for 
                                overview. Type large to give the first conversation a past of \
                                several megabytes, or many to have a thousand texts come to it at \
                                once. Type huge to have every call and one file of the UI come to \
-                               just under 64 MB, or slow to have what is pressed done at once and \
-                               answered 20 seconds later, until you type usual.";
+                               just under 64 MB, slow to have what is pressed done at once and \
+                               answered 20 seconds later, or nolist to have views and MCP apps come \
+                               without the list of what they may connect to, until you type usual.";
 
 /// How long a relay may take to answer as this starts.
 const RELAY_ANSWERS: Duration = Duration::from_secs(30);

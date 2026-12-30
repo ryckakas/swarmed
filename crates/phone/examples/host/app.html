@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<style>
+    :root { color-scheme: light dark; }
+    body { margin: 0; padding: 14px 16px; color: var(--color-text-primary, #222);
+        background: var(--color-background-primary, #fff); font-family: var(--font-sans, system-ui); }
+    h3 { margin: 0 0 4px; font-size: 1em; }
+    p { margin: 0 0 12px; font-size: 0.9em; overflow-wrap: anywhere; }
+    #bars { display: flex; align-items: flex-end; gap: 8px; height: 120px; }
+    #bars div { flex: 1; border-radius: 4px 4px 0 0; background: var(--color-ring-primary, #36c); }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+    button { padding: 8px 12px; border: 1px solid var(--color-border-primary, #ccc);
+        border-radius: 8px; background: none; color: inherit; font: inherit; font-size: 0.85em; }
+</style>
+<h3>High water this week</h3>
+<p id="input">Waiting for the call</p>
+<div id="bars"></div>
+<div class="row">
+    <button id="refresh">Refresh</button>
+    <button id="ask">Ask the agent about it</button>
+    <button id="keep">Keep the highest for the agent</button>
+    <button id="docs">Open the docs</button>
+    <button id="declared">Load from example.org</button>
+    <button id="other">Load from example.net</button>
+</div>
+<p id="said">Nothing is loaded from the network until a button is pressed.</p>
+<p id="host"></p>
+<script>
+    // An app as an MCP server would give it, in plain JSON-RPC over `postMessage`.
+    const at = (id) => document.getElementById(id);
+    const say = (text) => { at("said").textContent = text; };
+    const post = (message) => parent.postMessage({ jsonrpc: "2.0", ...message }, "*");
+    const waiting = new Map();
+    let bars = [];
+    const request = (method, params) => new Promise((resolve, reject) => {
+        const id = waiting.size + 1;
+        waiting.set(id, { resolve, reject });
+        post({ id, method, params });
+    });
+    const draw = (values = []) => {
+        bars = values;
+        at("bars").replaceChildren(...values.map((value) => {
+            const bar = document.createElement("div");
+            bar.style.height = `${(100 * value) / Math.max(1, ...values)}%`;
+            return bar;
+        }));
+    };
+    /** What it is told of where it is shown, as it is and as that changes. */
+    const told = {};
+    const hears = (context) => {
+        Object.assign(told, context);
+        for (const [name, value] of Object.entries(context.styles?.variables ?? {})) {
+            document.documentElement.style.setProperty(name, value);
+        }
+        const { platform, deviceCapabilities, displayMode, containerDimensions } = told;
+        const said = { platform, deviceCapabilities, displayMode, containerDimensions };
+        at("host").textContent = `The host says: ${JSON.stringify(said)}`;
+    };
+    addEventListener("message", ({ data }) => {
+        if (waiting.has(data?.id) && !data.method) {
+            const { resolve, reject } = waiting.get(data.id);
+            return data.error ? reject(new Error(data.error.message)) : resolve(data.result);
+        }
+        switch (data?.method) {
+            case "ui/notifications/tool-input":
+                at("input").textContent = `Called with ${JSON.stringify(data.params.arguments)}`;
+                break;
+            case "ui/notifications/tool-result":
+                draw(data.params.structuredContent?.bars);
+                break;
+            case "ui/notifications/host-context-changed":
+                hears(data.params);
+                break;
+            case "ui/resource-teardown":
+                post({ id: data.id, result: {} });
+        }
+    });
+    const pressed = (id, does) => {
+        at(id).onclick = () => does().then(say, (error) => say(error.message));
+    };
+    pressed("refresh", async () => {
+        const result = await request("tools/call", { name: "refresh", arguments: { days: 7 } });
+        draw(result.structuredContent.bars);
+        return "Refreshed.";
+    });
+    pressed("ask", async () => {
+        const text = `Why is the water highest on day ${bars.indexOf(Math.max(...bars)) + 1}?`;
+        await request("ui/message", { role: "user", content: [{ type: "text", text }] });
+        return "Sent.";
+    });
+    pressed("keep", async () => {
+        const text = `The highest water of this week is ${Math.max(...bars)}.`;
+        await request("ui/update-model-context", { content: [{ type: "text", text }] });
+        return "Kept for the agent.";
+    });
+    pressed("docs", async () => {
+        await request("ui/open-link", { url: "https://example.org/tides" });
+        return "Opened.";
+    });
+    for (const [id, address] of [
+        ["declared", "https://example.org/"],
+        ["other", "https://example.net/"],
+    ]) {
+        pressed(id, async () => {
+            await fetch(address, { mode: "no-cors" });
+            return `${address} answered.`;
+        });
+    }
+    const page = document.documentElement;
+    new ResizeObserver(() => post({
+        method: "ui/notifications/size-changed",
+        params: { width: page.scrollWidth, height: Math.ceil(page.getBoundingClientRect().height) },
+    })).observe(page);
+    request("ui/initialize", {
+        protocolVersion: "2026-01-26",
+        appInfo: { name: "tides", version: "1" },
+        appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] },
+    }).then((result) => {
+        hears(result.hostContext);
+        post({ method: "ui/notifications/initialized", params: {} });
+    });
+</script>
+</html>

@@ -61,6 +61,12 @@ impl Reply {
         self
     }
 
+    /// The same without this header.
+    pub(crate) fn without(mut self, name: &str) -> Self {
+        self.head.headers.remove(name);
+        self
+    }
+
     /// The same with its body in gzip, where that is worth it and not done yet.
     pub(crate) fn packed(mut self) -> Self {
         let mime = self.head.headers.get("Content-Type");

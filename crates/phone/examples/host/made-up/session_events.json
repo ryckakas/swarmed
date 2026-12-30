@@ -302,6 +302,168 @@
           }
         }
       ]
+    },
+    "7": {
+      "upto": 0,
+      "events": [
+        {
+          "type": "user_message",
+          "text": "Draw me the tides, and list the next high waters."
+        },
+        {
+          "type": "init",
+          "agent_session_id": "made-up-7",
+          "model": "claude-opus-5-6",
+          "permission_mode": "acceptEdits",
+          "api_key_source": "none",
+          "mcp_servers": [],
+          "skills": 3,
+          "slash_commands": [
+            "compact",
+            "context",
+            "code-review"
+          ]
+        },
+        {
+          "type": "text",
+          "text": "The water rises and falls twice a day:\n\n```html-view\n<style>\n    figure { margin: 0; }\n    svg { display: block; width: 100%; height: auto; }\n    path { fill: none; stroke: var(--accent); stroke-width: 3; }\n    button { padding: 8px 14px; border: 1px solid var(--line); border-radius: 8px; background: none; color: var(--text); font: inherit; }\n</style>\n<figure>\n    <svg viewBox=\"0 0 300 100\" role=\"img\" aria-label=\"Two high waters in a day\"><path d=\"\"></path></svg>\n    <figcaption>Two high waters in a day</figcaption>\n</figure>\n<p><button type=\"button\">At a full moon</button></p>\n<script>\n    let height = 28;\n    const button = document.querySelector(\"button\");\n    const draw = () => {\n        const at = (x) => (50 - height * Math.sin(x / 24)).toFixed(1);\n        const points = Array.from({ length: 61 }, (_, step) => `${step * 5} ${at(step * 5)}`);\n        document.querySelector(\"path\").setAttribute(\"d\", `M${points.join(\"L\")}`);\n    };\n    button.onclick = () => {\n        height = height === 28 ? 44 : 28;\n        button.textContent = height === 28 ? \"At a full moon\" : \"At a half moon\";\n        draw();\n    };\n    draw();\n</script>\n```\n\nThese are the next high waters, two on each day:\n\n```html-view\n<style>\n    li { padding: 6px 0; }\n</style>\n<p><a href=\"#end\">To the end of the list</a>, <a href=\"https://example.org/tides\">where the times are from</a>, <a href=\"mailto:tides@example.org\">who to ask</a></p>\n<h3 id=\"top\">The next high waters</h3>\n<ol>\n    <li>Day 1, in the morning</li>\n    <li>Day 1, in the evening</li>\n    <li>Day 2, in the morning</li>\n    <li>Day 2, in the evening</li>\n    <li>Day 3, in the morning</li>\n    <li>Day 3, in the evening</li>\n    <li>Day 4, in the morning</li>\n    <li>Day 4, in the evening</li>\n    <li>Day 5, in the morning</li>\n    <li>Day 5, in the evening</li>\n    <li>Day 6, in the morning</li>\n    <li>Day 6, in the evening</li>\n    <li>Day 7, in the morning</li>\n    <li>Day 7, in the evening</li>\n    <li>Day 8, in the morning</li>\n    <li>Day 8, in the evening</li>\n    <li>Day 9, in the morning</li>\n    <li>Day 9, in the evening</li>\n    <li>Day 10, in the morning</li>\n    <li>Day 10, in the evening</li>\n    <li>Day 11, in the morning</li>\n    <li>Day 11, in the evening</li>\n    <li>Day 12, in the morning</li>\n    <li>Day 12, in the evening</li>\n    <li>Day 13, in the morning</li>\n    <li>Day 13, in the evening</li>\n    <li>Day 14, in the morning</li>\n    <li>Day 14, in the evening</li>\n    <li>Day 15, in the morning</li>\n    <li>Day 15, in the evening</li>\n</ol>\n<p id=\"end\">That is all of them. <a href=\"#top\">Back to the top</a></p>\n```"
+        },
+        {
+          "type": "tool_use",
+          "id": "made-up-call-7",
+          "name": "mcp__tides__week",
+          "input": {
+            "days": 7
+          }
+        },
+        {
+          "type": "tool_result",
+          "tool_use_id": "made-up-call-7",
+          "content": "Drew the high waters of 7 days.",
+          "is_error": false
+        },
+        {
+          "type": "app",
+          "tool_use_id": "made-up-call-7",
+          "server": "tides",
+          "tool": "week",
+          "uri": "ui://tides/week",
+          "document": "/sample/attachments/7/app-0000000000000001.html",
+          "note": null,
+          "csp": {
+            "connect": [],
+            "resources": [],
+            "frames": [],
+            "base_uris": []
+          },
+          "permissions": [],
+          "prefers_border": true,
+          "callable": [
+            "refresh"
+          ],
+          "result": {
+            "content": [
+              {
+                "type": "text",
+                "text": "Drew the high waters of 7 days."
+              }
+            ],
+            "structuredContent": {
+              "bars": [
+                34,
+                37,
+                40,
+                42,
+                41,
+                38,
+                35
+              ]
+            }
+          }
+        },
+        {
+          "type": "text",
+          "text": "That is this week as it was foretold. The next one can also load what was measured, from the address that it names."
+        },
+        {
+          "type": "tool_use",
+          "id": "made-up-call-8",
+          "name": "mcp__tides__measured",
+          "input": {
+            "days": 7
+          }
+        },
+        {
+          "type": "tool_result",
+          "tool_use_id": "made-up-call-8",
+          "content": "Drew what was measured on 7 days.",
+          "is_error": false
+        },
+        {
+          "type": "app",
+          "tool_use_id": "made-up-call-8",
+          "server": "tides",
+          "tool": "measured",
+          "uri": "ui://tides/measured",
+          "document": "/sample/attachments/7/app-0000000000000002.html",
+          "note": null,
+          "csp": {
+            "connect": [
+              "https://example.org/"
+            ],
+            "resources": [],
+            "frames": [],
+            "base_uris": []
+          },
+          "permissions": [],
+          "prefers_border": true,
+          "callable": [
+            "refresh"
+          ],
+          "result": {
+            "content": [
+              {
+                "type": "text",
+                "text": "Drew what was measured on 7 days."
+              }
+            ],
+            "structuredContent": {
+              "bars": [
+                33,
+                38,
+                39,
+                43,
+                40,
+                39,
+                34
+              ]
+            }
+          }
+        },
+        {
+          "type": "text",
+          "text": "Both show the highest water on the fourth day."
+        },
+        {
+          "type": "turn_done",
+          "is_error": false,
+          "result": null,
+          "cost_usd": 0.02,
+          "duration_ms": 6100,
+          "tokens": {
+            "input": 18200,
+            "output": 940
+          }
+        },
+        {
+          "type": "context_usage",
+          "used": 9400,
+          "max": 200000,
+          "categories": [],
+          "compact_at": 180000,
+          "auto_compact": true
+        }
+      ]
     }
   }
 }
