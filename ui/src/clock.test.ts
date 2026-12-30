@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppClock } from "./api/client";
 import { MockApp } from "./api/mockApp";
 import type { Snapshot, Stylesheet } from "./api/types";
-import { hourCycle, takeClock, timeOfDay } from "./clock";
+import { phoneHours, takeClock, timeOfDay } from "./clock";
 import { asOf, clockTime, resetWhen } from "./rateLimit";
 import { screenHtml } from "./screens";
 import { takenAt } from "./snapshots";
@@ -18,10 +18,11 @@ const sources = import.meta.glob<string>(
 
 /** What writes a time of day by itself, and not as `clock.ts` has it. */
 const BY_ITSELF =
-    /timeStyle|\bhour: "|\bhourCycle:|\bhour12\b|\bgetHours\(|toLocaleTimeString\((?!\[\], timeOfDay\()/;
+    /timeStyle|\bhour: "|\bhourCycle:|\bhour12\b|\bgetHours\(|toTimeString\(|toLocaleTimeString\((?!\[\], timeOfDay\()/g;
 
-/** Those that have to, and why. */
+/** Those that have to, once each, and why. */
 const HAVE_TO = {
+    "./browser.ts": "a line of the browser's console, which has 24 hours for everybody",
     "./schedules.ts": "beside the times of a schedule's rule, which the core writes in 24 hours",
     "./snooze.ts": "as the value of a field for a date and a time, which is never shown",
 };
@@ -67,6 +68,8 @@ describe("a time of day", () => {
         ["en-GB", 24, ["00:05", "07:05", "12:00", "19:22"]],
         ["de-DE", null, ["00:05", "07:05", "12:00", "19:22"]],
         ["de-DE", 12, ["12:05 AM", "07:05 AM", "12:00 PM", "07:22 PM"]],
+        // Its 12 hours are 0 to 11.
+        ["ja-JP", 12, ["午前0:05", "午前7:05", "午後0:00", "午後7:22"]],
     ])("in %s, with a phone that says %j, is %j", (language, clock, times) => {
         speaks(language);
         phoneSays(clock);
@@ -82,9 +85,9 @@ describe("a time of day", () => {
     it("is the phone's from the app's first word on", () => {
         vi.useFakeTimers();
         takeClock(new MockApp(1000, null, [], 24));
-        expect(hourCycle()).toEqual({});
+        expect(phoneHours()).toEqual({});
         vi.advanceTimersByTime(1000);
-        expect(hourCycle()).toEqual({ hourCycle: "h23" });
+        expect(phoneHours()).toEqual({ hourCycle: "h23" });
         expect(timeOfDay()).toEqual({ timeStyle: "short", hourCycle: "h23" });
     });
 });
@@ -146,8 +149,10 @@ describe("every time on the screens", () => {
 
     // A date's bare `toLocaleString()` is not found, as a number has one too.
     it("is written by no file on its own, but for those that have to", () => {
-        const found = Object.entries(sources).filter(([, text]) => BY_ITSELF.test(text));
-        const others = found.map(([path]) => path).filter((path) => path !== "./clock.ts");
-        expect(others.sort()).toEqual(Object.keys(HAVE_TO));
+        const found = Object.entries(sources)
+            .filter(([path]) => path !== "./clock.ts")
+            .flatMap(([path, text]) => Array.from(text.matchAll(BY_ITSELF), () => path));
+        // One for each find, so that a second one in the same file is one too many.
+        expect(found.sort()).toEqual(Object.keys(HAVE_TO));
     });
 });

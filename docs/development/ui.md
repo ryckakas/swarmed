@@ -24,10 +24,11 @@ The front end is React and TypeScript, in `ui/`. These are the rules a change to
 - **References under a message follow one pattern** (`mentions.ts`, `githubMentions.ts`,
   `attach.rs`): a menu opened by a sign, a token in the text, a fixed list under the words that
   front ends read back. A new kind reuses it. Sending asks the network nothing.
-- **A time of day is written by `ui/src/clock.ts` alone** (`timeOfDay`), as the reader's language
-  does, and in the phone app by the phone's setting of 12 or 24 hours. `clock.test.ts` finds a file
-  that does it by itself, the sample data and the game left out. A schedule's times are always in 24
-  hours, as the core writes them.
+- **`ui/src/clock.ts` is the one place that writes a time of day** (`timeOfDay`), as the reader's
+  language does, and in the phone app by the phone's setting of 12 or 24 hours. `clock.test.ts` finds
+  a file that does it by itself, the sample data and the game left out. Two are in 24 hours for
+  everybody: a schedule's times, as the core writes them (`clockOf` in `schedules.ts`), and the lines
+  of the browser's console (`lineTime` in `browser.ts`).
 - **No built-in button for one person's workflow**: that is what an action is for
   (`actions.rs`).
 - **The game is walled off** (`ui/src/game/`): it imports nothing of the app, and the app reaches
