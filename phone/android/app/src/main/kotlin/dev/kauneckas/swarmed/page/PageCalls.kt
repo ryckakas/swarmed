@@ -106,6 +106,11 @@ class PageCalls internal constructor(
         app.launch { if (life != null) post(AppSays.BACK) }
     }
 
+    /** Tells the page that the document [view], by its id, does not come into the frame it has for it. */
+    internal fun lacks(view: String) {
+        app.launch { if (life != null) post(AppSays.viewFailed(view)) }
+    }
+
     /**
      * The page is gone, or its renderer is. What it said before is still read, since a press may be
      * among it. So for a moment there may still come something to post.

@@ -33,7 +33,8 @@ import kotlin.math.roundToInt
 /**
  * The WebView that shows a host's page. What it may do is set before it loads anything:
  *
- * - **Whatever it asks for, the app answers** ([PageClient]), from the page's own files or not at all.
+ * - **Whatever it asks for, the app answers** ([PageClient]), from the page's own files, with what its
+ *   host has for its frames, or not at all. Only an MCP app gets out, to what it declared ([WayOut]).
  * - **It says something to the app in one way,** `swarmedApp`, which only the page itself has and none
  *   of the frames in it.
  * - **It does not get what it has no use for** ([leavesOut], and the headers of [given]).
@@ -49,6 +50,7 @@ internal class PageView(
     screen: Context,
     profile: String,
     private val loads: PageLoads,
+    proxy: OnlyProxy,
 ) : HostView {
     private val main = screen.mainExecutor
     private val drawn = MutableStateFlow(0)
@@ -60,6 +62,8 @@ internal class PageView(
         PhotoChooser(screen, (screen as ActivityResultRegistryOwner).activityResultRegistry) {
             loads.speaking.value?.keepsNow()
         }
+
+    private val way = WayOut(proxy, main) { web.settings.blockNetworkLoads = !it }
 
     override val view: View get() = web
     override val drew: StateFlow<Int> = drawn.asStateFlow()
@@ -76,7 +80,7 @@ internal class PageView(
         web.leavesOut()
         listens()
         val links = LinksOut(screen) { place == Place.Seen }
-        web.webViewClient = PageClient(loads, links, photos) { over.value = true }
+        web.webViewClient = PageClient(loads, links, photos, way) { over.value = true }
         web.webChromeClient = RefusesAll(photos)
         val debuggable = screen.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
         WebView.setWebContentsDebuggingEnabled(debuggable)
@@ -107,6 +111,7 @@ internal class PageView(
         val waits = place == Place.Waits
         this.place = place
         web.isSeen(place == Place.Seen)
+        way.isShown(!waits)
         if (!waits) photos.takesKey()
         if (waits != waited) rests(waits)
     }
@@ -141,6 +146,7 @@ internal class PageView(
     override fun close() {
         if (closed) return
         closed = true
+        way.close()
         photos.close()
         // A WebView may only be destroyed once it is out of the window.
         (web.parent as? ViewGroup)?.removeView(web)

@@ -78,7 +78,7 @@ class HostPage internal constructor(
         private set
 
     /** For a WebView that is about to show the page. */
-    fun loads() = PageLoads(ui::open) { page, post -> way.page(page, ui, wishes, post) }
+    fun loads() = PageLoads(ui::open, way::views) { page, post -> way.page(page, ui, wishes, post) }
 
     /** The user asked for the app's own screen on the page. One that is not seen says so for nobody. */
     internal fun leave() {

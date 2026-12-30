@@ -25,22 +25,29 @@ internal class PageClient(
     private val loads: PageLoads,
     private val links: LinksOut,
     private val photos: PhotoChooser,
+    private val way: WayOut,
     /** This WebView is of no use any more: see [HostView.gone]. */
     private val gone: () -> Unit,
 ) : WebViewClient() {
     /**
-     * **Never null,** with which WebView would ask the network itself. It runs on WebView's threads
-     * and may wait here for a file. What it gives never waits: a few answers that did would hold up
-     * all others for good.
+     * **Null has WebView ask the network itself,** and is given for one thing alone: an origin that an
+     * MCP app in the page may reach, by a frame's request and never as a page. It runs on WebView's
+     * threads and may wait here for a file or a document. What it gives never waits: a few answers that
+     * did would hold up all others for good.
      */
     override fun shouldInterceptRequest(
         view: WebView,
         request: WebResourceRequest,
-    ): WebResourceResponse =
-        when (val door = doorFor(request.url.toString(), request.method)) {
-            is Door.File -> file(door.path, request.isForMainFrame) ?: refused()
-            is Door.Shut -> refused()
+    ): WebResourceResponse? {
+        val address = request.url.toString()
+        val isPage = request.isForMainFrame
+        return when (val door = doorFor(address, request.method)) {
+            is Door.File -> file(door.path, isPage) ?: refused()
+            is Door.View -> (if (isPage) null else document(door.path)) ?: refused(isView = true)
+            is Door.Shut -> refused(door.isViews)
+            is Door.Out -> if (!isPage && way.leadsTo(address)) null else refused()
         }
+    }
 
     private fun file(
         path: String,
@@ -48,7 +55,7 @@ internal class PageClient(
     ): WebResourceResponse? {
         val file =
             when {
-                isPage && path == "/" -> loads.root()
+                isPage && path == "/" -> loads.root().also { way.begins(loads.begun.value) }
 
                 // None of the other files is a page.
                 isPage -> null
@@ -56,6 +63,16 @@ internal class PageClient(
                 else -> loads.file(path)
             }
         return file?.let(::given)
+    }
+
+    /** An MCP app gets into its frame only once it reaches what it declared. */
+    private fun document(path: String): WebResourceResponse? {
+        val load = loads.begun.value
+        val document = loads.view(path) ?: return null
+        if (way.opens(document.reaches, load)) return given(document)
+        document.close()
+        loads.lacks(path)
+        return null
     }
 
     /** True has the page stay as it is. */

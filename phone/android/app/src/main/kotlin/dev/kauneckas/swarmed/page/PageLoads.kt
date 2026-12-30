@@ -18,10 +18,13 @@ import kotlinx.coroutines.flow.asStateFlow
  *   the new one needs.
  * - **Once a load has begun, every file is of that one,** also for the page before while it is still
  *   there: no request says which document asks, and a page that stops its own load harms only itself.
+ *   So it is with what its frames show ([Views]).
  */
 class PageLoads(
     /** Gives what a page is loaded from, or null if there is nothing. */
     private val opens: () -> OpenPage?,
+    /** Gives what a page has in its frames, anew for each load. */
+    private val views: () -> Views,
     /** Gives what stands behind a page, by what it was loaded from and a way to say something to it. */
     private val calls: (OpenPage, (String) -> Unit) -> PageCalls,
 ) : AutoCloseable {
@@ -29,6 +32,9 @@ class PageLoads(
     private val files = MutableStateFlow<OpenPage?>(null)
     private val none = MutableStateFlow(false)
     private val behind = MutableStateFlow<PageCalls?>(null)
+
+    @Volatile
+    private var frames: Views? = null
     private var spoke: Spoke? = null
     private var closed = false
 
@@ -56,6 +62,23 @@ class PageLoads(
 
     /** One of the other files, of the load that began last. It may block as [root] may. */
     fun file(path: String): PageFile? = files.value?.file(path)
+
+    /**
+     * What one of its frames shows, by the [path] of its address: null if it does not come, which the
+     * page is told. It may block until that is known, so it is for WebView's own threads.
+     */
+    internal fun view(path: String): Document? {
+        val its = frames
+        val document = its?.document(path)
+        // One of a load that is over is no concern of the page that there is now.
+        if (document == null && its === frames) lacks(path)
+        return document
+    }
+
+    /** Tells the page that the document at this [path] does not come into its frame. */
+    internal fun lacks(path: String) {
+        behind.value?.lacks(path.removePrefix("/"))
+    }
 
     /**
      * The page says [text], and [post] says something back, all of it on Android's main thread. [way]
@@ -87,6 +110,9 @@ class PageLoads(
             // One that never spoke. The one that did speak has its files until the next one does.
             if (last !== spoke?.page) last?.close()
             files.value = next
+            // The frames go with the page that made them.
+            frames?.close()
+            frames = views()
             count.value++
         }
         return next
@@ -114,6 +140,7 @@ class PageLoads(
     override fun close() {
         closed = true
         behind.value = null
+        frames?.close()
         spoke?.calls?.close()
         spoke?.page?.close()
         files.value?.close()

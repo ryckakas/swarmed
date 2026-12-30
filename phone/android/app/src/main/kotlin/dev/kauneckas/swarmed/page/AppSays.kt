@@ -129,6 +129,10 @@ internal object AppSays {
     /** That a new page would get a newer UI, the one with this [fingerprint]. */
     fun ui(fingerprint: String): String = message("ui") { name("fingerprint").value(fingerprint) }
 
+    /** That the document [view] did not come into its frame, by the id that the frame asked for. */
+    fun viewFailed(view: String): String =
+        message("view-failed", view.length) { name("view").value(view) }
+
     private fun down(cause: String): String =
         message("standing") {
             name("up").value(false)
