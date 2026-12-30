@@ -23,6 +23,14 @@ interface Browser {
 /** The browser kept the check from its own server, as one that heeds the list does. */
 const kept = () => Promise.reject(new TypeError("Failed to fetch"));
 
+/** What Chromium 149 refused a connection with that the list does not let through. */
+const NOT_ALLOWED = new DOMException("Blocked by Connection-Allowlist", "NotAllowedError");
+
+/** Refuses to make a peer connection, with `why`. */
+const throwing = (why: unknown) => () => {
+    throw why;
+};
+
 /** Runs the check in `browser`, and gives what it asked for and what it said. */
 async function run({ fetched, connects = () => {}, offers = async () => ({}) }: Browser) {
     const asked: unknown[] = [];
@@ -98,16 +106,37 @@ describe("the check of whether a browser keeps a view in", () => {
         },
     );
 
-    it("says no where a connection cannot be made, whatever the reason given", async () => {
-        const named = new DOMException("Blocked by Connection-Allowlist", "NotAllowedError");
-        for (const why of [named, new TypeError("not a constructor"), null, "refused"]) {
-            const throws = () => {
-                throw why;
-            };
-            for (const browser of [{ connects: throws }, { offers: () => Promise.reject(why) }]) {
-                const { said } = await run({ fetched: kept, ...browser });
-                expect(said).toEqual([[NO, "*"]]);
-            }
+    it("says yes where its server is kept from it and a connection is not allowed", async () => {
+        const { said, made } = await run({ fetched: kept, connects: throwing(NOT_ALLOWED) });
+        expect(said).toEqual([[YES, "*"]]);
+        expect(made).toEqual([]);
+    });
+
+    it("never says yes to that alone, with an answer of its server or none", async () => {
+        for (const fetched of [async () => ({ status: 403 }), () => new Promise(() => {})]) {
+            const { said } = await run({ fetched, connects: throwing(NOT_ALLOWED) });
+            await vi.advanceTimersByTimeAsync(GIVES_UP);
+            expect(said).toEqual([[NO, "*"]]);
+        }
+    });
+
+    it("says no where a connection cannot be made for another reason", async () => {
+        const others = [
+            new ReferenceError("RTCPeerConnection is not defined"),
+            new TypeError("not a constructor"),
+            new DOMException("Too many", "UnknownError"),
+            Object.assign(new Error("Not one of the browser's"), { name: "NotAllowedError" }),
+            null,
+            "NotAllowedError",
+        ];
+        for (const why of others) {
+            const { said } = await run({ fetched: kept, connects: throwing(why) });
+            expect(said).toEqual([[NO, "*"]]);
+        }
+        // Once there is a connection, only one that fails counts.
+        for (const why of [NOT_ALLOWED, ...others]) {
+            const { said } = await run({ fetched: kept, offers: () => Promise.reject(why) });
+            expect(said).toEqual([[NO, "*"]]);
         }
     });
 

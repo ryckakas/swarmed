@@ -633,6 +633,45 @@ fn shown(served: &Served, token: &str) {
     );
 }
 
+/// Has the app in the session `id` call a tool that the user is asked about, answers by `command`, and
+/// gives what the app hears then.
+fn asked_about(served: &Served, token: &str, id: &Value, command: &str) -> Answer {
+    let call =
+        json!({ "id": id, "toolUseId": "tool-app", "tool": "clear", "arguments": { "page": 2 } });
+    std::thread::scope(|scope| {
+        let called = scope.spawn(|| served.call(token, "session_app_call", &call));
+        let request = served.wait_for_event(token, id, "permission_request");
+        assert_eq!(request["tool_name"], "mcp__demo__clear");
+        assert_eq!(request["input"], json!({ "page": 2 }));
+        assert!(!called.is_finished(), "it did not wait");
+        let answer = json!({ "id": id, "requestId": request["request_id"], "reason": "no" });
+        served.ok(token, command, answer);
+        called.join().expect("an answer")
+    })
+}
+
+/// Whichever way in the app's page came.
+#[test]
+fn a_tool_that_an_app_calls_waits_for_the_user_over_http_and_from_a_phone() {
+    let served = served();
+    for (name, token) in [("browser", served.paired()), ("phone", served.phone())] {
+        let id = served.session_in(&token, name);
+        served.ok(&token, "session_send", json!({ "id": id, "text": "app" }));
+        served.wait_for_event(&token, &id, "app");
+        let refused = asked_about(&served, &token, &id, "session_deny");
+        assert_eq!(refused.status, 422, "{refused:?}");
+        let said = refused.error();
+        assert!(said.contains("the user did not allow it"), "{said}");
+
+        let id = served.session_in(&token, &format!("{name}-again"));
+        served.ok(&token, "session_send", json!({ "id": id, "text": "app" }));
+        served.wait_for_event(&token, &id, "app");
+        let called = asked_about(&served, &token, &id, "session_allow");
+        assert_eq!(called.status, 200, "{called:?}");
+        assert_eq!(called.json()["structuredContent"], json!({ "page": 2 }));
+    }
+}
+
 #[test]
 fn a_name_the_server_does_not_take_is_said_and_runs_nothing() {
     let served = served();

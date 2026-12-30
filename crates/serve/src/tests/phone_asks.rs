@@ -3,7 +3,7 @@
 //! never does. The door off the list is in `phone_leaves.rs`.
 
 use serde_json::{Value, json};
-use swarmed_core::VIEW_POLICY;
+use swarmed_core::{NO_CONNECTIONS, VIEW_CHECK, VIEW_POLICY};
 use swarmed_phone::{Answer, Door, Link, Method, Phone, PhoneKey, Request};
 use swarmed_protocol::{PAGE_ADDRESS, Press, VIEWS_ADDRESS, frame};
 
@@ -155,6 +155,7 @@ async fn a_document_is_shown_to_the_phone_it_was_handed_to_and_to_no_other() {
         ("Content-Type", "text/html; charset=utf-8"),
         ("Cache-Control", "no-store"),
         ("Content-Security-Policy", &policy),
+        ("Connection-Allowlist", NO_CONNECTIONS),
     ] {
         assert_eq!(header(&shown.headers, name), Some(value), "{name}");
     }
@@ -168,8 +169,83 @@ async fn a_document_is_shown_to_the_phone_it_was_handed_to_and_to_no_other() {
     let nowhere = Request::view(format!("/{}", "0".repeat(32)));
     let nowhere = link.ask(&nowhere).await.expect("an answer");
     assert_eq!(elsewhere.status, 404);
+    assert_eq!(connects_to(&elsewhere), Some(NO_CONNECTIONS));
     // Nor does it learn that there is one.
     assert_eq!(elsewhere, nowhere);
+}
+
+/// What anything in the document that this answer gives may connect to.
+fn connects_to(answer: &Answer) -> Option<&str> {
+    header(&answer.headers, "Connection-Allowlist")
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_check_and_an_app_come_with_both_headers_too() {
+    let asked = Asked::new().await;
+    let framed = format!("sandbox allow-scripts; frame-ancestors {PAGE_ADDRESS}");
+    let told = asked
+        .ok("view_rule", &json!({ "found": "somewhere" }))
+        .await;
+    let path = format!("/{}", told["check"].as_str().expect("an id"));
+    let check = asked.ask(&Request::view(&path)).await;
+    assert_eq!(check.body, VIEW_CHECK.as_bytes());
+    let policy = format!("{VIEW_POLICY}; connect-src {VIEWS_ADDRESS}; {framed}");
+    let sent = header(&check.headers, "Content-Security-Policy");
+    assert_eq!(sent, Some(&*policy));
+    assert_eq!(connects_to(&check), Some(NO_CONNECTIONS));
+
+    // An app as the core kept it, in the folder of a session that need not be there.
+    let folder = asked.host.paths.attachments(7);
+    std::fs::create_dir_all(&folder).expect("a folder");
+    let kept = folder.join("app-0123456789abcdef.html");
+    std::fs::write(&kept, "<h1>Chart</h1>").expect("writes");
+    let declares = |connect: &[&str]| {
+        json!({
+            "id": 7, "toolUseId": "tool-app", "document": kept,
+            "csp": { "connect": connect, "resources": [], "frames": [], "base_uris": [] },
+        })
+    };
+    let reaching = ["https://api.example.com", "wss://live.example.com"];
+    let list = r#"("https://api.example.com" "https://live.example.com")"#;
+    for (connect, list) in [(&reaching[..], list), (&[], NO_CONNECTIONS)] {
+        let shown = asked.ok("app_put", &declares(connect)).await;
+        let path = format!("/{}", shown["id"].as_str().expect("an id"));
+        let app = asked.ask(&Request::view(&path)).await;
+        assert_eq!(app.body, b"<h1>Chart</h1>");
+        let own = shown["policy"].as_str().expect("its policy");
+        let policy = format!("{own}; {framed}");
+        let sent = header(&app.headers, "Content-Security-Policy");
+        assert_eq!(sent, Some(&*policy));
+        assert_eq!(connects_to(&app), Some(list));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn whatever_is_refused_at_the_door_to_documents_connects_to_nothing_and_says_so() {
+    let asked = Asked::new().await;
+    let caller = asked.raw().await;
+    let with = |mut head: Value, name: &str, value: Value| {
+        head[name] = value;
+        head
+    };
+    let nowhere = get("view", "/0123456789abcdef0123456789abcdef");
+    for (head, status) in [
+        (nowhere.clone(), 404),
+        (get("view", ""), 404),
+        (with(nowhere.clone(), "method", json!("POST")), 405),
+        (
+            with(nowhere, "headers", json!({ "Origin": PAGE_ADDRESS })),
+            403,
+        ),
+    ] {
+        let refused = caller.asks(&head).await;
+        assert_eq!(refused.head.status, status, "{head}");
+        let list = header(&refused.head.headers, "Connection-Allowlist");
+        assert_eq!(list, Some(NO_CONNECTIONS), "{head}");
+    }
+    // It is said of documents alone.
+    let file = caller.asks(&get("file", "/nothing.js")).await;
+    assert_eq!(header(&file.head.headers, "Connection-Allowlist"), None);
 }
 
 #[tokio::test(flavor = "multi_thread")]

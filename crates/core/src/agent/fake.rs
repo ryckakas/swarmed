@@ -17,6 +17,9 @@ use crate::returned::Taking;
 /// The app `app` shows: a heading.
 const FAKE_APP: &str = "<!doctype html><h1>Chart</h1>";
 
+/// The tool of that app's server which the user is asked about each time the app calls it.
+const ASKED_FIRST: &str = "clear";
+
 /// What `screenshot` returns: a PNG of two by two pixels.
 const SCREENSHOT: &str = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAE0lEQVR42mPQiDoBRAxA/OHDBwAlUgav0sDuFwAAAABJRU5ErkJggg==";
 
@@ -340,23 +343,12 @@ impl Script {
                 self.emit(sent_to_background(tool_use_id, every));
                 return Next::Continue;
             }
-            // A tool an app calls answers with its own name and what it was given.
             AgentCommand::CallTool {
                 call,
                 tool,
                 arguments,
                 ..
-            } => {
-                self.emit(AgentEvent::AppCalled {
-                    call,
-                    result: Some(json!({
-                        "content": [{ "type": "text", "text": format!("called {tool}") }],
-                        "structuredContent": arguments,
-                    })),
-                    error: None,
-                });
-                return Next::Continue;
-            }
+            } => return self.call_for_app(call, &tool, arguments).await,
             _ => return Next::Continue,
         };
         if !self.initialised {
@@ -632,9 +624,31 @@ impl Script {
         }
     }
 
+    /// Calls `tool` for an app: it answers with its own name and what it was given. The user is
+    /// asked about [`ASKED_FIRST`] before, as Claude Code asks about what its rules do not allow.
+    async fn call_for_app(&mut self, call: u64, tool: &str, arguments: serde_json::Value) -> Next {
+        let asked = if tool == ASKED_FIRST {
+            let named = format!("mcp__demo__{tool}");
+            self.ask(&named, arguments.clone()).await
+        } else {
+            Ok(true)
+        };
+        let called = json!({
+            "content": [{ "type": "text", "text": format!("called {tool}") }],
+            "structuredContent": arguments,
+        });
+        let allowed = matches!(asked, Ok(true));
+        self.emit(AgentEvent::AppCalled {
+            call,
+            result: allowed.then_some(called),
+            error: (!allowed).then(|| "the user did not allow it".to_string()),
+        });
+        asked.err().unwrap_or(Next::Continue)
+    }
+
     /// Calls a tool whose MCP server attached an app to it, as Claude Code reports one: the
-    /// call, its result, and the app read for it, which may call the server's `chart` and
-    /// `refresh` tools.
+    /// call, its result, and the app read for it, which may call the server's `chart`, `refresh`
+    /// and [`ASKED_FIRST`] tools.
     fn app(&mut self) {
         let call = "tool-app".to_string();
         self.emit(AgentEvent::ToolUse {
@@ -660,7 +674,7 @@ impl Script {
             csp: crate::apps::AppCsp::default(),
             permissions: vec![],
             prefers_border: Some(true),
-            callable: vec!["chart".to_string(), "refresh".to_string()],
+            callable: ["chart", "refresh", ASKED_FIRST].map(String::from).to_vec(),
             result: Some(json!({
                 "content": [{ "type": "text", "text": text }],
                 "structuredContent": { "bars": [1, 2, 3] },

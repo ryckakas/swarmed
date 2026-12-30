@@ -695,12 +695,18 @@ mod tests {
                 case.opens,
                 "{what}: {origin}"
             );
-            // For connecting a server may declare a socket. The list takes it by its `https` name
-            // alone, so no list has a `wss:` in it, and the app opens the same as without it.
-            let Some(name) = origin.strip_prefix("https://").filter(|_| case.opens) else {
-                continue;
-            };
-            let socket = format!("wss://{name}");
+        }
+    }
+
+    /// For connecting a server may declare a socket. The list takes it by its `https` name alone, so
+    /// no list has a `wss:` in it, and the phone app opens the same as without it.
+    #[test]
+    fn a_socket_is_listed_as_the_origin_of_its_name() {
+        let table = origins_of_both_sides();
+        let opened = table.origins.iter().filter(|case| case.opens);
+        for (what, origin) in opened.map(|case| (&case.what, case.origin.as_str())) {
+            let socket = origin.replacen("https://", "wss://", 1);
+            assert_ne!(socket, origin, "{what}");
             let built = app_policy(&csp(&[&socket], &[]));
             assert_eq!(built.reaches, [socket.as_str()], "{what}");
             assert_eq!(list_of(&built), format!("(\"{origin}\")"), "{what}");
