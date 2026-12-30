@@ -2543,7 +2543,7 @@ leads back, and what you typed is still there.
 | Update Swarmed on the host | it is too old for this app: update the Swarmed on the Mac. The app then connects as you come back to it, or when you press **Try again** |
 | This phone is not paired any more | somebody revoked it on the Mac, and the app [has deleted](../SECURITY.md#the-phone-app-not-released) its key for that Mac and the Mac's screens. If you had just tried to pair the two again, it keeps the key until it knows what became of that code, and says so. If that was a mistake, press **Pair again** and use a new code |
 | The host cannot be reached | the app does not try any more: press **Pair again** and use a new code |
-| This phone cannot read its key for this host | press **Try again**, also after a restart of the phone. If it stays like this, press **Pair again** and use a new code |
+| This phone cannot read its key for this host | press **Try again**, also after a restart of the phone. If it stays like this, press **Pair again** and use a new code. On Android 10 and 11 the app may then say "This phone cannot read its key for now": try the same code again, then restart the phone. Press **Make a new key** only if neither helps, since every other host has to be paired again after that |
 | Something in the app broke | a mistake in the app, which tries again by itself after a while. If it stays like this, close the app in the list of recent apps and open it again |
 | The phone app cannot start | close the app and open it again. If that does not help, install it again |
 

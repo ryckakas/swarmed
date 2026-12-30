@@ -109,7 +109,14 @@
     <string name="broke_body">That is a mistake in the app, at %1$s, and not in the code. Try the same code again.</string>
     <string name="key_not_kept_heading">This phone could not keep its key</string>
     <string name="key_not_kept_body">So it called nobody, and the code is not used yet. Check that the phone has free storage, then try the same code again.</string>
-    <string name="key_not_kept_more">If it stays like this, remove the app, install it again, and pair again.</string>
+    <string name="key_not_kept_more">If it stays like this, restart the phone. If that does not help either, remove the app, install it again, and pair again.</string>
+    <string name="key_not_found_heading">This phone cannot read its key for now</string>
+    <string name="key_not_found_body">So it called nobody, and the code is not used yet. Try the same code again. If that does not help, restart the phone, then scan or paste a code again.</string>
+    <string name="key_not_found_more">If it stays like this after a restart, the key may be gone for good. Only then make a new one.</string>
+    <string name="new_key">Make a new key</string>
+    <string name="new_key_heading">Make a new key?</string>
+    <string name="new_key_body">It takes the place of the key that this phone cannot read now. Every other host that this phone is paired with then has to be paired again, with a new code from each.</string>
+    <string name="new_key_more">If you have not restarted the phone yet, do that first: it may find the old key again.</string>
     <string name="yes_not_kept_heading">This phone could not keep the pairing</string>
     <string name="yes_not_kept_body">The host said yes. Check that the phone has free storage, then try the same code again: that finishes it, and nobody is asked once more.</string>
 
@@ -213,7 +220,7 @@
     <string name="photos_lost">The screens changed meanwhile, so no photo was added. Choose again.</string>
 
     <string name="key_unreadable">This phone cannot read its key for this host</string>
-    <string name="key_unreadable_body">It may work again later, for example after a restart of the phone. Nothing was deleted. If it stays like this, pair again with a new code.</string>
+    <string name="key_unreadable_body">Nothing was deleted. Try again. If that does not help, restart the phone: the key may be readable after that. If it stays like this, pair again with a new code.</string>
     <string name="try_again">Try again</string>
     <!-- Said by TalkBack of that button, and seen as a ring that turns in it. -->
     <string name="trying">Trying</string>

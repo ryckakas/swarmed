@@ -234,7 +234,13 @@ class ScreensFitTest {
             "A number to compare" to Step.Calling,
             "This phone waits" to Step.Number("4815", "Studio"),
             "If you said yes" to
-                Step.Over(Ending.NotPaired(PairFailed.NotReached(Unreached.NoAnswer), true)) {},
+                Step.Over(
+                    Ending.NotPaired(PairFailed.NotReached(Unreached.NoAnswer), true),
+                    again = {},
+                ),
+            "Only then make a new one" to Step.Over(Ending.KeyNotFound, {}, {}),
+            "it may find the old key again" to
+                Step.Over(Ending.KeyNotFound, {}, {}).apply { isAsking = true },
             "Take the code that" to Step.Over(Ending.BadCode.NotOne, null),
             "Blue" to Step.Naming(ScriptedHosts.host("Studio")),
         )

@@ -1,5 +1,8 @@
 package dev.kauneckas.swarmed.pairing
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import dev.kauneckas.swarmed.hosts.KnownHost
 import dev.kauneckas.swarmed.hosts.isFinal
 import dev.kauneckas.swarmed.rust.PairFailed
@@ -32,8 +35,16 @@ sealed interface Step {
         val ending: Ending,
         /** Goes on with the same code, or null if that cannot help. */
         internal val again: (suspend () -> Unit)?,
+        /**
+         * Goes on with the same code and has a new key made if the old one is still not found, which costs
+         * every other host its own. Null if that is no way on.
+         */
+        internal val withNewKey: (suspend () -> Unit)? = null,
     ) : Step {
         val canTryAgain: Boolean get() = again != null
+
+        /** Whether the user is asked if they mean that. Without the question nothing goes on [withNewKey]. */
+        var isAsking by mutableStateOf(false)
     }
 
     /**
@@ -60,6 +71,12 @@ sealed interface Ending {
 
     /** The phone could not keep a key, so it called nobody. */
     data object KeyNotKept : Ending
+
+    /**
+     * The phone did not find the key that encrypts those of all hosts, so it called nobody. It may find it
+     * later. To make a new one could cost the other hosts theirs, so only the user can have that done.
+     */
+    data object KeyNotFound : Ending
 
     /** The host said yes, and the phone could not keep that. */
     data object YesNotKept : Ending

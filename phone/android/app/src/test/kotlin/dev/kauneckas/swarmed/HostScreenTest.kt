@@ -359,6 +359,9 @@ class HostScreenTest {
         compose.app.hosts.shown.value = Shown.KeyUnreadable(ScriptedHosts.host(""))
         compose.assertOn("A host without a name")
         compose.onNodeWithText("This phone cannot read its key for this host").assertExists()
+        val before = "Try again. If that does not help, restart the phone"
+        compose.onNodeWithText("Nothing was deleted. $before", substring = true).assertExists()
+        compose.onNodeWithText("pair again with a new code.", substring = true).assertExists()
         assertButtons(TRY, AGAIN, HOSTS)
         compose.press(TRY)
         assertEquals(listOf("try again"), compose.app.hosts.log)

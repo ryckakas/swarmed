@@ -84,6 +84,12 @@ class SmallPhoneTest {
     }
 
     @Test
+    fun `the question whether to make a new key`() {
+        val step = Step.Over(Ending.KeyNotFound, {}, {}).apply { isAsking = true }
+        assertBegins("a new key") { PairingScreen(step, compose.app.pairer, compose.app.list) }
+    }
+
+    @Test
     fun `every state of a host`() {
         for (standing in standings) {
             assertBegins("$standing") {
@@ -211,7 +217,7 @@ class SmallPhoneTest {
                 .map { Ending.NotPaired(why, afterNumber = it) }
                 .map { it to it.leavesTheCode }
         } +
-            listOf(Ending.KeyNotKept to true, Ending.YesNotKept to true) +
+            listOf(Ending.KeyNotKept, Ending.KeyNotFound, Ending.YesNotKept).map { it to true } +
             Ending.BadCode.entries.map { it to false } +
             Ending.NothingPasted.entries.map { it to false } +
             listOf(
