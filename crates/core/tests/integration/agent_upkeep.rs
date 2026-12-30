@@ -265,8 +265,13 @@ async fn codex_session(machine: &Machine, core: &Core) -> Session {
 
 /// Another session on Codex in that task.
 fn on_codex(core: &Core) -> Session {
+    on_agent(core, "codex")
+}
+
+/// Another session on `agent` in that task.
+fn on_agent(core: &Core, agent: &str) -> Session {
     let options = SessionOptions {
-        agent: Some("codex".to_string()),
+        agent: Some(agent.to_string()),
         ..SessionOptions::default()
     };
     core.session_new("demo", "one", &options).expect("creates")
@@ -575,6 +580,49 @@ async fn no_session_starts_on_an_agent_while_homebrew_replaces_it() {
     until(|| here.session_start(session.id, Auth::Subscription).is_ok()).await;
 }
 
+/// One the user set up by hand, under a name of its own, with the program Homebrew updates.
+#[tokio::test]
+async fn an_agent_of_the_users_own_on_the_same_program_waits_and_is_waited_for() {
+    let machine = Machine::empty().with_codex();
+    drop(machine.house(&["codex"]));
+    let config = machine.fx.paths.agents_config();
+    let agents = std::fs::read_to_string(&config).expect("reads");
+    let program = machine.at("brew/bin/codex-acp");
+    let program = program.display();
+    let agents = format!("{agents}\n[my-codex]\ncommand = \"{program}\"\n");
+    std::fs::write(&config, agents).expect("writes");
+    let core = Arc::new(machine.house(&["codex"]));
+    codex_session(&machine, &core).await;
+    let mine = on_agent(&core, "my-codex").id;
+
+    // What it runs is not taken from under it.
+    core.session_start(mine, Auth::Subscription)
+        .expect("starts");
+    look(&core).await;
+    let waits = UpkeepOutcome::Waiting {
+        version: "2.8.0".to_string(),
+    };
+    assert_eq!(updated(&core, "codex"), Some(waits));
+    core.session_stop(mine);
+    until(|| machine.has_ended(mine)).await;
+
+    // Nor does it start on half of it.
+    machine.write("hold", "");
+    let looking = Arc::clone(&core);
+    let looking = tokio::spawn(async move { looking.agents_upkeep_due().await });
+    until(|| machine.ran("brew upgrade codex-acp alone") == 1).await;
+    let refused = core.session_start(mine, Auth::Subscription);
+    assert!(
+        matches!(&refused, Err(Error::AgentUpdating(name)) if name == "Codex"),
+        "{refused:?}"
+    );
+    std::fs::remove_file(machine.at("hold")).expect("goes on");
+    looking.await.expect("ends").expect("looks");
+    assert_eq!(updated(&core, "codex"), Some(moved("2.7.0", "2.8.0")));
+    core.session_start(mine, Auth::Subscription)
+        .expect("starts");
+}
+
 #[tokio::test]
 async fn a_failure_is_said_as_plain_text_and_tried_again_after_an_hour_then_four_then_daily() {
     let machine = Machine::empty().with_cursor();
@@ -772,8 +820,19 @@ async fn a_session_that_lists_a_model_not_offered_has_the_models_read_again() {
     opened_in(&here, another.id).await;
     assert!(!machine.models_are_due("codex"));
 
-    // Nor is anything read while the setting is off.
+    // Nor after they could not be read: that is tried again when its time comes.
     machine.passes(HOUR);
+    let failed = "UPDATE agent_upkeep SET due_at = 7, \
+                  result = json_set(result, '$.outcome', json(?1)) WHERE kind = 'models'";
+    let outcome = r#"{"kind":"failed","reason":"no network","retry_at":7}"#;
+    machine.db().execute(failed, [outcome]).expect("writes");
+    let another = on_codex(&here);
+    opened_in(&here, another.id).await;
+    assert!(!machine.models_are_due("codex"));
+    let read = r#"{"kind":"read"}"#;
+    machine.db().execute(failed, [read]).expect("writes");
+
+    // Nor is anything read while the setting is off.
     switched(&here, false);
     let another = on_codex(&here);
     opened_in(&here, another.id).await;

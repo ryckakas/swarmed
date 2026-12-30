@@ -18,10 +18,13 @@
 //!   opens what it can run on. Its list is not taken over: a repository's own configuration may narrow
 //!   it. It only has the models read at the next look, as at any other time, by the Swarmed that keeps
 //!   house, whichever runs the session. Not within [`FRESH`] of the last time, so that an agent which
-//!   lists more in one repository than it does when asked is not asked at every session.
+//!   lists more in one repository than it does when asked is not asked at every session; and not
+//!   after a failure, which is tried again when its time comes.
 //!
 //! A reading by hand, in Settings or on the command line, that goes well takes the place of a failure
-//! kept here ([`Core::upkeep_read_by_hand`]).
+//! kept here. One of Claude Code's is of one account, and the failure may be another's: with more
+//! accounts than the main one, all are read again at the next look, which says how they stand
+//! ([`Core::upkeep_read_by_hand`]).
 
 use std::path::Path;
 use std::sync::Mutex;
@@ -30,6 +33,7 @@ use std::time::UNIX_EPOCH;
 use super::{Core, Ended, Kept, Kind, Unfinished, UpkeepLook, UpkeepOutcome};
 use crate::account_usage::seconds_now;
 use crate::agent_setup::{Known, Models, Runs, find_program, known, models_listed, read_config};
+use crate::agents::CLAUDE;
 use crate::error::Result;
 use crate::lock;
 use crate::paths::Paths;
@@ -99,14 +103,19 @@ impl Core {
     }
 
     /// Notes that `agent`'s models were read by hand: what was kept of a reading that failed is over.
-    /// When they are next read by themselves stays. Nothing while they are being read.
+    /// When they are next read by themselves stays. Nothing while they are being read. Of a Claude
+    /// Code with several accounts one was read, and a failure stays until all are, at the next look.
     pub(crate) fn upkeep_read_by_hand(&self, agent: &str) -> Result<()> {
+        let one_of_more = agent == CLAUDE && !self.claude_account_names().is_empty();
         let store = self.store();
         let kept = store.upkeep(agent, Kind::Models)?;
         let look = kept.as_ref().and_then(Kept::look);
-        let running = look.is_some_and(|look| look.outcome == UpkeepOutcome::Running);
-        if kept.is_none() || running {
+        let is_running = |look: &UpkeepLook| look.outcome == UpkeepOutcome::Running;
+        if kept.is_none() || look.as_ref().is_some_and(is_running) {
             return Ok(());
+        }
+        if one_of_more && look.is_some_and(|look| look.has_failed()) {
+            return store.upkeep_due_now(agent, Kind::Models);
         }
         let look = UpkeepLook {
             at: seconds_now(),
@@ -143,11 +152,13 @@ pub(crate) fn listed(store: &Mutex<Store>, paths: &Paths, agent: &str, models: &
     due_unless_fresh(&lock(store), agent).ok();
 }
 
-/// Has the models of `agent` read at the next look, unless they just were, or are being read.
+/// Has the models of `agent` read at the next look, unless they just were, or are being read. Where
+/// that failed, they are read when it is tried again, however many sessions list others until then.
 fn due_unless_fresh(store: &Store, agent: &str) -> Result<()> {
     let kept = store.upkeep(agent, Kind::Models)?;
     let look = kept.as_ref().and_then(Kept::look);
-    if look.is_some_and(|look| look.at > seconds_now() - FRESH) {
+    let stands = |look: UpkeepLook| look.at > seconds_now() - FRESH || look.has_failed();
+    if look.is_some_and(stands) {
         return Ok(());
     }
     store.upkeep_due_now(agent, Kind::Models)

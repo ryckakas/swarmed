@@ -34,9 +34,12 @@
 //! A session's agent runs in one process at a time. The process that starts it holds a lock on
 //! `run/sessions/<id>.lock` until the agent has gone, and the system lets go of it when the
 //! process ends, however it ends. Another process refuses to start that session meanwhile, and
-//! a message queued for it waits until that run is over. An agent's program has a lock too,
-//! `run/agents/<id>.lock`, held while a newer version takes its place: no session starts on the agent
-//! meanwhile ([`claim_run`], [`claim_agent`]).
+//! a message queued for it waits until that run is over.
+//!
+//! An agent's program has a lock too, `run/agents/<id>.lock`, held while a newer version takes its
+//! place: no session starts on the agent meanwhile ([`claim_run`], [`claim_agent`]). What replaces
+//! it, Homebrew, holds the lock as well ([`AgentHeld::lent`]), so that it ends with Homebrew and not
+//! with the Swarmed that started it.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs::{File, OpenOptions, TryLockError};
@@ -53,6 +56,7 @@ use rusqlite::{Connection, params};
 
 use crate::agent::{AgentEvent, Auth};
 use crate::agent_setup::name_of;
+use crate::agent_upkeep::updating::program_of;
 use crate::browser::sites::SITES_CHANGED;
 use crate::error::{Error, Result};
 use crate::paths::Paths;
@@ -765,9 +769,9 @@ impl Core {
         ids.filter(|id| self.runs_elsewhere(*id)).collect()
     }
 
-    /// Whether a session runs on `agent`, here or in another Swarmed on the same data. One whose
-    /// run is claimed and whose agent has not started yet counts, and so does one of which it
-    /// cannot be told what it runs on.
+    /// Whether a session runs `agent`'s program ([`program_of`]), here or in another Swarmed on the
+    /// same data. One whose run is claimed and whose agent has not started yet counts, and so does
+    /// one of which it cannot be told what it runs on.
     pub(crate) fn agent_runs(&self, agent: &str) -> bool {
         let mut ids: Vec<i64> = lock(&self.live.runs_held).keys().copied().collect();
         ids.extend(self.sessions_run_elsewhere());
@@ -775,7 +779,7 @@ impl Core {
         let on_it = |id: &i64| {
             store
                 .session_by_id(*id)
-                .map_or(true, |found| found.agent == agent)
+                .map_or(true, |found| program_of(&self.paths, &found.agent) == agent)
         };
         ids.iter().any(on_it)
     }
@@ -851,10 +855,11 @@ pub(crate) fn let_go_run(held: &mut HashMap<i64, File>, id: i64) {
 /// until the agent has gone. Refused while another process holds it. Taking it again changes
 /// nothing.
 ///
-/// Refused too while `agent`'s program is being replaced ([`Error::AgentUpdating`]). That is asked
-/// once the session's lock is held, as [`Core::agent_runs`] is asked once the agent's is
-/// ([`claim_agent`]): whichever of the two came second sees the other, so neither a session starts
-/// on half a program, nor is a program replaced under a session.
+/// Refused too while the program it runs ([`program_of`]) is being replaced
+/// ([`Error::AgentUpdating`]). That is asked once the session's lock is held, as
+/// [`Core::agent_runs`] is asked once the agent's is ([`claim_agent`]): whichever of the two came
+/// second sees the other, so neither a session starts on half a program, nor is a program replaced
+/// under a session.
 pub(crate) fn claim_run(live: &Live, paths: &Paths, id: i64, agent: &str) -> Result<()> {
     let mut held = lock(&live.runs_held);
     if held.contains_key(&id) {
@@ -864,10 +869,11 @@ pub(crate) fn claim_run(live: &Live, paths: &Paths, id: i64, agent: &str) -> Res
     if !taken(&file)? {
         return Err(Error::RunsElsewhere(id));
     }
-    if held_elsewhere(&agent_lock(paths, agent)) {
+    let program = program_of(paths, agent);
+    if agent_held(paths, program) {
         // Unlocked before it is closed, as in `let_go_run`.
         file.unlock().ok();
-        return Err(Error::AgentUpdating(name_of(agent).to_string()));
+        return Err(Error::AgentUpdating(name_of(program).to_string()));
     }
     // Who holds it, for whoever reads the file, whether that one shows notices itself, and
     // whether it passes on a change of settings made elsewhere.
@@ -890,13 +896,14 @@ pub(crate) fn claim_run(live: &Live, paths: &Paths, id: i64, agent: &str) -> Res
     Ok(())
 }
 
-/// The file at `path`, to lock, made with its folder if it is not there.
+/// The file at `path`, to lock, made with its folder if it is not there. To be read too, by a program
+/// an agent's lock is lent to ([`AgentHeld::lent`]).
 fn lock_file(path: &Path) -> Result<File> {
     if let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder)?;
     }
     let mut options = OpenOptions::new();
-    options.create(true).truncate(false).write(true);
+    options.create(true).truncate(false).read(true).write(true);
     Ok(options.open(path)?)
 }
 
@@ -908,15 +915,39 @@ fn agent_lock(paths: &Paths, agent: &str) -> PathBuf {
         .join(format!("{agent}.lock"))
 }
 
-/// The lock on an agent's program, held for as long as this is there: no session starts on the
-/// agent meanwhile, in any Swarmed on the same data.
+/// The lock on an agent's program: no session starts on the agent while it is held, in any Swarmed
+/// on the same data. It is held for as long as this is there, and for as long as a program has it
+/// that it was lent to.
 #[derive(Debug)]
-pub(crate) struct AgentHeld(File);
+pub(crate) struct AgentHeld {
+    file: File,
+    /// Whether a program has it too.
+    lent: bool,
+}
+
+impl AgentHeld {
+    /// The lock for the program that replaces the agent's to hold open: whatever becomes of this
+    /// process, the lock stays held until that program has ended too. Read, it is empty.
+    pub(crate) fn lent(&mut self) -> Result<File> {
+        let file = self.file.try_clone()?;
+        self.lent = true;
+        Ok(file)
+    }
+
+    /// Notes that the program it was lent to has ended.
+    pub(crate) fn given_back(&mut self) {
+        self.lent = false;
+    }
+}
 
 impl Drop for AgentHeld {
     fn drop(&mut self) {
-        // Unlocked before it is closed, as in `let_go_run`.
-        self.0.unlock().ok();
+        // Unlocked before it is closed, as in `let_go_run`: also what a program that ended left
+        // running holds it no more. While that program runs it is only closed: the file it was
+        // lent is the same open file, and unlocking one unlocks both.
+        if !self.lent {
+            self.file.unlock().ok();
+        }
     }
 }
 
@@ -924,7 +955,13 @@ impl Drop for AgentHeld {
 /// asked after that and not before ([`claim_run`]).
 pub(crate) fn claim_agent(paths: &Paths, agent: &str) -> Result<Option<AgentHeld>> {
     let file = lock_file(&agent_lock(paths, agent))?;
-    Ok(taken(&file)?.then(|| AgentHeld(file)))
+    Ok(taken(&file)?.then(|| AgentHeld { file, lent: false }))
+}
+
+/// Whether `agent`'s program is being replaced now, by any Swarmed on the same data or by what one
+/// that has gone left running.
+pub(crate) fn agent_held(paths: &Paths, agent: &str) -> bool {
+    held_elsewhere(&agent_lock(paths, agent))
 }
 
 /// Locks `file` for this process alone, trying again for a moment. Whether it was locked.

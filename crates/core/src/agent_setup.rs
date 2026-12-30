@@ -393,6 +393,11 @@ pub(crate) fn in_auto(id: &str) -> InAuto {
     known.map_or(InAuto::AsksNothing, |agent| agent.in_auto)
 }
 
+/// The variables that turn an agent's own updates off, of every agent (`Known::updates_off`).
+pub(crate) fn updates_off() -> impl Iterator<Item = &'static str> {
+    KNOWN.iter().flat_map(|agent| agent.updates_off).copied()
+}
+
 /// What agent `id` is called; its id, for one the user set up by hand.
 pub(crate) fn name_of(id: &str) -> &str {
     let known = KNOWN.iter().find(|agent| agent.id == id);

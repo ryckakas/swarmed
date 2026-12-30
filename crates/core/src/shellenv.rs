@@ -12,16 +12,23 @@
 //! installers use ([`usual_dirs`]), and what is started after it the shell's. An answer that is
 //! late or never comes is written down in `run/shell-path.log`, since an app opened from the
 //! Dock has no terminal to say it in.
+//!
+//! In the same question the shell is asked for the variables that turn an agent's own updates off
+//! ([`updates_off`]), and for no others: a shell's start-up file is where most people set those,
+//! and Swarmed leaves such an agent's program alone too (`agent_upkeep.rs`). They are not given to
+//! what is started. Until the shell has answered or was given up, nobody knows ([`Shell::is_asked`]).
 
 use std::ffi::{OsStr, OsString};
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
 
 use crate::Paths;
+use crate::agent_setup::updates_off;
 
 /// What the shell's answer stands between, since a shell's start-up files may print too.
 const MARK: &str = "__SWARMED_PATH__";
@@ -36,23 +43,50 @@ const POLL: Duration = Duration::from_millis(20);
 /// The file in the data directory that says when the shell was late.
 const LOG: &str = "run/shell-path.log";
 
-static KNOWN: Known = Known::new();
+/// The user's own shell.
+pub(crate) static SHELL: Shell = Shell::new();
 
-/// What is known of the `PATH` to give.
+/// What a shell said when it was asked.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct Said {
+    pub(crate) path: String,
+    /// Of the variables it was asked for, those that are set, with their values.
+    pub(crate) vars: Vec<(String, String)>,
+}
+
+/// What is known of a shell's environment: the `PATH` to give, and the variables asked for.
 #[derive(Debug)]
-struct Known {
+pub(crate) struct Shell {
     /// The shell's, then this process's: there once the shell answered.
     learned: OnceLock<OsString>,
     /// What stands in for it, there once Swarmed's start went on without an answer.
     meanwhile: OnceLock<OsString>,
+    /// [`Said::vars`], there once the shell answered.
+    vars: OnceLock<Vec<(String, String)>>,
+    /// Whether it is being asked now.
+    asked: AtomicBool,
 }
 
-impl Known {
-    const fn new() -> Self {
+impl Shell {
+    pub(crate) const fn new() -> Self {
         Self {
             learned: OnceLock::new(),
             meanwhile: OnceLock::new(),
+            vars: OnceLock::new(),
+            asked: AtomicBool::new(false),
         }
+    }
+
+    /// Whether the shell was asked, and has neither answered yet nor been given up.
+    pub(crate) fn is_asked(&self) -> bool {
+        self.asked.load(Ordering::Acquire)
+    }
+
+    /// What variable `name` is set to in the shell, if the shell was asked for it and said so.
+    pub(crate) fn var(&self, name: &str) -> Option<&str> {
+        let vars = self.vars.get()?;
+        let var = vars.iter().find(|(said, _)| said == name);
+        var.map(|(_, value)| value.as_str())
     }
 
     /// The best there is now, or `None` if the shell was never asked.
@@ -60,19 +94,25 @@ impl Known {
         self.learned.get().or_else(|| self.meanwhile.get())
     }
 
-    /// Keeps what the shell `said`, ahead of `own`. Whether it said anything.
-    fn keep(&self, said: Option<String>, own: &OsStr) -> bool {
-        let path = said.map(|said| joined(OsStr::new(&said), own));
-        path.is_some_and(|path| self.learned.set(path).is_ok())
+    /// Keeps what the shell `said`, its `PATH` ahead of `own`. Whether it said anything. The
+    /// asking is over then either way.
+    fn keep(&self, said: Option<Said>, own: &OsStr) -> bool {
+        let kept = said.is_some_and(|said| {
+            self.vars.set(said.vars).ok();
+            let path = joined(OsStr::new(&said.path), own);
+            self.learned.set(path).is_ok()
+        });
+        self.asked.store(false, Ordering::Release);
+        kept
     }
 
-    /// Has `ask` say the shell's `PATH` on a thread of its own, and waits for that at most
+    /// Has `ask` say what the shell says on a thread of its own, and waits for that at most
     /// `patience`. What `ask` says later still counts. `log` is told what the user may wonder at.
-    fn learn(
+    pub(crate) fn learn(
         &'static self,
         own: &OsStr,
         patience: Duration,
-        ask: impl FnOnce() -> Option<String> + Send + 'static,
+        ask: impl FnOnce() -> Option<Said> + Send + 'static,
         log: impl Fn(&str) + Clone + Send + 'static,
     ) {
         let (tell, told) = channel();
@@ -81,6 +121,7 @@ impl Known {
         // Counted from here and not from when the thread runs: an answer this start did not wait
         // for is then always one that took longer than `patience`.
         let since = Instant::now();
+        self.asked.store(true, Ordering::Release);
         let asking = move || {
             let answered = self.keep(ask(), &before);
             tell.send(answered).ok();
@@ -89,7 +130,7 @@ impl Known {
         let thread = std::thread::Builder::new().name("shell path".to_string());
         let answer = match thread.spawn(asking) {
             Ok(_) => told.recv_timeout(patience),
-            Err(_) => Ok(false),
+            Err(_) => Ok(self.keep(None, own)),
         };
         if answer == Ok(true) {
             return;
@@ -148,12 +189,12 @@ fn add_line(file: &Path, line: &str) -> std::io::Result<()> {
 /// the shell's, or what stands in for it until it answers.
 pub(crate) fn path() -> OsString {
     let own = || std::env::var_os("PATH").unwrap_or_default();
-    KNOWN.path().cloned().unwrap_or_else(own)
+    SHELL.path().cloned().unwrap_or_else(own)
 }
 
 /// The `PATH` the shell said, with this process's own after it, once it answered.
 pub(crate) fn learned() -> Option<&'static OsStr> {
-    KNOWN.learned.get().map(OsString::as_os_str)
+    SHELL.learned.get().map(OsString::as_os_str)
 }
 
 /// The places installers use that a desktop app's shorter `PATH` often lacks.
@@ -165,6 +206,32 @@ pub(crate) fn usual_dirs() -> Vec<PathBuf> {
         dirs.extend([".local/bin", ".opencode/bin", ".grok/bin"].map(|dir| home.join(dir)));
     }
     dirs
+}
+
+/// What the shell said, from what it printed when it ran [`question`] of the variables `names`.
+fn said_in(printed: &str, names: &[&str]) -> Option<Said> {
+    let path = path_in(printed)?.to_string();
+    let lines: Vec<&str> = printed.lines().map(str::trim).collect();
+    // One that is not set prints nothing: its name is followed by the next, or by the mark.
+    let is_a_value = |line: &&&str| **line != MARK && !names.contains(line);
+    let value = |name: &&str| {
+        let at = lines.iter().rposition(|line| line == name)?;
+        let value = lines.get(at + 1).filter(is_a_value)?;
+        Some(((*name).to_string(), (*value).to_string()))
+    };
+    let vars = names.iter().filter_map(value).collect();
+    Some(Said { path, vars })
+}
+
+/// What a shell is asked: its `PATH`, between two marks, then each of the variables `names` after
+/// its name, and the mark once more.
+fn question(names: &[&str]) -> String {
+    // `printenv` and not `$PATH`: not every shell writes that as one colon-separated line.
+    let vars = names
+        .iter()
+        .map(|name| format!("echo {name}; printenv {name}; "));
+    let vars: String = vars.collect();
+    format!("echo {MARK}; printenv PATH; echo {MARK}; {vars}echo {MARK}")
 }
 
 /// The `PATH` line of what the shell printed, from between the marks.
@@ -211,19 +278,19 @@ fn users_shell() -> OsString {
     std::env::var_os("SHELL").unwrap_or_else(|| "/bin/zsh".into())
 }
 
-/// Asks `shell`, started the way a terminal starts it, what its `PATH` is. `None` if it cannot
-/// be started, is not done within `limit` or says nothing usable.
-fn ask_shell(shell: &OsStr, limit: Duration) -> Option<String> {
-    // `printenv` and not `$PATH`: not every shell writes that as one colon-separated line.
-    let script = format!("echo {MARK}; printenv PATH; echo {MARK}");
+/// Asks `shell`, started the way a terminal starts it, what its `PATH` is, and what turns agents'
+/// own updates off there. `None` if it cannot be started, is not done within `limit` or says
+/// nothing usable.
+fn ask_shell(shell: &OsStr, limit: Duration) -> Option<Said> {
+    let names: Vec<&str> = updates_off().collect();
     let mut asking = Command::new(shell);
-    asking.args(["-l", "-i", "-c", &script]);
+    asking.args(["-l", "-i", "-c", &question(&names)]);
     let output = output_within(&mut asking, limit)?;
-    let printed = String::from_utf8_lossy(&output.stdout);
-    path_in(&printed).map(String::from)
+    said_in(&String::from_utf8_lossy(&output.stdout), &names)
 }
 
-/// Learns the `PATH` of the user's shell, for everything started from now on.
+/// Learns the `PATH` of the user's shell, for everything started from now on, and which agents'
+/// own updates it turns off.
 ///
 /// For a front end that was not started from a terminal; one that was already has it. Blocks
 /// for as long as the shell takes to start, but for a few seconds at most: a later answer counts
@@ -234,7 +301,7 @@ pub fn learn_shell_path() {
         let shell = users_shell();
         (0..SHELLS_ASKED).find_map(|_| ask_shell(&shell, SHELL_TIMEOUT))
     };
-    KNOWN.learn(&own, START_WAITS, ask, write_down);
+    SHELL.learn(&own, START_WAITS, ask, write_down);
 }
 
 #[cfg(test)]
@@ -257,42 +324,58 @@ mod tests {
         (log, lines)
     }
 
+    /// A shell's answer with this `PATH` and none of the variables set.
+    fn said(path: &str) -> Said {
+        Said {
+            path: path.to_string(),
+            vars: vec![],
+        }
+    }
+
     fn dirs_of(path: &OsStr) -> Vec<PathBuf> {
         std::env::split_paths(path).collect()
     }
 
     #[test]
     fn an_answer_in_time_is_what_everything_gets() {
-        static KNOWN: Known = Known::new();
+        static SHELL: Shell = Shell::new();
         let (log, lines) = kept_log();
-        let ask = || Some("/nix/bin:/usr/bin".to_string());
-        KNOWN.learn(OsStr::new(OWN), LONG, ask, log);
+        let ask = || Some(said("/nix/bin:/usr/bin"));
+        SHELL.learn(OsStr::new(OWN), LONG, ask, log);
         assert_eq!(
-            KNOWN.path(),
+            SHELL.path(),
             Some(&OsString::from("/nix/bin:/usr/bin:/bin"))
         );
-        assert_eq!(KNOWN.meanwhile.get(), None);
+        assert_eq!(SHELL.meanwhile.get(), None);
         assert_eq!(lines.iter().collect::<Vec<_>>(), Vec::<String>::new());
     }
 
     #[test]
     fn a_late_answer_is_done_without_until_it_comes_and_counts_from_then_on() {
-        static KNOWN: Known = Known::new();
+        static SHELL: Shell = Shell::new();
         let (log, lines) = kept_log();
         let (answer, answered) = channel::<()>();
         let ask = move || {
             answered.recv().ok()?;
-            Some("/nix/bin:/usr/bin".to_string())
+            Some(Said {
+                vars: vec![("DISABLE_UPDATES".to_string(), "1".to_string())],
+                ..said("/nix/bin:/usr/bin")
+            })
         };
-        KNOWN.learn(OsStr::new(OWN), POLL, ask, log);
-        let meanwhile = dirs_of(KNOWN.path().expect("something to go on with"));
+        SHELL.learn(OsStr::new(OWN), POLL, ask, log);
+        let meanwhile = dirs_of(SHELL.path().expect("something to go on with"));
         assert!(meanwhile.starts_with(&dirs_of(OsStr::new(OWN))));
         assert!(meanwhile.ends_with(&usual_dirs()));
+        assert!(SHELL.is_asked());
+        assert_eq!(SHELL.var("DISABLE_UPDATES"), None);
 
         answer.send(()).expect("still asking");
         let said: Vec<String> = lines.iter().collect();
+        assert!(!SHELL.is_asked());
+        assert_eq!(SHELL.var("DISABLE_UPDATES"), Some("1"));
+        assert_eq!(SHELL.var("DISABLE_AUTOUPDATER"), None);
         assert_eq!(
-            KNOWN.path(),
+            SHELL.path(),
             Some(&OsString::from("/nix/bin:/usr/bin:/bin"))
         );
         let [first, then] = said.as_slice() else {
@@ -304,13 +387,14 @@ mod tests {
 
     #[test]
     fn a_shell_that_cannot_say_leaves_the_usual_folders_and_is_not_waited_for() {
-        static KNOWN: Known = Known::new();
+        static SHELL: Shell = Shell::new();
         let (log, lines) = kept_log();
         let since = Instant::now();
-        KNOWN.learn(OsStr::new(OWN), LONG, || None, log);
+        SHELL.learn(OsStr::new(OWN), LONG, || None, log);
         assert!(since.elapsed() < LONG);
-        assert_eq!(KNOWN.learned.get(), None);
-        let path = KNOWN.path().expect("something to go on with");
+        assert_eq!(SHELL.learned.get(), None);
+        assert!(!SHELL.is_asked(), "it was given up");
+        let path = SHELL.path().expect("something to go on with");
         assert!(dirs_of(path).ends_with(&usual_dirs()));
         let said: Vec<String> = lines.iter().collect();
         let [line] = said.as_slice() else {
@@ -347,20 +431,20 @@ mod tests {
     /// A shell whose start-up files take longer than Swarmed's start waits, for real.
     #[test]
     fn a_slow_shell_is_heard_all_the_same() {
-        static KNOWN: Known = Known::new();
+        static SHELL: Shell = Shell::new();
         // Run by `sh`, which reads the script, so that no file just written is executed.
         let ask = || {
             let slow = "sleep 1; PATH=/slow/bin:$PATH; echo hello; echo $0; printenv PATH; echo $0";
             let mut shell = Command::new("/bin/sh");
             shell.args(["-c", slow, MARK]);
             let printed = output_within(&mut shell, LONG)?.stdout;
-            path_in(&String::from_utf8_lossy(&printed)).map(String::from)
+            said_in(&String::from_utf8_lossy(&printed), &[])
         };
         let (log, lines) = kept_log();
-        KNOWN.learn(OsStr::new(OWN), POLL, ask, log);
+        SHELL.learn(OsStr::new(OWN), POLL, ask, log);
         // Until the asking is over.
         lines.iter().for_each(drop);
-        let learned = KNOWN.learned.get().expect("the answer came");
+        let learned = SHELL.learned.get().expect("the answer came");
         assert!(learned.to_string_lossy().starts_with("/slow/bin:"));
     }
 
@@ -370,13 +454,15 @@ mod tests {
     #[ignore = "starts the user's own shell"]
     fn this_machines_shell_says_where_its_programs_are() {
         let found = ask_shell(&users_shell(), SHELL_TIMEOUT).expect("the shell answers");
-        let has =
-            |program: &str| std::env::split_paths(&found).any(|dir| dir.join(program).is_file());
+        let has = |program: &str| {
+            std::env::split_paths(&found.path).any(|dir| dir.join(program).is_file())
+        };
         eprintln!(
-            "devenv: {}, brew: {}, folders: {}",
+            "devenv: {}, brew: {}, folders: {}, updates turned off by: {:?}",
             has("devenv"),
             has("brew"),
-            std::env::split_paths(&found).count()
+            std::env::split_paths(&found.path).count(),
+            found.vars
         );
     }
 
@@ -386,6 +472,29 @@ mod tests {
         assert_eq!(path_in(&printed), Some("/opt/x/bin:/usr/bin"));
         assert_eq!(path_in("nothing of the kind"), None);
         assert_eq!(path_in(&format!("{MARK}\n\n{MARK}")), None);
+    }
+
+    /// What a real shell answers to the question, with one of the variables set and one not.
+    #[test]
+    fn a_shell_says_which_of_the_variables_asked_for_are_set() {
+        let names = ["SWARMED_TEST_ONE", "SWARMED_TEST_TWO", "SWARMED_TEST_THREE"];
+        let answered = |set: &[(&str, &str)]| {
+            let mut shell = Command::new("/bin/sh");
+            shell.args(["-c", &question(&names)]).env("PATH", OWN);
+            shell.envs(set.iter().copied());
+            let printed = output_within(&mut shell, LONG).expect("answers").stdout;
+            said_in(&String::from_utf8_lossy(&printed), &names)
+        };
+        assert_eq!(answered(&[]), Some(said(OWN)));
+        let some = answered(&[("SWARMED_TEST_TWO", "true"), ("SWARMED_TEST_THREE", "0")]);
+        let var = |name: &str, value: &str| (name.to_string(), value.to_string());
+        let expected = vec![
+            var("SWARMED_TEST_TWO", "true"),
+            var("SWARMED_TEST_THREE", "0"),
+        ];
+        assert_eq!(some.expect("answers").vars, expected);
+        // Those that turn an agent's own updates off are what the user's shell is asked for.
+        assert!(updates_off().any(|name| name == "DISABLE_AUTOUPDATER"));
     }
 
     #[test]

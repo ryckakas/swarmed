@@ -9,8 +9,10 @@
 //! **An agent whose own updates the user turned off is left alone too** ([`own_setting`]), however it
 //! was installed: they want it at the version it has. That is read where the agent reads it: a file
 //! of its own (`OwnConfig::holds_updates`, and the `env` of Claude Code's `settings.json`), or a
-//! variable, where Swarmed's own environment has it. Not from `autoUpdates` in `~/.claude.json`,
-//! which Claude Code's installer writes there itself.
+//! variable, where Swarmed's own environment has it or the user's shell sets it, which a Swarmed
+//! opened from the Dock asks (`shellenv.rs`). While the shell has not answered yet, no program is
+//! updated. Not from `autoUpdates` in `~/.claude.json`, which Claude Code's installer writes there
+//! itself.
 //!
 //! **By its own command** where it has one. Those keep versions side by side, or replace a file that
 //! running processes keep open, and do the same in the background while sessions run: nothing has to
@@ -18,22 +20,37 @@
 //!
 //! **By Homebrew** otherwise, with the `brew` of the prefix the program is in. An upgrade deletes the
 //! files of the version before, which a running agent still loads from, so it goes only while no
-//! session runs on the agent, here or in another Swarmed:
+//! session runs the program, here or in another Swarmed, under this agent or one of the user's own
+//! ([`program_of`]):
 //!
 //! 1. `brew outdated` says whether there is a newer version. Its exit status is 1 where there is,
-//!    which is an answer and no failure. One the user pinned stays.
+//!    which is an answer and no failure. It is asked for casks that update themselves too, which it
+//!    leaves out otherwise. One the user pinned stays.
 //! 2. While a session runs, that is all: the version is said to wait, and nothing is downloaded.
 //! 3. `brew fetch` downloads it, so that the next step is short.
 //! 4. The lock on the agent's program is taken (`elsewhere.rs`), and only then is it asked again
 //!    whether a session runs; then `brew upgrade` puts the version in place. A session started
-//!    meanwhile is refused with [`Error::AgentUpdating`](crate::Error::AgentUpdating). It does not
-//!    update Homebrew itself first, which would take minutes under the lock, and could make what was
-//!    downloaded the wrong version.
+//!    meanwhile is refused with [`Error::AgentUpdating`](crate::Error::AgentUpdating), and what no
+//!    person sent it waits. It does not update Homebrew itself first, which would take minutes under
+//!    the lock, and could make what was downloaded the wrong version. What the version depends on
+//!    may still be downloaded here: `brew fetch` could fetch that too, but only all of it each time.
 //!
-//! **Every command** has no input, a process group of its own and the `PATH` of the user's shell, and
-//! ends with all it started when it takes too long. The version is read from the program's path, or
-//! asked of the program where the path does not say it. After an update the program must be where one
-//! of the known ways puts it, or the update failed.
+//! **That last step is never cut off** ([`Outliving`]), as it could leave the agent without a
+//! program. `brew upgrade` has the lock's file as its input, and so holds the lock itself
+//! ([`AgentHeld::lent`]): however Swarmed ends meanwhile, Homebrew goes on, and no session starts
+//! until it is done. Only when it takes longer than any command may is it interrupted, which it
+//! cleans up after, and killed if it still runs half a minute later.
+//!
+//! **Every other command** has no input, and ends with all it started when it takes too long or
+//! Swarmed quits. All have a process group of their own and the `PATH` of the user's shell. The
+//! version is read from the program's path, or asked of the program where the path does not say it.
+//! After an update the program must be where one of the known ways puts it, or the update failed.
+//!
+//! **An agent asked something without a session** is neither waited for nor refused: a name for a
+//! conversation, a side question, a guide, its models read by hand. Each starts the program for one
+//! question and ends. So the worst a swap in that moment does is to fail that one question, which is
+//! done without or can be asked again, and no conversation is lost with it. An agent the user runs
+//! in a terminal, or through a script of their own, cannot be seen at all.
 
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
@@ -46,13 +63,14 @@ use tokio::process::Command;
 use toml::Table;
 
 use super::{
-    Core, Ended, Kept, Kind, Unfinished, UpdateMethod, UpkeepHeld, UpkeepOutcome, UpkeepWhy,
+    Core, Ended, Kept, Kind, Unfinished, UpdateMethod, Upkeep, UpkeepHeld, UpkeepOutcome, UpkeepWhy,
 };
 use crate::account_usage::seconds_now;
-use crate::agent_setup::{Known, Runs, find_program};
+use crate::agent_setup::{KNOWN, Known, Runs, find_program, known, read_config};
 use crate::agents::CLAUDE;
-use crate::elsewhere::claim_agent;
+use crate::elsewhere::{AgentHeld, claim_agent};
 use crate::error::{Error, Result};
+use crate::hooks::Outliving;
 use crate::installers::{Printed, argv_for_shell};
 use crate::own_config::own_config;
 use crate::paths::Paths;
@@ -165,15 +183,37 @@ impl Installed {
     }
 }
 
-/// Where the user turned `agent`'s own updates off, if they did: a variable that `var` finds in
-/// Swarmed's environment, or the agent's own file.
-fn own_setting(
-    agent: &Known,
-    paths: &Paths,
-    var: &dyn Fn(&str) -> Option<String>,
-) -> Option<String> {
-    let set = |name: &&&str| var(name).is_some_and(|value| is_on(&value));
-    if let Some(name) = agent.updates_off.iter().find(set) {
+/// The agent of `KNOWN` whose program sessions on agent `id` run. That is not only `id`'s own: an
+/// agent the user set up by hand, in `agents.toml`, may run the same program with arguments or
+/// variables of its own, by its path, by a link to it, or by its name alone. A command that is not
+/// there is told by its name, as it may be missing while Homebrew replaces it. What a script of the
+/// user's own starts cannot be told: `id` itself then, as for any other program.
+pub(crate) fn program_of<'a>(paths: &Paths, id: &'a str) -> &'a str {
+    if known(id).is_ok() {
+        return id;
+    }
+    let config = read_config(&paths.agents_config()).unwrap_or_default();
+    let command = config.get(id).and_then(|entry| entry.get("command"));
+    let Some(command) = command.and_then(|command| command.as_str()).map(Path::new) else {
+        return id;
+    };
+    let real = command
+        .is_absolute()
+        .then(|| std::fs::canonicalize(command));
+    let is_its = |agent: &&Known| match &real {
+        Some(Ok(real)) => agent
+            .updates
+            .iter()
+            .any(|way| Installed::by(way, real).is_some()),
+        _ => command.file_name() == Some(OsStr::new(agent.program)),
+    };
+    KNOWN.iter().find(is_its).map_or(id, |agent| agent.id)
+}
+
+/// Where the user turned `agent`'s own updates off, if they did: a variable that is `on`, or the
+/// agent's own file.
+fn own_setting(agent: &Known, paths: &Paths, on: &dyn Fn(&str) -> bool) -> Option<String> {
+    if let Some(name) = agent.updates_off.iter().find(|name| on(name)) {
         return Some((*name).to_string());
     }
     let file = if agent.id == CLAUDE {
@@ -263,14 +303,6 @@ impl Brew {
     }
 }
 
-/// Whether a command is ended as Swarmed quits.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Quitting {
-    EndsIt,
-    /// It is waited for ([`super::SWAP_WAIT`]).
-    WaitsForIt,
-}
-
 impl Core {
     /// What updates `agent`'s program, and why it is left alone, if it is; neither while it is not
     /// installed. `config` is `agents.toml` as a table.
@@ -301,14 +333,22 @@ impl Core {
         (Some(installed.method()), held)
     }
 
-    /// Where the user turned `agent`'s own updates off, if they did.
+    /// Where the user turned `agent`'s own updates off, if they did: their variables count where
+    /// Swarmed has them, and where their shell said that it does.
     fn own_setting(&self, agent: &Known) -> Option<String> {
-        own_setting(agent, &self.paths, &|name| std::env::var(name).ok())
+        let Upkeep { own, shell, .. } = &self.upkeep;
+        own_setting(agent, &self.paths, &|name| {
+            own(name).is_some_and(|value| is_on(&value)) || shell.var(name).is_some_and(is_on)
+        })
     }
 
     /// Updates `agent`'s program if its time has come and it is one Swarmed updates; or if a newer
-    /// version waited for its sessions to end and none runs now.
+    /// version waited for its sessions to end and none runs now. Not while it is unknown whether the
+    /// user turned its updates off, as their shell has not answered yet: at a later look then.
     pub(super) async fn update_due(&self, agent: &'static Known) -> Result<()> {
+        if self.upkeep.shell.is_asked() {
+            return Ok(());
+        }
         let runs = self.upkeep_runs(agent).filter(|runs| !runs.custom);
         let Some(runs) = runs.filter(|_| self.own_setting(agent).is_none()) else {
             return Ok(());
@@ -354,7 +394,7 @@ impl Core {
     ) -> Ended {
         let args: Vec<String> = args.iter().map(ToString::to_string).collect();
         let (command, env) = argv_for_shell(&runs.program, &args);
-        self.ran(&command, &env, Quitting::EndsIt).await?;
+        self.ran(&command, &env).await?;
         let to = self.version_now(agent, runs).await?;
         if from == to {
             return Ok(UpkeepOutcome::Current { version: to });
@@ -385,16 +425,18 @@ impl Core {
         }
         self.still_goes_on()?;
         let (fetch, env) = brew.command("fetch", &[]);
-        self.ran(&fetch, &env, Quitting::EndsIt).await?;
+        self.ran(&fetch, &env).await?;
         self.still_goes_on()?;
         // Held until the version that is there now was read.
-        let held = claim_agent(&self.paths, agent.id)?;
-        if held.is_none() || self.agent_runs(agent.id) {
+        let Some(mut held) = claim_agent(&self.paths, agent.id)? else {
+            return waits;
+        };
+        if self.agent_runs(agent.id) {
             return waits;
         }
-        let (upgrade, mut env) = brew.command("upgrade", &[]);
-        env.push(("HOMEBREW_NO_AUTO_UPDATE".to_string(), "1".to_string()));
-        self.ran(&upgrade, &env, Quitting::WaitsForIt).await?;
+        // Once more: whatever comes after this, the swap is not cut off.
+        self.still_goes_on()?;
+        self.swapped(brew, &mut held).await?;
         let to = self.version_now(agent, runs).await?;
         drop(held);
         if from == to {
@@ -404,15 +446,56 @@ impl Core {
         Ok(UpkeepOutcome::Updated { from, to })
     }
 
+    /// Has Homebrew put the new version in place, with the lock `held` lent to it: that stays held
+    /// until Homebrew has ended, also if Swarmed does first, which neither ends it nor breaks it off.
+    async fn swapped(
+        &self,
+        brew: &Brew,
+        held: &mut AgentHeld,
+    ) -> std::result::Result<(), Unfinished> {
+        let (upgrade, mut env) = brew.command("upgrade", &[]);
+        env.push(("HOMEBREW_NO_AUTO_UPDATE".to_string(), "1".to_string()));
+        let folder = std::env::temp_dir();
+        let swap = Outliving::start("update", &upgrade, &folder, &env, held.lent()?)?;
+        let printed = Printed::default();
+        let keep = |line: &str| printed.keep(&plain(line));
+        let ended = swap.ended((self.upkeep.limit, self.upkeep.grace), &keep);
+        let ended = ended.await;
+        held.given_back();
+        self.how_it_went(ended, &printed)
+    }
+
+    /// What a command came to, which `printed` this: `None` when it was ended for taking too long.
+    fn how_it_went(
+        &self,
+        ended: Option<Result<()>>,
+        printed: &Printed,
+    ) -> std::result::Result<(), Unfinished> {
+        let ended = ended.ok_or_else(|| {
+            let minutes = self.upkeep.limit.as_secs().div_ceil(60);
+            Unfinished::Failed(format!(
+                "it was not done after {minutes} minutes, and was ended"
+            ))
+        })?;
+        ended.map_err(|error| Unfinished::Failed(why(&error, printed)))
+    }
+
     /// What Homebrew has newer of a package, if anything.
     async fn outdated(&self, brew: &Brew) -> std::result::Result<Option<Newer>, Unfinished> {
         // Apart from all else it prints, which a failure is told by.
         let answer = tempfile::NamedTempFile::new().map_err(Error::from)?;
-        let (command, mut env) = brew.command("outdated", &["--json=v2"]);
+        // Of a cask that updates itself, as Claude Code's `claude-code@latest` says it does,
+        // Homebrew says nothing unless it is asked to.
+        let flags: &[&str] = if brew.package.cask {
+            &["--json=v2", "--greedy-auto-updates"]
+        } else {
+            &["--json=v2"]
+        };
+        let (command, mut env) = brew.command("outdated", flags);
         let path = answer.path().to_string_lossy().into_owned();
         env.push(("SWARMED_ANSWER".to_string(), path));
         let command = format!("{command} >\"$SWARMED_ANSWER\"");
-        let ran = self.ran(&command, &env, Quitting::EndsIt).await;
+        let ran = self.ran(&command, &env).await;
         let text = std::fs::read_to_string(answer.path()).unwrap_or_default();
         let answer: Option<Outdated> = serde_json::from_str(&text).ok();
         let newer = answer.map(|answer| answer.formulae.into_iter().chain(answer.casks).next());
@@ -436,33 +519,26 @@ impl Core {
         }
     }
 
-    /// Runs a command with a shell, for as long as one may take.
+    /// Runs a command with a shell, for as long as one may take and Swarmed does not quit.
     async fn ran(
         &self,
         command: &str,
         env: &[(String, String)],
-        quitting: Quitting,
     ) -> std::result::Result<(), Unfinished> {
         let printed = Printed::default();
         let keep = |line: &str| printed.keep(&plain(line));
-        let ends = quitting == Quitting::EndsIt;
-        let limit = self.upkeep.limit;
         let over = async {
             tokio::select! {
-                () = tokio::time::sleep(limit) => {}
-                () = self.upkeep.left(), if ends => {}
+                () = tokio::time::sleep(self.upkeep.limit) => {}
+                () = self.upkeep.left() => {}
             }
         };
         let folder = std::env::temp_dir();
-        match hooks::run_until(over, "update", command, &folder, env, &keep).await {
-            Some(Ok(())) => Ok(()),
-            Some(Err(error)) => Err(Unfinished::Failed(why(&error, &printed))),
-            None if ends && *self.upkeep.leaving.borrow() => Err(Unfinished::Stopped),
-            None => Err(Unfinished::Failed(format!(
-                "it was not done after {} minutes, and was ended",
-                limit.as_secs().div_ceil(60)
-            ))),
+        let ended = hooks::run_until(over, "update", command, &folder, env, &keep).await;
+        if ended.is_none() && *self.upkeep.leaving.borrow() {
+            return Err(Unfinished::Stopped);
         }
+        self.how_it_went(ended, &printed)
     }
 
     /// The version `installed`, which `runs` starts, is at.
@@ -527,7 +603,6 @@ fn why(error: &Error, printed: &Printed) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agent_setup::{KNOWN, known};
     use crate::own_config::tests::paths_in;
 
     /// How `agent`'s program at the real path `real` is updated: with which arguments of its own, or
@@ -625,10 +700,57 @@ mod tests {
         }
     }
 
+    #[test]
+    fn an_agent_of_the_users_own_is_known_by_the_program_its_command_is() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let paths = paths_in(dir.path());
+        let at = |path: &str| dir.path().join(path);
+        for program in [
+            "Cellar/codex-acp/2.7.0/bin/codex-acp",
+            "Cellar/another/1.0/bin/codex-acp",
+            "mine.sh",
+        ] {
+            std::fs::create_dir_all(at(program).parent().expect("a folder")).expect("folder");
+            std::fs::write(at(program), "").expect("written");
+        }
+        std::fs::create_dir(at("bin")).expect("folder");
+        let program = at("Cellar/codex-acp/2.7.0/bin/codex-acp");
+        std::os::unix::fs::symlink(program, at("bin/codex-acp")).expect("linked");
+        std::os::unix::fs::symlink(at("bin/codex-acp"), at("bin/mine")).expect("linked");
+        let named =
+            |id: &str, command: &Path| format!("[{id}]\ncommand = \"{}\"\n", command.display());
+        let agents = [
+            named("by-path", &at("bin/codex-acp")),
+            named("by-link", &at("bin/mine")),
+            named("by-name", Path::new("codex-acp")),
+            named("in-between", &at("gone/codex-acp")),
+            named("another", &at("Cellar/another/1.0/bin/codex-acp")),
+            named("by-script", &at("mine.sh")),
+            "[nothing]\n".to_string(),
+            named("claude", &at("bin/codex-acp")),
+        ];
+        std::fs::write(paths.agents_config(), agents.concat()).expect("written");
+        for (id, program) in [
+            ("by-path", "codex"),
+            ("by-link", "codex"),
+            ("by-name", "codex"),
+            // While Homebrew replaces it, the program is not there for a moment.
+            ("in-between", "codex"),
+            ("another", "another"),
+            ("by-script", "by-script"),
+            ("nothing", "nothing"),
+            ("not-there", "not-there"),
+            // What Swarmed itself knows is what it is.
+            ("claude", "claude"),
+        ] {
+            assert_eq!(program_of(&paths, id), program, "{id}");
+        }
+    }
+
     /// Where `agent`'s own updates are turned off, with `value` for the variable `name`.
     fn off_with(paths: &Paths, agent: &str, (name, value): (&str, &str)) -> Option<String> {
-        let var = |asked: &str| (asked == name).then(|| value.to_string());
-        own_setting(known(agent).expect("known"), paths, &var)
+        let on = |asked: &str| asked == name && is_on(value);
+        own_setting(known(agent).expect("known"), paths, &on)
     }
 
     #[test]

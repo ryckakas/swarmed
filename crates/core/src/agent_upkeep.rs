@@ -24,10 +24,12 @@
 //! - **An update that waits** for the agent's sessions to end goes in at the first look that finds
 //!   none.
 //! - **As Swarmed quits** ([`Core::leave`]) what runs is ended, and done again after the next
-//!   launch. Only Homebrew putting a new version in place is waited for, [`SWAP_WAIT`] at most: cut
-//!   off there, it could leave the agent without a program.
+//!   launch. Only Homebrew putting a new version in place is not: cut off there, it could leave the
+//!   agent without a program. It is waited for, [`SWAP_WAIT`] at most, and goes on by itself if it
+//!   takes longer, however Swarmed ends, with no session starting on the agent until it is done
+//!   (`updating.rs`).
 //! - **What a look left running** when its Swarmed crashed is a failure, said so by the next one that
-//!   keeps house.
+//!   keeps house; for an update that Homebrew went on with, once Homebrew has ended.
 //! - **Every front end follows:** each change is told as `ConfigChanged { kind: "models" }`, here and,
 //!   by the row, in other Swarmeds (`elsewhere.rs`).
 //!
@@ -46,9 +48,11 @@ use crate::Core;
 use crate::account_usage::seconds_now;
 use crate::agent_setup::{KNOWN, Known, Runs, read_config};
 use crate::claude_models::models_changed;
+use crate::elsewhere::agent_held;
 use crate::error::Result;
 use crate::installers::installer_said;
 use crate::plain_text::plain;
+use crate::shellenv::{SHELL, Shell};
 use crate::store::Store;
 
 pub(crate) mod reading;
@@ -62,6 +66,10 @@ const LOOK_EVERY: Duration = Duration::from_mins(1);
 
 /// How long a command may take, such as an updater that downloads a new version.
 const COMMAND_LIMIT: Duration = Duration::from_mins(10);
+
+/// How long Homebrew has to end by itself once it is interrupted while it puts a new version in
+/// place, for having taken longer than that.
+const SWAP_GRACE: Duration = Duration::from_secs(30);
 
 /// How long quitting waits for Homebrew to put a new version in place.
 const SWAP_WAIT: Duration = Duration::from_secs(20);
@@ -121,6 +129,13 @@ pub struct UpkeepLook {
     pub at: i64,
     /// What came of it.
     pub outcome: UpkeepOutcome,
+}
+
+impl UpkeepLook {
+    /// Whether it failed.
+    fn has_failed(&self) -> bool {
+        matches!(self.outcome, UpkeepOutcome::Failed { .. })
+    }
 }
 
 /// What came of a look at an agent's program or its models.
@@ -254,8 +269,16 @@ pub(crate) struct Upkeep {
     looking: tokio::sync::Mutex<()>,
     /// Whether this Swarmed quits.
     leaving: watch::Sender<bool>,
-    /// How long a command may take.
+    /// How long a command may take: [`COMMAND_LIMIT`].
     limit: Duration,
+    /// [`SWAP_GRACE`].
+    grace: Duration,
+    /// [`SWAP_WAIT`].
+    wait: Duration,
+    /// Where the variables are read that turn an agent's own updates off: in Swarmed's own
+    /// environment, and as the user's shell sets them.
+    own: fn(&str) -> Option<String>,
+    shell: &'static Shell,
 }
 
 impl Default for Upkeep {
@@ -264,6 +287,10 @@ impl Default for Upkeep {
             looking: tokio::sync::Mutex::default(),
             leaving: watch::Sender::new(false),
             limit: COMMAND_LIMIT,
+            grace: SWAP_GRACE,
+            wait: SWAP_WAIT,
+            own: |name| std::env::var(name).ok(),
+            shell: &SHELL,
         }
     }
 }
@@ -427,7 +454,9 @@ impl Core {
             return Ok(());
         }
         let mut looked = self.upkeep_settle();
-        for agent in KNOWN {
+        // Not at one whose program Homebrew still replaces, left at it by a Swarmed that has gone.
+        let agents = KNOWN.iter();
+        for agent in agents.filter(|agent| !agent_held(&self.paths, agent.id)) {
             let updated = self.update_due(agent).await;
             let read = self.models_due(agent).await;
             looked = looked.and(updated).and(read);
@@ -453,7 +482,8 @@ impl Core {
     }
 
     /// Says of the looks a Swarmed left running that they failed: only the one that keeps house
-    /// makes any, one after another, and this one makes none now.
+    /// makes any, one after another, and this one makes none now. Not yet of an update that Homebrew
+    /// is still at, under the lock on the agent's program.
     fn upkeep_settle(&self) -> Result<()> {
         let looks = KNOWN.iter();
         let looks = looks.flat_map(|agent| [(agent.id, Kind::Update), (agent.id, Kind::Models)]);
@@ -475,7 +505,8 @@ impl Core {
         let Some((kept, look)) = kept.zip(look) else {
             return Ok(false);
         };
-        if look.outcome != UpkeepOutcome::Running {
+        let goes_on = of.1 == Kind::Update && agent_held(&self.paths, of.0);
+        if look.outcome != UpkeepOutcome::Running || goes_on {
             return Ok(false);
         }
         let tries = kept.tries + 1;
@@ -557,21 +588,21 @@ impl Core {
     }
 
     /// Ends the look that goes on, as Swarmed quits, and lets none begin. Homebrew putting a new
-    /// version in place is waited for instead, [`SWAP_WAIT`] at most.
+    /// version in place is waited for instead, [`SWAP_WAIT`] at most, and then left at it.
     pub(crate) async fn upkeep_leave(&self) {
         self.upkeep.leaving.send_replace(true);
         let over = self.upkeep.looking.lock();
-        tokio::time::timeout(SWAP_WAIT, over).await.ok();
+        tokio::time::timeout(self.upkeep.wait, over).await.ok();
     }
 }
 
 /// Keeps the agents up to date ([`Core::agents_upkeep_due`]) for as long as the core is there,
 /// looking every minute: for a front end that stays, such as the app or `swarmed serve`.
 ///
-/// Not in one that runs the scripted agent (`SWARMED_FAKE_AGENT`): trying Swarmed out changes none of
-/// the real ones.
+/// Not in a development build, nor in one that runs the scripted agent (`SWARMED_FAKE_AGENT`): working
+/// on Swarmed and trying it out change none of the real agents.
 pub async fn follow_agent_upkeep(core: Weak<Core>) {
-    if std::env::var_os("SWARMED_FAKE_AGENT").is_some() {
+    if cfg!(debug_assertions) || std::env::var_os("SWARMED_FAKE_AGENT").is_some() {
         return;
     }
     let first = tokio::time::Instant::now() + FIRST_LOOK;
@@ -592,36 +623,98 @@ pub async fn follow_agent_upkeep(core: Weak<Core>) {
 mod tests {
     use std::path::Path;
     use std::sync::Arc;
+    use std::time::Instant;
 
     use serde_json::json;
 
     use super::*;
-    use crate::agent::FakeBackend;
+    use crate::agent::{Auth, FakeBackend};
+    use crate::commands::tests::with_a_session_in_bypass;
+    use crate::error::Error;
     use crate::own_config::tests::paths_in;
+    use crate::shellenv::Said;
 
     const CURSOR: (&str, Kind) = ("cursor", Kind::Update);
+    const CLAUDE_CODE: (&str, Kind) = ("claude", Kind::Update);
+
+    /// Puts `script` at `path`, to be run. By a child process: a file this process had open for
+    /// writing could not be run on Linux while a process another test started then still has it too.
+    fn put(path: &Path, script: &str) {
+        std::fs::create_dir_all(path.parent().expect("a folder")).expect("test setup");
+        let source = path.with_extension("source");
+        std::fs::write(&source, script).expect("test setup");
+        let put = std::process::Command::new("install")
+            .args(["-m", "755"])
+            .args([&source, path])
+            .status();
+        assert!(put.expect("test setup").success());
+    }
 
     /// A core on data of its own in `dir`, with Cursor set up as `script`, whose program is where its
     /// installer puts it.
     fn with_cursor(dir: &Path, script: &str) -> Core {
         let folder = dir.join(".local/share/cursor-agent/versions/1.0");
-        std::fs::create_dir_all(&folder).expect("test setup");
-        let program = folder.join("cursor-agent");
-        // Put there by a child process: one this process had open for writing could not be run on
-        // Linux while a process another test started then still has it too.
-        let source = dir.join("source");
-        std::fs::write(&source, script).expect("test setup");
-        let put = std::process::Command::new("install")
-            .args(["-m", "755"])
-            .args([&source, &program])
-            .status();
-        assert!(put.expect("test setup").success());
+        put(&folder.join("cursor-agent"), script);
         let backend = Arc::new(FakeBackend::default());
         let mut core = Core::with_backend(paths_in(dir), backend).expect("opens");
         core.set_tool_dirs(vec![folder]);
         core.arrive().expect("keeps house");
         core.agent_configure("cursor", None).expect("sets up");
         core
+    }
+
+    /// Claude Code 1.0 from a Homebrew cask in `dir`, of which Homebrew has 1.1. Putting that in
+    /// place is what the shell commands `upgrade` do, with `$root` for `dir`, once they are logged
+    /// as begun.
+    fn with_homebrew(dir: &Path, upgrade: &str) {
+        put(&dir.join("Caskroom/claude-code/1.0/claude"), "#!/bin/sh\n");
+        std::fs::create_dir(dir.join("bin")).expect("test setup");
+        let program = dir.join("Caskroom/claude-code/1.0/claude");
+        std::os::unix::fs::symlink(program, dir.join("bin/claude")).expect("test setup");
+        let brew = r#"#!/bin/sh
+root='ROOT'
+echo "$1" >>"$root/log"
+echo "$*" >>"$root/asked"
+case "$1" in
+outdated)
+    echo '{"formulae":[],"casks":[{"name":"claude-code","current_version":"1.1"}]}'
+    ;;
+upgrade)
+    UPGRADE
+    ;;
+esac
+"#;
+        let brew = brew.replace("ROOT", &dir.to_string_lossy());
+        put(&dir.join("bin/brew"), &brew.replace("UPGRADE", upgrade));
+    }
+
+    /// Has `core` find the programs in `dir` that [`with_homebrew`] put there, and no others,
+    /// whatever is set where the tests run.
+    fn finding(mut core: Core, dir: &Path) -> Core {
+        core.set_tool_dirs(vec![dir.join("bin")]);
+        core.upkeep.own = |_| None;
+        core
+    }
+
+    /// How often the Homebrew in `dir` was run with `verb`.
+    fn brewed(dir: &Path, verb: &str) -> usize {
+        let log = std::fs::read_to_string(dir.join("log")).unwrap_or_default();
+        log.lines().filter(|line| *line == verb).count()
+    }
+
+    /// Waits until `done`, failing the test if it takes too long.
+    async fn until(done: impl Fn() -> bool) {
+        let given_up = Instant::now() + Duration::from_secs(20);
+        while !done() {
+            assert!(Instant::now() < given_up, "it does not come to that");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+
+    /// What came of the last look `of` an agent.
+    fn outcome(core: &Core, of: (&str, Kind)) -> Option<UpkeepOutcome> {
+        let kept = core.store().upkeep(of.0, of.1).expect("reads");
+        Some(kept?.look()?.outcome)
     }
 
     #[test]
@@ -736,15 +829,223 @@ mod tests {
         };
         assert_eq!(look.outcome, expected);
         let child = std::fs::read_to_string(started).expect("it began");
-        let gone = tokio::time::timeout(Duration::from_secs(5), end_of(child.trim()));
-        gone.await.expect("what it started is ended too");
+        until(|| !runs(child.trim())).await;
     }
 
-    /// Waits until the process `id` has gone.
-    async fn end_of(id: &str) {
-        while runs(id) {
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
+    /// A look that is a future of its own, to be left alone or ended.
+    async fn looks(core: Arc<Core>) -> Result<()> {
+        core.agents_upkeep_due().await
+    }
+
+    /// Homebrew takes longer than quitting waits: it goes on once Swarmed has gone, prints to
+    /// nobody, and no session starts on half a program until it is done.
+    #[tokio::test]
+    async fn homebrew_goes_on_under_its_lock_once_swarmed_has_quit() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let at = |path: &str| dir.path().join(path);
+        with_homebrew(
+            dir.path(),
+            r#"echo Pouring
+    while [ -e "$root/hold" ]; do sleep 0.02; done
+    echo Linking
+    rm "$root/bin/claude"
+    mv "$root/Caskroom/claude-code/1.0" "$root/Caskroom/claude-code/1.1"
+    ln -s "$root/Caskroom/claude-code/1.1/claude" "$root/bin/claude"
+    echo finished >>"$root/log""#,
+        );
+        let (core, session) = with_a_session_in_bypass(dir.path());
+        let mut core = finding(core, dir.path());
+        core.upkeep.wait = Duration::from_millis(100);
+        core.arrive().expect("keeps house");
+        std::fs::write(at("hold"), "").expect("test setup");
+        let core = Arc::new(core);
+        let looking = tokio::spawn(looks(Arc::clone(&core)));
+        until(|| brewed(dir.path(), "upgrade") == 1).await;
+        let left = tokio::time::timeout(Duration::from_secs(10), core.leave()).await;
+        left.expect("it waits no longer than it may");
+        // The process ends, and all it had open is closed.
+        looking.abort();
+        assert!(looking.await.is_err_and(|ended| ended.is_cancelled()));
+        let paths = core.paths.clone();
+        drop(core);
+
+        let backend = Arc::new(FakeBackend::default());
+        let next = Core::with_backend(paths, backend).expect("opens");
+        let next = finding(next, dir.path());
+        next.arrive().expect("keeps house");
+        let start = || next.session_start(session.id, Auth::Subscription);
+        let refused = start();
+        assert!(
+            matches!(&refused, Err(Error::AgentUpdating(name)) if name == "Claude Code"),
+            "{refused:?}"
+        );
+        // Nor is it looked at again meanwhile, its models neither, or said to have failed.
+        next.agents_upkeep_due().await.expect("looks");
+        assert_eq!(outcome(&next, CLAUDE_CODE), Some(UpkeepOutcome::Running));
+        assert_eq!(outcome(&next, (CLAUDE_CODE.0, Kind::Models)), None);
+        assert_eq!(brewed(dir.path(), "outdated"), 1);
+
+        std::fs::remove_file(at("hold")).expect("goes on");
+        until(|| start().is_ok()).await;
+        assert_eq!(brewed(dir.path(), "finished"), 1);
+        assert!(at("bin/claude").is_file());
+        next.session_stop(session.id);
+        next.agents_upkeep_due().await.expect("looks");
+        let said = outcome(&next, CLAUDE_CODE);
+        assert!(
+            matches!(&said, Some(UpkeepOutcome::Failed { reason, .. })
+                if reason == "Swarmed ended before it was done"),
+            "{said:?}"
+        );
+    }
+
+    /// A core that keeps house in `dir`, with what [`with_homebrew`] put there.
+    fn house(dir: &Path) -> Core {
+        let backend = Arc::new(FakeBackend::default());
+        let core = Core::with_backend(paths_in(dir), backend).expect("opens");
+        core.arrive().expect("keeps house");
+        finding(core, dir)
+    }
+
+    /// Has `shell` asked, which says what comes from the sender this returns, or nothing once that
+    /// is gone.
+    fn asking(shell: &'static Shell) -> std::sync::mpsc::Sender<Said> {
+        let (answer, answered) = std::sync::mpsc::channel();
+        let own = std::ffi::OsStr::new("/usr/bin:/bin");
+        shell.learn(own, Duration::ZERO, move || answered.recv().ok(), |_| ());
+        answer
+    }
+
+    /// What front ends are told of Claude Code.
+    fn told(core: &Core) -> AgentUpkeep {
+        let setups = core.agent_setups().expect("reads");
+        let mut claude = setups.into_iter().filter(|setup| setup.id == CLAUDE_CODE.0);
+        claude.next().expect("known").upkeep
+    }
+
+    #[tokio::test]
+    async fn updates_turned_off_in_the_shells_profile_count_as_soon_as_the_shell_says_so() {
+        static SAYS: Shell = Shell::new();
+        static SILENT: Shell = Shell::new();
+        let dir = tempfile::tempdir().expect("temp dir");
+        with_homebrew(dir.path(), "exit 1");
+        let mut core = house(dir.path());
+        // Not known yet: its models are read, and its program is left for a later look.
+        core.upkeep.shell = &SAYS;
+        let answer = asking(&SAYS);
+        core.agents_upkeep_due().await.expect("looks");
+        assert!(outcome(&core, (CLAUDE_CODE.0, Kind::Models)).is_some());
+        assert_eq!(brewed(dir.path(), "outdated"), 0);
+        assert_eq!(told(&core).held, None);
+        let vars = vec![("DISABLE_AUTOUPDATER".to_string(), "1".to_string())];
+        let path = "/usr/bin:/bin".to_string();
+        answer.send(Said { path, vars }).expect("still asking");
+        until(|| !SAYS.is_asked()).await;
+        core.agents_upkeep_due().await.expect("looks");
+        assert_eq!(brewed(dir.path(), "outdated"), 0);
+        let by_variable = UpkeepHeld {
+            why: UpkeepWhy::OwnSetting,
+            place: Some("DISABLE_AUTOUPDATER".to_string()),
+        };
+        assert_eq!(told(&core).held, Some(by_variable.clone()));
+
+        // A shell that never answers is not waited for: what Swarmed itself has counts then.
+        core.upkeep.shell = &SILENT;
+        let answer = asking(&SILENT);
+        core.upkeep.own = |name| (name == "DISABLE_AUTOUPDATER").then(|| "1".to_string());
+        assert_eq!(told(&core).held, Some(by_variable));
+        core.upkeep.own = |_| None;
+        core.agents_upkeep_due().await.expect("looks");
+        assert_eq!(brewed(dir.path(), "outdated"), 0);
+        drop(answer);
+        until(|| !SILENT.is_asked()).await;
+        core.agents_upkeep_due().await.expect("looks");
+        assert_eq!(brewed(dir.path(), "outdated"), 1);
+        // Claude Code comes from a cask, which may say that it updates itself.
+        let asked = std::fs::read_to_string(dir.path().join("asked")).expect("it was asked");
+        let expected = "outdated --cask --json=v2 --greedy-auto-updates claude-code";
+        assert_eq!(asked.lines().next(), Some(expected));
+    }
+
+    #[test]
+    fn one_account_read_by_hand_does_not_clear_what_failed_for_another() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        with_homebrew(dir.path(), "exit 1");
+        let core = house(dir.path());
+        let of = (CLAUDE_CODE.0, Kind::Models);
+        let fails = || {
+            core.store().upkeep_due_now(of.0, of.1).expect("writes");
+            let kept = core.store().upkeep(of.0, of.1).expect("reads");
+            let claim = core.upkeep_claim(of, kept, None).expect("writes");
+            let failed = Err(Unfinished::Failed("account `work`: signed out".to_string()));
+            let claim = claim.expect("nobody else took it on");
+            core.upkeep_end(&claim, failed).expect("writes");
+        };
+        let due = || {
+            let kept = core.store().upkeep(of.0, of.1).expect("reads");
+            kept.expect("there").is_due(seconds_now())
+        };
+        // There is only the main account: it is the one that failed.
+        fails();
+        core.upkeep_read_by_hand(of.0).expect("writes");
+        assert_eq!(outcome(&core, of), Some(UpkeepOutcome::Read));
+        assert!(!due());
+
+        // One account of two: the failure may be the other's, and all are read at the next look.
+        let account = core.account_add("work", CLAUDE_CODE.0, &dir.path().join("work"));
+        account.expect("adds");
+        fails();
+        let failed = outcome(&core, of);
+        assert!(!due());
+        core.upkeep_read_by_hand(of.0).expect("writes");
+        assert_eq!(outcome(&core, of), failed);
+        assert!(due());
+        // Where nothing failed, it is as with one account.
+        let kept = core.store().upkeep(of.0, of.1).expect("reads");
+        let claim = core.upkeep_claim(of, kept, None).expect("writes");
+        let claim = claim.expect("nobody else took it on");
+        core.upkeep_end(&claim, Ok(UpkeepOutcome::Read))
+            .expect("writes");
+        core.upkeep_read_by_hand(of.0).expect("writes");
+        assert_eq!(outcome(&core, of), Some(UpkeepOutcome::Read));
+        assert!(!due());
+    }
+
+    /// What came of a swap that takes longer than it may, and does `upgrade` until then.
+    async fn cut_short(dir: &Path, upgrade: &str) -> Option<UpkeepOutcome> {
+        with_homebrew(dir, upgrade);
+        let mut core = house(dir);
+        core.upkeep.limit = Duration::from_secs(1);
+        core.upkeep.grace = Duration::from_millis(500);
+        core.agents_upkeep_due().await.expect("looks");
+        // Whatever it came to, it is over, and sessions start again.
+        assert!(!agent_held(&core.paths, CLAUDE_CODE.0));
+        outcome(&core, CLAUDE_CODE)
+    }
+
+    /// Whether `outcome` is that of a swap that was ended at its limit.
+    fn late(outcome: Option<UpkeepOutcome>) -> bool {
+        matches!(outcome, Some(UpkeepOutcome::Failed { reason, .. })
+            if reason == "it was not done after 1 minutes, and was ended")
+    }
+
+    #[tokio::test]
+    async fn homebrew_that_takes_too_long_is_interrupted_before_it_is_killed() {
+        // One that puts things right once it is interrupted.
+        let dir = tempfile::tempdir().expect("temp dir");
+        let tidies = r#"trap 'echo tidied >>"$root/log"; exit 130' INT
+    while :; do sleep 0.02; done"#;
+        assert!(late(cut_short(dir.path(), tidies).await));
+        assert_eq!(brewed(dir.path(), "tidied"), 1);
+        // One that does not hear it, with what it started.
+        let dir = tempfile::tempdir().expect("temp dir");
+        let deaf = r#"trap '' INT
+    sleep 60 &
+    echo "$$ $!" >"$root/started"
+    while :; do sleep 0.02; done"#;
+        assert!(late(cut_short(dir.path(), deaf).await));
+        let started = std::fs::read_to_string(dir.path().join("started")).expect("it began");
+        until(|| !started.split_whitespace().any(runs)).await;
     }
 
     /// Whether the process `id` runs.

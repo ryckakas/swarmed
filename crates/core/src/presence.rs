@@ -65,7 +65,8 @@ impl Core {
     /// goes what keeps this Mac awake (`keep_awake.rs`), so that nothing slow after it does so for
     /// longer. The phones are told right after that (`remote_access.rs`), and that is waited for
     /// beside all the rest, for a second at most. So is an agent's new version that Homebrew is
-    /// putting in place, for twenty at most (`agent_upkeep.rs`); any other update of an agent ends.
+    /// putting in place, for twenty at most, after which Homebrew is left to finish by itself
+    /// (`agent_upkeep.rs`); any other update of an agent ends.
     pub async fn leave(&self) {
         self.keep_awake.leave();
         // Begun before the rest, some of which holds this thread up.
