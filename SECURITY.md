@@ -86,21 +86,21 @@ advisory is published with credit to you, unless you'd rather not be named.
   its text and HTML fenced and cut to a size, and is logged nowhere. Its picture and
   description are kept in the session's folder, readable by you alone, and deleted with it.
 - **An agent's HTML cannot reach the app.** Views are shown in a sandboxed frame on an origin of
-  their own, under a policy that lets them make no request, in the window and in a browser you
-  paired alike. In the window, two features of the web view macOS gives Swarmed are turned off for
-  that as well: connections from one page to another, and connections made ahead for a link. The
-  switches for them are macOS's own and undocumented, so the window looks each time whether both
-  features are off. If a version of macOS lacks a switch, it says in the view's place that this
-  macOS cannot keep one off the network, and loads it only after you press Show. So does a paired
-  browser that cannot keep one off the network whole, as Firefox and Safari cannot today ([Remote
-  access](#remote-access)). A link in a view opens only when you press Open. The site it leads to
-  stands by itself there, above the whole address as the browser reads it; the view cannot change it
-  until you have answered, and a press just as it comes up or was moved does nothing. On a phone, a
-  view or an app fills the screen only when you press Full screen, and Swarmed's own line stays
-  above it. A view you open in your browser stands in a sandboxed frame there too, on a page of
-  Swarmed's own: it cannot send that page elsewhere, and reads nothing of yours. But a file cannot
-  have a browser keep a view off the network whole: WebRTC and lookups of names can still leave from
-  there.
+  their own, under a policy that lets them make no request, in the window, in a browser you paired
+  and in [the phone app](#the-phone-app-not-released) alike. In the window, two features of the web
+  view macOS gives Swarmed are turned off for that as well: connections from one page to another,
+  and connections made ahead for a link. The switches for them are macOS's own and undocumented, so
+  the window looks each time whether both features are off. If a version of macOS lacks a switch, it
+  says in the view's place that this macOS cannot keep one off the network, and loads it only after
+  you press Show. So does a paired browser that cannot keep one off the network whole, as Firefox
+  and Safari cannot today ([Remote access](#remote-access)). A link in a view opens only when you
+  press Open. The site it leads to stands by itself there, above the whole address as the browser
+  reads it; the view cannot change it until you have answered, and a press just as it comes up or
+  was moved does nothing. On a phone, a view or an app fills the screen only when you press Full
+  screen, and Swarmed's own line stays above it. A view you open in your browser stands in a
+  sandboxed frame there too, on a page of Swarmed's own: it cannot send that page elsewhere, and
+  reads nothing of yours. But a file cannot have a browser keep a view off the network whole: WebRTC
+  and lookups of names can still leave from there.
 - **An MCP server's app cannot reach the app either, and reaches the network only where its server
   declared.** Apps that MCP servers attach to their tools are shown the same way, each from an
   origin of its own, under a policy built from what the server declared: `https:` origins only (and
@@ -683,12 +683,12 @@ next message, and from then on a phone reads it in the conversation.
 
 **How a phone asks.** At one of four doors, each with code of its own. One gives the files of
 Swarmed's page, which hold nothing of yours. One gives agents' views and MCP servers' apps, only
-those handed to that very phone, and under the policy they have in a paired browser. The [second
-header](#remote-access) that goes with it there is not sent to a phone yet, and the phone app does
-not show them so far. One takes the phone that asks off the list of paired devices, and does nothing
-else. None of these three has a way to a command. Only the fourth does. At each of them a request
-that says which web page it comes from (`Origin`), or brings a cookie or a token, is refused before
-anything of it is acted on: a phone is known by its key, and by nothing a page could add.
+those handed to that very phone, and under the policy they have in a paired browser, with the
+[second header](#remote-access) that goes with it there. What it refuses may connect to nothing
+either. One takes the phone that asks off the list of paired devices, and does nothing else. None of
+these three has a way to a command. Only the fourth does. At each of them a request that says which
+web page it comes from (`Origin`), or brings a cookie or a token, is refused before anything of it
+is acted on: a phone is known by its key, and by nothing a page could add.
 
 **A phone can take only itself off the list.** Which one goes is said by the key it has proven, and
 by nothing else: a request at that door that brings anything with it, such as a text or a header, is
@@ -788,8 +788,9 @@ nothing between them:
   there, one page at most. It is not certain that such a page stands still: WebView slows it down
   and may stop it, as it sees fit. What protects you is that it has no connection, so it can neither
   ask its host for anything nor hear from it, and that what it asks of the app meanwhile, such as to
-  open a link, counts for nothing. What a page showed that the app has closed since can still be in
-  the phone's memory, until the app ends at the latest.
+  open a link, counts for nothing. The one exception is what an MCP server's app in it had open to
+  an address that you pressed **Show** for, as told below. What a page showed that the app has
+  closed since can still be in the phone's memory, until the app ends at the latest.
 - **No word of another host.** The app tells neither a host nor its page that there are others. Once
   there are, it shows the name and the colour of the host in a strip above the page. The strip is
   the app's own: no page can cover it, or put another host's name into it.
@@ -809,13 +810,15 @@ too. So it treats the page as somebody else's code:
   Mac offers, a command, what happens in your sessions, and what came of a press. The app passes on
   no other. This Mac looks at each as at any from that phone, so the page can do there what a paired
   phone can, as told above, and nothing more.
-- **What it loads** are its own files, which the app gives it from the phone. The page reaches no
-  address but its own, whatever way a script in it tries. Three things hold that: the app answers
-  each request itself, and refuses one for another address; what WebView would ask the network by
-  itself, the app sends to nowhere; and the app gives WebView a list of what the page may connect
-  to, which WebView goes by from version 152 on (for a test build, read
-  [what it needs](phone/README.md#build-it-and-install-it)). The one exception is a link after a
-  touch, as told below.
+- **What it loads** are its own files, which the app gives it from the phone, and in frames of their
+  own agents' views and MCP servers' apps, as told below. The page reaches no other address,
+  whatever way a script in it tries. Three things hold that: the app answers each request itself,
+  and refuses one for another address; what WebView would ask the network by itself, the app sends
+  to nowhere; and the app gives WebView a list of what the page may connect to, which WebView goes
+  by from version 152 on (for a test build, read [what it
+  needs](phone/README.md#build-it-and-install-it)). While an MCP server's app is shown that declared
+  addresses, the list alone keeps the page from those. The one exception is a link after a touch, as
+  told below.
 - **What the app tells it** is the name and the colour you gave this Mac, whether the link stands
   and if not, why, which version of the page it is, which version the app has, and what this Mac's
   last page gave the app to keep: the look, and the text you had not sent, as told below. The app
@@ -842,8 +845,11 @@ too. So it treats the page as somebody else's code:
   photo picker or the phone's camera app. What you pick there, or take and confirm, goes to the page
   that asked, and nothing else does. So you trust this Mac with the two as you open them: the app
   cannot tell a page that adds your photo to a message from one that does something else with it.
-  The page gets no other kind of file, no folder and no place to save something. The app also looks
-  at what it is given in answer, and passes on none of its own files, whichever app you picked with.
+  The page gets no other kind of file, no folder and no place to save something. A view or an MCP
+  server's app in the page gets no photo: once there is one, the app opens the two only for the
+  page's own field, which it knows by a random word that it gave the page for this one time. The app
+  also looks at what it is given in answer, and passes on none of its own files, whichever app you
+  picked with.
 - **A link leads out of the app only after a touch.** The app goes by what Android says of that, and
   to Android a touch counts for a few seconds. So in those the page can open a website by itself. A
   website opens in the phone's browser, or in the app that Android opens such an address with, and
@@ -852,6 +858,37 @@ too. So it treats the page as somebody else's code:
   show you, such as a hidden recipient or a file to attach. No other kind of link does anything. An
   agent can write a link, and what is in its address goes to the website or the app that you open
   with it, as from any browser.
+
+**Agents' views and MCP servers' apps show in that page,** each in a frame, under [the rules of a
+paired browser](#remote-access). The app gets each document from this Mac over the encrypted link,
+and only what this Mac handed to this phone. It has an origin of its own there, apart from the page,
+its files and what it keeps, and has no way to speak to the app around it.
+
+- **What keeps a view off the network:** the app refuses whatever a view asks for, sends to nowhere
+  what WebView would ask the network by itself, and gives WebView the view's list, on which there is
+  nothing. **Two ways out are WebView's alone to shut,** by that list: looking up a name, which can
+  carry a few words out, and a connection from one page to another (WebRTC). They pass by whatever
+  the app itself could refuse. WebView goes by the list from version 152 on, and the app asks for
+  that version. So far this was tried on version 149, with the feature turned on by hand, and not
+  yet on 152.
+- **The page looks each time it is loaded** whether WebView goes by the list, as in a paired
+  browser, and by the same check. Where it does not, as on an older one in a test build, a view or
+  an app says so in its place, and is not loaded before you press **Show**.
+- **An MCP server's app reaches the addresses its server declared, once you pressed Show for them.**
+  It reaches them straight from the phone, not by way of this Mac. So whoever runs such an address
+  learns the phone's IP address and what a browser says of itself with each request, such as the
+  phone's languages, and may learn that it is this app that asks. In a trial no cookie went with it
+  and nothing of the page it is in. What you type into the app can go there too. An address is a
+  name that nobody here looks up first: it can lead to a device on the network that the phone is in.
+- **The way to these addresses is open only while that page is shown.** It shuts as you look at
+  another host, and as the page is loaded anew or closed. As long as it is open, it is so for all
+  that is in the page: what keeps the page, the views and the other apps from those addresses then
+  is WebView's list for each of them. **A web socket that an app has opened stays open,** also while
+  you look at another host and the page waits: nothing in WebView ends one. It leads only to an
+  address you pressed **Show** for, and ends with the app's frame, so with the page at the latest.
+- **Neither is kept.** The app holds a document in memory until WebView has read it, and writes it
+  neither to the phone's disk nor to its log. What you type into a view or an app, and what an app
+  left there for the agent, is gone with the page.
 
 **It refuses what is not a file of the page.** This Mac gives it a list of the files with the
 SHA-256 of each, and the app takes a file only if it fits. One file is not in the list, the one that
@@ -928,11 +965,12 @@ app gives it to the next page of the same Mac alone.
 - **It is never in the app's log,** nor is where you typed it or how long it is.
 
 **Of your conversations the app writes nothing else to the phone,** neither to its disk nor to its
-log: WebView keeps no cache and no cookies for the page, and Android saves no state of it. What the
-page itself keeps is told above, numbers and no names. The exceptions are a picture that you take,
-and what WebView can log of a photo that it cannot open: both are told next. And Android keeps a
-picture of the last screen of each app, for its list of recent apps, and so of this one too. The app
-does not prevent that.
+log: WebView keeps no cache and no cookies for the page, and Android saves no state of it. What an
+MCP server's app loads from its addresses WebView may keep for a while, until the app closes that
+page and has it emptied. What the page itself keeps is told above, numbers and no names. The other
+exceptions are a picture that you take, and what WebView can log of a photo that it cannot open:
+both are told next. And Android keeps a picture of the last screen of each app, for its list of
+recent apps, and so of this one too. The app does not prevent that.
 
 **A picture that you take is in the app's folder for ten minutes at most, or until you come back to
 the app.** A camera app hands over a whole picture in one way only: it writes it into a file. So the
@@ -1077,8 +1115,8 @@ Anything that breaks one of the promises above is in scope, for example:
 - An HTML view reaching the app, the network or your files, or an MCP server's app reaching
   the app, your files, or the network beyond what its server declared. For a view opened in your
   browser, WebRTC and lookups of names are known, as said above, and so is that a view or an app can
-  reach the network where Swarmed says that it cannot be kept off it, in a paired browser or on a
-  version of macOS. One that shows there without your press is in scope.
+  reach the network where Swarmed says that it cannot be kept off it, in a paired browser, on a
+  version of macOS or in the phone app. One that shows there without your press is in scope.
 - Remote access serving anything of yours without a paired device's token, a token reaching a
   log, a cookie or a page of another origin, a view or an app on the views port reaching the
   token or calling Swarmed, a paired browser reaching what stays on the Mac (terminals, Claude
@@ -1097,6 +1135,8 @@ Anything that breaks one of the promises above is in scope, for example:
   a code**, starting anything of Google's scanner before you press **Scan a code**, connecting to a
   host that it does not show, but to pair with it or unpair from it, telling a host or its page of
   another, or giving one host's page what is for another's.
+- A view or an MCP server's app in the phone app speaking to the app around the page, reading what
+  the page or the phone keeps, or getting a photo.
 - A problem in a release artefact or the way it is built and published: the app, the install
   script, the Homebrew cask or the crates.
 
