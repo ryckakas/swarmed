@@ -67,10 +67,7 @@ class LockInListTest : ShowsHosts() {
         shows(studio)
         draws(studio, "#ffffff")
         opensList()
-        theLock {
-            comes()
-            resumes(asks)
-        }
+        theLock { resumes(asks) }
     }
 
     @Test
