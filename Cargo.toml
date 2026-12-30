@@ -14,7 +14,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.4.40"
+version = "0.4.41"
 edition = "2024"
 # An application, not a library others build on, so it tracks current stable.
 rust-version = "1.100"
@@ -27,18 +27,18 @@ categories = ["development-tools"]
 [workspace.dependencies]
 # Exactly this version: swarmed-core makes no promise about its API, so a `swarmed` from crates.io
 # must build with the core it was released with and no other. release-prep.sh moves it.
-swarmed-core = { path = "crates/core", version = "=0.4.40" }
+swarmed-core = { path = "crates/core", version = "=0.4.41" }
 # The server a browser on another device reaches Swarmed through (#714), which the app and
 # `swarmed serve` run. Exactly this version, as swarmed-core: it makes no promise about its API
 # either, so a `swarmed` from crates.io must build with the server it was released with and no
 # other. release-prep.sh moves it.
-swarmed-serve = { path = "crates/serve", version = "=0.4.40" }
+swarmed-serve = { path = "crates/serve", version = "=0.4.41" }
 # What a host and the phone app say to each other (#857), which the server speaks on one side and
 # `crates/phone` on the other, and in whose words the core writes a phone's pairing code. Exactly
 # this version, as swarmed-core: it makes no promise about its API either, so a `swarmed` from
 # crates.io must build with the one it was released with and no other. release-prep.sh moves it.
 # What must stay readable is what crosses, which its recorded examples hold.
-swarmed-protocol = { path = "crates/protocol", version = "=0.4.40" }
+swarmed-protocol = { path = "crates/protocol", version = "=0.4.41" }
 # Two switches of WebKit's for the app's windows, and the one place with `unsafe` code. Never
 # published, so it is named by its path alone.
 swarmed-webkit = { path = "crates/webkit" }
