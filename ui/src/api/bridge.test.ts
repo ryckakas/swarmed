@@ -106,6 +106,24 @@ describe("the first word", () => {
     });
 });
 
+describe("the phone's clock", () => {
+    it("is there with the app's first word, and stays what that said", () => {
+        const { app, transport } = inApp({ hello: null });
+        expect(transport.app?.clock()).toBeNull();
+        const seen = vi.fn(() => transport.app?.clock());
+        transport.app?.onSaid(seen);
+        app.says({ ...HELLO, clock: 24 });
+        app.says({ ...HELLO, clock: 12 });
+        expect(seen.mock.results.map(({ value }) => value)).toEqual([24]);
+        expect(transport.app?.clock()).toBe(24);
+    });
+
+    it("is none with an app that says nothing of it", async () => {
+        const { transport } = await greeted();
+        expect(transport.app?.clock()).toBeNull();
+    });
+});
+
 describe("the look", () => {
     const KEPT = { text: "the look", background: "#1a1420" };
     const KEEPS = { ...HELLO, offers: ["look"] };

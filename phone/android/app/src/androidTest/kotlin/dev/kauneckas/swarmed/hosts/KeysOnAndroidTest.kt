@@ -24,6 +24,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -109,6 +110,31 @@ class KeysOnAndroidTest {
         assertNull(safe().open(ByteArray(0), nobody.bytes()))
         val twice = checkNotNull(safe().seal(secret, nobody.bytes()))
         assertFalse("no two look alike", sealed.contentEquals(twice))
+    }
+
+    /**
+     * As on Android 10 and 11, which cannot say whether there is no key. The key is gone for real here,
+     * since no test can have the Keystore not answer.
+     */
+    @Test
+    fun without_a_key_none_is_made_where_that_is_not_certain_and_one_that_is_there_is_used() {
+        val hosts = File(app.noBackupFilesDir, "hosts").list().orEmpty().toList()
+        assertEquals("this deletes a key that no pairing may need", emptyList<String>(), hosts)
+        val alias = AndroidKeySafe.Key.Hosts.alias
+        val store = KeyStore.getInstance(AndroidKeySafe.STORE).apply { load(null) }
+        val safe = AndroidKeySafe(AndroidKeySafe.Key.Hosts, missingIsCertain = false)
+        val secret = ByteArray(32) { it.toByte() }
+        store.deleteEntry(alias)
+        assertSame(Sealed.KeyNotFound, safe.sealWithKept(secret, nobody.bytes()))
+        assertFalse("none was made", store.containsAlias(alias))
+
+        val first = checkNotNull(safe.seal(secret, nobody.bytes()))
+        val made = store.getCreationDate(alias)
+        val second = safe.sealWithKept(secret, nobody.bytes()) as Sealed.With
+        assertEquals("the same key", made, store.getCreationDate(alias))
+        for (sealed in listOf(first, second.bytes)) {
+            assertArrayEquals(secret, safe.open(sealed, nobody.bytes()))
+        }
     }
 
     private fun safe() = AndroidKeySafe(AndroidKeySafe.Key.Hosts)

@@ -888,9 +888,10 @@ app gives it to the next page of the same Mac alone.
   text that is kept for your other hosts can be lost with the old one, and the app says so as it
   shows them. On Android 13 and newer it does that only where Android says that the key is what
   failed. A few rare failures of the phone's security chip count as that too though they may pass,
-  such as too little memory in it. Before Android 13, Android does not say what failed, so there any
-  short failure can cost that text. Where the key stays, the app says that it cannot keep what you
-  type for now. The pairings are never touched by any of this.
+  such as too little memory in it. Before Android 13, Android does not say what failed, so there a
+  short failure can cost that text. Only where the Keystore is not there at all for a moment does the
+  app know that it is not the key, and leaves it alone. Where the key stays, the app says that it
+  cannot keep what you type for now. The pairings are never touched by any of this.
 - **It is never in the app's log,** nor is where you typed it or how long it is.
 
 **Of your conversations the app writes nothing else to the phone,** neither to its disk nor to its
@@ -944,6 +945,8 @@ connected. The key is the one secret among them, and it is encrypted, with anoth
 the Android Keystore and that Android gives out to nobody, the app included. So whoever has a copy
 of the files gets in nowhere with it. It is no protection from whoever holds the phone unlocked, nor
 from what has taken over the phone itself: the app may use its keys without asking for an unlock.
+Android 10 and 11 can fail to find that other key though it is there. So where a new one could cost
+the phone its key for another host, the app makes it on these two only after you said so.
 
 A new key is kept from right before the app calls with a code, since a yes could come that the app
 does not hear of. If the pairing fails for good, that key is deleted at once. If it stays open how

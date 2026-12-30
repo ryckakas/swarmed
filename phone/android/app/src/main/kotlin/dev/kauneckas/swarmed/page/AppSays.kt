@@ -38,6 +38,11 @@ internal object AppSays {
         val version: String,
         /** What it brings beyond the link to the host, by the names that a page asks for it by. */
         val offers: List<String> = listOf("drafts", "look", "own-screen", "photos"),
+        /**
+         * How the phone writes its times, which WebView does not go by. Without it the page writes them
+         * as its language does. It counts until the page is loaded again.
+         */
+        val clock: PhoneClock? = null,
     )
 
     /** What earlier pages of the same host left with the app for the next one. */
@@ -68,6 +73,7 @@ internal object AppSays {
             name("name").value(host.name)
             name("colour").value(host.colour.word)
             endObject()
+            app.clock?.let { name("clock").value(it.hours) }
             left.look?.let { look(it) }
             if (left.drafts.isNotEmpty()) drafts(left.drafts)
         }
@@ -139,6 +145,14 @@ internal object AppSays {
             name("type").value(type)
             fields()
         }
+}
+
+/** The [hours] that a phone writes its times in, as the user set it. */
+internal enum class PhoneClock(
+    val hours: Int,
+) {
+    Of12(hours = 12),
+    Of24(hours = 24),
 }
 
 /** An object in JSON with these [fields], the longest of which has about [length] letters. */

@@ -90,7 +90,8 @@ class Bridged private constructor(
         copies: CoroutineDispatcher,
     ) {
         val network = MutableStateFlow<Network>(Network.There(1))
-        val bridge = madeUpBridge(beside, network, heap, copies)
+        var isIn24Hours = true
+        val bridge = madeUpBridge(beside, network, heap, copies) { isIn24Hours }
     }
 
     constructor(
@@ -108,6 +109,7 @@ class Bridged private constructor(
     )
 
     val network get() = app.network
+    var isIn24Hours by app::isIn24Hours
     val link = ScriptedLink()
     val stands = MutableStateFlow<Standing?>(UP)
     val shown = MutableStateFlow(Shown.OnHost(host(name), stands, link))

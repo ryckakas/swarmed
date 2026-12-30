@@ -11,6 +11,26 @@ Swarmed it was built from. Each entry begins with one of these:
 - **New APK needed**: the app you have stops working with a newer Swarmed.
 - **New APK worth installing**: the app you have keeps working, without what is new.
 
+## 2026-12-30
+
+**New APK worth installing**: times as your phone writes them.
+
+- **The times on a host's screens follow your phone's setting for 12 or 24 hours,** as the app's own
+  screens did already. If you change it while the screens are open, they follow once they are loaded
+  again. The host needs a Swarmed that has this too.
+
+**New APK worth installing**: on Android 10 and 11, pairing with a host no longer puts your other hosts
+at risk.
+
+- **All your pairings hang on one key in the phone,** and Android 10 and 11 can fail to find it for a
+  moment though it is there. If you paired with a host just then, the app made a new key, and every
+  other host had to be paired again. That is known from Android's source: nobody has seen it happen.
+- **Now the app changes nothing then and says so:** "This phone cannot read its key for now". Try the
+  same code again, then restart the phone. Only if neither helps, press **Make a new key**. The app
+  asks once more, and your other hosts have to be paired again after that.
+- **The app no longer closes by itself** if the part of Android that keeps its keys is not there for a
+  moment.
+
 ## 2026-12-29
 
 **New APK worth installing**: what you typed and did not send stays when Android ends the app.

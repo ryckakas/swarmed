@@ -8,6 +8,7 @@
 // that a limit stopped a turn (`refusalNotice`).
 
 import type { AccountUsage, AgentEvent, LimitWarnings } from "./api/types";
+import { timeOfDay } from "./clock";
 
 /** One usage report of Claude Code's. */
 export type RateLimit = Extract<AgentEvent, { type: "rate_limit" }>;
@@ -49,7 +50,7 @@ function windowOf(event: RateLimit): string | null {
  */
 export function resetWhen(seconds: number, now: Date): string {
     const at = new Date(seconds * 1000);
-    const time = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const time = at.toLocaleTimeString([], timeOfDay());
     if (at.toDateString() === now.toDateString()) {
         return `at ${time}`;
     }
@@ -63,7 +64,7 @@ export function resetWhen(seconds: number, now: Date): string {
  */
 export function clockTime(seconds: number, now: Date): string {
     const at = new Date(seconds * 1000);
-    const time = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const time = at.toLocaleTimeString([], timeOfDay());
     if (at.toDateString() === now.toDateString()) {
         return time;
     }
@@ -368,7 +369,7 @@ export function untilNextReset(usage: AccountUsage | null, now: number): number 
 /** How old a figure is, heard at `seconds`: the time alone if that is today, else the day too. */
 export function asOf(seconds: number, now: Date): string {
     const at = new Date(seconds * 1000);
-    const time = at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const time = at.toLocaleTimeString([], timeOfDay());
     if (at.toDateString() === now.toDateString()) {
         return `as of ${time}`;
     }

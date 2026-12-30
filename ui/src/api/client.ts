@@ -332,6 +332,9 @@ export interface AppLook {
     background: string | null;
 }
 
+/** The hours that the phone writes its times in, as the user set it there. */
+export type AppClock = 12 | 24;
+
 /** A text not sent yet, as a page handed it to the app to keep (`keptDrafts.ts`). */
 export interface AppDraft {
     /** Where it stood, and its text: both written by a page and read by one alone. */
@@ -350,6 +353,12 @@ export interface PhoneApp {
      * where that named none.
      */
     host(): AppHost | null;
+    /**
+     * The hours that the phone writes its times in, as they were set when the page began: a change
+     * since holds from the page's next load on. `null` before the app's first word, and where that
+     * did not say it: then the times are the language's (`clock.ts`).
+     */
+    clock(): AppClock | null;
     /** The look the app has kept of this host; `null` before its first word, and where it has none. */
     look(): AppLook | null;
     /** Has the app keep `look` for the next page, if it can keep one and has another. */

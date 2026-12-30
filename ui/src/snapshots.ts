@@ -1,4 +1,5 @@
 import type { Snapshot, Task } from "./api/types";
+import { timeOfDay } from "./clock";
 
 // Which snapshot goes with which environment, and what one can be taken from. Pure.
 
@@ -41,6 +42,6 @@ export function snapshotHint(snapshot: Snapshot, task: string): string {
 export function takenAt(snapshot: Snapshot): string {
     return new Date(snapshot.taken_at * 1000).toLocaleString(undefined, {
         dateStyle: "medium",
-        timeStyle: "short",
+        ...timeOfDay(),
     });
 }

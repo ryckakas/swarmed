@@ -106,6 +106,11 @@ of what the page may connect to. An older one does so only with two flags, which
 `phone/device-test.sh` sets for its run, and only on a test image of Android. So whoever uses a test
 build on a phone needs WebView 152 or newer there for the same protection.
 
+**A picture from the emulator can lack parts of a row**, as seen with WebView 149 there: its software
+graphics lose them with multisampling, and the page is not at fault. To tell, put
+`_ --gpu-rasterization-msaa-sample-count=0` into `/data/local/tmp/webview-command-line` on a test
+image, start the app anew, look whether they are back, and then delete the file.
+
 **The tests that need a real Android** are in `phone/android/app/src/androidTest`. They are few, and
 none needs a host:
 
@@ -114,7 +119,8 @@ none needs a host:
 - a link to a host that is not there is tried again until it is ended;
 - Android lets the app look up a name, and says when there is none;
 - the phone's key for a host is in none of the app's files but encrypted, opens again after a new
-  start, and opens for no other host; and the Keystore gives nobody the key it is encrypted with;
+  start, and opens for no other host; and the Keystore gives nobody the key it is encrypted with.
+  Where that one is not found, none is made if it may be there all the same, as on Android 10 and 11;
 - text that was typed and not sent is in none of the app's files but encrypted, and not in the log.
   It is back after a new start, and its file goes once it is sent or cleared or its host is
   forgotten. Without its key it is lost, and the key for the host still opens. A key for it that

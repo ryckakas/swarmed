@@ -24,4 +24,5 @@ fun madeUpBridge(
     network: StateFlow<Network> = MutableStateFlow(Network.There(1)),
     heap: Long = LARGE_HEAP,
     copies: CoroutineDispatcher = beside,
-) = Bridge("0.1.0", network, beside, heap, copies)
+    isIn24Hours: () -> Boolean = { true },
+) = Bridge("0.1.0", network, isIn24Hours, beside, heap, copies)

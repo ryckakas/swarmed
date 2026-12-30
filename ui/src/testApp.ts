@@ -27,6 +27,7 @@ export const HELLO: Said<AppSays, "hello"> = {
     ui: "aa".repeat(32),
     offers: [],
     host: { name: "Studio", colour: "blue" },
+    clock: null,
     look: null,
     drafts: [],
 };

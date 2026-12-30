@@ -143,6 +143,9 @@ notice adds its line under Unreleased.
   a tick once it is ready to use. **Find a setting** and the command palette say which tab a setting
   is under, and open it there. If you turned on the phone app, which is not released yet, it has a
   tab of its own in Remote access, with the phones you paired.
+- **A time is written as your language writes it.** In American English that is "7:22 PM", and no
+  longer "07:22 PM", wherever a limit, a snooze or a session that goes on by itself says when. In many
+  other languages nothing changes.
 - **The app needs macOS 11 (Big Sur) or later.** A library it is built with uses a part of macOS
   that older versions do not have.
 - **A comment on a line is kept as you type it.** There is no Save any more: **Done** only closes the

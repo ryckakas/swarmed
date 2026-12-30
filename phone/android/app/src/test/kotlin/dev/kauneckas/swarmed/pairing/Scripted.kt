@@ -110,8 +110,11 @@ class ScriptedHosts : Hosts {
             }
         }
 
-    override suspend fun ready(code: Code): Ready {
-        log += "ready"
+    override suspend fun ready(
+        code: Code,
+        mayLoseOthers: Boolean,
+    ): Ready {
+        log += if (mayLoseOthers) "ready, the others may be lost" else "ready"
         codes += code
         return notReady ?: Ready.Go(Scripted())
     }
