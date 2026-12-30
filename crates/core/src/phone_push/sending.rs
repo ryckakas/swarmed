@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 use swarmed_protocol::{Push, PushTried, SPOKEN, Waiting, WaitingKind, Waits, picked};
 
 use super::due::{Came, Phone};
-use super::kept::Registered;
+use super::kept::{Leads, Registered};
 use super::message::{Content, PhonePushMessage, Recipient, made};
 use super::signing::SigningKey;
 use super::waiting::{NowWaiting, Told};
@@ -337,7 +337,7 @@ impl Core {
         let address = address.as_str();
         match (came, told) {
             (Came::Taken, Some(told)) => {
-                self.store().push_told(id, address, &told)?;
+                self.phone_push_told(id, address, &told)?;
                 Ok(PushTried::Sent)
             }
             (Came::Taken, None) => Ok(PushTried::Sent),
@@ -347,6 +347,16 @@ impl Core {
             }
             (Came::Not, _) => Ok(PushTried::NotReached),
         }
+    }
+
+    /// Keeps what phone `id` was `told` at `address`. If it has another one by now, that says nothing of
+    /// what it knows there.
+    fn phone_push_told(&self, id: i64, address: &str, told: &[Told]) -> Result<()> {
+        let there = self.store().push_told(id, address, told)?;
+        if !there {
+            self.phone_push.with(id, Phone::moved);
+        }
+        Ok(())
     }
 
     /// Hears that the phone with this key, paired under the host key `under`, is put away `now` by
@@ -374,8 +384,12 @@ impl Core {
         Ok(())
     }
 
-    /// Forgets what failed with phone `id`, which has another address now.
-    pub(super) fn phone_push_starts_over(&self, id: i64) {
-        self.phone_push.with(id, Phone::starts_over);
+    /// Hears where the registration `leads` that phone `id` sent.
+    pub(super) fn phone_push_leads(&self, id: i64, leads: Leads) {
+        self.phone_push.with(id, |state| match leads {
+            Leads::WhereItDid => {}
+            Leads::Elsewhere => state.moved(),
+            Leads::Somewhere => state.starts_over(),
+        });
     }
 }

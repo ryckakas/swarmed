@@ -91,6 +91,17 @@ fn kept_from_row(row: &Row<'_>) -> rusqlite::Result<Kept> {
     })
 }
 
+/// Where a registration leads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Leads {
+    /// To where the one before did, encrypted and signed the same.
+    WhereItDid,
+    /// Somewhere else than the one before, which may have led nowhere by the end.
+    Elsewhere,
+    /// Somewhere, for a phone that had none, or had ended it.
+    Somewhere,
+}
+
 impl Store {
     /// The phones paired under the host key with this hash that are registered for pushes signed with
     /// the key with this mark.
@@ -130,25 +141,33 @@ impl Store {
         Ok(id.optional()?)
     }
 
-    /// Keeps where and how phone `id` gets its pushes, in place of what it said before. Says whether
-    /// that leads anywhere else than before.
+    /// Keeps where and how phone `id` gets its pushes, in place of what it said before. If that leads
+    /// elsewhere, what the phone was told is forgotten: nobody knows whether it came.
     pub(super) fn push_register(
         &self,
         id: i64,
         to: &PushRegistration,
         signer: &str,
-    ) -> Result<bool> {
+    ) -> Result<Leads> {
         let (address, key, secret) = (to.address.as_str(), to.key.written(), to.secret.written());
-        let sql = "SELECT 1 FROM phone_apps WHERE id = ?1 AND push_address = ?2 AND push_key = ?3 \
-                   AND push_secret = ?4 AND push_signer = ?5";
-        let the_same = params![id, address, key, secret, signer];
-        let the_same = self.conn.prepare(sql)?.exists(the_same)?;
+        let sql = "SELECT push_address = ?2 AND push_key = ?3 AND push_secret = ?4 \
+                   AND push_signer = ?5 FROM phone_apps \
+                   WHERE id = ?1 AND (push_address IS NOT NULL OR push_lost = 1)";
+        let as_before = params![id, address, key, secret, signer];
+        let as_before = self.conn.query_row(sql, as_before, |row| row.get(0));
+        let leads = match as_before.optional()? {
+            Some(Some(true)) => Leads::WhereItDid,
+            Some(Some(false) | None) => Leads::Elsewhere,
+            None => Leads::Somewhere,
+        };
         let sql = "UPDATE phone_apps SET push_address = ?2, push_key = ?3, push_secret = ?4, \
-                   push_signer = ?5, push_off = ?6, push_lost = 0 WHERE id = ?1";
+                   push_signer = ?5, push_off = ?6, push_lost = 0, \
+                   push_told = CASE WHEN ?7 THEN push_told END WHERE id = ?1";
         let off = serde_json::to_string(&to.off)?;
-        self.conn
-            .execute(sql, params![id, address, key, secret, signer, off])?;
-        Ok(!the_same)
+        let still_told = leads == Leads::WhereItDid;
+        let kept = params![id, address, key, secret, signer, off, still_told];
+        self.conn.execute(sql, kept)?;
+        Ok(leads)
     }
 
     /// Forgets where phone `id` gets its pushes, and what it was told, as its user wants none.
@@ -160,8 +179,7 @@ impl Store {
         Ok(())
     }
 
-    /// Forgets `address` of phone `id`, which is of no use any more. What the phone was told stays: it
-    /// shows it still. Says whether it had that address.
+    /// Forgets `address` of phone `id`, which is of no use any more. Says whether it had that address.
     pub(super) fn push_lost(&self, id: i64, address: &str) -> Result<bool> {
         let sql = "UPDATE phone_apps SET push_address = NULL, push_key = NULL, push_secret = NULL, \
                    push_signer = NULL, push_lost = 1 WHERE id = ?1 AND push_address = ?2";
@@ -178,11 +196,10 @@ impl Store {
         Ok(number.optional()?)
     }
 
-    /// Keeps what phone `id` was told at `address`.
-    pub(super) fn push_told(&self, id: i64, address: &str, told: &[Told]) -> Result<()> {
+    /// Keeps what phone `id` was told at `address`. Says whether it has that address still.
+    pub(super) fn push_told(&self, id: i64, address: &str, told: &[Told]) -> Result<bool> {
         let sql = "UPDATE phone_apps SET push_told = ?3 WHERE id = ?1 AND push_address = ?2";
         let told = serde_json::to_string(told)?;
-        self.conn.execute(sql, params![id, address, told])?;
-        Ok(())
+        Ok(self.conn.execute(sql, params![id, address, told])? > 0)
     }
 }

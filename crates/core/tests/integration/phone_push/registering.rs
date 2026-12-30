@@ -208,6 +208,70 @@ async fn an_answer_to_an_address_that_is_another_by_now_changes_nothing() {
     }
 }
 
+/// Has [`PIXEL`] register again, at an address of its own that ends in `at`.
+fn moves(core: &Core, at: &str) {
+    let to = PushRegistration {
+        address: PushAddress::new(format!("{}{at}", PIXEL.address())),
+        ..PIXEL.registration(&[])
+    };
+    core.phone_push_register(&host(core), &PIXEL.0, &to)
+        .expect("registers");
+}
+
+#[tokio::test]
+async fn a_phone_is_told_again_at_another_address_and_not_for_the_same_registration() {
+    let fx = fixture();
+    let core = sending(&fx).await;
+    let now = PhonePushTime::now();
+    let one = session(&core, "one");
+    stands(&fx, one.id, "waiting", false, 100);
+    let (message, now) = told(&core, now);
+    taken(&core, message, now);
+    moves(&core, "");
+    nothing(&core, now);
+
+    // Nobody knows whether the one before still led to the phone, so it wakes it once more.
+    moves(&core, "-2");
+    let (message, now) = told(&core, now);
+    assert!(message.address().as_str().ends_with("-2"));
+    assert_eq!(
+        listed(&message),
+        [("one".to_string(), WaitingKind::NeedsYou)]
+    );
+    assert_eq!(header(&message, "Urgency"), "high");
+    taken(&core, message, now);
+    moves(&core, "-2");
+    nothing(&core, now);
+
+    // It may show what waits no more.
+    stands(&fx, one.id, "working", false, 200);
+    let (message, now) = told(&core, now);
+    taken(&core, message, now);
+    moves(&core, "-3");
+    let (message, now) = told(&core, now);
+    assert_eq!(listed(&message), []);
+    assert_eq!(header(&message, "Urgency"), "normal");
+    taken(&core, message, now);
+}
+
+#[tokio::test]
+async fn a_push_that_was_taken_at_the_address_before_does_not_count_at_the_next() {
+    let fx = fixture();
+    let core = sending(&fx).await;
+    let now = PhonePushTime::now();
+    let one = session(&core, "one");
+    stands(&fx, one.id, "waiting", false, 100);
+    let (message, now) = told(&core, now);
+    moves(&core, "-2");
+    stands(&fx, one.id, "working", false, 200);
+    let came = core.phone_push_came(message, TAKEN, now).expect("hears");
+    assert_eq!(came, PushTried::Sent);
+    let (message, now) = told(&core, now);
+    assert!(message.address().as_str().ends_with("-2"));
+    assert_eq!(listed(&message), []);
+    taken(&core, message, now);
+}
+
 #[tokio::test]
 async fn a_refused_address_is_kept_for_ten_minutes_and_then_forgotten() {
     let fx = fixture();

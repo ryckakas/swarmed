@@ -12,6 +12,9 @@
 //!   taken ends that, a sample too.
 //! - **A push without an answer may have come.** What the phone shows is not known then, so it is
 //!   told again even if what waits is by now what it was told before.
+//! - **So is a phone that has another address now,** also if nothing waits any more. The push service
+//!   takes a push for an address that leads nowhere since, for some time, so what the phone was told at
+//!   the one before may never have come.
 //! - **404 and 410 say that the address is gone.** 403 says that it belongs to another key, but a
 //!   clock that is wrong here brings it too, or a fault there. So only a second one in a row that
 //!   comes [`REFUSED_FOR`] after the first counts as gone. Any other answer in between ends the row,
@@ -208,6 +211,12 @@ impl Phone {
         }
     }
 
+    /// The phone has another address now than the one it was last told at, and is told anew there.
+    pub(super) const fn moved(&mut self) {
+        self.starts_over();
+        self.unsure = true;
+    }
+
     /// Forgets what failed: the phone was reached, or has another address now.
     pub(super) const fn starts_over(&mut self) {
         self.failures = 0;
@@ -360,6 +369,18 @@ mod tests {
         // One that was refused did not come.
         assert_eq!(told.push(status(500), 20), Came::Not);
         assert_eq!(told.due(false, 21), None);
+    }
+
+    #[test]
+    fn a_phone_with_another_address_is_told_there_whatever_waits() {
+        let mut told = Told::new();
+        assert_eq!(told.push(status(500), 0), Came::Not);
+        told.phone.moved();
+        assert_eq!(told.due(false, 1), Some(6), "nothing failed at this one");
+        assert_eq!(told.sample(status(201), 2), Came::Taken);
+        assert_eq!(told.due(false, 6), Some(11), "a sample says nothing of it");
+        assert_eq!(told.push(status(201), 11), Came::Taken);
+        assert_eq!(told.due(false, 12), None);
     }
 
     #[test]

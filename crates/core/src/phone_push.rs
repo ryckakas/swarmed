@@ -186,7 +186,8 @@ impl Core {
     }
 
     /// Keeps where and how the phone with this key, paired under the host key `under`, gets its
-    /// pushes, in place of what it said before. The same may be said again at will.
+    /// pushes, in place of what it said before. The same may be said again at will. One that leads
+    /// elsewhere than before has the phone told anew what waits, once it is not connected.
     ///
     /// Refused with [`Error::PhonePushOff`] while notices are off, and with
     /// [`Error::PhonePushNotTaken`] for an address that is not one of Google's push service, or that
@@ -227,9 +228,8 @@ impl Core {
         let Some(id) = id else {
             return Ok(());
         };
-        if self.store().push_register(id, to, signer)? {
-            self.phone_push_starts_over(id);
-        }
+        let leads = self.store().push_register(id, to, signer)?;
+        self.phone_push_leads(id, leads);
         if before != Some(PhonePush::On) {
             self.paired_devices_changed();
         }
