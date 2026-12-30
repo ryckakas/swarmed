@@ -64,11 +64,12 @@ class ViewsOnAndroidTest : ShowsThePage() {
         assertEquals("object", web.says("typeof swarmedApp"))
         for (time in listOf("at first", "loaded anew")) {
             for (sandbox in SANDBOXES) {
-                for (name in documents.keys) {
-                    web.addView(name, sandbox)
-                    for (path in listOf(name, web.addWithin(name, sandbox))) {
-                        web.findsNothing(path, "$path, $time, sandbox $sandbox")
-                    }
+                documents.keys.forEach {
+                    web.findsNothing(
+                        it,
+                        sandbox,
+                        time,
+                    )
                 }
             }
             val before = drew()
@@ -78,6 +79,18 @@ class ViewsOnAndroidTest : ShowsThePage() {
         Thread.sleep(A_MOMENT)
         assertEquals("another view", emptyList<String>(), host.viewed.filter { it == "other" })
         assertEquals("a command", emptyList<String>(), host.commands)
+    }
+
+    /** Nor does a frame of the same document in the one with this [name]. */
+    private fun WebView.findsNothing(
+        name: String,
+        sandbox: String?,
+        time: String,
+    ) {
+        addView(name, sandbox)
+        for (path in listOf(name, addWithin(name, sandbox))) {
+            findsNothing(path, "$path, $time, sandbox $sandbox")
+        }
     }
 
     private fun WebView.findsNothing(

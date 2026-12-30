@@ -56,7 +56,7 @@ object TestView {
         val script = scripts.joinToString("\n").replace("\"use strict\";", "")
         val worker = "const workerText = ${JSONObject.quote(textOf("worker.js"))};"
         val html =
-            "<!doctype html><html><head></head><body><div id=\"place\"></div>" +
+            """<!doctype html><html><head></head><body><div id="place"></div>""" +
                 "<script>$worker\n$script\n$more</script></body></html>"
         return answer(html.toByteArray(), policy, list)
     }

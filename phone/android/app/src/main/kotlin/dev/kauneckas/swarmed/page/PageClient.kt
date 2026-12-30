@@ -68,11 +68,15 @@ internal class PageClient(
     /** An MCP app gets into its frame only once it reaches what it declared. */
     private fun document(path: String): WebResourceResponse? {
         val load = loads.begun.value
-        val document = loads.view(path) ?: return null
-        if (way.opens(document.reaches, load)) return given(document)
-        document.close()
-        loads.lacks(path)
-        return null
+        return loads.view(path)?.let { document ->
+            if (way.opens(document.reaches, load)) {
+                given(document)
+            } else {
+                document.close()
+                loads.lacks(path)
+                null
+            }
+        }
     }
 
     /** True has the page stay as it is. */

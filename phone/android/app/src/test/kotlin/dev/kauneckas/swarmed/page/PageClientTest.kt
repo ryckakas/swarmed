@@ -304,12 +304,8 @@ class PageClientTest : StartsPages() {
         with { client, _ ->
             client.onPageStarted(view, "$PAGE_ADDRESS/", null)
             val asked = Files(accepts = arrayOf("image/*"))
-            val chosen =
-                Waits().also {
-                    RefusesAll(
-                        photos,
-                    ) { it }.onShowFileChooser(view, it, asked)
-                }
+            val chosen = Waits()
+            RefusesAll(photos) { it }.onShowFileChooser(view, chosen, asked)
             screens.ends(Activity.RESULT_CANCELED)
             assertNull(chosen.got)
             client.onPageStarted(view, "$PAGE_ADDRESS/", null)
@@ -322,16 +318,16 @@ class PageClientTest : StartsPages() {
         val words = "Sure?"
         val alert = Said(JsResult::class.java)
         assertTrue(refuses.onJsAlert(view, PAGE_ADDRESS, words, alert.given))
-        assertEquals("cancelled", alert.said)
+        assertEquals("cancelled", alert.answer)
         val confirm = Said(JsResult::class.java)
         assertTrue(refuses.onJsConfirm(view, PAGE_ADDRESS, words, confirm.given))
-        assertEquals("cancelled", confirm.said)
+        assertEquals("cancelled", confirm.answer)
         val prompt = Said(JsPromptResult::class.java)
         assertTrue(refuses.onJsPrompt(view, PAGE_ADDRESS, words, null, prompt.given))
-        assertEquals("cancelled", prompt.said)
+        assertEquals("cancelled", prompt.answer)
         val goes = Said(JsResult::class.java)
         assertTrue(refuses.onJsBeforeUnload(view, PAGE_ADDRESS, words, goes.given))
-        assertEquals("confirmed", goes.said)
+        assertEquals("confirmed", goes.answer)
     }
 
     private fun assertSaysSo(
@@ -439,7 +435,7 @@ class PageClientTest : StartsPages() {
             }
         val given: T = kind.getDeclaredConstructor(hears).newInstance(receiver)
 
-        val said: String
+        val answer: String
             get() =
                 when {
                     Shadow.extract<ShadowJsResult>(given).wasCancelled() -> "cancelled"

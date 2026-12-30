@@ -141,17 +141,6 @@ internal object AppSays {
             name("up").value(false)
             name("cause").value(cause)
         }
-
-    private fun message(
-        type: String,
-        /** About how long the longest of its fields is. */
-        length: Int = 0,
-        fields: JsonWriter.() -> Unit = {},
-    ): String =
-        json(length) {
-            name("type").value(type)
-            fields()
-        }
 }
 
 /** The [hours] that a phone writes its times in, as the user set it. */
@@ -161,6 +150,17 @@ internal enum class PhoneClock(
     Of12(hours = 12),
     Of24(hours = 24),
 }
+
+/** One message of this [type], with these [fields], the longest of which has about [length] letters. */
+private fun message(
+    type: String,
+    length: Int = 0,
+    fields: JsonWriter.() -> Unit = {},
+): String =
+    json(length) {
+        name("type").value(type)
+        fields()
+    }
 
 /** An object in JSON with these [fields], the longest of which has about [length] letters. */
 internal fun json(

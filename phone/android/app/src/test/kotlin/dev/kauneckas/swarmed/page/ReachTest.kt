@@ -162,14 +162,15 @@ class ReachTest {
             "",
         )
         val port = Reach("api.example.com", 8443)
-        assertHas(port, "https://api.example.com:8443/a")
+        val itself = "https://api.example.com:8443"
+        assertHas(port, "$itself/a")
         assertHasNot(
             port,
             "https://api.example.com/",
             "https://api.example.com:443/",
             "https://api.example.com:18443/",
-            "https://api.example.com:8443:8443/",
-            "https://api.example.com:8443@other.example/",
+            "$itself:8443/",
+            "$itself@other.example/",
         )
     }
 

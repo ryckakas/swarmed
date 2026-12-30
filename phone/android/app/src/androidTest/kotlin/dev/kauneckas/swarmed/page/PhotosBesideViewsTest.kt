@@ -5,6 +5,9 @@ import android.app.Instrumentation.ActivityMonitor
 import android.app.Instrumentation.ActivityResult
 import android.content.Intent
 import android.provider.MediaStore
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
+import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly
 import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.json.JSONArray
@@ -60,7 +63,10 @@ class PhotosBesideViewsTest : ShowsThePage() {
     @Test
     fun the_plus_works_in_the_middle_of_all_that_a_view_asks_for() {
         showPage()
-        for ((kind, screen) in KINDS) {
+        val picker = PickVisualMedia().createIntent(app, PickVisualMediaRequest(ImageOnly)).action
+        // The kinds that a page asks for, and the screen of this Android's that each has.
+        val kinds = mapOf("one" to picker, "camera" to MediaStore.ACTION_IMAGE_CAPTURE)
+        for ((kind, screen) in kinds) {
             opened.clear()
             offers("announcedPhoto", kind)
             touchAtOnce(down = VIEW)
@@ -139,13 +145,6 @@ class PhotosBesideViewsTest : ShowsThePage() {
 
         /** Longer than a screen takes to be asked for. */
         const val A_MOMENT = 500L
-
-        /** The kinds that a page asks for, and the screen of Android's that each has. */
-        val KINDS =
-            mapOf(
-                "one" to MediaStore.ACTION_PICK_IMAGES,
-                "camera" to MediaStore.ACTION_IMAGE_CAPTURE,
-            )
 
         /**
          * From a touch on, `most` times and for as long as that touch counts and longer. Every

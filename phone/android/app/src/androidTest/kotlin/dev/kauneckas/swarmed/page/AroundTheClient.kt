@@ -1,5 +1,6 @@
 package dev.kauneckas.swarmed.page
 
+import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.net.http.SslError
 import android.webkit.RenderProcessGoneDetail
@@ -84,7 +85,11 @@ class HasViews(
     }
 }
 
-/** Takes the certificate of a [SecureListener], which nobody has signed, for a good one. */
+/**
+ * Takes the certificate of a [SecureListener], which nobody has signed, for a good one. No server but
+ * the tests' own can have that name, and nothing of this is in the app.
+ */
+@SuppressLint("WebViewClientOnReceivedSslError")
 class AcceptsTheTests(
     own: WebViewClient,
 ) : AroundTheClient(own) {

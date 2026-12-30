@@ -6,6 +6,7 @@ import dev.kauneckas.swarmed.rust.Answer
 import dev.kauneckas.swarmed.rust.AskFailed
 import dev.kauneckas.swarmed.rust.Asked
 import dev.kauneckas.swarmed.rust.Request
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.delay
@@ -28,7 +29,7 @@ import java.util.concurrent.atomic.AtomicInteger
 class ViewsTest {
     private val link = ScriptedLink()
     private val host = MutableStateFlow(Bridged.shown(link))
-    private val memory = Memory(Room.mostHeld(LARGE_HEAP), Dispatchers.Default)
+    private val memory = memory()
     private val views = Views(host, Room(memory))
 
     @Test
@@ -152,6 +153,9 @@ class ViewsTest {
         while (link.asked.size < many && System.nanoTime() < end) Thread.sleep(1)
         assertEquals(many, link.asked.size)
     }
+
+    private fun memory(copies: CoroutineDispatcher = Dispatchers.Default) =
+        Memory(Room.mostHeld(LARGE_HEAP), copies)
 
     private fun assertAllIsLeft() = assertEquals(LEFT, memory.left())
 

@@ -2,6 +2,7 @@ package dev.kauneckas.swarmed.page
 
 import dev.kauneckas.swarmed.hosts.Shown
 import dev.kauneckas.swarmed.madeUpBridge
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -16,14 +17,15 @@ class Loading(
     private val test: TestScope,
     ui: HostUi,
     link: ScriptedLink = ScriptedLink(),
+    /** What a frame shows is waited for on the very thread of the test. */
+    copies: CoroutineDispatcher = Dispatchers.Default,
 ) {
     private val host =
         MutableStateFlow(Shown.OnHost(Bridged.host("Studio"), MutableStateFlow(UP), link))
     private val way =
         madeUpBridge(
             StandardTestDispatcher(test.testScheduler),
-            // What a frame shows is waited for on the very thread of the test.
-            copies = Dispatchers.Default,
+            copies = copies,
         ).to(host)
     val loads =
         PageLoads(ui::open, way::views) { page, post ->
