@@ -106,6 +106,18 @@ of what the page may connect to. An older one does so only with two flags, which
 `phone/device-test.sh` sets for its run, and only on a test image of Android. So whoever uses a test
 build on a phone needs WebView 152 or newer there for the same protection.
 
+**A picture from the emulator can lack parts of a row**, such as the upper half of a title. This was
+seen in the list under Tasks with WebView 149, on an emulator that draws in software (SwiftShader): it
+is lost there as the page is drawn with multisampling, and the page is not at fault. To see whether it
+is that, turn multisampling off, on a test image alone, and start the test build anew. If the parts are
+back, it was. Then take the file away again:
+
+```sh
+adb -s <serial> shell "echo '_ --gpu-rasterization-msaa-sample-count=0' >/data/local/tmp/webview-command-line"
+adb -s <serial> shell am force-stop dev.kauneckas.swarmed.dev
+adb -s <serial> shell rm /data/local/tmp/webview-command-line
+```
+
 **The tests that need a real Android** are in `phone/android/app/src/androidTest`. They are few, and
 none needs a host:
 
