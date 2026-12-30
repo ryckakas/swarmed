@@ -228,8 +228,13 @@ pnpm dev                        # the UI alone in a browser, on sample data
 pnpm app                        # the desktop app (tauri dev)
 ```
 
-`SWARMED_FAKE_AGENT=1` has every session run a scripted agent instead of a real one. How to check
-a change to the UI with `pnpm dev` is in [The UI](ui.md#checking-a-change).
+`SWARMED_FAKE_AGENT=1` has every session run a scripted agent instead of a real one. How to check a
+change to the UI with `pnpm dev` is in [The UI](ui.md#checking-a-change).
+
+A development build [keeps no agents up to date](../coding-agents.md#kept-up-to-date) by itself. **A
+release build on a data directory of its own** (`SWARMED_DATA_DIR`) does update this machine's agents,
+and knows nothing of the sessions your installed Swarmed runs on them: set `agent_updates = false` in
+its `settings.toml`, or run it with `SWARMED_FAKE_AGENT=1`.
 
 ## Checks
 

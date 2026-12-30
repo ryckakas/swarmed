@@ -285,8 +285,9 @@ impl Core {
     /// Sends session `id` [`CONTINUE_MESSAGE`] through its queue, first in it, starting its
     /// agent if it is not running. Its continuation was taken off before, so that it never
     /// goes twice: a message that cannot go waits in the queue, where the user sees it. One
-    /// whose agent another Swarmed runs goes once that run is over; one whose agent is busy
-    /// goes when its turn ends.
+    /// whose agent another Swarmed runs goes once that run is over, and one whose agent's program
+    /// is being replaced once that is done (`elsewhere.rs`); one whose agent is busy goes when its
+    /// turn ends.
     pub(crate) fn continue_now(&self, id: i64) -> Result<()> {
         self.live.queues.push_front_at_reset(id, CONTINUE_MESSAGE);
         queue::publish(&self.store, &self.live, id)?;
@@ -294,7 +295,10 @@ impl Core {
             self.queued_for(id);
             return Ok(());
         }
-        self.session_start(id, Auth::default())?;
+        if !self.session_start_unless_updating(id, Auth::default())? {
+            self.goes_once_it_can(id);
+            return Ok(());
+        }
         // Held until the message has gone: a turn's end meanwhile cannot send it too.
         let _pressing = self.live.queues.pressing();
         let busy = self

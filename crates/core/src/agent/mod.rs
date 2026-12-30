@@ -1209,6 +1209,13 @@ pub enum AgentEvent {
         /// The message as it was sent.
         text: String,
     },
+    /// The models an ACP agent listed as a session on it opened. Never stored or published: they
+    /// only tell the core that the models it offers for the agent may be out of date
+    /// (`agent_upkeep/reading.rs`).
+    ModelsListed {
+        /// Each by the agent's own name for it.
+        models: Vec<String>,
+    },
     /// The agent's answer to [`AgentCommand::SendToBackground`]. Never stored or published:
     /// the core hands it to whoever asked, and the move itself is reported as
     /// [`AgentEvent::Background`].

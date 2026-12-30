@@ -193,10 +193,11 @@ advisory is published with credit to you, unless you'd rather not be named.
   calls themselves, and a notice shows that name as given.
 - **Swarmed makes few network requests of its own.** It fetches OpenRouter's public model list, with
   nothing of yours in it, reads issues from Linear or Jira once you have signed in to them, runs an
-  agent's or a browser's installer when you ask for one, checks whether a stack answers on this
-  machine, and looks for a new version of itself. That last one fetches `latest.json` from this
-  repository's latest GitHub release, at launch and every few hours while updating automatically is
-  on, and otherwise only when About opens; the request names the updater, not you or your version.
+  agent's or a browser's installer when you ask for one, has the agents updated (below), checks
+  whether a stack answers on this machine, and looks for a new version of itself. That last one
+  fetches `latest.json` from this repository's latest GitHub release, at launch and every few hours
+  while updating automatically is on, and otherwise only when About opens; the request names the
+  updater, not you or your version.
   When a newer version is out, the archive that file names is downloaded too: by itself while
   updating automatically is on, and otherwise when you ask for the update. There is no telemetry.
   The programs it runs for you, such as the agents, `git`, `gh` and a task's Chrome, make their own,
@@ -206,6 +207,17 @@ advisory is published with credit to you, unless you'd rather not be named.
   tailnet: the way in for the phone app, which stays closed unless you turned it on and paired a
   phone, or are pairing one. Swarmed listens on no address another machine can reach unless you turn
   on remote access.
+- **The agents you installed are updated by themselves unless you turn that off.** Once a day
+  Swarmed runs the agent's own update command (`claude update`, `agy update`, `grok update`,
+  `cursor-agent update`) or, for one that came from Homebrew, `brew outdated`, `brew fetch` and
+  `brew upgrade` for that agent alone. So new versions of programs that run as you come in without
+  you being asked, from where you installed them, and Swarmed checks nothing about them beyond what
+  that command or Homebrew does. It runs no installer's script by itself, and leaves alone an agent
+  you have not set up, one whose own updates you turned off, one you pinned in Homebrew, one on a
+  command of your own and one installed in another way. It also starts the agents briefly to ask
+  which models they offer, with no message, so that no model is called. Turn it off with **Automatic
+  agent updates** in Settings → Agents → Updates; agents cannot turn it on or off. See
+  [Kept up to date](docs/coding-agents.md#kept-up-to-date).
 - **Remote access is off unless you turn it on, and lets in only devices you paired.** You
   turn it on in Settings, or by running `swarmed serve`. Turned on, Swarmed serves browsers on
   this Mac and on its Tailscale address, never on the local network or any other interface, and

@@ -1,14 +1,16 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppClock } from "./api/client";
 import { MockApp } from "./api/mockApp";
-import type { Snapshot, Stylesheet } from "./api/types";
+import type { AgentSetup, Snapshot, Stylesheet } from "./api/types";
 import { phoneHours, takeClock, timeOfDay } from "./clock";
 import { asOf, clockTime, resetWhen } from "./rateLimit";
 import { screenHtml } from "./screens";
 import { takenAt } from "./snapshots";
 import { wakeTime } from "./snooze";
 import { changedAt } from "./stylesheet";
+import { upkeepLine } from "./upkeep";
 import { askedLine } from "./usageAsk";
+import { wordsFor } from "./wording";
 
 // The UI's source, as text: every module but the tests, the sample's and the game's.
 const sources = import.meta.glob<string>(
@@ -95,6 +97,10 @@ describe("a time of day", () => {
 describe("every time on the screens", () => {
     const evening = EVENING.getTime() / 1000;
     const daysBefore = new Date(2026, 3, 20);
+    const looked = {
+        configured: true,
+        upkeep: { update: { at: evening, outcome: { kind: "other" } }, held: null, models: null },
+    } as unknown as AgentSetup;
     const all = () => ({
         clockTime: clockTime(evening, daysBefore),
         resetWhen: resetWhen(evening, daysBefore),
@@ -103,6 +109,7 @@ describe("every time on the screens", () => {
         asked: askedLine({ state: "asked", at: EVENING }, EVENING, false),
         snapshot: takenAt({ taken_at: evening } as Snapshot),
         stylesheet: changedAt({ changed_at: evening } as Stylesheet),
+        upkeep: upkeepLine(looked, { on: true, now: daysBefore, words: wordsFor("plain") }).said,
         screen: /Resets [^<]*/.exec(
             screenHtml({
                 note: "",
@@ -128,6 +135,7 @@ describe("every time on the screens", () => {
             asked: "Claude Code gave new figures at 7:22:09 PM.",
             snapshot: "May 4, 2026, 7:22 PM",
             stylesheet: "May 4, 2026, 7:22 PM",
+            upkeep: "Looked at Mon 4 May 7:22 PM.",
             screen: "Resets Mon, May 4, 7:22 PM",
         });
     });
@@ -143,6 +151,7 @@ describe("every time on the screens", () => {
             asked: "Claude Code gave new figures at 19:22:09.",
             snapshot: "May 4, 2026, 19:22",
             stylesheet: "May 4, 2026, 19:22",
+            upkeep: "Looked at Mon 4 May 19:22.",
             screen: "Resets Mon, May 4, 19:22",
         });
     });

@@ -153,7 +153,7 @@ fn answer_of(message: &Value) -> Result<Value, String> {
 
 /// The models named in what an agent answers to opening a session: the values of its `model`
 /// option, or, for agents that have no such option, its list of available models.
-fn models_in(opened: &Value) -> Vec<String> {
+pub(crate) fn models_in(opened: &Value) -> Vec<String> {
     let named = |list: Option<&Value>, key: &str| -> Vec<String> {
         let items = list.and_then(Value::as_array);
         let name = |item: &Value| item.get(key)?.as_str().map(String::from);

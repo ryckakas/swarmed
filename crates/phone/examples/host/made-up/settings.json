@@ -40,6 +40,7 @@
   ],
   "status_command": "",
   "updates": "automatic",
+  "agent_updates": true,
   "branch_prefix": "",
   "line_authors": false,
   "put_away_merged": false,

@@ -154,6 +154,22 @@ export function startingActive(matches: Choice[], query: string, value: string):
     return matches.findIndex((choice) => !choice.always);
 }
 
+/** Where an arrow or the pointer moved to in the list: which choice, and its place then. */
+export interface MovedTo {
+    value: string | undefined;
+    at: number;
+}
+
+/**
+ * Where in `matches` the arrows are now, having been moved to `moved`: on that same choice,
+ * wherever it stands by now, as choices can come and go while the list is open and Enter is to take
+ * the one that was pointed at. Where it is gone, the one in its place.
+ */
+export function movedActive(matches: Choice[], { value, at }: MovedTo): number {
+    const found = matches.findIndex((choice) => choice.value === value);
+    return found < 0 ? Math.min(at, matches.length - 1) : found;
+}
+
 /** What a key pressed in the search box does: move the arrows, choose, or close the list. */
 export type KeyAction =
     | { kind: "move"; active: number }

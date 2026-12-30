@@ -29,8 +29,9 @@ use std::sync::{Arc, Weak};
 use swarmed_core::agent::{Auth, FakeBackend};
 use swarmed_core::{
     BrowserEvent, Core, DeviceEvent, DocumentPolicy, NO_CONNECTIONS, Paths, SessionEvent,
-    TOOL_SERVER_ARG, TerminalOutput, VIEW_POLICY, follow_browsers, follow_devices, follow_others,
-    follow_pulls, follow_put_away, follow_resets, follow_schedules, follow_watches, serve_tools,
+    TOOL_SERVER_ARG, TerminalOutput, VIEW_POLICY, follow_agent_upkeep, follow_browsers,
+    follow_devices, follow_others, follow_pulls, follow_put_away, follow_resets, follow_schedules,
+    follow_watches, serve_tools,
 };
 use swarmed_serve::{Assets, follow_remote};
 use tauri::http::header::{CONTENT_SECURITY_POLICY, CONTENT_TYPE, X_CONTENT_TYPE_OPTIONS};
@@ -495,6 +496,7 @@ fn run_app() {
     let watching = Arc::downgrade(&core);
     let pulling = Arc::downgrade(&core);
     let tidying = Arc::downgrade(&core);
+    let updating = Arc::downgrade(&core);
     let browsing = Arc::downgrade(&core);
     let devicing = Arc::downgrade(&core);
     let serving = Arc::downgrade(&core);
@@ -542,6 +544,9 @@ fn run_app() {
             // Finished tasks are put away by themselves, where the user's settings say so. Only
             // the first Swarmed on the data does this.
             drop(tauri::async_runtime::spawn(follow_put_away(tidying)));
+            // The agents' programs and models are kept up to date, unless the user turned that off.
+            // Only the first Swarmed on the data does this.
+            drop(tauri::async_runtime::spawn(follow_agent_upkeep(updating)));
             // The tasks' browsers that sat unused are stopped. Only the first Swarmed on the data
             // does this.
             drop(tauri::async_runtime::spawn(follow_browsers(browsing)));

@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::error::{Error, Result};
 use crate::lenient::{self, Problems};
 
-mod edit;
+pub(crate) mod edit;
 
 pub(crate) use edit::HooksChange;
 

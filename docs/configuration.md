@@ -18,7 +18,7 @@ In the data directory:
 
 | File | Holds |
 | --- | --- |
-| `swarmed.db` | projects, [groups](#groups-of-repositories) with the repositories each names, tasks, sessions and everything said in them, the [accounts](#accounts), each repository's source of issues and whom you are signed in to Linear and Jira as, never the tokens ([Signing in to Linear and Jira](#signing-in-to-linear-and-jira)), and the devices paired for [remote access](#remote-access), a browser by a hash of its token alone and a [phone app](#the-phone-app-not-released) by the public half of its key, with the version and the protocol numbers its app named last (SQLite) |
+| `swarmed.db` | projects, [groups](#groups-of-repositories) with the repositories each names, tasks, sessions and everything said in them, the [accounts](#accounts), each repository's source of issues and whom you are signed in to Linear and Jira as, never the tokens ([Signing in to Linear and Jira](#signing-in-to-linear-and-jira)), how [keeping each agent up to date](coding-agents.md#kept-up-to-date) went last and when it is next looked at, and the devices paired for [remote access](#remote-access), a browser by a hash of its token alone and a [phone app](#the-phone-app-not-released) by the public half of its key, with the version and the protocol numbers its app named last (SQLite) |
 | `settings.toml` | the settings, the rules every agent is given among them |
 | `projects/<project>.toml` | a project's configuration, below |
 | `projects/<project>.environments.toml` | its environments, readable by you alone |
@@ -87,6 +87,11 @@ system's `PATH` and the folders `/opt/homebrew/bin`, `/usr/local/bin`, `~/.local
 `~/.opencode/bin` and `~/.grok/bin`; what it starts afterwards gets your shell's. An agent that
 runs already keeps the `PATH` it was started with. If no answer comes at all, that stays so until
 you start Swarmed again. `run/shell-path.log` in the data directory says when either happened.
+
+In the same question Swarmed asks for the variables that turn an agent's own updates off, such as
+`DISABLE_AUTOUPDATER`, to leave that agent at the version it has
+([Kept up to date](coding-agents.md#kept-up-to-date)). It asks for no other variable, and gives these
+to nothing it starts.
 
 ### What Swarmed cannot understand
 
@@ -1564,9 +1569,9 @@ window forward.
 - **Where the SDK is**: the folder `android_sdk` names, else `ANDROID_HOME` or
   `ANDROID_SDK_ROOT` in the environment Swarmed was started with, else where Android Studio puts
   it (`~/Library/Android/sdk`). The AVDs offered to pick from are read the same way, from
-  `ANDROID_AVD_HOME`, else `avd` in `ANDROID_USER_HOME`, else `~/.android/avd`. Swarmed takes
-  only `PATH` from your shell: the app opened from the Finder or the Dock has none of your
-  shell's other variables, so with the SDK anywhere else, set **Android SDK** in Settings.
+  `ANDROID_AVD_HOME`, else `avd` in `ANDROID_USER_HOME`, else `~/.android/avd`. The app opened from
+  the Finder or the Dock does not know what your shell sets these to, so with the SDK anywhere
+  else, set **Android SDK** in Settings.
 - **Quick boot** (`android_quick_boot`) is off unless you turn it on. Off, an emulator boots
   afresh in about 15 seconds, and what the task installed and wrote survives even a crash or a
   killed emulator. On, it starts in a few seconds from the snapshot it saved as it last closed,
@@ -1759,8 +1764,10 @@ Terminals, Claude Code's screens, the tasks' browsers and their emulators stay o
 - **While it keeps house, it does the house's work** as the app would, with no window: it sends
   [schedules](#schedules), looks for [watches](#watches), follows
   [pull requests](#pull-requests) and sends their news, puts [finished tasks](#finished-tasks)
-  away and removes them, stops browsers and devices that sat unused, and goes on with sessions
-  when a usage limit resets. It shows no notification and no menu bar icon. Agents it starts
+  away and removes them, keeps the agents
+  [up to date](coding-agents.md#kept-up-to-date), stops browsers and devices that sat unused, and
+  goes on with sessions when a usage limit resets. It shows no notification and no menu bar icon.
+  Agents it starts
   reach other sessions and start tasks through Swarmed's tools, as in the app, but for an
   [interactive helper](coding-agents.md#interactive-helpers-tools-claude-code-has-only-on-its-own-screen),
   which needs a terminal you watch in the app's window, and is refused.
@@ -2816,6 +2823,7 @@ kept, and shown by its value.
 | `notify` | none | how each kind of notice tells you, as a `[notify]` table by kind, such as `finished = "quiet"`: `sound`, `quiet` or `off`; a kind left out is `sound`. The kinds are in [Notifications](#notifications). Shown under Sessions, one row per kind. Agents can only propose a change |
 | `notify_sound` | `default` | the sound every notice told with a sound plays: `default`, the system's; `none`; or one of macOS's by name, such as `Glass` or `Submarine` (those in `/System/Library/Sounds`, which `swarmed notify --sounds` lists). One this Mac does not have plays the system's. Shown under Sessions as Notification sound, with Try. Agents can only propose a change |
 | `updates` | `automatic` | how Swarmed updates itself: `automatic` looks at launch and every few hours, downloads a new version and installs it when you quit; `when_asked` fetches nothing until About opens and installs only when you ask |
+| `agent_updates` | `true` | whether the agents' own programs are updated by themselves, where Swarmed can, and the models they offer read again, once a day and when one of them changed; `false` stops both. See [Kept up to date](coding-agents.md#kept-up-to-date). Shown under Agents as Automatic agent updates. Agents cannot change it |
 | `html_views` | `true` | agents may answer with HTML views |
 | `voice_input` | `true` | whether the message boxes offer voice input: a microphone button, and ⌘⇧M held to talk; see [Voice input](#voice-input). Shown as Voice input. Agents cannot change it |
 | `voice_language` | empty | the language voice input listens for, as an id such as `en-US`; empty for the system's. Settings offers the languages with a model on this Mac; one without is refused, never sent to a server. Agents cannot change it |

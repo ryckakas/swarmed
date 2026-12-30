@@ -160,6 +160,26 @@ export function useSlashCommands(sessionId: number | null, refreshOn?: unknown):
 /** The agents as they were read last, for what is drawn anew to start with. */
 let agentsRead: AgentInfo[] = [];
 
+/** How many times the agents were asked for, and which of those times gave `agentsRead`. */
+let agentsAsked = 0;
+let agentsAnswered = 0;
+
+/**
+ * Reads the agents, and returns the newest there are: one asked for before a change can answer
+ * after one asked for since, with what was before. What is read is kept for the next one drawn
+ * (`agentsRead`), whether or not what asked is still there.
+ */
+async function newestAgents(): Promise<AgentInfo[]> {
+    agentsAsked += 1;
+    const asked = agentsAsked;
+    const read = await api.agents();
+    if (asked > agentsAnswered) {
+        agentsAnswered = asked;
+        agentsRead = read;
+    }
+    return agentsRead;
+}
+
 /** The agents sessions can run on; empty until they are read. */
 export function useAgents(): AgentInfo[] {
     const [agents, setAgents] = useState(agentsRead);
@@ -168,12 +188,13 @@ export function useAgents(): AgentInfo[] {
     const linkBack = useLinkBack();
     // biome-ignore lint/correctness/useExhaustiveDependencies: version and linkBack exist to trigger a re-read
     useEffect(() => {
-        api.agents()
-            .then((read) => {
-                agentsRead = read;
-                setAgents(read);
-            })
+        let current = true;
+        newestAgents()
+            .then((newest) => current && setAgents(newest))
             .catch(reportUnasked);
+        return () => {
+            current = false;
+        };
     }, [version, linkBack]);
     return agents;
 }

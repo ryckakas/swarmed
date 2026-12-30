@@ -9,6 +9,7 @@ import {
     keyAction,
     labelParts,
     matchingChoices,
+    movedActive,
     nothingFound,
     placementFor,
     scrollShowing,
@@ -101,6 +102,22 @@ describe("shownLabel", () => {
         expect(shownLabel(ZONES, "")).toBe("The system's time zone");
         expect(shownLabel(ZONES, "Europe/Lisbon")).toBe("Europe/Lisbon");
         expect(shownLabel(BRANCHES, "")).toBe("New branch from origin/main");
+    });
+});
+
+describe("movedActive", () => {
+    it("stays on the choice moved to, wherever it stands by now", () => {
+        const moved = { value: "Europe/Vilnius", at: 2 };
+        expect(movedActive(ZONES, moved)).toBe(2);
+        const more = [{ value: "Europe/Oslo", label: "Oslo (Europe)" }, ...ZONES];
+        expect(movedActive(more, moved)).toBe(3);
+    });
+
+    it("stays in its place where that choice is gone, within what there is", () => {
+        const moved = { value: "gone", at: 3 };
+        expect(movedActive(ZONES, moved)).toBe(3);
+        expect(movedActive(ZONES.slice(0, 2), moved)).toBe(1);
+        expect(movedActive([], moved)).toBe(-1);
     });
 });
 

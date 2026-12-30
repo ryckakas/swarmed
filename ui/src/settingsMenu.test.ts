@@ -127,6 +127,31 @@ describe("the parts of a tab", () => {
     });
 });
 
+describe("the updates of agents", () => {
+    const entries = settingsIndex(plain, "plain", false);
+
+    it("are found under Agents, in a part of their own after the guides", () => {
+        expect(settingsParts(plain).agents).toEqual([
+            ["guides", "Pull request guides"],
+            ["updates", "Updates"],
+        ]);
+        for (const typed of ["automatic agent", "homebrew", "agents › updates", "new models"]) {
+            const [found] = findSettings(entries, typed, plain);
+            expect(found, typed).toMatchObject({
+                tab: "agents",
+                part: "updates",
+                label: "Automatic agent updates",
+            });
+        }
+        const [named] = findSettings(
+            settingsIndex(colony, "colony", false),
+            "automatic species updates",
+            colony,
+        );
+        expect(named && placeLabel(named, colony)).toBe("Species › Updates");
+    });
+});
+
 describe("findSettings", () => {
     const entries = settingsIndex(colony, "colony", false);
 

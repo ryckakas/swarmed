@@ -20,6 +20,8 @@ import {
     type KeyAction,
     keyAction,
     labelParts,
+    type MovedTo,
+    movedActive,
     nothingFound,
     type Placement,
     placementFor,
@@ -270,25 +272,28 @@ function ChoiceList(props: ChoiceListProps) {
 
 /**
  * What is typed in the open list, what it finds, and which match the arrows are on: where an
- * arrow or the pointer moved them since the last key typed (`pointed`), else where
- * `startingActive` puts them, on what was typed and the choices as they are now, so that
- * choices arriving while the list is open move them too. With nothing typed, the groups still
+ * arrow or the pointer moved them since the last key typed (`pointed`), on the same choice
+ * whatever comes in around it (`movedActive`), else where `startingActive` puts them, on what
+ * was typed and the choices as they are now, so that choices arriving while the list is open
+ * move them too. With nothing typed, the groups still
  * folded are each one row (`shownChoices`), which `unfold` opens.
  */
 function useFinding(choices: Choice[], value: string, folding: string[] = []) {
     const [query, setQuery] = useState("");
-    const [moved, setActive] = useState<number | null>(null);
+    const [moved, setMoved] = useState<MovedTo | null>(null);
     const [folded, setFolded] = useState(() => startsFolded(choices, folding, value));
     const matches = shownChoices(choices, query, folded);
     const type = (typed: string) => {
         setQuery(typed);
-        setActive(null);
+        setMoved(null);
     };
+    const setActive = (at: number) => setMoved({ value: matches[at]?.value, at });
     const unfold = (group: string, at: number) => {
         setFolded((before) => new Set([...before].filter((one) => one !== group)));
-        setActive(at);
+        setMoved({ value: choices.find((choice) => choice.group === group)?.value, at });
     };
-    const active = Math.min(moved ?? startingActive(matches, query, value), matches.length - 1);
+    const active =
+        moved === null ? startingActive(matches, query, value) : movedActive(matches, moved);
     return { query, matches, active, pointed: moved !== null, setActive, type, unfold };
 }
 

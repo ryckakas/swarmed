@@ -56,7 +56,7 @@ use super::{
     AgentBackend, AgentCommand, AgentEvent, AgentHandle, Effort, InAuto, Listing, McpServerInfo,
     PLAN_TOOL, Replay, SessionSpec, Supervision, Tokens,
 };
-use crate::agent_models::{ANSWER_TIMEOUT, in_time};
+use crate::agent_models::{ANSWER_TIMEOUT, in_time, models_in};
 use crate::error::{Error, Result};
 use crate::mcp::{McpServer, McpTransport};
 use crate::returned::Taking;
@@ -628,6 +628,10 @@ impl Conversation {
         }
         self.options = result.clone();
         self.emit_init();
+        let models = models_in(result);
+        if !models.is_empty() {
+            self.emit(AgentEvent::ModelsListed { models });
+        }
         self.set_mode().await;
         // The model first: the effort and fast an agent offers can differ from model to model.
         let model_set = if self.opened_on_another_model() {

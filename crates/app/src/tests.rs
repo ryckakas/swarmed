@@ -2075,6 +2075,7 @@ fn the_ui_can_choose_the_editor_and_is_told_what_cannot_be_opened() {
             "browser_program": "", "browser_idle_minutes": 30, "browser_display": "pane",
             "snooze_morning_hour": 9, "snooze_evening_hour": 18,
     });
+    expected["agent_updates"] = json!(true);
     expected["push_pull_request_fixes"] = json!(false);
     expected["menu_bar_icon"] = json!(false);
     expected["line_authors"] = json!(false);
@@ -2820,6 +2821,19 @@ fn the_ui_can_see_which_agents_can_be_set_up_and_choose_their_models() {
     assert_eq!(setups[0]["built_in"], true);
     assert_eq!(setups[2]["id"], "opencode");
     assert_eq!(setups[2]["configured"], false);
+    // Each says how it is kept up to date, which the UI can turn off. Nothing looks here.
+    let kept_up = |setup: &Value| {
+        let upkeep = &setup["upkeep"];
+        let has = |key| upkeep.get(key).is_some();
+        has("method") && has("held") && upkeep["update"].is_null() && upkeep["models"].is_null()
+    };
+    let all = setups.as_array().expect("a list");
+    assert!(all.iter().all(kept_up), "{setups}");
+    let mut settings = app.ok("settings", json!({}));
+    assert_eq!(settings["agent_updates"], true);
+    settings["agent_updates"] = json!(false);
+    app.ok("set_settings", json!({ "settings": settings }));
+    assert_eq!(app.ok("settings", json!({}))["agent_updates"], false);
 
     let chosen = json!({ "id": "opencode", "models": ["openrouter/x-ai/grok-4.7"] });
     let setup = app.ok("agent_configure", chosen);

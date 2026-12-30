@@ -10,7 +10,13 @@
     "install_command": "",
     "sign_in": "",
     "built_in": true,
-    "model_source": "built_in"
+    "model_source": "built_in",
+    "upkeep": {
+      "method": "itself",
+      "held": null,
+      "update": { "at": -7200, "outcome": { "kind": "current", "version": "9.1.4" } },
+      "models": { "at": -7100, "outcome": { "kind": "read" } }
+    }
   },
   {
     "id": "codex",
@@ -23,6 +29,12 @@
     "install_command": "",
     "sign_in": "",
     "built_in": false,
-    "model_source": "agent"
+    "model_source": "agent",
+    "upkeep": {
+      "method": "homebrew",
+      "held": null,
+      "update": { "at": -7200, "outcome": { "kind": "waiting", "version": "9.3.0" } },
+      "models": { "at": -7100, "outcome": { "kind": "read" } }
+    }
   }
 ]

@@ -17,6 +17,14 @@ notice adds its line under Unreleased.
 
 ### Added
 
+- **Your agents stay up to date by themselves.** Once a day Swarmed now updates the agents you
+  installed (Claude Code, Codex, OpenCode, Antigravity, Grok Build and Cursor) and reads again which
+  models they offer, so that a new model is there to choose as soon as your agent has it. An update
+  through Homebrew waits until no session runs on that agent. Settings, Agents has a new part
+  **Updates** that says what was updated, what waits, and what failed and why. An agent whose own
+  updates you turned off is left alone, and so is one installed in a way Swarmed does not know. This
+  is on: turn off **Automatic agent updates** there, or run `swarmed agent updates off`, to update
+  them yourself as before. See [Kept up to date](docs/coding-agents.md#kept-up-to-date).
 - **Send photos from your phone.** The plus beside the message box on the phone screens adds photos
   from the gallery or the camera. They are made smaller on the phone, so that a dozen fit into one
   message, and only the picture is sent: where and when it was taken stays on the phone. A picture

@@ -34,6 +34,7 @@ mod terminal;
 #[cfg(test)]
 mod testing;
 mod times;
+mod upkeep;
 mod watch;
 
 use std::io::{IsTerminal, Write};
@@ -285,6 +286,10 @@ enum AgentCommand {
     /// Make MODEL the one a session on the agent starts on when it picks none, for an agent
     /// whose default Swarmed chooses, such as Cursor: it is listed first from then on.
     Default { id: String, model: String },
+    /// Turn updating the agents by themselves on or off: their own programs, where Swarmed can,
+    /// and which models they offer, once a day, by the Swarmed that keeps running. Without a
+    /// state, print it, with how each agent stands.
+    Updates { state: Option<Switch> },
 }
 
 #[derive(Debug, Subcommand)]
@@ -1520,6 +1525,7 @@ async fn agent(core: &Core, command: AgentCommand) -> Result<()> {
             let models = (!models.is_empty()).then_some(models);
             row(&core.agent_configure(&id, models)?);
         }
+        AgentCommand::Updates { state } => upkeep::updates(core, state)?,
     }
     Ok(())
 }

@@ -15,7 +15,10 @@
 //!   a process, and one at a time per account ([`Asked`]), so that a failure is not tried again
 //!   until the next launch. A session on an API key or the inherited environment asks nothing:
 //!   what it is offered is not an account's. A new account is not asked when it is added, since
-//!   it is signed in only after that (`accounts.rs`): its first session asks instead.
+//!   it is signed in only after that (`accounts.rs`): its first session asks instead. Once a day,
+//!   and when Claude Code's program changed, every account's are read too (`agent_upkeep.rs`).
+//!   With `Settings::agent_updates` off, none of this happens by itself, but for an account whose
+//!   models were never read: without them nothing newer than the aliases could be chosen.
 //! - **A change is told** with `ConfigChanged { kind: "models" }` on session id 0, so that front
 //!   ends read the agents again: when a list read differs from the one kept, and when an
 //!   account, and with it its list, is removed (`accounts.rs`). A list another Swarmed on the
@@ -39,6 +42,7 @@ use crate::agent::{AgentEvent, Auth, ModelsOffered, Namer};
 use crate::agents::{AgentInfo, CLAUDE, ModelList, claude_fallback};
 use crate::error::{Error, Result};
 use crate::sessions::Live;
+use crate::settings::Settings;
 use crate::store::Store;
 use crate::{Core, lock};
 
@@ -142,6 +146,13 @@ impl Core {
     /// cannot be asked, or does not answer, the list kept before stays, and the refusal says
     /// why ([`Error::ModelsUnread`]).
     pub async fn claude_models_refresh(&self, account: Option<&str>) -> Result<ModelList> {
+        let list = self.claude_models_read(account).await?;
+        self.upkeep_read_by_hand(CLAUDE)?;
+        Ok(list)
+    }
+
+    /// What [`Core::claude_models_refresh`] does, asked for by hand or not (`agent_upkeep.rs`).
+    pub(crate) async fn claude_models_read(&self, account: Option<&str>) -> Result<ModelList> {
         let dir = self.claude_account_dir(account)?;
         let asking = self.namer.as_ref().and_then(|namer| namer.models(dir));
         let asking = asking
@@ -149,6 +160,11 @@ impl Core {
         let offered = asking.await.map_err(Error::ModelsUnread)?;
         keep_and_tell(&self.store, &self.live, account, &offered)?;
         Ok(offered.list)
+    }
+
+    /// The names of Claude Code's accounts besides the main one.
+    pub(crate) fn claude_account_names(&self) -> Vec<String> {
+        claude_accounts(&self.store())
     }
 
     /// The directory of Claude Code's account `account`, `None` for the main account; refused
@@ -245,6 +261,7 @@ impl Core {
             namer: Arc::clone(self.namer.as_ref()?),
             account,
             dir,
+            settings: self.paths.settings(),
         })
     }
 }
@@ -258,11 +275,21 @@ pub(crate) struct Reread {
     account: Option<String>,
     /// Its directory, which Claude Code is started with.
     dir: Option<PathBuf>,
+    /// The file with the user's settings, which say whether models are read again by themselves.
+    settings: PathBuf,
+}
+
+impl Reread {
+    /// Whether models that were read once are read again without being asked for.
+    fn by_itself(&self) -> bool {
+        Settings::load(&self.settings).is_ok_and(|settings| settings.agent_updates)
+    }
 }
 
 /// Has the models of `reread`'s account read again, in the background, if `event` is the start
 /// of a Claude Code whose version is not the one they were read with, or none were read yet:
-/// once per account and version in this process, one at a time per account ([`Asked`]).
+/// once per account and version in this process, one at a time per account ([`Asked`]). While
+/// `Settings::agent_updates` is off, only if none were read yet.
 /// Nothing for any other event, or without `reread`. Must be called within a tokio runtime.
 pub(crate) fn heard(
     reread: Option<&Reread>,
@@ -282,7 +309,8 @@ pub(crate) fn heard(
     };
     let account = reread.account.as_deref();
     let kept = lock(store).claude_models(account).ok().flatten();
-    if kept.is_some_and(|kept| kept.version.as_deref() == Some(version.as_str())) {
+    let same = |kept: &Kept| kept.version.as_deref() == Some(version.as_str());
+    if kept.is_some_and(|kept| same(&kept) || !reread.by_itself()) {
         return;
     }
     if !live.claude_models.claim(key(account), version) {

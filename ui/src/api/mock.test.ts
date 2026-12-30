@@ -788,7 +788,14 @@ describe("the mock's agent setup", () => {
     it("installs an agent, then lets its models be chosen", async () => {
         const api = createMockApi();
         const setups = await api.agentSetups();
-        expect(setups.map((setup) => setup.id)).toEqual(["claude", "codex", "opencode", "cursor"]);
+        expect(setups.map((setup) => setup.id)).toEqual([
+            "claude",
+            "codex",
+            "opencode",
+            "antigravity",
+            "grok",
+            "cursor",
+        ]);
         expect(setups[2]?.installed).toBeNull();
         const installed = await api.agentInstall("opencode");
         expect(installed.configured).toBe(true);
