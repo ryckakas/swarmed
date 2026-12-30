@@ -9,6 +9,17 @@ import android.view.inspector.WindowInspector
 import androidx.core.view.isInvisible
 import androidx.core.view.isVisible
 import dev.kauneckas.swarmed.R
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.seconds
+
+/**
+ * How long after the user left a page can still open a window. WebView lets it do so by itself for five
+ * seconds after the last touch, and the window takes a moment to be there.
+ *
+ * It has to be well below ten seconds: after that Android may stop all that an app does behind.
+ */
+private val PAGE_CAN_OPEN_FOR = 6.seconds
 
 /** What the lock did to a window that was not so by itself. */
 private data class Done(
@@ -41,6 +52,22 @@ internal fun WindowManager.setsOthers(
         val hid = window.hides(hidden, before.hid)
         val madeSecure = secures(window, secure, before.madeSecure)
         window.setTag(R.id.done_by_the_lock, Done(hid, madeSecure))
+    }
+}
+
+/**
+ * Hides and secures as [setsOthers] also what a page opened just after the user left, once it can open
+ * nothing any more. If they are back by then it does nothing: the app is open after so short a time.
+ *
+ * It goes by nothing of a screen, as that may be gone by then, and a page of another one still there.
+ *
+ * What is left: where the phone falls asleep within that time, this time stands still, and so does the
+ * page's. So a page can still open a window just as the user wakes the phone, and that is seen for a moment.
+ */
+internal fun AppLock.hidesWhatOpensBehind(windows: WindowManager) {
+    scope.launch {
+        delay(PAGE_CAN_OPEN_FOR)
+        if (!isInFront) windows.setsOthers(hidden = true, secure = stands.value != LockStands.Open)
     }
 }
 

@@ -1,6 +1,7 @@
 package dev.kauneckas.swarmed.lock
 
 import android.view.View
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -24,7 +25,8 @@ import kotlinx.coroutines.launch
  *   the next frame, and this within the call in which the app closes.
  * - **Nobody else gets anything out of it either** ([keepsToItself]).
  * - **Any other window that the app has open is as empty for everybody** ([setsOthers]), and that from when
- *   the user leaves: whether the app is still open is known only once they are back.
+ *   the user leaves: whether the app is still open is known only once they are back. What a page opens
+ *   just after that follows ([hidesWhatOpensBehind]).
  * - **The lock's screen lies over it, in a window of its own** ([LockWindow]). Where Android does not open
  *   that, the other three hold all the same.
  *
@@ -79,7 +81,10 @@ internal class LockOnScreen(
 
     /** The screen is behind, and the lock was told so. */
     fun leaves() {
-        if (!lock.isInFront) screen.windowManager.setsOthers(hidden = true, secure = !isOpen)
+        if (lock.isInFront) return
+        screen.windowManager.setsOthers(hidden = true, secure = !isOpen)
+        // Not the screen's own, which would keep it.
+        lock.hidesWhatOpensBehind(screen.application.getSystemService(WindowManager::class.java))
     }
 
     private fun hides() {

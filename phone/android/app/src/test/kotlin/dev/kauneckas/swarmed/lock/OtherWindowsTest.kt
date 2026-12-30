@@ -84,7 +84,18 @@ class OtherWindowsTest : ShowsHosts() {
 
     private fun isAway() {
         leaves()
-        shadowOf(Looper.getMainLooper()).idleFor(6, TimeUnit.MINUTES)
+        passes(6, TimeUnit.MINUTES)
+    }
+
+    private fun passes(
+        time: Long,
+        unit: TimeUnit = TimeUnit.SECONDS,
+    ) = shadowOf(Looper.getMainLooper()).idleFor(time, unit)
+
+    /** As a page does by itself for some seconds after a touch. */
+    private fun opensJustAfter(): View {
+        passes(2)
+        return choices().view.also { assertTrue(it.isVisible) }
     }
 
     /** The user is back, and nothing went on yet but that. */
@@ -170,6 +181,63 @@ class OtherWindowsTest : ShowsHosts() {
         assertFalse(window.isVisible)
         proves()
         assertTrue(window.isVisible)
+    }
+
+    @Test
+    fun `one that opens just after the user left is hidden long before they are back`() {
+        leaves()
+        val window = opensJustAfter()
+        passes(6)
+        assertFalse(window.isVisible)
+        val asItStarts = asItStarts { window.isVisible }
+        isLocked()
+        assertEquals(listOf(false), asItStarts)
+        assertTrue(window.isSecure)
+        proves()
+        assertTrue(window.isVisible)
+    }
+
+    @Test
+    fun `it is there for a user who is back by then, and stays`() {
+        leaves()
+        val window = opensJustAfter()
+        passes(1)
+        isBack()
+        assertTrue(window.isVisible)
+        passes(20)
+        assertTrue(window.isVisible)
+    }
+
+    @Test
+    fun `it is there also where another screen of the app is before the user by then`() {
+        leaves()
+        val window = opensJustAfter()
+        val other = Robolectric.buildActivity(MainActivity::class.java).setup()
+        passes(20)
+        assertTrue(window.isVisible)
+        other.pause().stop().destroy()
+    }
+
+    @Test
+    fun `it is hidden also where the screen that left last is gone by then`() {
+        val other = Robolectric.buildActivity(MainActivity::class.java).setup()
+        leaves()
+        other.pause().stop().destroy()
+        val window = opensJustAfter()
+        passes(6)
+        assertFalse(window.isVisible)
+    }
+
+    /** Nobody gets it out of the app then, no more than what was open before. */
+    @Test
+    fun `it is secure as well where the app was closed as the user left`() {
+        isLocked()
+        leaves()
+        val window = opensJustAfter()
+        assertFalse(window.isSecure)
+        passes(6)
+        assertTrue(window.isSecure)
+        assertFalse(window.isVisible)
     }
 
     @Test

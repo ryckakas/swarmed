@@ -61,7 +61,8 @@ class AppLock internal constructor(
     /** By the clock that runs on while the phone sleeps. */
     private val clock: () -> Duration,
     private val beside: CoroutineDispatcher,
-    private val scope: CoroutineScope,
+    /** It lives as long as the app does. */
+    internal val scope: CoroutineScope,
 ) {
     /** What is known since the user came. */
     private class Visit {
