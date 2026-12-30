@@ -13,6 +13,14 @@ Swarmed it was built from. Each entry begins with one of these:
 
 ## 2026-12-30
 
+**New APK worth installing**: what you typed for two hosts at the same moment is kept for both.
+
+- **What you type and do not send is encrypted with one key in the phone,** which the app makes when
+  it first needs it. If it kept something for two hosts at that very moment, it could make two keys.
+  Only the second stayed, and what was encrypted with the first could be lost at the app's next start.
+  That is known from the app's own code: nobody has seen it happen.
+- **Now it makes one key,** and both texts are encrypted with that.
+
 **New APK worth installing**: times as your phone writes them.
 
 - **The times on a host's screens follow your phone's setting for 12 or 24 hours,** as the app's own

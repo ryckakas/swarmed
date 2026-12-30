@@ -388,6 +388,9 @@ in the comments there. The rules:
   loaded by then is written again with the new one. Where Android's Keystore is not there, that says
   nothing about the key, whatever the version, and it does not end the app: whatever asks the Keystore
   does it in `fromKeystore`.
+- **To look for a key and to make one is one step,** under a lock that is the key's own
+  (`AndroidKeySafe.Key`). Two who both find none would else make one each, and what the first of them
+  has encrypted could never be read again. It can take long, so nobody does it on the main thread.
 - **A key that is not found may be there all the same** on Android 10 and 11, and to make one deletes
   it. So the one for the hosts' keys is made there only where no other host may have a key to lose
   (`Entries.othersMayHaveKey`), or by the user's yes to a question, which counts for that one press

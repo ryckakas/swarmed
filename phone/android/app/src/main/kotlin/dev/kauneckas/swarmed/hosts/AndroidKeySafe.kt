@@ -12,7 +12,6 @@ import java.security.InvalidKeyException
 import java.security.KeyStore
 import java.security.ProviderException
 import java.security.UnrecoverableKeyException
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
@@ -59,10 +58,28 @@ class AndroidKeySafe(
          * from then on, which is worse than to lose those that lie there.
          */
         Drafts("drafts", isReplaceable = true),
+        ;
+
+        /**
+         * Held while this key is looked for and made, which is one step. Two who both find none would else
+         * make one each: the second takes the place of the first, and nobody can read any more what that
+         * one has encrypted. It is the key's and not a safe's, since every safe for it has the same one.
+         *
+         * **It is held for that alone.** To encrypt may go on beside it, also with a key that is replaced
+         * right after: that counts up [keysMade] before this is let go, and `DraftsFile.put` reads it before
+         * it has anything encrypted. So a file of the old key is known as one, and its next write mends it.
+         *
+         * **Nobody may wait for it on the main thread.** The Keystore can take long to make a key, so
+         * [seal] and [sealWithKept] are for where the disk is written.
+         */
+        internal val making = Any()
     }
 
-    /** Once is enough: if the new one does not work either, it is not the key's fault. */
-    private val wasReplaced = AtomicBoolean()
+    /**
+     * Once is enough: if the new one does not work either, it is not the key's fault. It is for who holds
+     * [Key.making].
+     */
+    private var wasReplaced = false
     private val made = AtomicInteger()
 
     override val keysMade: Int get() = made.get()
@@ -72,7 +89,7 @@ class AndroidKeySafe(
         boundTo: ByteArray,
     ): ByteArray? {
         var why: Exception? = null
-        val sealed = orNull({ why = it }) { sealed(kept() ?: made(), secret, boundTo) }
+        val sealed = orNull({ why = it }) { sealed(keptOrMade(), secret, boundTo) }
         val mayBeTheKey = key.isReplaceable && why?.isOfTheKey() == true
         return if (sealed == null && mayBeTheKey) again(secret, boundTo) else sealed
     }
@@ -84,7 +101,8 @@ class AndroidKeySafe(
         var isFound = true
         val sealed =
             orNull {
-                val found = kept() ?: if (missingIsCertain) made() else null
+                val found =
+                    synchronized(key.making) { kept() ?: if (missingIsCertain) made() else null }
                 isFound = found != null
                 found?.let { sealed(it, secret, boundTo) }
             }
@@ -116,11 +134,17 @@ class AndroidKeySafe(
     private fun again(
         secret: ByteArray,
         boundTo: ByteArray,
-    ): ByteArray? =
-        orNull {
-            val isFirst = wasReplaced.compareAndSet(false, true)
-            sealed(if (isFirst) made() else kept() ?: made(), secret, boundTo)
+    ): ByteArray? = orNull { sealed(replaced(), secret, boundTo) }
+
+    /** Who comes second finds the new one: the first holds the lock until that is there. */
+    private fun replaced(): SecretKey =
+        synchronized(key.making) {
+            val isFirst = !wasReplaced
+            wasReplaced = true
+            if (isFirst) made() else keptOrMade()
         }
+
+    private fun keptOrMade(): SecretKey = synchronized(key.making) { kept() ?: made() }
 
     private fun sealed(
         key: SecretKey,
