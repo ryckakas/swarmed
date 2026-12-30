@@ -1,7 +1,9 @@
 //! Running a project's hook commands.
 
+use std::fs::File;
+use std::io::{Read, Seek};
 use std::path::Path;
-use std::process::Stdio;
+use std::process::{ExitStatus, Stdio};
 use std::time::Duration;
 
 use tokio::io::{AsyncBufReadExt, BufReader};
@@ -64,10 +66,23 @@ pub(crate) async fn run_in_group(
 }
 
 /// Runs a hook as [`run`] does, for no longer than `limit`: `None` when it took longer. It is
-/// then killed with everything it started that is still in its process group, which it is
-/// given for that: killing the shell alone leaves what the shell was waiting for.
+/// then killed, as [`run_until`] says.
 pub(crate) async fn run_within(
     limit: Duration,
+    hook: &'static str,
+    command: &str,
+    cwd: &Path,
+    env: &[(String, String)],
+    sink: OutputSink<'_>,
+) -> Option<Result<()>> {
+    run_until(tokio::time::sleep(limit), hook, command, cwd, env, sink).await
+}
+
+/// Runs a hook as [`run`] does, until `over` is done: `None` when that came first. The hook is
+/// then killed with everything it started that is still in its process group, which it is
+/// given for that: killing the shell alone leaves what the shell was waiting for.
+pub(crate) async fn run_until(
+    over: impl Future<Output = ()>,
     hook: &'static str,
     command: &str,
     cwd: &Path,
@@ -82,9 +97,10 @@ pub(crate) async fn run_within(
         Err(error) => return Some(Err(error.into())),
     };
     let group = child.id();
-    let ran = tokio::time::timeout(limit, follow(hook, &mut child, None, sink))
-        .await
-        .ok();
+    let ran = tokio::select! {
+        ran = follow(hook, &mut child, None, sink) => Some(ran),
+        () = over => None,
+    };
     if let (None, Some(group)) = (&ran, group) {
         kill_group(group).await;
     }
@@ -93,12 +109,93 @@ pub(crate) async fn run_within(
 
 /// Kills every process in the group `group` leads.
 async fn kill_group(group: u32) {
+    signal_group("-KILL", group).await;
+}
+
+/// Sends `signal`, as `kill` takes it, to every process in the group `group` leads.
+async fn signal_group(signal: &str, group: u32) {
     // The group's id is that of the process that leads it; a minus addresses the group.
-    let killing = Command::new("kill")
-        .args(["-KILL", "--", &format!("-{group}")])
+    let sending = Command::new("kill")
+        .args([signal, "--", &format!("-{group}")])
         .stderr(Stdio::null())
         .status();
-    killing.await.ok();
+    sending.await.ok();
+}
+
+/// A command that nothing but [`Outliving::ended`] ends: not this process as it ends, nor
+/// dropping this. For one that would leave things half done.
+pub(crate) struct Outliving {
+    hook: &'static str,
+    child: Child,
+    /// What it prints: a file and no pipe, which would break, and the command with it, once
+    /// nobody reads it any more. It has no name, so nothing of it stays behind.
+    printed: File,
+}
+
+impl Outliving {
+    /// Starts `command`, a single one, with `sh -c` in a process group of its own. It reads
+    /// `input`, and has it open for as long as it runs.
+    pub(crate) fn start(
+        hook: &'static str,
+        command: &str,
+        cwd: &Path,
+        env: &[(String, String)],
+        input: File,
+    ) -> Result<Self> {
+        let printed = tempfile::tempfile()?;
+        // In the shell's place: what leads the group and is waited for is the command itself,
+        // which may take its time to end once it is interrupted.
+        let child = shell(&format!("exec {command}"), cwd, &[], env)
+            .process_group(0)
+            .stdin(input)
+            .stdout(printed.try_clone()?)
+            .stderr(printed.try_clone()?)
+            .kill_on_drop(false)
+            .spawn()?;
+        Ok(Self {
+            hook,
+            child,
+            printed,
+        })
+    }
+
+    /// Waits until it has ended, then hands what it printed to `sink`. `None` when it took
+    /// longer than `limit`. It is then interrupted, with all it started, to put right what it
+    /// can; what still runs `grace` later is killed.
+    pub(crate) async fn ended(
+        mut self,
+        (limit, grace): (Duration, Duration),
+        sink: OutputSink<'_>,
+    ) -> Option<Result<()>> {
+        let ended = tokio::time::timeout(limit, self.child.wait()).await.ok();
+        if ended.is_none() {
+            self.interrupted(grace).await;
+        }
+        let mut printed = Vec::new();
+        // What cannot be read says no more of how it went.
+        let read = self.printed.rewind();
+        read.and_then(|()| self.printed.read_to_end(&mut printed))
+            .ok();
+        for line in String::from_utf8_lossy(&printed).lines() {
+            sink(line);
+        }
+        Some(
+            ended?
+                .map_err(Error::from)
+                .and_then(|how| well(self.hook, how)),
+        )
+    }
+
+    /// Interrupts it, and kills what is left of it `grace` later, or once it has gone itself.
+    async fn interrupted(&mut self, grace: Duration) {
+        let Some(group) = self.child.id() else {
+            return;
+        };
+        signal_group("-INT", group).await;
+        tokio::time::timeout(grace, self.child.wait()).await.ok();
+        kill_group(group).await;
+        self.child.wait().await.ok();
+    }
 }
 
 /// Makes `changes` to the environment `command` inherits.
@@ -194,7 +291,11 @@ async fn follow(
             passed_on(0, &mut printing.err_line, sink);
         }
     }
-    let status = child.wait().await?;
+    well(hook, child.wait().await?)
+}
+
+/// Nothing if a hook ended well, as `status` says; else that it failed.
+fn well(hook: &'static str, status: ExitStatus) -> Result<()> {
     if status.success() {
         Ok(())
     } else {

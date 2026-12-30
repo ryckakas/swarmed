@@ -15,6 +15,7 @@ mod actions;
 pub mod agent;
 mod agent_models;
 mod agent_setup;
+mod agent_upkeep;
 mod agents;
 mod analytics;
 mod apps;
@@ -62,6 +63,7 @@ mod helpers;
 mod highlights;
 pub mod hooks;
 mod inbox;
+mod installers;
 mod issues;
 mod keep_awake;
 mod layouts;
@@ -163,6 +165,10 @@ pub use action_runs::ActionRun;
 pub use actions::Action;
 use agent::{AgentBackend, ClaudeNamer, Namer};
 pub use agent_setup::{AgentSetup, openrouter_models};
+pub use agent_upkeep::{
+    AgentUpkeep, UpdateMethod, UpkeepHeld, UpkeepLook, UpkeepOutcome, UpkeepWhy,
+    follow_agent_upkeep,
+};
 use agents::Agents;
 pub use agents::{AgentInfo, CLAUDE, ModelInfo, ModelList};
 pub use analytics::TurnStats;
@@ -405,6 +411,8 @@ pub struct Core {
     /// Whether the remote access server listens, and why it could not, as it last said
     /// (`remote_access.rs`).
     remote_server: remote_access::RemoteServer,
+    /// The look after the agents' programs and models under way, if any (`agent_upkeep.rs`).
+    upkeep: agent_upkeep::Upkeep,
     /// What keeps this Mac awake for the phone app, while anything does (`keep_awake.rs`).
     keep_awake: keep_awake::KeepAwake,
     /// How long the parts of pairing a phone app last (`phone_pairing.rs`).
@@ -477,6 +485,7 @@ impl Core {
             dictation: dictation::Dictation::default(),
             trackers,
             remote_server: remote_access::RemoteServer::default(),
+            upkeep: agent_upkeep::Upkeep::default(),
             keep_awake: keep_awake::KeepAwake::default(),
             phone_pairing_times: PhonePairingTimes::default(),
             phone_pairing_watched: Mutex::default(),

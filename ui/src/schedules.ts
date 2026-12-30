@@ -120,19 +120,22 @@ export function dayAndTime(at: number, now: Date): string {
     return `${dayOf(new Date(at * 1000), now)} ${clockOf(at)}`;
 }
 
-/**
- * A time, in seconds since 1970, as seen from `now`: "today 09:00", "tomorrow 09:00",
- * "yesterday 09:00", or further off its day and time.
- */
-export function whenSaid(at: number, now: Date): string {
-    const date = new Date(at * 1000);
+/** A day, local, as seen from `now`: "today", "tomorrow", "yesterday", or further off "Tue 1 Dec". */
+export function daySaid(date: Date, now: Date): string {
     const near: [Date, string][] = [
         [now, "today"],
         [dayAfter(now, 1), "tomorrow"],
         [dayAfter(now, -1), "yesterday"],
     ];
-    const named = near.find(([day]) => sameDay(day, date));
-    return named ? `${named[1]} ${clockOf(at)}` : dayAndTime(at, now);
+    return near.find(([day]) => sameDay(day, date))?.[1] ?? dayOf(date, now);
+}
+
+/**
+ * A time, in seconds since 1970, as seen from `now`: "today 09:00", "tomorrow 09:00",
+ * "yesterday 09:00", or further off its day and time.
+ */
+export function whenSaid(at: number, now: Date): string {
+    return `${daySaid(new Date(at * 1000), now)} ${clockOf(at)}`;
 }
 
 /** Days as a schedule's line lists them, in the week's order: "Mon, Wed". */

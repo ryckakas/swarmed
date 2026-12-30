@@ -74,6 +74,14 @@ impl OwnConfig for Grok {
             ORIGIN | CLAUDE | PLUGINS | REPO_CLAUDE | AGENTS | REPO_AGENTS
         )
     }
+
+    /// `auto_update = false` under `[cli]`.
+    fn holds_updates(&self, paths: &Paths) -> Option<PathBuf> {
+        let text = std::fs::read_to_string(&paths.grok_config).ok()?;
+        let config: toml::Table = text.parse().ok()?;
+        let updates = config.get("cli")?.get("auto_update")?.as_bool()?;
+        (!updates).then(|| paths.grok_config.clone())
+    }
 }
 
 #[cfg(test)]

@@ -2,7 +2,8 @@
 //!
 //! An agent keeps its own MCP servers and skills in files of its own, which Swarmed reads and
 //! never writes: to show them, to give the other agents what this one has, and to give this one
-//! nothing it would have twice. Each agent whose files Swarmed reads has one implementation,
+//! nothing it would have twice. Whether the user turned its own updates off is read there too
+//! (`agent_upkeep.rs`). Each agent whose files Swarmed reads has one implementation,
 //! beside its reader (`mcp_codex.rs`, `mcp_opencode.rs`, `mcp_grok.rs`, `mcp_cursor.rs`),
 //! listed in [`own_configs`]. Adding an agent of this kind is one more implementation and one
 //! more line there; nothing else looks an agent up by its id for what is in its files.
@@ -61,6 +62,12 @@ pub(crate) trait OwnConfig: Sync {
     fn reads_skills(&self, origin: &str) -> bool {
         skills::reads_by_default(self.id(), origin)
     }
+
+    /// The file in which the user turned its own updates off, if they did: Swarmed then leaves its
+    /// program alone too (`agent_upkeep.rs`). `None` for an agent whose files have no such switch.
+    fn holds_updates(&self, _paths: &Paths) -> Option<PathBuf> {
+        None
+    }
 }
 
 /// Every agent whose own files Swarmed reads. The order is the pool's: where two of them name a
@@ -86,7 +93,9 @@ pub(crate) fn own_config(id: &str) -> Option<&'static dyn OwnConfig> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
+    use std::path::Path;
+
     use super::*;
     use crate::agents::CLAUDE;
 
@@ -102,5 +111,60 @@ mod tests {
             assert_eq!(own_config(id).map(OwnConfig::id), Some(id));
         }
         assert!(own_config(CLAUDE).is_none());
+    }
+
+    /// Every path Swarmed uses, in `dir`.
+    pub(crate) fn paths_in(dir: &Path) -> Paths {
+        Paths {
+            data_dir: dir.to_path_buf(),
+            worktrees_root: dir.join("worktrees"),
+            claude_config: dir.join("claude.json"),
+            codex_config: dir.join("codex.toml"),
+            opencode_config_dir: dir.join("opencode"),
+            grok_config: dir.join("grok.toml"),
+            cursor_mcp: dir.join("cursor.json"),
+            chrome_caches: None,
+        }
+    }
+
+    #[test]
+    fn updates_turned_off_in_an_agents_own_file_are_seen() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let paths = paths_in(dir.path());
+        std::fs::create_dir(&paths.opencode_config_dir).expect("folder");
+        let opencode = paths.opencode_config_dir.join("opencode.jsonc");
+        let grok = paths.grok_config.clone();
+        for config in own_configs() {
+            assert_eq!(config.holds_updates(&paths), None, "{}", config.id());
+        }
+        for (id, file, text, held) in [
+            (
+                "opencode",
+                &opencode,
+                r#"{ "autoupdate": false } // mine"#,
+                true,
+            ),
+            ("opencode", &opencode, r#"{ "autoupdate": "notify" }"#, true),
+            ("opencode", &opencode, r#"{ "autoupdate": true }"#, false),
+            ("opencode", &opencode, r#"{ "update": "disable" }"#, true),
+            ("opencode", &opencode, r#"{ "update": "notify" }"#, true),
+            // The newer name counts where both are there.
+            (
+                "opencode",
+                &opencode,
+                r#"{ "update": "auto", "autoupdate": false }"#,
+                false,
+            ),
+            ("opencode", &opencode, r#"{ "model": "x" }"#, false),
+            ("grok", &grok, "[cli]\nauto_update = false\n", true),
+            ("grok", &grok, "[cli]\nauto_update = true\n", false),
+            ("grok", &grok, "[cli]\nchannel = \"stable\"\n", false),
+            ("grok", &grok, "not toml", false),
+        ] {
+            std::fs::write(file, text).expect("written");
+            let config = own_config(id).expect("read by Swarmed");
+            let expected = held.then(|| file.clone());
+            assert_eq!(config.holds_updates(&paths), expected, "{text}");
+        }
     }
 }

@@ -627,8 +627,9 @@ impl Core {
 
     /// Sends what the task's sessions waited to send until it was set up, starting their
     /// agents with `auth`. A message that cannot be sent is said, and stays waiting. One whose
-    /// agent is in a turn is left to that turn's end, as any queue is: never sent into a busy
-    /// agent.
+    /// agent's program is being replaced goes by itself once that is done (`elsewhere.rs`). One
+    /// whose agent is in a turn is left to that turn's end, as any queue is: never sent into a
+    /// busy agent.
     pub(crate) fn send_waiting(&self, task: &Task, auth: &Auth, sink: OutputSink<'_>) {
         // Every session of the task, not only those held when the setup began: one made
         // meanwhile was queued into as well, and no turn of its own would send it.
@@ -646,7 +647,7 @@ impl Core {
             .filter(|id| self.live.queues.is_waiting(*id))
             .filter(idle);
         let unsent = waiting.filter_map(|id| {
-            let sent = self.session_resume_queue(id, auth.clone());
+            let sent = self.resume_queue_or_wait(id, auth.clone());
             sent.err().map(|error| (id, error))
         });
         for (id, error) in unsent {

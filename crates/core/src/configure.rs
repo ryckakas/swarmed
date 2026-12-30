@@ -82,6 +82,8 @@
 //!   `max_workers` caps how many agents run, and an agent must not raise its own ceiling. Nor
 //!   where the Android SDK is (`android_sdk`): it names the programs Swarmed runs for the
 //!   emulator, as `browser_program` names the browser, which is out of reach too. Nor whether
+//!   the agents are kept up to date (`agent_updates`, `agent_upkeep.rs`): that runs their
+//!   updaters, which put new programs on the machine. Nor whether
 //!   a task's emulator keeps a quick-boot snapshot (`android_quick_boot`): it decides what
 //!   Swarmed keeps on disk, some 4 GB a task, and whether a crash loses what a task wrote
 //!   since its emulator last stopped cleanly, which is the user's call. Nor whether a task's

@@ -16,7 +16,7 @@ use swarmed_core::agent::{
 };
 use swarmed_core::{
     AccountChoice, Attached, CLAUDE, Core, Error, ModelInfo, ModelList, NewTaskOptions, PeerSpawn,
-    RoleDefault, Session, SessionOptions, hooks,
+    RoleDefault, Session, SessionOptions, Settings, hooks,
 };
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
@@ -876,10 +876,26 @@ async fn a_new_claude_code_has_its_account_s_models_read_again_once() {
         (&version, "2.1.349"),
     )
     .await;
+    // So it does with automatic updates off: nothing newer than the aliases could be chosen else.
+    let updates = |on: bool| {
+        let settings = Settings {
+            agent_updates: on,
+            ..core.settings().expect("reads")
+        };
+        core.set_settings(&settings).expect("saves");
+    };
+    updates(false);
     let work = ("w", AccountChoice::Named("work".to_string()));
     turn_on(&core, work, Auth::Subscription, (&version, "2.1.349")).await;
     let asked = lister.asked_by(3).await;
     assert_eq!(asked, [None, None, Some(dir_of(&fx, "work"))]);
+
+    // But a newer one then asks nothing for an account whose models are known.
+    let newer = (&*version, "2.1.350");
+    turn_on(&core, main.clone(), Auth::Subscription, newer).await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert_eq!(lister.asked().len(), 3);
+    updates(true);
 
     // Asking that fails is not tried again for that version until the next launch.
     lister.failing.store(true, Ordering::SeqCst);

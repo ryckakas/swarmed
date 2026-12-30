@@ -21,7 +21,14 @@ import {
     shiftedUsage,
 } from "./mockAccounts";
 import { MockActionRuns, placeOf } from "./mockActionRuns";
-import { CURSOR_MODELS, MORE_AGENTS, MockClaudeModels, plainAgent } from "./mockAgents";
+import {
+    ANTIGRAVITY_MODELS,
+    CURSOR_MODELS,
+    GROK_MODELS,
+    MORE_AGENTS,
+    MockClaudeModels,
+    plainAgent,
+} from "./mockAgents";
 import { inMockApp } from "./mockApp";
 import { mockAppCall, mockAppCalled, mockAppShown } from "./mockApps";
 import { type ArtifactUse, mockArtifactTurn, samplePlanPublished } from "./mockArtifacts";
@@ -146,6 +153,7 @@ import {
     withTokens,
 } from "./mockTokens";
 import { turnsApi } from "./mockTurns";
+import { MockUpkeep, type UpkeepHost } from "./mockUpkeep";
 import {
     CLAUDE_SHOWN,
     heardUsage,
@@ -167,6 +175,7 @@ import type {
     Action,
     AgentEvent,
     AgentSetup,
+    AgentUpkeep,
     ApiKeyInfo,
     BackgroundCount,
     BackgroundState,
@@ -556,10 +565,16 @@ import type {
 //   which its button reports. Any other command set to run in the background in Settings →
 //   Actions completes after a second, or fails with N for `exit N`. While one runs, its
 //   session is marked as having a command in the background.
-// - Agents (`mockAgents.ts`): beside Claude Code, Codex and OpenCode, Cursor and three set up
-//   by hand, Goose with 288 models from OpenRouter, so that "Also run on…" on the new-task
-//   screen has hundreds to search. Cursor offers Opus and Sonnet by the same names as Claude
-//   Code does, and kimi-k3 and qwen-4-coder as Kimi CLI and Qwen Code do.
+// - Agents (`mockAgents.ts`): beside Claude Code, Codex and OpenCode, Antigravity, Grok Build,
+//   Cursor and three set up by hand, Goose with 288 models from OpenRouter, so that "Also run
+//   on…" on the new-task screen has hundreds to search. Cursor offers Opus and Sonnet by the same
+//   names as Claude Code does, and kimi-k3 and qwen-4-coder as Kimi CLI and Qwen Code do.
+// - Agents being kept up to date (`mockUpkeep.ts`), in Settings › Agents › Updates: Claude Code
+//   updated, Cursor's update failed for a long reason, Antigravity and Grok Build left alone, the
+//   latter's models not read either, and those set up by hand. Turning the switch off and on looks
+//   at all of them again, one after another, each with its moving dot, after which Claude Code
+//   offers Opus Plan too, in a model menu that is open as well. Codex and OpenCode, once installed,
+//   are looked at after a few seconds: one waits for a session, the other is pinned.
 // - A task's pull request news sent to its agent by itself (`mockPullFixes.ts`), on in the
 //   sample's settings though off by default in the core, at most 3 an hour per task.
 //   `fix-login-redirect` last sent two hours before the window opened; when its check
@@ -1617,19 +1632,24 @@ function putFirst(models: string[], model: string | null): string[] {
         : models;
 }
 
+/** A setup as the sample keeps it: how it is kept up to date is `mockUpkeep.ts`'s. */
+type SampleSetup = Omit<AgentSetup, "upkeep">;
+
 /** A setup as the core tells it, with its default worked out from its models. */
-function setupShown(setup: AgentSetup): AgentSetup {
+function setupTold(setup: SampleSetup, upkeep: AgentUpkeep): AgentSetup {
     const first = PICKS_FIRST.has(setup.id) ? (setup.models[0] ?? null) : null;
-    return { ...setup, models: [...setup.models], default_model: first };
+    return { ...setup, models: [...setup.models], default_model: first, upkeep };
 }
 
 /**
  * Setting up an agent: the sample starts with OpenCode not installed, and "installs" it, and
- * Cursor set up, its default chosen here among the models it offers.
+ * Cursor set up, its default chosen here among the models it offers. How each is kept up to date
+ * is `mockUpkeep.ts`'s, which goes through `host`.
  */
 function setupApi(
     hookListeners: Set<(output: HookOutput) => void>,
-): Pick<
+    host: Omit<UpkeepHost, "ready">,
+): { upkeep: MockUpkeep } & Pick<
     Api,
     | "agentSetups"
     | "agentInstall"
@@ -1640,8 +1660,12 @@ function setupApi(
 > {
     const hint = "To sign in, run its program in a terminal once.";
     // Cursor offers dozens: enough here for its list to start folded.
-    const offered: Record<string, string[]> = { cursor: CURSOR_MODELS };
-    const setups: AgentSetup[] = [
+    const offered: Record<string, string[]> = {
+        cursor: CURSOR_MODELS,
+        antigravity: ANTIGRAVITY_MODELS,
+        grok: GROK_MODELS,
+    };
+    const setups: SampleSetup[] = [
         {
             id: "claude",
             name: "Claude Code",
@@ -1683,6 +1707,32 @@ function setupApi(
             model_source: "openrouter",
         },
         {
+            id: "antigravity",
+            name: "Antigravity",
+            about: "Google's coding agent, on your Google account: free, Google AI Pro or Ultra.",
+            installed: "/opt/local/bin/agy",
+            configured: true,
+            models: ANTIGRAVITY_MODELS,
+            default_model: null,
+            install_command: "curl -fsSL https://antigravity.google/cli/install.sh | bash",
+            sign_in: "To sign in, run `agy` in a terminal once and sign in with Google.",
+            built_in: false,
+            model_source: "agent",
+        },
+        {
+            id: "grok",
+            name: "Grok Build",
+            about: "xAI's coding agent, on your Grok sign-in.",
+            installed: "/Users/you/.grok/bin/grok",
+            configured: true,
+            models: GROK_MODELS,
+            default_model: null,
+            install_command: "curl -fsSL https://x.ai/cli/install.sh | bash",
+            sign_in: "To sign in, run `grok login` in a terminal once.",
+            built_in: false,
+            model_source: "agent",
+        },
+        {
             id: "cursor",
             name: "Cursor",
             about: "Cursor's coding agent, on your Cursor plan.",
@@ -1696,7 +1746,15 @@ function setupApi(
             model_source: "agent",
         },
     ];
-    const setup = (id: string): AgentSetup => {
+    const upkeep = new MockUpkeep({
+        ...host,
+        ready: () =>
+            setups
+                .filter(({ installed, configured }) => installed !== null && configured)
+                .map(({ id }) => id),
+    });
+    const setupShown = (sample: SampleSetup) => setupTold(sample, upkeep.of(sample.id));
+    const setup = (id: string): SampleSetup => {
         const found = setups.find((candidate) => candidate.id === id);
         if (!found) {
             throw new Error(`agent \`${id}\` is not configured`);
@@ -1704,6 +1762,7 @@ function setupApi(
         return found;
     };
     return {
+        upkeep,
         agentSetups: async () => setups.map(setupShown),
         agentInstall: async (id) => {
             const installing = setup(id);
@@ -1719,6 +1778,7 @@ function setupApi(
                     : ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-sol"];
             Object.assign(installing, { installed: `/opt/homebrew/bin/${id}`, models });
             installing.configured = true;
+            upkeep.installed(id);
             return setupShown(installing);
         },
         // The default stays first while the agent still offers it.
@@ -1727,6 +1787,7 @@ function setupApi(
             if (asked.model_source === "agent") {
                 const models = offered[id] ?? ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-sol"];
                 asked.models = putFirst(models, setupShown(asked).default_model);
+                upkeep.readByHand(id);
             }
             return setupShown(asked);
         },
@@ -6428,6 +6489,7 @@ export function createMockApi(search = ""): Api {
         status_items: ["branch", "changes", "model", "context", "cost", "duration"],
         status_command: "",
         updates: "automatic",
+        agent_updates: true,
         branch_prefix: "",
         line_authors: false,
         put_away_merged: false,
@@ -6569,6 +6631,10 @@ export function createMockApi(search = ""): Api {
         sessionState: (id) => agent.sessionState(id),
         announce: (event) => agent.announce(event),
     });
+    const { upkeep, ...agentSetup } = setupApi(hookListeners, {
+        modelsRead: (id) => agent.claudeModels.readByItself(id),
+        announce: (event) => agent.announce(event),
+    });
     const sample: Api = {
         overview: async () => structuredClone(agent.projects),
         ...images,
@@ -6591,7 +6657,7 @@ export function createMockApi(search = ""): Api {
         ...watchesApi(watches),
         analytics: async () => sampleAnalytics(new Date()),
         effortDefault: sampleEffortDefault,
-        ...setupApi(hookListeners),
+        ...agentSetup,
         agents: async () => [
             agent.claudeModels.agent(
                 agent.accounts.list().map((account) => account.name),
@@ -6738,6 +6804,7 @@ export function createMockApi(search = ""): Api {
         setSettings: async (changed) => {
             sites.settingsChanging(settings, changed);
             pairing.settingsChanging(settings, changed);
+            upkeep.settingsChanging(settings, changed);
             settings = { ...changed, branch_prefix: keptPrefix(changed.branch_prefix) };
             agent.continueAfterLimit = changed.continue_after_limit;
             agent.switchAccountAfterLimit = changed.switch_account_after_limit;

@@ -86,6 +86,14 @@ A change keeps to this:
   stopping, closing, deleting or answering a session, and removing its task or repository even by
   force, is refused with `Error::RunsElsewhere` while another process runs it
   (`none_run_elsewhere`, `or_elsewhere`).
+- **An agent's program is replaced only under its lock** (`run/agents/<id>.lock`, `claim_agent`),
+  and what runs on the agent is asked once that is held, as `claim_run` asks for it once it holds the
+  session's: whichever comes second sees the other. Homebrew holds the same open file while it
+  replaces the program (`AgentHeld::lent`), so the lock ends with Homebrew and not with this process:
+  until it has ended, that file is only ever closed, since unlocking it here unlocks it there.
+- **A start is refused with `Error::AgentUpdating` meanwhile,** and only a person is told so. What
+  Swarmed or an agent sends goes through `session_start_unless_updating` or `resume_queue_or_wait`,
+  waits in the session's queue, and goes once the program is in place (`send_what_waited`).
 - **Lock order:** the store is never held while the lock on the running sessions is taken
   (`Core::settings_told`); the lock on `Queues::kept` is taken before the store's, never after.
   `Live::deciding` is taken before the store's and the one on the open requests, and those two are

@@ -19,6 +19,7 @@ use crate::agent::{
     AgentBackend, AgentCommand, AgentEvent, Auth, BackgroundState, Effort, Naming, PLAN_TOOL,
     SessionSpec, Supervision,
 };
+use crate::agent_upkeep::reading::listed;
 use crate::agents::CLAUDE;
 use crate::apps;
 use crate::background::{self, BackgroundCount};
@@ -204,6 +205,7 @@ impl SessionStatus {
             | AgentEvent::Beside { .. }
             | AgentEvent::RemoteControl { .. }
             | AgentEvent::Heard { .. }
+            | AgentEvent::ModelsListed { .. }
             | AgentEvent::SentToBackground { .. }
             | AgentEvent::MemoryFolder { .. }
             // A sub-agent in the foreground works inside its starter's turn, which is busy
@@ -1644,7 +1646,8 @@ impl Core {
         // Worked out before the running sessions are locked: reading settings, other agents'
         // configuration and the keychain takes a while, and nobody else's message, answer or
         // stop is to wait for that.
-        let on = (session.agent.clone(), session.account.clone());
+        let agent = session.agent.clone();
+        let on = (agent.clone(), session.account.clone());
         let Worked {
             spec,
             repolore,
@@ -1657,6 +1660,7 @@ impl Core {
             terminals: Arc::clone(&self.terminals),
             paths: self.paths.clone(),
             spool,
+            agent,
             backend,
             spec,
             repolore,
@@ -3906,6 +3910,8 @@ struct Shared {
     paths: Paths,
     /// Where the session's tool server leaves the views it is given.
     spool: PathBuf,
+    /// The id of the agent the session runs on.
+    agent: String,
     /// What runs the session's agent, and what it was started with: for starting it again
     /// from here, when new settings are due and a message is waiting for them.
     backend: Arc<dyn AgentBackend>,
@@ -3959,7 +3965,8 @@ fn launch(mut shared: Shared, id: i64, how: Launch) -> Result<()> {
     // Taken under the lock on the running sessions, which is where `forget` lets go of it.
     // Refused while another Swarmed runs the session's agent: two agents on one conversation
     // would each go on from where they think it stands.
-    elsewhere::claim_run(&live, &shared.paths, id)?;
+    // Refused too while the agent's program is being replaced (`agent_upkeep.rs`).
+    elsewhere::claim_run(&live, &shared.paths, id, &shared.agent)?;
     if how == Launch::UnlessRunning {
         // Whatever an earlier run left behind belongs to a conversation that has moved on.
         std::fs::remove_dir_all(&shared.spool).ok();
@@ -4160,8 +4167,9 @@ fn dropped_when_late(event: &AgentEvent) -> bool {
 /// answer to sending work to the background goes to whoever asked, whichever run gave it, and
 /// nowhere else: the move itself is reported apart, and so does the answer to a tool call an
 /// app asked for. The memory folder a `/memory` screen named is kept as the repository's and
-/// goes no further (`memories.rs`). The images a tool returned, and an app read for a call,
-/// are kept in the session's folder before the event is stored ([`returned::kept`],
+/// goes no further (`memories.rs`), and the models an agent listed as it opened go only to what
+/// keeps the agents up to date (`agent_upkeep/reading.rs`). The images a tool returned, and an app
+/// read for a call, are kept in the session's folder before the event is stored ([`returned::kept`],
 /// [`apps::kept`]), unless the session is gone.
 fn take(shared: &Shared, (id, run): (i64, u64), ending: &Ending, event: AgentEvent) {
     if let AgentEvent::SentToBackground {
@@ -4176,6 +4184,10 @@ fn take(shared: &Shared, (id, run): (i64, u64), ending: &Ending, event: AgentEve
     }
     if let AgentEvent::MemoryFolder { path } = event {
         memories::learned(&lock(&shared.store), id, &path);
+        return;
+    }
+    if let AgentEvent::ModelsListed { models } = event {
+        listed(&shared.store, &shared.paths, &shared.agent, &models);
         return;
     }
     if let AgentEvent::AppCalled {

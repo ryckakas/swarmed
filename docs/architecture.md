@@ -92,6 +92,14 @@ change is in [Data and compatibility](development/core.md#data-and-compatibility
   process ends, however it ends. Another Swarmed refuses meanwhile to start, stop, close or
   delete the session or to remove its task, and a message queued for it there goes once that
   run is over.
+- **An agent's program is not replaced under a session** (`agent_upkeep.rs`). The Swarmed that keeps
+  house [keeps the agents up to date](coding-agents.md#kept-up-to-date). While Homebrew puts a new
+  version of one in place, which deletes the files of the one before, it holds a lock on
+  `run/agents/<agent>.lock`, taken only while no Swarmed on the data runs a session on that agent,
+  and every one of them refuses to start one meanwhile; what no person sent waits in the session's
+  queue until it is over. Homebrew holds that lock too, so it lasts until Homebrew has ended, also
+  if Swarmed quits or crashes first. The attempt is claimed in the database first, so that two never
+  update one agent at once.
 - **The first to arrive passes its place on.** The app and `swarmed serve` are the front ends
   that stay. With two open, the one left over takes `run/first.lock` once the first has quit:
   it then stops every stack when it quits and puts the sessions the first left busy back to

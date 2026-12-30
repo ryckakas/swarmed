@@ -34,7 +34,7 @@ pub(crate) struct HooksChange {
 }
 
 /// Where a key stands in the file: the table it is in, unless it is in none, and its name.
-type Place = (Option<&'static str>, &'static str);
+pub(crate) type Place = (Option<&'static str>, &'static str);
 
 impl HooksChange {
     /// Each key it changes, with its new value: `None` for one to take away.
@@ -82,8 +82,13 @@ fn unread(error: &TomlError) -> String {
     error.message().trim().to_string()
 }
 
-/// `text` with the key at `place` set to `value`.
-fn with(text: &str, (table, key): Place, value: Value) -> std::result::Result<String, String> {
+/// `text` with the key at `place` set to `value`. Used for an agent's models in `agents.toml` too
+/// (`agent_setup.rs`).
+pub(crate) fn with(
+    text: &str,
+    (table, key): Place,
+    value: Value,
+) -> std::result::Result<String, String> {
     let mut document: DocumentMut = text.parse().map_err(|error| unread(&error))?;
     let within: &mut dyn TableLike = match table {
         None => document.as_table_mut(),

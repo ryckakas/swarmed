@@ -21,7 +21,8 @@ use crate::folder;
 const FIRST_ASKED: &str = "overview";
 
 /// The fields that hold a time, with how many of its units are a second.
-const TIMES: [(&str, i64); 5] = [
+const TIMES: [(&str, i64); 6] = [
+    ("at", 1),
     ("active_at", 1),
     ("status_since", 1),
     ("heard_at", 1),
@@ -165,9 +166,10 @@ mod tests {
 
     #[test]
     fn times_count_from_the_start() {
-        let overview = json!([{ "active_at": -10, "deep": { "at_ms": -500 }, "id": 3 }]);
+        let overview = json!([{ "active_at": -10, "deep": { "at_ms": -500, "at": -7 }, "id": 3 }]);
         let made_up = read(&[("overview.json", &overview)]);
-        let counted = json!([{ "active_at": 990, "deep": { "at_ms": 999_500 }, "id": 3 }]);
+        let counted =
+            json!([{ "active_at": 990, "deep": { "at_ms": 999_500, "at": 993 }, "id": 3 }]);
         assert_eq!(made_up.answer("overview", &json!({})), Some(Ok(counted)));
     }
 

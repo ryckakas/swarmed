@@ -74,7 +74,10 @@ export function settingsParts(words: Words) {
             ["browser", "Browser"],
             ["devices", "Devices"],
         ],
-        agents: [["guides", guidesLabel(words)]],
+        agents: [
+            ["guides", guidesLabel(words)],
+            ["updates", "Updates"],
+        ],
         skills: [
             ["own", `Your ${terms.skills}`],
             ["agents", agentsOwn],
@@ -119,6 +122,11 @@ export function pullRequestsTitle(words: Words): string {
 /** What the choice of who writes a pull request's guide is called. */
 export function guidesLabel(words: Words): string {
     return `${capitalized(words.terms.pullRequest)} guides`;
+}
+
+/** What the switch for agents being kept up to date is called. */
+export function agentUpdatesLabel(words: Words): string {
+    return `Automatic ${words.terms.agent} updates`;
 }
 
 /** The part shown: the one chosen while it is there, else the first. */
@@ -274,6 +282,12 @@ function workEntries(words: Words): SettingEntry[] {
         ...sessionEntries(words),
         { tab: "agents", label: capitalized(terms.agents), hint: "Claude Code, Codex, install" },
         ...inPart("agents", "guides", [[guidesLabel(words), "guided reading of a diff"]]),
+        ...inPart("agents", "updates", [
+            [
+                agentUpdatesLabel(words),
+                `new version, CLI, upgrade, Homebrew, up to date, new ${terms.models}`,
+            ],
+        ]),
         ...inPart("agents", agentPart(CLAUDE), [
             [`Naming ${terms.model}`, "titles, names"],
             [`Side question ${terms.model}`, "/btw, ask on the side"],

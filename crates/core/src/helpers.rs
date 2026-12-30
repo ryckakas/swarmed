@@ -331,6 +331,7 @@ impl Core {
         let worktree = task.worktree_path.clone();
         let backend = self.agents_now().backend(&session.agent)?;
         let spool = self.paths.view_spool(id);
+        let agent = session.agent.clone();
         let (mut spec, _) = self.spec_for(session, task, &spool, Auth::Subscription)?;
         // Its transcript is this session's, never a conversation started outside Swarmed: held
         // before it starts, and gone with the session if it does not.
@@ -351,7 +352,7 @@ impl Core {
         let launch = backend
             .helper(&spec, &message, &hook)
             .ok_or_else(|| refused("your agent has no interactive mode Swarmed can run"))??;
-        elsewhere::claim_run(&self.live, &self.paths, id)?;
+        elsewhere::claim_run(&self.live, &self.paths, id, &agent)?;
         // As the starting agent's words, never a command of the user's.
         let said = AgentEvent::UserMessage {
             text: message,

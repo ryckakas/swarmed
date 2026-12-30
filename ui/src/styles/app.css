@@ -16656,6 +16656,35 @@ kbd {
     }
 }
 
+/* How each agent is kept up to date: its name, and under it what there is to say. */
+.agent-updates {
+    display: grid;
+    gap: var(--space-3);
+    margin: 0;
+    padding: var(--space-2) 0;
+    list-style: none;
+}
+
+.agent-update {
+    min-width: 0;
+}
+
+/* It holds the longest it said too, unseen, so that it is as tall while an update runs. */
+.agent-update-said {
+    display: grid;
+    overflow-wrap: anywhere;
+    user-select: text;
+}
+
+.agent-update-said > * {
+    grid-area: 1 / 1;
+    min-width: 0;
+}
+
+.agent-update-room {
+    visibility: hidden;
+}
+
 /* An agent's models, folded under how many there are and which is the default. */
 .model-fold summary {
     display: flex;

@@ -3,11 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api";
 import { AnswerGone, AnswerLost, NotSent } from "../api/client";
 import { sampleProjects } from "../api/mock";
-import type { TaskStarted } from "../api/types";
+import { plainModel } from "../api/mockAgents";
+import type { AgentInfo, ModelInfo, SessionEvent, TaskStarted } from "../api/types";
+import type { Choice } from "../autocomplete";
 import { NO_DRAFT } from "../sending";
-import { useStore } from "../store";
+import { connect, useStore } from "../store";
 import { drawnAgain, forgotten } from "../testHooks";
 import { losing } from "../testLost";
+import { capitalized, wordsFor } from "../wording";
 import { NewTask } from "./NewTask";
 import type { PickerProps } from "./Picker";
 
@@ -22,6 +25,7 @@ const box = vi.hoisted(() => ({
     send: () => {},
     alsoRunOn: (_key: string) => {},
     runOn: null as ((agent: string) => void) | null,
+    models: null as ModelMenu | null,
 }));
 vi.mock("./ComposerBox", () => ({
     ComposerBox: ({ onSend, children }: { onSend: () => void; children: ReactNode }) => {
@@ -29,10 +33,19 @@ vi.mock("./ComposerBox", () => ({
         return children;
     },
 }));
+interface ModelMenu {
+    label: string;
+    value: string;
+    choices: Choice[];
+    onChange(value: string): void;
+}
 vi.mock("./Autocomplete", () => ({
-    Autocomplete: ({ label, onChange }: { label: string; onChange: (key: string) => void }) => {
-        if (label.startsWith("Also run on")) {
-            box.alsoRunOn = onChange;
+    Autocomplete: (menu: ModelMenu) => {
+        if (menu.label.startsWith("Also run on")) {
+            box.alsoRunOn = menu.onChange;
+        }
+        if (menu.label === MODEL) {
+            box.models = menu;
         }
         return null;
     },
@@ -52,6 +65,8 @@ if (!shop) {
     throw new Error("the sample has no repository");
 }
 const HOME = shop.name;
+/** What the menu of models is called in the style the app starts in. */
+const MODEL = capitalized(wordsFor(undefined).terms.model);
 
 // A store drawn on the server is its initial state.
 const initial = useStore.getInitialState();
@@ -119,6 +134,44 @@ describe("New task", () => {
         expect(typed()).toBe("Show the tax");
         expect(store().problem).toBe(String(error));
         expect(api.overview).toHaveBeenCalled();
+    });
+
+    it("offers a new model as it is read in the background, and keeps the one chosen", async () => {
+        const all = await api.agents();
+        // The repository's tasks run on `work`, whose models are listed.
+        const withOne = (added: ModelInfo): AgentInfo[] =>
+            all.map((agent) => {
+                const work = agent.account_models.work ?? { default: null, models: [] };
+                const models = [added, ...work.models];
+                return { ...agent, account_models: { work: { ...work, models } } };
+            });
+        const offered = () => box.models?.choices.map(({ value }) => value);
+        const read = vi.spyOn(api, "agents").mockResolvedValue(all);
+        let hear = (_event: SessionEvent) => {};
+        vi.spyOn(api, "onSessionEvent").mockImplementation(async (listener) => {
+            hear = listener;
+            return () => {};
+        });
+        const disconnect = connect(api);
+        const page = typing("Show the tax");
+        await vi.waitFor(() => {
+            drawnAgain(page);
+            expect(offered()).toContain("sonnet");
+        });
+        box.models?.onChange("sonnet");
+        drawnAgain(page);
+        expect(box.models?.value).toBe("sonnet");
+        expect(offered()).not.toContain("newest");
+
+        read.mockResolvedValue(withOne(plainModel("newest")));
+        hear({ session_id: 0, event: { type: "config_changed", kind: "models" } } as SessionEvent);
+        initial.agentsVersion = store().agentsVersion;
+        await vi.waitFor(() => {
+            drawnAgain(page);
+            expect(offered()).toContain("newest");
+        });
+        expect(box.models?.value).toBe("sonnet");
+        disconnect();
     });
 
     describe("on more than one agent", () => {

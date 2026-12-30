@@ -193,6 +193,8 @@ fn serving_core(root: &Path) -> (Arc<Core>, u16) {
     let port = two_free_ports();
     let settings = Settings {
         remote_port: port,
+        // It would update the agents of whoever runs the tests, were one to take long enough.
+        agent_updates: false,
         ..core.settings().expect("reads")
     };
     core.set_settings(&settings).expect("saves");

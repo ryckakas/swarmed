@@ -187,6 +187,11 @@ pub struct Settings {
     pub rules: String,
     /// How Swarmed gets its new versions.
     pub updates: UpdateMode,
+    /// Whether Swarmed updates the agents' own programs it can update, and reads again which models
+    /// they offer, by itself, once a day (`agent_upkeep.rs`). On unless turned off.
+    ///
+    /// Not reachable through `configure`: it runs programs.
+    pub agent_updates: bool,
     /// What a new task's branch starts with, joined to the task's name by one `/`, in every
     /// repository whose `branch_pattern` is the default. Kept without slashes at its ends; empty
     /// for the user's login.
@@ -619,6 +624,7 @@ impl Default for Settings {
             status_command: String::new(),
             rules: String::new(),
             updates: UpdateMode::Automatic,
+            agent_updates: true,
             branch_prefix: String::new(),
             put_away_merged: false,
             put_away_merged_days: 1,
@@ -1417,6 +1423,7 @@ mod tests {
             status_command: "~/bin/status".to_string(),
             rules: "Keep answers short.\nNo em dashes.".to_string(),
             updates: UpdateMode::WhenAsked,
+            agent_updates: false,
             branch_prefix: "jd/feat".to_string(),
             put_away_merged: true,
             put_away_merged_days: 3,

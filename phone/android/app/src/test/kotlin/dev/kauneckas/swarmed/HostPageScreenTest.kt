@@ -100,14 +100,15 @@ class HostPageScreenTest {
     @Test
     fun `the page is told how this phone writes its times, as it is set at that moment`() {
         now(ui.up)
-        for (hours in listOf("12", "24")) {
+        for ((before, hours) in listOf("12", "24").withIndex()) {
             val settings = compose.activity.contentResolver
             Settings.System.putString(settings, Settings.System.TIME_12_24, hours)
             draws(hours)
+            // The app reads what a page says beside the screen, which may take a while.
+            compose.waitUntil { hellos().size > before }
         }
-        val told = page.told.map { (way, text) -> way to JSONObject(text) }
-        val hellos = told.filter { (_, said) -> said["type"] == "hello" }
-        assertEquals(listOf("12" to 12, "24" to 24), hellos.map { (way, it) -> way to it["clock"] })
+        val clocks = hellos().map { (way, hello) -> way to hello["clock"] }
+        assertEquals(listOf("12" to 12, "24" to 24), clocks)
     }
 
     @Test
@@ -486,6 +487,13 @@ class HostPageScreenTest {
         compose.runOnUiThread { page.draws(way) }
         compose.waitForIdle()
     }
+
+    /** The app's answers to each hello, by the way back that each went. More may come meanwhile. */
+    private fun hellos() =
+        page.told
+            .toList()
+            .map { (way, text) -> way to JSONObject(text) }
+            .filter { (_, said) -> said["type"] == "hello" }
 
     private fun opens(layers: Int) {
         page.says(layers(layers))

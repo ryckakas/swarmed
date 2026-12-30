@@ -1985,6 +1985,11 @@ export interface Settings {
     /** How Swarmed gets its new versions. */
     updates: UpdateMode;
     /**
+     * Whether Swarmed updates the agents' CLIs it can update, and reads again which models they
+     * offer, by itself. On unless turned off. Agents cannot change it.
+     */
+    agent_updates: boolean;
+    /**
      * What a new task's branch starts with, joined to the task's name by one `/`, where the
      * repository keeps the default pattern. Kept without slashes at its ends; empty for the
      * user's login.
@@ -2718,7 +2723,60 @@ export interface AgentSetup {
     built_in: boolean;
     /** Where its models come from: built in, picked from OpenRouter's list, or told by the agent. */
     model_source: "built_in" | "openrouter" | "agent";
+    /** How Swarmed keeps it up to date by itself, and how that last went. */
+    upkeep: AgentUpkeep;
 }
+
+/** How Swarmed keeps an agent's program and its models up to date, while `agent_updates` is on. */
+export interface AgentUpkeep {
+    /**
+     * What updates its program: its own command, or Homebrew, which waits until no session runs
+     * on it. `null` where nothing does.
+     */
+    method: "itself" | "homebrew" | null;
+    /** Why its program is left alone; `null` where it is not. Its models are read all the same. */
+    held: UpkeepHeld | null;
+    /** How the last look for a newer version of its program went; `null` before the first. */
+    update: UpkeepLook | null;
+    /** How the last reading of its models by itself went; `null` before the first. */
+    models: UpkeepLook | null;
+}
+
+/** Why Swarmed leaves an agent's program as it is. */
+export interface UpkeepHeld {
+    /**
+     * The user turned its own updates off, it runs on a command of the user's own in
+     * `agents.toml`, or it was installed in a way Swarmed does not know how to update.
+     */
+    why: "own_setting" | "custom_command" | "unknown_install";
+    /**
+     * With `own_setting`, where that is said: a file's path, with `~` for the home folder, or the
+     * name of a variable.
+     */
+    place: string | null;
+}
+
+/** One look at an agent's program or its models, begun by Swarmed itself. */
+export interface UpkeepLook {
+    /** When it began or ended, in seconds since 1970. */
+    at: number;
+    outcome: UpkeepOutcome;
+}
+
+/** How such a look went. A program printed `reason`: it is plain text, whatever it holds. */
+export type UpkeepOutcome =
+    | { kind: "running" }
+    | { kind: "current"; version: string }
+    | { kind: "updated"; from: string; to: string }
+    /** `version` is out, and goes in once no session runs on the agent. */
+    | { kind: "waiting"; version: string }
+    /** Pinned at `version` in Homebrew by the user. */
+    | { kind: "pinned"; version: string }
+    /** Its models were read. */
+    | { kind: "read" }
+    | { kind: "failed"; reason: string; retry_at: number }
+    /** One a newer Swarmed wrote down. */
+    | { kind: "other" };
 
 /** What a note is kept on: a repository, or one of its tasks. */
 export interface NoteTarget {

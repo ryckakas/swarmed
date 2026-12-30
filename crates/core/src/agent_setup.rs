@@ -24,20 +24,31 @@ use toml::{Table, Value};
 use crate::Core;
 use crate::agent::InAuto;
 use crate::agent_models;
+use crate::agent_upkeep::AgentUpkeep;
+use crate::agent_upkeep::updating::{Updates, Version};
 use crate::agents::{Agents, CLAUDE, picks_first};
+use crate::config::edit;
 use crate::error::{Error, Result};
 use crate::hooks::{self, OutputSink};
 use crate::shellenv;
 use crate::whole_file;
 
 /// An agent Swarmed knows how to install and start.
-struct Known {
-    id: &'static str,
-    name: &'static str,
+pub(crate) struct Known {
+    pub(crate) id: &'static str,
+    pub(crate) name: &'static str,
     /// One sentence on what it is for.
     about: &'static str,
     /// The executable to look for.
-    program: &'static str,
+    pub(crate) program: &'static str,
+    /// The ways of installing it that Swarmed can bring up to date (`agent_upkeep.rs`), the one its
+    /// program came by told by where that really is.
+    pub(crate) updates: &'static [Updates],
+    /// The variables that turn its own updates off, wherever Swarmed's environment has them.
+    pub(crate) updates_off: &'static [&'static str],
+    /// Programs that decide which models it offers besides its own, each looked for like it and
+    /// none of them needed: its models are read again when one changes.
+    pub(crate) beside: &'static [&'static str],
     /// The arguments that put it into ACP mode.
     args: &'static [&'static str],
     /// The environment variables it is started with, written into its `agents.toml` entry,
@@ -46,7 +57,7 @@ struct Known {
     /// What installs it.
     install: Install,
     /// Where the models offered for it come from.
-    models: Models,
+    pub(crate) models: Models,
     /// Whether a session that leaves the model open is started on the first model listed for
     /// it, as one whose models come from OpenRouter always is (`defaults_to_first_listed`).
     first_listed: bool,
@@ -62,11 +73,11 @@ struct Known {
     /// How the user gets it to act on their account, once it is installed.
     sign_in: &'static str,
     /// Whether it is the agent Swarmed runs by itself, with no entry in `agents.toml`.
-    built_in: bool,
+    pub(crate) built_in: bool,
 }
 
 /// Where the models offered for an agent come from.
-enum Models {
+pub(crate) enum Models {
     /// Swarmed knows them: nothing to choose or look up.
     BuiltIn,
     /// The user picks from what OpenRouter lists, starting with these.
@@ -112,13 +123,20 @@ impl Install {
     }
 }
 
-const KNOWN: &[Known] = &[
+pub(crate) const KNOWN: &[Known] = &[
     Known {
         id: CLAUDE,
         name: "Claude Code",
         about: "Anthropic's coding agent, on your Claude subscription. What sessions run on \
                 unless you choose otherwise.",
         program: "claude",
+        updates: &[
+            Updates::itself(".local/share/claude/versions", &["update"], Version::InPath),
+            Updates::cask("Caskroom/claude-code", "claude-code"),
+            Updates::cask("Caskroom/claude-code@latest", "claude-code@latest"),
+        ],
+        updates_off: &["DISABLE_AUTOUPDATER", "DISABLE_UPDATES"],
+        beside: &[],
         args: &[],
         env: &[],
         install: Install::Script("curl -fsSL https://claude.ai/install.sh | bash"),
@@ -136,6 +154,11 @@ const KNOWN: &[Known] = &[
         name: "Codex",
         about: "OpenAI's coding agent, on your ChatGPT plan or an OpenAI API key.",
         program: "codex-acp",
+        updates: &[Updates::formula("Cellar/codex-acp", "codex-acp")],
+        updates_off: &[],
+        // The Codex CLI, which the adapter does without: it carries a Codex of its own. Both keep
+        // the models OpenAI offers the account in `~/.codex`, and a newer one is told of more.
+        beside: &["codex"],
         args: &[],
         env: &[],
         install: Install::Brew("codex-acp"),
@@ -154,6 +177,12 @@ const KNOWN: &[Known] = &[
         name: "OpenCode",
         about: "An open-source coding agent that runs models from OpenRouter and other providers.",
         program: "opencode",
+        updates: &[Updates::formula(
+            "Cellar/opencode-v2",
+            "anomalyco/tap/opencode-v2",
+        )],
+        updates_off: &["OPENCODE_DISABLE_AUTOUPDATE"],
+        beside: &[],
         args: &["acp"],
         env: &[],
         install: Install::Brew("anomalyco/tap/opencode-v2"),
@@ -175,6 +204,13 @@ const KNOWN: &[Known] = &[
         name: "Antigravity",
         about: "Google's coding agent, on your Google account: free, Google AI Pro or Ultra.",
         program: "agy",
+        updates: &[Updates::itself(
+            ".local/bin/agy",
+            &["update"],
+            Version::Asked,
+        )],
+        updates_off: &["AGY_CLI_DISABLE_AUTO_UPDATE"],
+        beside: &[],
         args: &["acp"],
         env: &[],
         install: Install::Script("curl -fsSL https://antigravity.google/cli/install.sh | bash"),
@@ -193,6 +229,13 @@ const KNOWN: &[Known] = &[
         name: "Grok Build",
         about: "xAI's coding agent, on your Grok sign-in.",
         program: "grok",
+        updates: &[Updates::itself(
+            ".grok/downloads",
+            &["update"],
+            Version::Asked,
+        )],
+        updates_off: &["GROK_DISABLE_AUTOUPDATER"],
+        beside: &[],
         // `--no-leader` keeps one process per session, even with Grok's leader mode turned on.
         args: &["--no-auto-update", "agent", "--no-leader", "stdio"],
         env: &[
@@ -217,6 +260,14 @@ const KNOWN: &[Known] = &[
         // Never `agent`, its other name: Grok Build installs an `agent` too, which may come
         // first on the `PATH`.
         program: "cursor-agent",
+        // Never with `--channel`, which would move the user to another line of versions.
+        updates: &[Updates::itself(
+            ".local/share/cursor-agent/versions",
+            &["update"],
+            Version::InPath,
+        )],
+        updates_off: &[],
+        beside: &[],
         args: &["acp"],
         env: &[],
         install: Install::Script("curl https://cursor.com/install -fsS | bash"),
@@ -269,6 +320,53 @@ pub struct AgentSetup {
     /// Where its models come from: `built_in`, `openrouter` (the user picks from OpenRouter's
     /// list) or `agent` (the agent itself is asked).
     pub model_source: String,
+    /// How Swarmed keeps it up to date by itself, and how that last went.
+    pub upkeep: AgentUpkeep,
+}
+
+/// What sessions on a known agent are started with, as `agents.toml` has it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Runs {
+    /// The program, where it is.
+    pub(crate) program: PathBuf,
+    /// Whether it is a command of the user's own rather than the program Swarmed looks for.
+    pub(crate) custom: bool,
+    args: Vec<String>,
+    env: Vec<(String, String)>,
+}
+
+impl Runs {
+    /// The agent's own program, found at `program`, on its own.
+    pub(crate) fn found(program: PathBuf) -> Self {
+        Self {
+            program,
+            custom: false,
+            args: vec![],
+            env: vec![],
+        }
+    }
+
+    /// What `entry`, an agent's in `agents.toml`, starts in place of `agent`'s own program, which
+    /// may be a command of the user's own. `None` if its command is not there.
+    fn of(agent: &Known, entry: &Table, dirs: &[PathBuf]) -> Option<Self> {
+        let command = Path::new(entry.get("command")?.as_str()?);
+        let program = if command.components().count() > 1 {
+            Some(command.to_path_buf()).filter(|path| path.is_file())
+        } else {
+            find_program(command.to_str()?, dirs)
+        };
+        let args = entry.get("args").and_then(Value::as_array);
+        let args = args.into_iter().flatten().filter_map(Value::as_str);
+        let env = entry.get("env").and_then(Value::as_table);
+        let env = env.into_iter().flatten();
+        let env = env.filter_map(|(name, value)| Some((name.clone(), value.as_str()?.into())));
+        Some(Self {
+            program: program?,
+            custom: command.file_name() != Some(OsStr::new(agent.program)),
+            args: args.map(String::from).collect(),
+            env: env.collect(),
+        })
+    }
 }
 
 /// Whether a session on agent `id` that leaves the model open runs on the first model listed
@@ -295,6 +393,11 @@ pub(crate) fn in_auto(id: &str) -> InAuto {
     known.map_or(InAuto::AsksNothing, |agent| agent.in_auto)
 }
 
+/// The variables that turn an agent's own updates off, of every agent (`Known::updates_off`).
+pub(crate) fn updates_off() -> impl Iterator<Item = &'static str> {
+    KNOWN.iter().flat_map(|agent| agent.updates_off).copied()
+}
+
 /// What agent `id` is called; its id, for one the user set up by hand.
 pub(crate) fn name_of(id: &str) -> &str {
     let known = KNOWN.iter().find(|agent| agent.id == id);
@@ -308,7 +411,7 @@ pub(crate) fn plans_first(id: &str) -> bool {
     KNOWN.iter().any(|agent| agent.plans && agent.id == id)
 }
 
-fn known(id: &str) -> Result<&'static Known> {
+pub(crate) fn known(id: &str) -> Result<&'static Known> {
     KNOWN
         .iter()
         .find(|agent| agent.id == id)
@@ -377,7 +480,7 @@ impl Deref for ToolDirs {
 }
 
 /// `agents.toml` as a table; empty if there is no such file yet.
-fn read_config(path: &Path) -> Result<Table> {
+pub(crate) fn read_config(path: &Path) -> Result<Table> {
     let text = match std::fs::read_to_string(path) {
         Ok(text) => text,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Table::new()),
@@ -389,8 +492,22 @@ fn read_config(path: &Path) -> Result<Table> {
     })
 }
 
+/// The models `config`, `agents.toml` as a table, lists for agent `id`.
+pub(crate) fn models_listed(config: &Table, id: &str) -> Vec<String> {
+    let models = config.get(id).and_then(|entry| entry.get("models"));
+    let models = models.and_then(Value::as_array).into_iter().flatten();
+    let named = models.filter_map(Value::as_str);
+    named.map(String::from).collect()
+}
+
 fn strings(values: &[String]) -> Value {
     Value::Array(values.iter().cloned().map(Value::String).collect())
+}
+
+/// `env`, names and values, as strings of their own.
+fn owned(env: &[(&str, &str)]) -> Vec<(String, String)> {
+    let owned = |(name, value): &(&str, &str)| ((*name).to_string(), (*value).to_string());
+    env.iter().map(owned).collect()
 }
 
 /// Puts `env` into the `env` table of an agent's `entry`, each variable only where the entry
@@ -461,12 +578,7 @@ impl Core {
 
     fn setup_of(&self, agent: &Known, config: &Table) -> AgentSetup {
         let entry = config.get(agent.id).and_then(Value::as_table);
-        let models = entry.and_then(|entry| entry.get("models")?.as_array().cloned());
-        let named = |models: Vec<Value>| {
-            let name = |model: &Value| model.as_str().map(String::from);
-            models.iter().filter_map(name).collect::<Vec<String>>()
-        };
-        let models = models.map_or_else(Vec::new, named);
+        let models = models_listed(config, agent.id);
         let first_is_default = picks_first(agent.id, &self.paths.opencode_config_dir);
         let installed = find_program(agent.program, &self.tool_dirs);
         AgentSetup {
@@ -481,7 +593,18 @@ impl Core {
             sign_in: agent.sign_in.to_string(),
             built_in: agent.built_in,
             model_source: agent.models.source().to_string(),
+            upkeep: self.upkeep_of(agent, config),
         }
+    }
+
+    /// What sessions on `agent` are started with, by `config`, `agents.toml` as a table: `None`
+    /// while it is not set up, or its program is not there. Claude Code needs no setting up.
+    pub(crate) fn runs(&self, agent: &Known, config: &Table) -> Option<Runs> {
+        if !agent.built_in {
+            let entry = config.get(agent.id)?.as_table()?;
+            return Runs::of(agent, entry, &self.tool_dirs);
+        }
+        find_program(agent.program, &self.tool_dirs).map(Runs::found)
     }
 
     /// The command that installs `agent`, as the shell is to run it.
@@ -536,25 +659,77 @@ impl Core {
         if !matches!(agent.models, Models::Agent) {
             return self.agent_configure(id, None);
         }
-        let args: Vec<String> = agent.args.iter().map(ToString::to_string).collect();
-        let keys = self.key_env()?;
-        let keys = keys
-            .0
-            .iter()
-            .map(|(name, key)| (name.as_str(), key.as_str()));
-        let env: Vec<(&str, &str)> = keys.chain(agent.env.iter().copied()).collect();
-        let models = agent_models::offered(&program, &args, &env)
-            .await
-            .map_err(|reason| Error::Install {
-                agent: agent.name.to_string(),
-                reason: format!("its models could not be read: {reason}"),
-            })?;
+        let runs = Runs {
+            args: agent.args.iter().map(ToString::to_string).collect(),
+            env: owned(agent.env),
+            ..Runs::found(program)
+        };
+        let models = self.models_of(&runs).await?;
+        let models = models.map_err(|reason| Error::Install {
+            agent: agent.name.to_string(),
+            reason: format!("its models could not be read: {reason}"),
+        })?;
         let config = read_config(&self.paths.agents_config())?;
-        let models = match self.setup_of(agent, &config).default_model {
+        self.agent_configure(id, Some(self.default_kept(agent, &config, models)))?;
+        self.upkeep_read_by_hand(agent.id)?;
+        let config = read_config(&self.paths.agents_config())?;
+        Ok(self.setup_of(agent, &config))
+    }
+
+    /// The models an agent offers when it is started as `runs` says, with the stored API keys, or
+    /// why they could not be had.
+    async fn models_of(&self, runs: &Runs) -> Result<std::result::Result<Vec<String>, String>> {
+        let keys = self.key_env()?;
+        let env = keys.0.iter().chain(&runs.env);
+        let env: Vec<(&str, &str)> = env
+            .map(|(name, value)| (name.as_str(), value.as_str()))
+            .collect();
+        Ok(agent_models::offered(&runs.program, &runs.args, &env).await)
+    }
+
+    /// `models`, as `agent` offers them, with the default the user chose in `config` still first.
+    fn default_kept(&self, agent: &Known, config: &Table, models: Vec<String>) -> Vec<String> {
+        let chosen = models_listed(config, agent.id).into_iter().next();
+        let ours = picks_first(agent.id, &self.paths.opencode_config_dir);
+        match chosen.filter(|_| ours) {
             Some(chosen) => put_first(models, &chosen),
             None => models,
+        }
+    }
+
+    /// Asks `agent` which models it offers, started as its sessions are (`runs`), and offers those
+    /// from now on: what the upkeep does by itself (`agent_upkeep.rs`). Unlike
+    /// [`Core::agent_models_refresh`], whose user is there to see it, it writes nothing in
+    /// `agents.toml` but the entry's `models`, and that only if they changed: a command, arguments
+    /// and comments of the user's own stay. The `Err` within says why they could not be had, and
+    /// nothing changed then.
+    pub(crate) async fn agent_models_reread(
+        &self,
+        agent: &Known,
+        runs: &Runs,
+    ) -> Result<std::result::Result<(), String>> {
+        let models = match self.models_of(runs).await? {
+            Ok(models) => models,
+            Err(reason) => return Ok(Err(reason)),
         };
-        self.agent_configure(id, Some(models))
+        // Read only now: the user may have changed it while the agent was asked.
+        let path = self.paths.agents_config();
+        let config = read_config(&path)?;
+        let models = self.default_kept(agent, &config, models);
+        if !config.contains_key(agent.id) || models_listed(&config, agent.id) == models {
+            return Ok(Ok(()));
+        }
+        let unchanged = |message| Error::Config {
+            path: path.clone(),
+            message,
+        };
+        let text = std::fs::read_to_string(&path)?;
+        let models: toml_edit::Value = models.into_iter().collect();
+        let text = edit::with(&text, (Some(agent.id), "models"), models).map_err(unchanged)?;
+        whole_file::write(&path, &text)?;
+        // What of another entry cannot be read is said where the user sees it, not here.
+        self.reload_agents().ok();
+        Ok(Ok(()))
     }
 
     /// Makes `model` what a session on agent `id` that picks no model runs on, by listing it

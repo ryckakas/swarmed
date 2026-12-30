@@ -19,9 +19,11 @@
 //!   as one the command line made or a run or a look of the house's, is published as
 //!   [`AgentEvent::ConfigChanged`] of kind `schedule` (`schedules.rs`) or `watch`
 //!   (`watches.rs`).
-//! - **Claude Code's models.** The lists kept per account are read again with the tree's, and
-//!   one stored or forgotten elsewhere, as `swarmed agent models claude` or removing an account
-//!   does, is published as [`AgentEvent::ConfigChanged`] of kind `models` (`claude_models.rs`).
+//! - **The models agents offer.** Claude Code's lists, kept per account, are read again with the
+//!   tree's, and one stored or forgotten elsewhere, as `swarmed agent models claude` or removing an
+//!   account does, is published as [`AgentEvent::ConfigChanged`] of kind `models`
+//!   (`claude_models.rs`). So is a changed `agents.toml`, which holds the other agents' models, and
+//!   a change of how keeping the agents up to date stands (`agent_upkeep.rs`).
 //! - **The browser's sites.** The lists of sites agents may open are read again with the
 //!   tree's, and a change, such as `swarmed sites allow`, is published as
 //!   [`AgentEvent::ConfigChanged`] of kind `browser_sites` (`browser/sites.rs`).
@@ -33,6 +35,15 @@
 //! `run/sessions/<id>.lock` until the agent has gone, and the system lets go of it when the
 //! process ends, however it ends. Another process refuses to start that session meanwhile, and
 //! a message queued for it waits until that run is over.
+//!
+//! An agent's program has a lock too, `run/agents/<id>.lock`, held while a newer version takes its
+//! place: no session starts on the agent meanwhile ([`claim_run`], [`claim_agent`]). What replaces
+//! it, Homebrew, holds the lock as well ([`AgentHeld::lent`]), so that it ends with Homebrew and not
+//! with the Swarmed that started it. A person who starts a session then is refused. What Swarmed or
+//! an agent sends waits in the session's queue instead, as for another process's run, since nobody
+//! is there to send it again: a continuation after a limit, a schedule, a watch or a pull request's
+//! news, a new task's first prompt, another session's message
+//! ([`Core::session_start_unless_updating`], [`Core::resume_queue_or_wait`]).
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs::{File, OpenOptions, TryLockError};
@@ -48,6 +59,8 @@ use rusqlite::types::ValueRef;
 use rusqlite::{Connection, params};
 
 use crate::agent::{AgentEvent, Auth};
+use crate::agent_setup::name_of;
+use crate::agent_upkeep::updating::program_of;
 use crate::browser::sites::SITES_CHANGED;
 use crate::error::{Error, Result};
 use crate::paths::Paths;
@@ -63,6 +76,10 @@ const LOOK_EVERY: Duration = Duration::from_secs(1);
 
 /// Where, in the data directory, the lock on each session's run is.
 const RUN_LOCKS: &str = "run/sessions";
+
+/// Where, in the data directory, the lock on each agent's program is, which is held while a newer
+/// version takes its place (`agent_upkeep.rs`).
+const AGENT_LOCKS: &str = "run/agents";
 
 /// Where, in the data directory, the record of each running stack is (`stacks.rs`).
 const STACK_RECORDS: &str = "run/stacks";
@@ -221,6 +238,15 @@ impl Store {
         Ok(hasher.finish())
     }
 
+    /// A fingerprint of how keeping each agent up to date stands (`agent_upkeep.rs`), not of when
+    /// it is next looked at, which no front end shows.
+    fn upkeep_print(&self) -> Result<u64> {
+        let mut hasher = DefaultHasher::new();
+        let sql = "SELECT agent, kind, result FROM agent_upkeep ORDER BY id";
+        self.hash_rows(sql, &mut hasher)?;
+        Ok(hasher.finish())
+    }
+
     /// Adds every row of `table` to a fingerprint, in the order of their ids.
     fn hash_table(&self, table: &str, hasher: &mut DefaultHasher) -> Result<()> {
         self.hash_rows(&format!("SELECT * FROM {table} ORDER BY id"), hasher)
@@ -325,6 +351,8 @@ struct Seen {
     watches: u64,
     /// Claude Code's models kept per account (`claude_models.rs`).
     models: u64,
+    /// How keeping each agent up to date stands (`agent_upkeep.rs`).
+    upkeep: u64,
     /// The browser's lists of sites (`browser/sites.rs`).
     sites: u64,
 }
@@ -336,17 +364,21 @@ struct Changes {
     agents: bool,
     /// The kinds of configuration that changed, as [`AgentEvent::ConfigChanged`] tells them:
     /// `file` for a file, `schedule` for the schedules, `watch` for the watches, `models` for
-    /// Claude Code's models, `browser_sites` for the browser's sites.
+    /// the models agents offer and how keeping the agents up to date stands, `browser_sites` for
+    /// the browser's sites.
     config: Vec<&'static str>,
 }
 
 impl Changes {
     fn between(last: &Seen, now: &Seen, agents_file: &Path) -> Self {
-        let agents = |files: &[FileSeen]| files.iter().find(|file| file.0 == agents_file).cloned();
+        let entries = |files: &[FileSeen]| files.iter().find(|file| file.0 == agents_file).cloned();
+        let agents = entries(&last.files) != entries(&now.files);
         let files = last.files != now.files || last.stylesheet != now.stylesheet;
         let schedules = last.schedules != now.schedules;
         let watches = last.watches != now.watches;
-        let models = last.models != now.models;
+        // An ACP agent's models are in `agents.toml`, and what reads them again on a change of
+        // the models, such as an open picker, does not on a change of any file.
+        let models = agents || last.models != now.models || last.upkeep != now.upkeep;
         let sites = last.sites != now.sites;
         let config = [
             ("file", files),
@@ -357,7 +389,7 @@ impl Changes {
         ];
         Self {
             tree: last.tree != now.tree || last.stacks != now.stacks,
-            agents: agents(&last.files) != agents(&now.files),
+            agents,
             config: config
                 .into_iter()
                 .filter_map(|(kind, changed)| changed.then_some(kind))
@@ -433,11 +465,12 @@ impl Core {
     /// order, with status and unread state, never one this core published itself;
     /// [`AgentEvent::TreeChanged`] when repositories, tasks or sessions changed or a stack was
     /// started or stopped; and [`AgentEvent::ConfigChanged`] when a configuration file changed
-    /// on disk, or the schedules, the watches, Claude Code's models or the browser's sites did.
+    /// on disk, or the schedules, the watches, the models agents offer, how keeping the agents up
+    /// to date stands or the browser's sites did.
     /// A model, effort or supervision stored
     /// elsewhere for a session whose agent runs here is passed on to that agent
-    /// (`settings_from_elsewhere`). Messages queued for a session whose agent ran elsewhere are
-    /// sent once that run is over.
+    /// (`settings_from_elsewhere`). Messages queued for a session whose agent ran elsewhere, or
+    /// whose agent's program was being replaced, are sent once that is over.
     ///
     /// The first look takes stock of the tree and the files and says nothing of them. Events
     /// stored elsewhere since the core was opened are published from the first. A front end
@@ -591,13 +624,14 @@ impl Core {
         let version = self.store().data_version()?;
         let mut seen = lock(&self.elsewhere.seen);
         // The rows are read again only after another process committed.
-        let (tree, stylesheet, schedules, watches, models, sites) = match seen.as_ref() {
+        let (tree, stylesheet, schedules, watches, models, upkeep, sites) = match seen.as_ref() {
             Some(last) if last.version == version => (
                 last.tree,
                 last.stylesheet,
                 last.schedules,
                 last.watches,
                 last.models,
+                last.upkeep,
                 last.sites,
             ),
             _ => {
@@ -611,6 +645,7 @@ impl Core {
                     store.schedules_print()?,
                     store.watches_print()?,
                     store.claude_models_print()?,
+                    store.upkeep_print()?,
                     store.browser_sites_print()?,
                 )
             }
@@ -629,6 +664,7 @@ impl Core {
             schedules,
             watches,
             models,
+            upkeep,
             sites,
         };
         let agents = self.paths.agents_config();
@@ -670,29 +706,73 @@ impl Core {
         Ok(SettingsReach::NextStart)
     }
 
-    /// Sends what was queued for sessions whose agent another process ran, once that run is
-    /// over. A queue left standing here for another reason, such as a turn that failed, is
-    /// not this one's to send.
+    /// Sends what was queued for sessions whose agent could not start here, once it can: another
+    /// process ran it, or its program was being replaced. A queue left standing here for another
+    /// reason, such as a turn that failed or a task being set up, is not this one's to send.
     fn send_what_waited(&self) {
         let over: Vec<i64> = {
             let waiting = lock(&self.elsewhere.waiting);
             let over = waiting.iter().copied();
-            over.filter(|id| !self.runs_elsewhere(*id)).collect()
+            over.filter(|id| !self.is_kept_from_starting(*id)).collect()
         };
         for id in over {
             lock(&self.elsewhere.waiting).remove(&id);
-            let sends = self.live.queues.is_waiting(id) && !self.live.is_running(id);
+            let queues = &self.live.queues;
+            let stands = self.live.is_running(id) || queues.held_for_setup(id);
+            let sends = queues.is_waiting(id) && !stands;
             // A send that fails leaves the message in the queue, where the user sees it.
-            sends.then(|| self.session_resume_queue(id, Auth::default()).ok());
+            sends.then(|| self.resume_queue_or_wait(id, Auth::default()).ok());
         }
     }
 
-    /// Notes that a message was queued for session `id`: if another process runs its agent,
-    /// the message goes once that run is over.
+    /// Notes that a message was queued for session `id`: if another process runs its agent, or the
+    /// agent's program is being replaced, the message goes once that is over. In a task that is not
+    /// set up yet it waits for that all the same.
     pub(crate) fn queued_for(&self, id: i64) {
-        if self.runs_elsewhere(id) {
-            lock(&self.elsewhere.waiting).insert(id);
+        let waits_for_setup = || self.waits_for_setup(id).unwrap_or(true);
+        if self.runs_elsewhere(id) || (self.is_updating(id) && !waits_for_setup()) {
+            self.goes_once_it_can(id);
         }
+    }
+
+    /// Has the queue of session `id` sent once its agent can start, at the next look that finds so.
+    /// Asked for after what is to go was queued: a look between the two would find nothing to send.
+    pub(crate) fn goes_once_it_can(&self, id: i64) {
+        lock(&self.elsewhere.waiting).insert(id);
+    }
+
+    /// Starts session `id`'s agent for a message that no person sends now, but Swarmed or an agent.
+    /// Whether it runs: not while its program is being replaced. The message is then not lost with
+    /// the refusal but waits in the session's queue, for which the caller asks
+    /// [`Core::goes_once_it_can`]. Told by the start itself: asked before it, a program whose
+    /// replacing begins in between would refuse the start all the same.
+    pub(crate) fn session_start_unless_updating(&self, id: i64, auth: Auth) -> Result<bool> {
+        match self.session_start(id, auth) {
+            Ok(()) => Ok(true),
+            Err(Error::AgentUpdating(_)) => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Sends what waits in session `id`'s queue, as [`Core::session_resume_queue`] does, where no
+    /// person asks for it: that it goes on waiting while its agent's program is being replaced is
+    /// no error then.
+    pub(crate) fn resume_queue_or_wait(&self, id: i64, auth: Auth) -> Result<()> {
+        match self.session_resume_queue(id, auth) {
+            Err(Error::AgentUpdating(_)) => Ok(()),
+            sent => sent,
+        }
+    }
+
+    /// Whether session `id`'s agent cannot start here for now.
+    fn is_kept_from_starting(&self, id: i64) -> bool {
+        self.runs_elsewhere(id) || self.is_updating(id)
+    }
+
+    /// Whether the program session `id`'s agent runs is being replaced now.
+    fn is_updating(&self, id: i64) -> bool {
+        let session = self.session(id);
+        session.is_ok_and(|it| agent_held(&self.paths, program_of(&self.paths, &it.agent)))
     }
 
     /// Deletes the lock on session `id`'s run, for a session that is going: nothing is to
@@ -735,6 +815,21 @@ impl Core {
         let id = |(path, ..): FileSeen| path.file_stem()?.to_str()?.parse::<i64>().ok();
         let ids = locks.into_iter().filter_map(id);
         ids.filter(|id| self.runs_elsewhere(*id)).collect()
+    }
+
+    /// Whether a session runs `agent`'s program ([`program_of`]), here or in another Swarmed on the
+    /// same data. One whose run is claimed and whose agent has not started yet counts, and so does
+    /// one of which it cannot be told what it runs on.
+    pub(crate) fn agent_runs(&self, agent: &str) -> bool {
+        let mut ids: Vec<i64> = lock(&self.live.runs_held).keys().copied().collect();
+        ids.extend(self.sessions_run_elsewhere());
+        let store = self.store();
+        let on_it = |id: &i64| {
+            store
+                .session_by_id(*id)
+                .map_or(true, |found| program_of(&self.paths, &found.agent) == agent)
+        };
+        ids.iter().any(on_it)
     }
 
     /// Whether this process shows the notices of session `id`, whose event another process
@@ -804,25 +899,29 @@ pub(crate) fn let_go_run(held: &mut HashMap<i64, File>, id: i64) {
     }
 }
 
-/// Takes the lock that says session `id`'s agent runs in this process, which `live` holds
+/// Takes the lock that says session `id`'s agent, `agent`, runs in this process, which `live` holds
 /// until the agent has gone. Refused while another process holds it. Taking it again changes
 /// nothing.
-pub(crate) fn claim_run(live: &Live, paths: &Paths, id: i64) -> Result<()> {
+///
+/// Refused too while the program it runs ([`program_of`]) is being replaced
+/// ([`Error::AgentUpdating`]). That is asked once the session's lock is held, as
+/// [`Core::agent_runs`] is asked once the agent's is ([`claim_agent`]): whichever of the two came
+/// second sees the other, so neither a session starts on half a program, nor is a program replaced
+/// under a session.
+pub(crate) fn claim_run(live: &Live, paths: &Paths, id: i64, agent: &str) -> Result<()> {
     let mut held = lock(&live.runs_held);
     if held.contains_key(&id) {
         return Ok(());
     }
-    let path = run_lock(paths, id);
-    if let Some(folder) = path.parent() {
-        std::fs::create_dir_all(folder)?;
-    }
-    let mut file = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(&path)?;
+    let mut file = lock_file(&run_lock(paths, id))?;
     if !taken(&file)? {
         return Err(Error::RunsElsewhere(id));
+    }
+    let program = program_of(paths, agent);
+    if agent_held(paths, program) {
+        // Unlocked before it is closed, as in `let_go_run`.
+        file.unlock().ok();
+        return Err(Error::AgentUpdating(name_of(program).to_string()));
     }
     // Who holds it, for whoever reads the file, whether that one shows notices itself, and
     // whether it passes on a change of settings made elsewhere.
@@ -845,6 +944,74 @@ pub(crate) fn claim_run(live: &Live, paths: &Paths, id: i64) -> Result<()> {
     Ok(())
 }
 
+/// The file at `path`, to lock, made with its folder if it is not there. To be read too, by a program
+/// an agent's lock is lent to ([`AgentHeld::lent`]).
+fn lock_file(path: &Path) -> Result<File> {
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder)?;
+    }
+    let mut options = OpenOptions::new();
+    options.create(true).truncate(false).read(true).write(true);
+    Ok(options.open(path)?)
+}
+
+/// Where the lock on `agent`'s program is.
+fn agent_lock(paths: &Paths, agent: &str) -> PathBuf {
+    paths
+        .data_dir
+        .join(AGENT_LOCKS)
+        .join(format!("{agent}.lock"))
+}
+
+/// The lock on an agent's program: no session starts on the agent while it is held, in any Swarmed
+/// on the same data. It is held for as long as this is there, and for as long as a program has it
+/// that it was lent to.
+#[derive(Debug)]
+pub(crate) struct AgentHeld {
+    file: File,
+    /// Whether a program has it too.
+    lent: bool,
+}
+
+impl AgentHeld {
+    /// The lock for the program that replaces the agent's to hold open: whatever becomes of this
+    /// process, the lock stays held until that program has ended too. Read, it is empty.
+    pub(crate) fn lent(&mut self) -> Result<File> {
+        let file = self.file.try_clone()?;
+        self.lent = true;
+        Ok(file)
+    }
+
+    /// Notes that the program it was lent to has ended.
+    pub(crate) fn given_back(&mut self) {
+        self.lent = false;
+    }
+}
+
+impl Drop for AgentHeld {
+    fn drop(&mut self) {
+        // Unlocked before it is closed, as in `let_go_run`: also what a program that ended left
+        // running holds it no more. While that program runs it is only closed: the file it was
+        // lent is the same open file, and unlocking one unlocks both.
+        if !self.lent {
+            self.file.unlock().ok();
+        }
+    }
+}
+
+/// Takes the lock on `agent`'s program, or `None` while another has it. What runs on the agent is
+/// asked after that and not before ([`claim_run`]).
+pub(crate) fn claim_agent(paths: &Paths, agent: &str) -> Result<Option<AgentHeld>> {
+    let file = lock_file(&agent_lock(paths, agent))?;
+    Ok(taken(&file)?.then(|| AgentHeld { file, lent: false }))
+}
+
+/// Whether `agent`'s program is being replaced now, by any Swarmed on the same data or by what one
+/// that has gone left running.
+pub(crate) fn agent_held(paths: &Paths, agent: &str) -> bool {
+    held_elsewhere(&agent_lock(paths, agent))
+}
+
 /// Locks `file` for this process alone, trying again for a moment. Whether it was locked.
 pub(crate) fn taken(file: &File) -> Result<bool> {
     for attempt in 1..=CLAIM_TRIES {
@@ -863,6 +1030,7 @@ pub(crate) fn taken(file: &File) -> Result<bool> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::own_config::tests::paths_in;
 
     #[test]
     fn a_site_question_another_process_asked_is_followed_over_the_row_the_look_finds() {
@@ -947,6 +1115,7 @@ mod tests {
             schedules: 5,
             watches: 7,
             models: 9,
+            upkeep: 13,
             sites: 11,
         };
         let before = seen(vec![file("agents.toml", 1), file("settings.toml", 1)]);
@@ -956,7 +1125,8 @@ mod tests {
         let changed = Changes::between(&before, &settings, path);
         assert!(changed.config == ["file"] && !changed.agents && !changed.tree);
         let changed = Changes::between(&before, &agents, path);
-        assert!(changed.config == ["file"] && changed.agents);
+        // It holds the models of every agent but Claude Code, which pickers read again for.
+        assert!(changed.config == ["file", "models"] && changed.agents);
         // A stylesheet accepted writes no file, and counts as a file changed.
         let accepted = Seen {
             stylesheet: 4,
@@ -983,6 +1153,12 @@ mod tests {
         };
         let changed = Changes::between(&before, &listed, path);
         assert!(changed.config == ["models"] && !changed.agents && !changed.tree);
+        let kept_up = Seen {
+            upkeep: 14,
+            ..seen(vec![file("agents.toml", 1), file("settings.toml", 1)])
+        };
+        let changed = Changes::between(&before, &kept_up, path);
+        assert!(changed.config == ["models"] && !changed.agents && !changed.tree);
         let sites = Seen {
             sites: 12,
             ..seen(vec![file("agents.toml", 1), file("settings.toml", 1)])
@@ -994,27 +1170,40 @@ mod tests {
     #[test]
     fn a_lock_held_by_one_holder_is_refused_to_another_until_let_go() {
         let dir = tempfile::tempdir().expect("test setup");
-        let paths = Paths {
-            data_dir: dir.path().to_path_buf(),
-            worktrees_root: dir.path().join("worktrees"),
-            claude_config: dir.path().join("claude.json"),
-            codex_config: dir.path().join("codex.toml"),
-            opencode_config_dir: dir.path().join("opencode"),
-            grok_config: dir.path().join("grok/config.toml"),
-            cursor_mcp: dir.path().join("cursor/mcp.json"),
-            chrome_caches: None,
-        };
+        let paths = paths_in(dir.path());
         let (here, there) = (Live::default(), Live::default());
-        claim_run(&here, &paths, 4).expect("taken");
-        claim_run(&here, &paths, 4).expect("taken again");
+        claim_run(&here, &paths, 4, "claude").expect("taken");
+        claim_run(&here, &paths, 4, "claude").expect("taken again");
         assert!(held_elsewhere(&run_lock(&paths, 4)));
-        let refused = claim_run(&there, &paths, 4);
+        let refused = claim_run(&there, &paths, 4, "claude");
         assert!(
             matches!(refused, Err(Error::RunsElsewhere(4))),
             "{refused:?}"
         );
         let_go_run(&mut lock(&here.runs_held), 4);
         assert!(!held_elsewhere(&run_lock(&paths, 4)));
-        claim_run(&there, &paths, 4).expect("taken once let go");
+        claim_run(&there, &paths, 4, "claude").expect("taken once let go");
+    }
+
+    #[test]
+    fn no_session_starts_on_an_agent_whose_program_is_being_replaced() {
+        let dir = tempfile::tempdir().expect("test setup");
+        let paths = paths_in(dir.path());
+        let live = Live::default();
+        let held = claim_agent(&paths, "codex").expect("asks");
+        assert!(held.is_some());
+        assert!(claim_agent(&paths, "codex").expect("asks").is_none());
+        let refused = claim_run(&live, &paths, 4, "codex");
+        assert!(
+            matches!(&refused, Err(Error::AgentUpdating(name)) if name == "Codex"),
+            "{refused:?}"
+        );
+        // The refusal keeps no lock, here or for others, and another agent's sessions start.
+        assert!(lock(&live.runs_held).is_empty());
+        assert!(!held_elsewhere(&run_lock(&paths, 4)));
+        claim_run(&live, &paths, 5, "claude").expect("taken");
+        drop(held);
+        claim_run(&live, &paths, 4, "codex").expect("taken once it is done");
+        assert!(claim_agent(&paths, "codex").expect("asks").is_some());
     }
 }

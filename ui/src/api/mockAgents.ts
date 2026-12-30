@@ -1,15 +1,16 @@
 // The sample's agents beyond Codex and OpenCode, so that a list of every agent with each of
 // its models is long enough to search ("Also run on…" on the new-task screen): Claude Code with
-// its models per account, Cursor, set up as Settings shows it, and three set up by hand in
-// `agents.toml`, one of them with hundreds of models from OpenRouter. Some model names are
-// offered by two agents, to tell them apart by agent.
+// its models per account, Antigravity, Grok Build and Cursor, set up as Settings shows them, and
+// three set up by hand in `agents.toml`, one of them with hundreds of models from OpenRouter. Some
+// model names are offered by two agents, to tell them apart by agent.
 //
 // Claude Code's models (`MockClaudeModels`), as the core keeps them per account
 // (`claude_models.rs`): the main account's as Claude Code 2.1.348 lists them, its aliases and
 // then six pinned versions, Haiku 4.5 taking no effort and Opus 4.8 no extra high; `work`'s
 // shorter, as an organisation's `availableModels` would cut it; `side`'s, and any account added,
 // not read yet, so the four aliases stand in. Reading one again takes a second and a half; an
-// account not read before then lists the main account's.
+// account not read before then lists the main account's. Once an update by itself had them read
+// again (`mockUpkeep.ts`), the main account's hold one alias more.
 
 import type { AgentInfo, Effort, ModelInfo, ModelList, UsageShown } from "./types";
 
@@ -30,6 +31,10 @@ export const CURSOR_MODELS = [
     "kimi-k3",
     "qwen-4-coder",
 ];
+
+export const ANTIGRAVITY_MODELS = ["gemini-3.8-pro", "gemini-3.8-flash"];
+
+export const GROK_MODELS = ["grok-4.7", "grok-4.7-fast"];
 
 /** Makers on OpenRouter and the name their models go by. */
 const MAKERS: [maker: string, family: string][] = [
@@ -154,6 +159,21 @@ export const CLAUDE_MODELS: ModelList = {
     ],
 };
 
+/** The main account's models once they were read by themselves: one is new among the aliases. */
+export const NEWER_CLAUDE_MODELS: ModelList = {
+    ...CLAUDE_MODELS,
+    models: CLAUDE_MODELS.models.toSpliced(
+        1,
+        0,
+        alias(
+            "opusplan",
+            "Opus Plan",
+            "claude-opus-5-5",
+            "Opus 5.5 in plan mode, else Sonnet 5.5 · New",
+        ),
+    ),
+};
+
 /** `work`'s models, as an organisation's `availableModels` cuts the list: Sonnet and Haiku. */
 export const WORK_MODELS: ModelList = {
     default: defaultEntry(SONNET),
@@ -174,10 +194,18 @@ export const FALLBACK_MODELS: ModelList = {
 /** Claude Code's models per account, as the sample's core keeps them. */
 export class MockClaudeModels {
     private readonly read = new Map<string, ModelList>([["work", WORK_MODELS]]);
+    private main = CLAUDE_MODELS;
+
+    /** The models of agent `id` were read by themselves: Claude Code's hold a new one then. */
+    readByItself(id: string) {
+        if (id === "claude") {
+            this.main = NEWER_CLAUDE_MODELS;
+        }
+    }
 
     /** What `account` offers (`null`: the main account): its list once read, else the aliases. */
     of(account: string | null): ModelList {
-        return account === null ? CLAUDE_MODELS : (this.read.get(account) ?? FALLBACK_MODELS);
+        return account === null ? this.main : (this.read.get(account) ?? FALLBACK_MODELS);
     }
 
     /**
@@ -188,7 +216,7 @@ export class MockClaudeModels {
     async refresh(account: string | null): Promise<ModelList> {
         await new Promise((resolve) => setTimeout(resolve, 1500));
         if (account !== null && !this.read.has(account)) {
-            this.read.set(account, CLAUDE_MODELS);
+            this.read.set(account, this.main);
         }
         return this.of(account);
     }
@@ -198,9 +226,9 @@ export class MockClaudeModels {
         return {
             id: "claude",
             name: "Claude Code",
-            models: CLAUDE_MODELS.models,
+            models: this.main.models,
             default_model: null,
-            model_default: CLAUDE_MODELS.default,
+            model_default: this.main.default,
             account_models: Object.fromEntries(accounts.map((name) => [name, this.of(name)])),
             hears_mid_turn: true,
             sends_to_background: true,
@@ -211,6 +239,8 @@ export class MockClaudeModels {
 
 /** The sample's other agents, after Claude Code, Codex and OpenCode. */
 export const MORE_AGENTS: AgentInfo[] = [
+    plainAgent("antigravity", "Antigravity", ANTIGRAVITY_MODELS, null),
+    plainAgent("grok", "Grok Build", GROK_MODELS, null),
     plainAgent("cursor", "Cursor", CURSOR_MODELS, null),
     // Picked from OpenRouter: Swarmed runs it on the first of its models unless told otherwise.
     plainAgent("goose", "Goose", OPENROUTER_MODELS, OPENROUTER_MODELS[0] ?? null),
