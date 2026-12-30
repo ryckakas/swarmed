@@ -131,11 +131,15 @@ class WaysOutOfViewsTest : ShowsThePage() {
 
     /** What is open while its page waits stays so, and nothing in WebView ends it before. */
     @Test
-    fun what_an_app_has_open_ends_with_its_page() {
+    fun what_an_app_has_open_ends_with_its_frame_and_with_its_page() {
         if (!namesLeadHere()) return leftOut()
         showPage()
         val declared = server("a")
         host.views["reaches"] = TestView.app(declared.at)
+        opensBoth(declared)
+        web.says("views.reaches.remove()")
+        until("both have ended with the frame") { declared.open == 0 }
+
         opensBoth(declared)
         val before = drew()
         onMain { web.reload() }

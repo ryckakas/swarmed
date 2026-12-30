@@ -48,6 +48,9 @@ internal sealed interface PageSays {
     /** The user pressed "Try again" on the page. */
     data object Try : PageSays
 
+    /** The page is about to open a field for photos, and waits for the word for it. */
+    data object Choosing : PageSays
+
     /** Something about the ask that the page counts as [id]. */
     sealed interface OfAnAsk : PageSays {
         val id: Long
@@ -108,6 +111,7 @@ internal fun readPage(text: String): PageSays? {
         "newer" -> said.text("text")?.let(PageSays::Newer)
         "own-screen" -> PageSays.OwnScreen
         "try" -> PageSays.Try
+        "choosing" -> PageSays.Choosing
         else -> said?.ofAnAsk(type)
     }
 }

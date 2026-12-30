@@ -7,6 +7,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -213,6 +214,48 @@ class PageLoadsTest : StartsPages() {
             assertNull(web.root())
             assertEquals(emptyList<Any>(), web.log)
         }
+
+    @Test
+    fun `every field needs no word until there was a document, and then each a good one`() =
+        loading { web, _ ->
+            web.root()
+            web.says(HELLO, "first")
+            val (none, other) = listOf(PHOTOS) to listOf("*/*")
+            assertEquals(none, web.loads.photosFor(none))
+            assertEquals("whatever it is", other, web.loads.photosFor(other))
+            assertEquals("also with a word", none, web.loads.photosFor(web.announced("first")))
+
+            assertNotNull(web.loads.view("/1122"))
+            for (accepts in listOf(none, other, listOf(PHOTOS, "${FieldWord.KIND}a"))) {
+                assertEquals("$accepts", emptyList<String>(), web.loads.photosFor(accepts))
+            }
+            val field = web.announced("first")
+            assertEquals(none, web.loads.photosFor(field))
+            assertEquals("for one alone", emptyList<String>(), web.loads.photosFor(field))
+        }
+
+    @Test
+    fun `a word goes with its page and as another host is shown, and a field needs one still`() =
+        loading { web, _ ->
+            web.root()
+            web.says(HELLO, "first")
+            assertNotNull(web.loads.view("/1122"))
+            val before = web.announced("first")
+            web.root()
+            assertEquals("loaded anew", emptyList<String>(), web.loads.photosFor(before))
+            web.says(HELLO, "second")
+            assertEquals(emptyList<String>(), web.loads.photosFor(listOf(PHOTOS)))
+            val waits = web.announced("second")
+            web.loads.forgetsWord()
+            assertEquals("while it waits", emptyList<String>(), web.loads.photosFor(waits))
+            assertEquals(listOf(PHOTOS), web.loads.photosFor(web.announced("second")))
+        }
+
+    /** What the field takes that the page opens now, with the word that it is given for it. */
+    private fun Loading.announced(way: String): List<String> {
+        says("""{"type":"choosing"}""", way)
+        return listOf(PHOTOS, FieldWord.KIND + told(way, "choose").last().getString("word"))
+    }
 
     private fun loading(
         comes: Boolean = true,

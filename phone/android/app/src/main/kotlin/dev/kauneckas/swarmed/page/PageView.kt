@@ -85,7 +85,7 @@ internal class PageView(
         listens()
         val links = LinksOut(screen) { place == Place.Seen }
         web.webViewClient = PageClient(loads, links, photos, way) { over.value = true }
-        web.webChromeClient = RefusesAll(photos)
+        web.webChromeClient = RefusesAll(photos, loads::photosFor)
         val debuggable = screen.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
         WebView.setWebContentsDebuggingEnabled(debuggable)
         web.loadUrl("$PAGE_ADDRESS/")
@@ -122,6 +122,7 @@ internal class PageView(
 
     private fun rests(rests: Boolean) {
         if (rests) {
+            loads.forgetsWord()
             photos.letsGo()
             web.onPause()
             web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_WAIVED, true)

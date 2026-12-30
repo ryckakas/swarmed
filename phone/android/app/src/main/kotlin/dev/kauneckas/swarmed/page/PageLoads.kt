@@ -35,6 +35,10 @@ class PageLoads(
 
     @Volatile
     private var frames: Views? = null
+
+    /** Whether there ever was a document in one of its frames. */
+    @Volatile
+    private var hadDocuments = false
     private var spoke: Spoke? = null
     private var closed = false
 
@@ -72,7 +76,28 @@ class PageLoads(
         val document = its?.document(path)
         // One of a load that is over is no concern of the page that there is now.
         if (document == null && its === frames) lacks(path)
+        if (document != null) hadDocuments = true
         return document
+    }
+
+    /**
+     * What a field for files takes that [accepts] all this, without the page's word, which is good for
+     * one field alone ([FieldWord]). Nothing if it has none and may be a frame's.
+     *
+     * **As long as nobody else had anything in a frame** a field needs no word: the page of an older
+     * host says nothing of the fields that it opens. After the first document every one does, also
+     * once the page is loaded again: what a frame has asked for may come just then.
+     */
+    internal fun photosFor(accepts: List<String>): List<String> =
+        when {
+            behind.value?.word?.isIn(accepts) == true -> listOf(PHOTOS)
+            hadDocuments -> emptyList()
+            else -> accepts
+        }
+
+    /** Another host is shown. */
+    internal fun forgetsWord() {
+        behind.value?.word?.goes()
     }
 
     /** Tells the page that the document at this [path] does not come into its frame. */
@@ -113,6 +138,7 @@ class PageLoads(
             // The frames go with the page that made them.
             frames?.close()
             frames = views()
+            forgetsWord()
             count.value++
         }
         return next

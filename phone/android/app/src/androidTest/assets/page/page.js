@@ -13,6 +13,9 @@ let layers = 0;
 
 /** Whether the page was hidden at any time. */
 let wasHidden = false;
+
+/** Takes the word for the next field for photos. */
+let takesWord = null;
 addEventListener("visibilitychange", () => {
     wasHidden ||= document.hidden;
 });
@@ -36,6 +39,8 @@ function hear(message) {
         openLayers(0);
     } else if (message.type === "back") {
         openLayers(layers - 1);
+    } else if (message.type === "choose") {
+        takesWord(message.word);
     }
 }
 

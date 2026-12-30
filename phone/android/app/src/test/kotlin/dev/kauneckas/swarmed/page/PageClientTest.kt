@@ -252,7 +252,7 @@ class PageClientTest : StartsPages() {
 
     @Test
     fun `whatever a page wants of the phone is refused, and what it prints goes nowhere`() {
-        val refuses = RefusesAll(photos)
+        val refuses = RefusesAll(photos) { it }
         val asks = Asks()
         refuses.onPermissionRequest(asks)
         assertEquals(listOf("deny"), asks.log)
@@ -279,7 +279,7 @@ class PageClientTest : StartsPages() {
         with { client, _ ->
             val chosen = Waits()
             val asked = Files(accepts = arrayOf("image/*"))
-            assertTrue(RefusesAll(photos).onShowFileChooser(view, chosen, asked))
+            assertTrue(RefusesAll(photos) { it }.onShowFileChooser(view, chosen, asked))
             assertEquals(1, screens.opened.size)
             assertFalse(chosen.isOver)
             client.onPageStarted(view, "$PAGE_ADDRESS/", null)
@@ -288,11 +288,28 @@ class PageClientTest : StartsPages() {
         }
 
     @Test
+    fun `a field that may be a frame's is answered at once, also while the user chooses`() {
+        val refuses = RefusesAll(photos) { accepts -> accepts.filter { it == "image/*" }.drop(1) }
+        val page = RefusesAll(photos) { it }
+        val photo = Files(accepts = arrayOf("image/*"))
+        assertNull(Waits().also { refuses.onShowFileChooser(view, it, photo) }.got)
+        val chosen = Waits().also { page.onShowFileChooser(view, it, photo) }
+        assertNull(Waits().also { refuses.onShowFileChooser(view, it, photo) }.got)
+        assertFalse("the page's own goes on", chosen.isOver)
+        assertEquals(1, screens.opened.size)
+    }
+
+    @Test
     fun `a load anew with nothing being chosen keeps the WebView, the first load too`() =
         with { client, _ ->
             client.onPageStarted(view, "$PAGE_ADDRESS/", null)
             val asked = Files(accepts = arrayOf("image/*"))
-            val chosen = Waits().also { RefusesAll(photos).onShowFileChooser(view, it, asked) }
+            val chosen =
+                Waits().also {
+                    RefusesAll(
+                        photos,
+                    ) { it }.onShowFileChooser(view, it, asked)
+                }
             screens.ends(Activity.RESULT_CANCELED)
             assertNull(chosen.got)
             client.onPageStarted(view, "$PAGE_ADDRESS/", null)
@@ -301,7 +318,7 @@ class PageClientTest : StartsPages() {
 
     @Test
     fun `a dialog of the page's is cancelled without a look, and none keeps a page that goes`() {
-        val refuses = RefusesAll(photos)
+        val refuses = RefusesAll(photos) { it }
         val words = "Sure?"
         val alert = Said(JsResult::class.java)
         assertTrue(refuses.onJsAlert(view, PAGE_ADDRESS, words, alert.given))

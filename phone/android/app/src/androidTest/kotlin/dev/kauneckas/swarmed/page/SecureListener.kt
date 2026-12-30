@@ -53,7 +53,7 @@ class SecureListener(
     var redirectsTo = ""
 
     init {
-        OwnKey.isThere()
+        OwnKey.comes()
         beside {
             while (true) {
                 val one = socket.accept()
@@ -149,7 +149,7 @@ class SecureListener(
         const val STREAMS = "/streams"
 
         /** Nothing of these tests stays on the device. The next server makes another key. */
-        fun forgetsKey() = OwnKey.isForgotten()
+        fun forgetsKey() = OwnKey.goes()
 
         private const val END = "\r\n\r\n"
         private const val FOR_ALL =
@@ -175,7 +175,7 @@ private object OwnKey : X509ExtendedKeyManager() {
     private val store = KeyStore.getInstance(STORE).apply { load(null) }
 
     @Synchronized
-    fun isThere() {
+    fun comes() {
         if (store.containsAlias(ALIAS)) return
         val spec =
             KeyGenParameterSpec
@@ -189,7 +189,7 @@ private object OwnKey : X509ExtendedKeyManager() {
     }
 
     @Synchronized
-    fun isForgotten() = store.deleteEntry(ALIAS)
+    fun goes() = store.deleteEntry(ALIAS)
 
     override fun chooseEngineServerAlias(
         type: String?,

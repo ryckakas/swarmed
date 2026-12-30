@@ -345,17 +345,23 @@ open class ShowsThePage(
         touchAtOnce()
     }
 
-    /** The same right now, with a finger that went down at [began]. */
-    protected fun touchAtOnce(began: Long = SystemClock.uptimeMillis()) {
+    /**
+     * The same right now, with a finger that went down at [began], so far [down] the page: 0 is its
+     * top, and 1 its end.
+     */
+    protected fun touchAtOnce(
+        began: Long = SystemClock.uptimeMillis(),
+        down: Float = 0.5f,
+    ) {
         val corner = IntArray(2)
-        val (across, down) =
+        val (x, y) =
             onMain {
                 web.getLocationOnScreen(corner)
-                corner[0] + web.width / 2f to corner[1] + web.height / 2f
+                corner[0] + web.width / 2f to corner[1] + web.height * down
             }
         for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
             val now = SystemClock.uptimeMillis()
-            val event = MotionEvent.obtain(began, now, action, across, down, 0)
+            val event = MotionEvent.obtain(began, now, action, x, y, 0)
             event.source = InputDevice.SOURCE_TOUCHSCREEN
             instrumentation.sendPointerSync(event)
             event.recycle()

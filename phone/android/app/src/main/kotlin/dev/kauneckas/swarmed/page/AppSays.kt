@@ -37,7 +37,7 @@ internal object AppSays {
     class ThisApp(
         val version: String,
         /** What it brings beyond the link to the host, by the names that a page asks for it by. */
-        val offers: List<String> = listOf("drafts", "look", "own-screen", "photos"),
+        val offers: List<String> = listOf("drafts", "look", "own-screen", "photos", "views"),
         /**
          * How the phone writes its times, which WebView does not go by. Without it the page writes them
          * as its language does. It counts until the page is loaded again.
@@ -132,6 +132,9 @@ internal object AppSays {
     /** That the document [view] did not come into its frame, by the id that the frame asked for. */
     fun viewFailed(view: String): String =
         message("view-failed", view.length) { name("view").value(view) }
+
+    /** That the user may choose photos for the page's field that has this [word]: see [FieldWord]. */
+    fun choose(word: String): String = message("choose") { name("word").value(word) }
 
     private fun down(cause: String): String =
         message("standing") {

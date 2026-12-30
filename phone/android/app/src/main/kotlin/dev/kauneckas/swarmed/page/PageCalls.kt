@@ -50,6 +50,9 @@ class PageCalls internal constructor(
     private var isPassedOver = false
     private var life: Life? = null
 
+    /** By what the app knows the page's own field for photos. */
+    internal val word = FieldWord()
+
     /** Whether the page and the app understand each other. If not, a screen has to say so. */
     val talks: StateFlow<Talks> = far.asStateFlow()
 
@@ -141,6 +144,8 @@ class PageCalls internal constructor(
 
             says is PageSays.Try -> page.wishes.tries()
 
+            says is PageSays.Choosing -> post(AppSays.choose(word.next()))
+
             says is PageSays.OfAnAsk -> now.asks.takes(says)
         }
     }
@@ -163,6 +168,7 @@ class PageCalls internal constructor(
     private fun end() {
         life?.end()
         life = null
+        word.goes()
         closes.value = false
         adds.value = emptyList()
     }

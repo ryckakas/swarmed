@@ -152,6 +152,8 @@ internal class LinksOut(
  */
 internal class RefusesAll(
     private val photos: PhotoChooser,
+    /** What a field takes that accepts all this, or nothing if it may be a frame's. */
+    private val takes: (List<String>) -> List<String>,
 ) : WebChromeClient() {
     override fun onPermissionRequest(request: PermissionRequest) = request.deny()
 
@@ -160,12 +162,13 @@ internal class RefusesAll(
         callback: GeolocationPermissions.Callback,
     ) = callback.invoke(origin, false, false)
 
+    /** Each one is answered at once that is not the page's, or the next one would wait behind it. */
     override fun onShowFileChooser(
         view: WebView,
         chosen: ValueCallback<Array<Uri>>,
         params: FileChooserParams,
     ): Boolean {
-        val accepts = params.acceptTypes.orEmpty().toList()
+        val accepts = takes(params.acceptTypes.orEmpty().toList())
         val wanted = photosWanted(params.mode, accepts, params.isCaptureEnabled, params.writes())
         photos.asks(wanted, chosen)
         return true

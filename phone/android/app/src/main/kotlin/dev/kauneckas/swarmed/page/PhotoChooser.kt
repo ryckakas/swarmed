@@ -88,9 +88,8 @@ internal class PhotoChooser(
     /**
      * Has the user choose what is [wanted], or refuses it, and gives [page] what comes of it.
      *
-     * **Whatever a page asks for comes through here,** before anything opens. WebView does not say
-     * which frame asks: one in the page can do so too, after a touch in it. So a check of who asks
-     * belongs here, and nowhere else.
+     * **Whatever a page asks for comes through here,** before anything opens. By then it is known to be
+     * the page itself that asks, and none of the frames in it ([PageLoads.photosFor]).
      */
     fun asks(
         wanted: PhotosWanted?,
