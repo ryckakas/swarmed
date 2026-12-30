@@ -7,6 +7,7 @@ import {
     modelsSummary,
     ownModelsLine,
     pickedModelsLine,
+    readAgainSaid,
 } from "./AgentsSettings";
 
 const cursor: AgentSetup = {
@@ -21,6 +22,7 @@ const cursor: AgentSetup = {
     sign_in: "",
     built_in: false,
     model_source: "agent",
+    upkeep: { method: "itself", held: null, update: null, models: null },
 };
 
 describe("ownModelsLine", () => {
@@ -72,6 +74,22 @@ describe("foldedAtFirst", () => {
         expect(foldedAtFirst(9)).toBe(true);
         expect(foldedAtFirst(8)).toBe(false);
         expect(foldedAtFirst(3)).toBe(false);
+    });
+});
+
+describe("readAgainSaid", () => {
+    const words = wordsFor("plain");
+
+    it("says when Claude Code's models are read again by themselves", () => {
+        expect(readAgainSaid("Claude Code", true, words)).toBe(
+            "Read again by itself once a day, and when Claude Code changes.",
+        );
+    });
+
+    it("says that they are read by hand alone with the updates off", () => {
+        expect(readAgainSaid("Claude Code", false, words)).toBe(
+            "Read again only when you ask for it here, as Automatic agent updates is off.",
+        );
     });
 });
 

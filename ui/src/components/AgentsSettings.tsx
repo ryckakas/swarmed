@@ -6,11 +6,20 @@ import { guideModelFor } from "../guide";
 import { modelsFor } from "../models";
 import { namingModelChoices, sideModelChoices, withNamingModel } from "../namingModels";
 import { iconForAgent } from "../providerIcons";
-import { agentPart, guidesLabel, type SettingsPart, settingsParts } from "../settingsMenu";
-import { hookKey, useStore } from "../store";
+import {
+    agentPart,
+    agentUpdatesLabel,
+    guidesLabel,
+    type PartOf,
+    type SettingsPart,
+    settingsParts,
+} from "../settingsMenu";
+import { hookKey, reportUnasked, useStore } from "../store";
+import { useLinkBack } from "../useLinkBack";
 import { useWords } from "../useWords";
 import { capitalized, type Words, withArticle } from "../wording";
 import { AccountsSettings } from "./AccountsSettings";
+import { AgentUpdates } from "./AgentUpdates";
 import { ModelPicker } from "./ModelPicker";
 import { CLAUDE, useAgents } from "./options";
 import { Picker } from "./Picker";
@@ -22,20 +31,13 @@ import { Row } from "./SettingsRow";
  * The agents sessions can run on, each a part of its own: whether it is installed, a button that
  * installs it, how to sign in to it, the models it offers, and the model it names tasks and
  * sessions on. What used to be commands in a terminal and a file edited by hand. Who writes pull
- * requests' guides is a part after them. An agent's tab has its mark, and a tick once it is ready,
- * so that one look says which are.
+ * requests' guides is a part after them, and so is how the agents are kept up to date. An agent's
+ * tab has its mark, and a tick once it is ready, so that one look says which are.
  */
 export function AgentsSettings({ settings }: { settings: Settings }) {
     const words = useWords();
-    // `null` until read: until then no agent is known to lack a setup.
-    const [setups, setSetups] = useState<AgentSetup[] | null>(null);
+    const [setups, setSetups] = useSetups();
     const [installing, setInstalling] = useState<string[]>([]);
-    useEffect(() => {
-        api.agentSetups().then(setSetups, (error: unknown) => {
-            useStore.getState().report(error);
-            setSetups([]);
-        });
-    }, []);
     const agents = useAgents();
     if (setups === null) {
         return <PartsRead count={USUAL_PARTS} said={`Reading the ${words.terms.agents}…`} />;
@@ -54,6 +56,10 @@ export function AgentsSettings({ settings }: { settings: Settings }) {
             .then(replace)
             .catch(useStore.getState().report)
             .finally(() => setInstalling((all) => all.filter((one) => one !== id)));
+    };
+    const own: Record<PartOf<"agents">, ReactNode> = {
+        guides: <GuideWriter agents={agents} settings={settings} />,
+        updates: <AgentUpdates agents={listed} settings={settings} />,
     };
     const parts: SettingsPart[] = [
         ...listed.map(({ id, name }) => [agentPart(id), name] as const),
@@ -77,7 +83,7 @@ export function AgentsSettings({ settings }: { settings: Settings }) {
                         aria-label={capitalized(words.terms.agents)}
                     >
                         {one === undefined ? (
-                            <GuideWriter agents={agents} settings={settings} />
+                            own[part as PartOf<"agents">]
                         ) : (
                             <ListedPart
                                 listed={one}
@@ -94,8 +100,40 @@ export function AgentsSettings({ settings }: { settings: Settings }) {
     );
 }
 
-/** How many tabs hold their room while the agents are read: those Swarmed knows, and the guides. */
-const USUAL_PARTS = 7;
+/**
+ * How many tabs hold their room while the agents are read: those Swarmed knows, the guides and the
+ * updates.
+ */
+const USUAL_PARTS = 8;
+
+/**
+ * The agents Swarmed can set up, `null` until they are read: until then none is known to lack a
+ * setup. Read again whenever the agents change, here or by an update in the background, and once a
+ * lost link is back. What was read stays until the new answer is in, or if none comes.
+ */
+function useSetups() {
+    const [setups, setSetups] = useState<AgentSetup[] | null>(null);
+    const version = useStore((state) => state.agentsVersion);
+    const linkBack = useLinkBack();
+    // biome-ignore lint/correctness/useExhaustiveDependencies: version and linkBack exist to trigger a re-read
+    useEffect(() => {
+        let current = true;
+        api.agentSetups().then(
+            // One asked for before the last change can answer after it, with what was before.
+            (read) => current && setSetups(read),
+            (error: unknown) => {
+                reportUnasked(error);
+                if (current) {
+                    setSetups((shown) => shown ?? []);
+                }
+            },
+        );
+        return () => {
+            current = false;
+        };
+    }, [version, linkBack]);
+    return [setups, setSetups] as const;
+}
 
 /**
  * An agent as Settings lists it: its setup, `null` for one set up by hand in `agents.toml`, and what
@@ -164,7 +202,9 @@ function ListedPart(props: SetupProps & { listed: ListedAgent; settings: Setting
                 setup={setup}
                 naming={
                     <>
-                        {agent && setup.id === CLAUDE && <ClaudeModels agent={agent} />}
+                        {agent && setup.id === CLAUDE && (
+                            <ClaudeModels agent={agent} updates={settings.agent_updates} />
+                        )}
                         {models}
                         {/* Only Claude Code has accounts for now (`accounts.rs`). */}
                         {setup.id === CLAUDE && <AccountsSettings />}
@@ -285,16 +325,16 @@ function SideModel({ agent, settings }: { agent: AgentInfo; settings: Settings }
  * Claude Code's models, which it lists itself for each account, as its own `/model` does: per
  * account, the main one first, how many it offers, and a button that asks Claude Code again (it
  * is started briefly and sends no message, so no model is called). Each list is also read again
- * by itself when a session finds Claude Code at a new version.
+ * by itself while agents are kept up to date (`updates`), and only by hand otherwise.
  */
-function ClaudeModels({ agent }: { agent: AgentInfo }) {
+function ClaudeModels({ agent, updates }: { agent: AgentInfo; updates: boolean }) {
     const words = useWords();
     const accounts = [null, ...Object.keys(agent.account_models)];
     return (
         <div className="agent-models">
             <p className="settings-hint">
                 {capitalized(words.terms.models)} {agent.name} offers on each account, as its own
-                /model lists them. Read again by itself when {agent.name} is updated.
+                /model lists them. {readAgainSaid(agent.name, updates, words)}
             </p>
             <ul className="account-models">
                 {accounts.map((account) => (
@@ -303,6 +343,13 @@ function ClaudeModels({ agent }: { agent: AgentInfo }) {
             </ul>
         </div>
     );
+}
+
+/** When an agent's models are read again, with the switch for its updates on and off. */
+export function readAgainSaid(name: string, updates: boolean, words: Words): string {
+    return updates
+        ? `Read again by itself once a day, and when ${name} changes.`
+        : `Read again only when you ask for it here, as ${agentUpdatesLabel(words)} is off.`;
 }
 
 /**
