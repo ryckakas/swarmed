@@ -5,6 +5,7 @@ import android.os.Build.VERSION_CODES.BAKLAVA
 import android.os.Build.VERSION_CODES.Q
 import android.os.Build.VERSION_CODES.R
 import android.os.Build.VERSION_CODES.S
+import android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE
 import dev.kauneckas.swarmed.hosts.AndroidKeySafe.Key
 import dev.kauneckas.swarmed.hosts.StandInKeystore.Away
 import dev.kauneckas.swarmed.hosts.StandInKeystore.Companion.ALWAYS
@@ -93,7 +94,7 @@ class AndroidKeySafeTest {
 
     /** Each version, key and way to make a safe, once the app [has] the key or not. */
     private fun withEach(does: StandInKeystore.(String, AndroidKeySafe, Key) -> Unit) {
-        for (version in listOf(Q, S, BAKLAVA)) {
+        for (version in listOf(Q, S, UPSIDE_DOWN_CAKE, BAKLAVA)) {
             for ((key, isCertain) in Key.entries.flatMap { listOf(it to true, it to false) }) {
                 val own = StandInKeystore()
                 val safe = AndroidKeySafe(key, isCertain)

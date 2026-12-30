@@ -1,6 +1,7 @@
 package dev.kauneckas.swarmed.hosts
 
 import android.os.Build
+import android.os.Build.VERSION_CODES.VANILLA_ICE_CREAM
 import android.security.keystore.KeyGenParameterSpec
 import org.robolectric.util.ReflectionHelpers
 import java.io.InputStream
@@ -23,8 +24,8 @@ import javax.crypto.spec.SecretKeySpec
 /**
  * Stands in for the Android Keystore, which the computer that runs the tests has not. It does what
  * Android 10 and 11 do by their source: a look for a key that does not reach the Keystore says that there
- * is none, and to make a key deletes the one of the same name first. Without the Keystore's service each
- * question ends with a [NullPointerException] there, and on Android 12 too.
+ * is none, and to make a key deletes the one of the same name first. Where Android's Keystore is not there,
+ * each question ends with what the version that is run throws then ([withoutService]).
  */
 internal class StandInKeystore {
     /** What can become of a question to it. */
@@ -63,9 +64,17 @@ internal class StandInKeystore {
     /** Asks it something, and says whether that reached it. */
     private fun isReached(): Boolean {
         val isAway = asked++ in isAwayAt
-        if (isAway && away == Away.NoService) throw NullPointerException()
+        if (isAway && away == Away.NoService) throw withoutService()
         return !isAway
     }
+
+    /** By Android's source. Its later versions look for this themselves and say so. */
+    private fun withoutService() =
+        if (Build.VERSION.SDK_INT < VANILLA_ICE_CREAM) {
+            NullPointerException()
+        } else {
+            IllegalStateException("Could not connect to Keystore service.")
+        }
 
     /** From now on the key of this [name] encrypts nothing, though it is found. */
     fun breaks(name: String) {

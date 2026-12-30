@@ -202,19 +202,27 @@ class AndroidKeySafe(
 
 /** The Keystore's service is not there. Nobody can say then whether there is a key, or how it is. */
 internal class NoKeystore(
-    why: NullPointerException,
+    why: RuntimeException,
 ) : GeneralSecurityException("the service is not there", why)
 
 /**
- * What one question to the Keystore gives. On Android 10, 11 and 12 its service may not be there, as while
- * it starts anew. Android's own code keeps a null in its place then, and each use of that ends with a
- * [NullPointerException], which would end the app. That is known from Android's source alone. It is caught
- * right here and nowhere else, so that one from a mistake in the app's own code is not taken for it.
+ * What one question to the Keystore gives. Where Android's Keystore is not there, as while it starts anew,
+ * Android's own code ends with one of two exceptions, and each of them would end the app:
+ *
+ * - **A [NullPointerException]** where that code uses the null that it has in the Keystore's place.
+ * - **An [IllegalStateException]** where it looks for that null first and says so.
+ *
+ * Which of them it is depends on how a phone's Android was built, so both count on every version. All of
+ * this is known from Android's source alone. They are caught right here and nowhere else, so that one
+ * from a mistake in the app's own code is not taken for it. An [IllegalStateException] comes from a cipher
+ * that is used wrongly too. The tests would show that, since nothing could be encrypted then.
  */
 private fun <T> fromKeystore(asks: () -> T): T =
     try {
         asks()
     } catch (expected: NullPointerException) {
+        throw NoKeystore(expected)
+    } catch (expected: IllegalStateException) {
         throw NoKeystore(expected)
     }
 

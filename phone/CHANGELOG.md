@@ -22,8 +22,8 @@ at risk.
 - **Now the app changes nothing then and says so:** "This phone cannot read its key for now". Try the
   same code again, then restart the phone. Only if neither helps, press **Make a new key**. The app
   asks once more, and your other hosts have to be paired again after that.
-- **The app no longer closes by itself** if the part of Android that keeps its keys is missing for a
-  moment, which can be so on Android 10, 11 and 12.
+- **The app no longer closes by itself** if the part of Android that keeps its keys is not there for a
+  moment.
 
 ## 2026-12-29
 
