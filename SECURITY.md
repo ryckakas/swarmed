@@ -933,6 +933,8 @@ connected. The key is the one secret among them, and it is encrypted, with anoth
 the Android Keystore and that Android gives out to nobody, the app included. So whoever has a copy
 of the files gets in nowhere with it. It is no protection from whoever holds the phone unlocked, nor
 from what has taken over the phone itself: the app may use its keys without asking for an unlock.
+Android 10 and 11 can say that there is no such other key though it is there. So where a new one
+could cost the phone its key for another host, the app makes it on these two only after you said so.
 
 A new key is kept from right before the app calls with a code, since a yes could come that the app
 does not hear of. If the pairing fails for good, that key is deleted at once. If it stays open how
