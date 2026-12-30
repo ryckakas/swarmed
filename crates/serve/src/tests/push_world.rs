@@ -28,7 +28,7 @@ use ring::hkdf::{HKDF_SHA256, KeyType, Salt};
 )]
 use ring::test::rand::FixedSliceRandom;
 use rusqlite::params;
-use swarmed_core::{CHATS, Core, NewTaskOptions, PhoneHostKey, SessionOptions, hooks};
+use swarmed_core::{CHATS, Core, KEY_BYTES, NewTaskOptions, PhoneHostKey, SessionOptions, hooks};
 use swarmed_phone::{
     PhoneKey, PushAddress, PushKey, PushRegistration, PushSecret, Pushed, WaitingKind, Waits,
 };
@@ -316,14 +316,15 @@ impl Receiver {
         format!("/wp/phone-{}:APA91b", self.private[0])
     }
 
-    /// What it registers with.
-    pub(super) fn registration(&self) -> PushRegistration {
-        self.registration_at(&format!("https://{GOOGLE}{}", self.path()))
+    /// What it registers with at a host that signs with `signer`.
+    pub(super) fn registration(&self, signer: PushKey) -> PushRegistration {
+        self.registration_at(&format!("https://{GOOGLE}{}", self.path()), signer)
     }
 
-    pub(super) fn registration_at(&self, address: &str) -> PushRegistration {
+    pub(super) fn registration_at(&self, address: &str, signer: PushKey) -> PushRegistration {
         PushRegistration {
             address: PushAddress::new(address),
+            signer,
             key: PushKey::new(self.public()),
             secret: PushSecret::new(self.secret),
             off: [WaitingKind::Finished; 0].into(),
@@ -459,10 +460,15 @@ pub(super) fn host_key(core: &Core) -> PhoneHostKey {
 /// Has the phone with this key say to the core itself that `receiver` gets its pushes.
 pub(super) fn registers(core: &Core, key: &PhoneKey, receiver: &Receiver) {
     let (under, key) = (host_key(core), key.public());
-    let standing = core.phone_push_standing(&under, &key).expect("tells");
-    assert!(standing.on && standing.key.is_some());
-    core.phone_push_register(&under, &key, &receiver.registration())
+    let to = receiver.registration(signer(core));
+    core.phone_push_register(&under, &key, &to)
         .expect("registers");
+}
+
+/// The key that `core` signs its pushes with, as it tells any phone that asks.
+pub(super) fn signer(core: &Core) -> PushKey {
+    let standing = core.phone_push_standing(&host_key(core), &[0; KEY_BYTES]);
+    standing.expect("tells").key.expect("notices are on")
 }
 
 mod tests {

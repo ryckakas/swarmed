@@ -318,7 +318,11 @@ async fn what_front_ends_read_is_written_with_these_names() {
                 "last_seen_at": null, "connected": word })
         );
     }
-    for (push, word) in [(PhonePush::On, "on"), (PhonePush::Lost, "lost")] {
+    for (push, word) in [
+        (PhonePush::On, "on"),
+        (PhonePush::Lost, "lost"),
+        (PhonePush::UnusableKey, "unusable_key"),
+    ] {
         let phone = PairedDevice {
             kind: DeviceKind::PhoneApp,
             push: Some(push),

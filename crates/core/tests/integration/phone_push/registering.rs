@@ -1,8 +1,8 @@
 //! How a phone registers, what is refused, and when its address is of no use any more.
 
 use swarmed_core::agent::AgentEvent;
-use swarmed_core::{DEVICES_CHANGED, Error, SessionEvent};
-use swarmed_protocol::{PushAddress, PushKey, PushRegistration};
+use swarmed_core::{DEVICES_CHANGED, SessionEvent};
+use swarmed_protocol::{PushAddress, PushRegistration};
 use tokio::sync::broadcast::Receiver;
 
 use super::*;
@@ -35,7 +35,7 @@ async fn front_ends_hear_when_notices_begin_and_end_and_not_when_the_same_is_sai
     core.phone_push_register(
         &under,
         &PIXEL.0,
-        &PIXEL.registration(&[WaitingKind::Failed]),
+        &PIXEL.registration(&signer(&core), &[WaitingKind::Failed]),
     )
     .expect("registers");
     assert_eq!(told_of_devices(&mut bus), 0);
@@ -48,7 +48,7 @@ async fn front_ends_hear_when_notices_begin_and_end_and_not_when_the_same_is_sai
     core.phone_push_end(&under, &PIXEL.0).expect("is no error");
     assert_eq!(told_of_devices(&mut bus), 0);
 
-    core.phone_push_register(&under, &PIXEL.0, &PIXEL.registration(&[]))
+    core.phone_push_register(&under, &PIXEL.0, &PIXEL.registration(&signer(&core), &[]))
         .expect("registers");
     assert_eq!(told_of_devices(&mut bus), 1);
     assert_eq!(pushes(&core), [Some(PhonePush::On)]);
@@ -59,7 +59,7 @@ async fn front_ends_hear_when_notices_begin_and_end_and_not_when_the_same_is_sai
 
     // One that is not paired is noted nowhere.
     turn_on(&core);
-    core.phone_push_register(&under, &TABLET.0, &TABLET.registration(&[]))
+    core.phone_push_register(&under, &TABLET.0, &TABLET.registration(&signer(&core), &[]))
         .expect("is no error");
     core.phone_push_end(&under, &TABLET.0).expect("is no error");
     assert_eq!(row(&fx), vec![None; 6]);
@@ -103,7 +103,7 @@ async fn an_address_elsewhere_and_a_key_that_is_none_are_refused_and_change_noth
     let fx = fixture();
     let core = sending(&fx).await;
     let (under, before) = (host(&core), row(&fx));
-    let good = PIXEL.registration(&[]);
+    let good = PIXEL.registration(&signer(&core), &[]);
     let elsewhere = [
         "http://fcm.googleapis.com/wp/a",
         "https://fcm.googleapis.com.example.com/wp/a",
@@ -178,7 +178,7 @@ async fn an_address_that_is_gone_is_forgotten_until_the_phone_registers_again() 
         Err(Error::PhonePushNotRegistered)
     ));
 
-    core.phone_push_register(&under, &PIXEL.0, &PIXEL.registration(&[]))
+    core.phone_push_register(&under, &PIXEL.0, &PIXEL.registration(&signer(&core), &[]))
         .expect("registers");
     assert_eq!(told_of_devices(&mut bus), 1);
     assert_eq!(pushes(&core), [Some(PhonePush::On)]);
@@ -198,7 +198,7 @@ async fn an_answer_to_an_address_that_is_another_by_now_changes_nothing() {
         let (message, now) = told(&core, now);
         let other = PushRegistration {
             address: PushAddress::new(format!("{}-{at}", PIXEL.address())),
-            ..PIXEL.registration(&[])
+            ..PIXEL.registration(&signer(&core), &[])
         };
         core.phone_push_register(&under, &PIXEL.0, &other)
             .expect("registers");
@@ -212,7 +212,7 @@ async fn an_answer_to_an_address_that_is_another_by_now_changes_nothing() {
 fn moves(core: &Core, at: &str) {
     let to = PushRegistration {
         address: PushAddress::new(format!("{}{at}", PIXEL.address())),
-        ..PIXEL.registration(&[])
+        ..PIXEL.registration(&signer(core), &[])
     };
     core.phone_push_register(&host(core), &PIXEL.0, &to)
         .expect("registers");
@@ -339,31 +339,88 @@ async fn an_address_belongs_to_the_signing_key_it_was_made_for() {
     let one = session(&core, "one");
     stands(&fx, one.id, "waiting", false, 100);
     let standing = || core.phone_push_standing(&under, &PIXEL.0);
-    let before = standing().expect("tells").key;
-    let (file, away) = (fx.paths.phone_push_key(), fx.paths.data_dir.join("away"));
-    std::fs::rename(&file, &away).expect("takes it away");
+    let register = |to: &PushRegistration| core.phone_push_register(&under, &PIXEL.0, to);
+    let (before, kept) = (PIXEL.registration(&signer(&core), &[]), row(&fx));
+    let file = fx.paths.phone_push_key();
+    std::fs::remove_file(&file).expect("is there");
 
     // Gone, nothing can be signed. No look makes another: a phone has to be told of it.
     assert_eq!(pushes(&core), [Some(PhonePush::Lost)]);
     nothing(&core, now);
-    let refused = core.phone_push_register(&under, &PIXEL.0, &PIXEL.registration(&[]));
-    assert!(matches!(refused, Err(Error::PhonePushNotTaken(_))));
+    assert!(matches!(register(&before), Err(Error::PhonePushAnotherKey)));
     assert!(!file.exists());
 
     let asked = standing().expect("tells");
     assert!(asked.on && !asked.registered);
-    assert_ne!(asked.key, before);
+    let another = asked.key.expect("is on");
+    assert_ne!(another, before.signer);
     nothing(&core, now);
-    core.phone_push_register(&under, &PIXEL.0, &PIXEL.registration(&[]))
-        .expect("registers");
-    told(&core, now);
-
-    // One that cannot be used is said, and is left as it is.
-    std::fs::write(&file, "no key").expect("writes");
-    assert!(matches!(standing(), Err(Error::PushKeyUnusable { .. })));
-    assert!(core.phone_push_next(now).is_err());
+    // Taken under the new key, the old address would be said to work.
+    let mut bus = core.subscribe();
+    let refused = register(&before).expect_err("is for the key before");
+    assert!(matches!(refused, Error::PhonePushAnotherKey), "{refused}");
+    assert!(!refused.to_string().contains(&before.signer.written()));
     assert_eq!(pushes(&core), [Some(PhonePush::Lost)]);
+    assert_eq!((row(&fx), told_of_devices(&mut bus)), (kept, 0));
+
+    let now_for = PushRegistration {
+        address: PushAddress::new(format!("{}-2", PIXEL.address())),
+        signer: another,
+        ..before
+    };
+    register(&now_for).expect("registers");
+    assert_eq!(pushes(&core), [Some(PhonePush::On)]);
+    let (message, _) = told(&core, now);
+    assert!(message.address().as_str().ends_with("-2"));
+}
+
+/// What the list says does not help while such a file is there: the app is told of no key.
+#[tokio::test]
+async fn a_signing_key_that_cannot_be_used_is_said_of_each_phone_and_left_as_it_is() {
+    let fx = fixture();
+    let core = sending(&fx).await;
+    let (now, under) = (PhonePushTime::now(), host(&core));
+    registered(&core, TABLET, &[]);
+    let lost =
+        "UPDATE phone_apps SET push_address = NULL, push_lost = 1 WHERE phone_key LIKE '02%'";
+    assert_eq!(db(&fx).execute(lost, []).expect("writes"), 1);
+    core.phone_app_add("Never asked", &[3; 32]).expect("pairs");
+    let (on, stopped) = (Some(PhonePush::On), Some(PhonePush::Lost));
+    assert_eq!(pushes(&core), [on, stopped, None]);
+    let to = PIXEL.registration(&signer(&core), &[]);
+
+    let (file, away) = (fx.paths.phone_push_key(), fx.paths.data_dir.join("away"));
+    std::fs::rename(&file, &away).expect("takes it away");
+    assert_eq!(pushes(&core), [stopped, stopped, None], "there is no file");
+
+    let unusable = || {
+        let said = Some(PhonePush::UnusableKey);
+        assert_eq!(pushes(&core), [said, said, None]);
+        let none = |error: &Error| matches!(error, Error::PushKeyUnusable { .. });
+        let asked = core.phone_push_standing(&under, &PIXEL.0);
+        assert!(asked.is_err_and(|error| none(&error)));
+        let registers = core.phone_push_register(&under, &PIXEL.0, &to);
+        assert!(registers.is_err_and(|error| none(&error)));
+        assert!(core.phone_push_next(now).is_err_and(|error| none(&error)));
+    };
+    std::fs::write(&file, "no key").expect("writes");
+    unusable();
     assert_eq!(std::fs::read(&file).expect("reads"), b"no key");
+    // While notices are off nothing is said of any phone.
     set(&core, |settings| settings.remote_push = false);
-    assert!(standing().is_ok_and(|standing| !standing.on));
+    assert_eq!(pushes(&core), [None; 3]);
+    let asked = core.phone_push_standing(&under, &PIXEL.0);
+    assert!(asked.is_ok_and(|standing| !standing.on));
+    turn_on(&core);
+
+    // Nobody can read this one, whoever runs the test.
+    std::fs::remove_file(&file).expect("is there");
+    std::fs::create_dir(&file).expect("makes a folder");
+    unusable();
+
+    // Deleted, the way out is the app's again, and with the key back all is as before.
+    std::fs::remove_dir(&file).expect("is empty");
+    assert_eq!(pushes(&core), [stopped, stopped, None]);
+    std::fs::rename(&away, &file).expect("puts it back");
+    assert_eq!(pushes(&core), [on, stopped, None]);
 }

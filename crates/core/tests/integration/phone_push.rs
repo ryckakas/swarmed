@@ -13,10 +13,11 @@ use std::time::Duration;
 use rusqlite::params;
 use swarmed_core::agent::{AgentBackend, FakeBackend};
 use swarmed_core::{
-    CHATS, Core, NewTaskOptions, NoticeKind, NotifyLevel, PhoneHostKey, PhonePush, PhonePushAnswer,
-    PhonePushMessage, PhonePushTime, PhoneWay, Session, SessionOptions, Settings, hooks,
+    CHATS, Core, Error, NewTaskOptions, NoticeKind, NotifyLevel, PhoneHostKey, PhonePush,
+    PhonePushAnswer, PhonePushMessage, PhonePushTime, PhoneWay, Session, SessionOptions, Settings,
+    hooks,
 };
-use swarmed_protocol::{Push, PushTried, Waiting, WaitingKind, Waits};
+use swarmed_protocol::{Push, PushKey, PushTried, Waiting, WaitingKind, Waits};
 
 use self::phone::{PIXEL, Phone, TABLET};
 use crate::common::{Fixture, core_with_project, fixture};
@@ -71,10 +72,17 @@ fn registered(core: &Core, phone: Phone, off: &[WaitingKind]) -> i64 {
     let id = core.phone_app_add("Phone", &phone.0).expect("pairs").id;
     let under = host(core);
     let standing = core.phone_push_standing(&under, &phone.0).expect("tells");
-    assert!(standing.on && standing.key.is_some());
-    core.phone_push_register(&under, &phone.0, &phone.registration(off))
+    assert!(standing.on);
+    let signer = standing.key.expect("is on");
+    core.phone_push_register(&under, &phone.0, &phone.registration(&signer, off))
         .expect("registers");
     id
+}
+
+/// The key that `core` signs its pushes with, as it tells a phone.
+fn signer(core: &Core) -> PushKey {
+    let standing = core.phone_push_standing(&host(core), &PIXEL.0);
+    standing.expect("tells").key.expect("is on")
 }
 
 /// A core that keeps house on `fx`, with a repository `demo`, its task `one`, notices on, and
@@ -428,7 +436,7 @@ async fn each_phone_is_told_without_the_kinds_that_are_off_on_it() {
     for message in messages {
         core.phone_push_came(message, TAKEN, now).expect("hears");
     }
-    let off = PIXEL.registration(&[WaitingKind::NeedsYou]);
+    let off = PIXEL.registration(&signer(&core), &[WaitingKind::NeedsYou]);
     core.phone_push_register(&host(&core), &PIXEL.0, &off)
         .expect("registers");
     let (message, _) = told(&core, now);
@@ -540,8 +548,9 @@ async fn nothing_is_told_with_a_setting_off_or_no_phone_registered_and_no_key_is
         turn(&core, [1, 2, 4].map(|setting| on & setting != 0));
         let standing = core.phone_push_standing(&under, &PIXEL.0).expect("tells");
         assert!(!standing.on && standing.key.is_none() && !standing.registered);
-        let refused = core.phone_push_register(&under, &PIXEL.0, &PIXEL.registration(&[]));
-        assert!(refused.is_err(), "{on:03b}");
+        let any = PIXEL.registration(&PushKey::new([4; 65]), &[]);
+        let refused = core.phone_push_register(&under, &PIXEL.0, &any);
+        assert!(matches!(refused, Err(Error::PhonePushOff)), "{on:03b}");
         assert!(core.phone_push_sample(&under, &PIXEL.0, now).is_err());
         nothing(&core, now);
     }

@@ -72,6 +72,9 @@ impl Link {
     }
 
     /// Tells the host where and how this phone gets its pushes, in place of what it said before.
+    ///
+    /// Refused with `409` if notices stand otherwise by now than [`Link::push_standing`] said: they are
+    /// off, or the host has another key than the one the address is for. Then that is asked again.
     pub async fn push_register(&self, to: &PushRegistration) -> Result<(), PushError> {
         // Text and lists of it always have a form in JSON.
         let body = serde_json::to_vec(to).unwrap_or_default();

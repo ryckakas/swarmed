@@ -51,10 +51,11 @@ impl Phone {
         format!("https://fcm.googleapis.com/wp/phone-{}:APA91b", self.0[0])
     }
 
-    /// What it registers with, with these kinds off.
-    pub(super) fn registration(self, off: &[WaitingKind]) -> PushRegistration {
+    /// What it registers with at a host that signs with `signer`, with these kinds off.
+    pub(super) fn registration(self, signer: &PushKey, off: &[WaitingKind]) -> PushRegistration {
         PushRegistration {
             address: PushAddress::new(self.address()),
+            signer: signer.clone(),
             key: self.public(),
             secret: self.secret(),
             off: off.iter().copied().collect(),

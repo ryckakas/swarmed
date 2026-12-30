@@ -124,6 +124,10 @@ pub struct PushStanding {
 pub struct PushRegistration {
     /// Where the host sends them.
     pub address: PushAddress,
+    /// The key of the host's that the phone got this address for, as [`PushStanding`] had it. The push
+    /// service takes there what is signed with that key alone, so a host that has another one by now
+    /// does not take the address.
+    pub signer: PushKey,
     /// The public half of the key that they are encrypted for, which the phone made for this alone.
     pub key: PushKey,
     /// What the phone made up beside the key, so that knowing that one is not enough.
@@ -659,6 +663,7 @@ mod tests {
         let halves = |at: usize| if at < 33 { 0x55 } else { 0x66 };
         json!({
             "address": "https://fcm.googleapis.com/fcm/send/made-up",
+            "signer": PushKey::new([0x44; 65]).written(),
             "key": PushKey::new(std::array::from_fn(halves)).written(),
             "secret": PushSecret::new([0x77; 16]).written(),
             "off": ["finished"],
@@ -695,7 +700,7 @@ mod tests {
     fn a_registration_without_all_it_always_has_is_refused() {
         let whole = registration();
         assert!(registered(&whole).is_ok());
-        for field in ["address", "key", "secret"] {
+        for field in ["address", "signer", "key", "secret"] {
             let mut without = whole.clone();
             without.as_object_mut().expect("an object").remove(field);
             assert_eq!(registered(&without), Err(Unreadable), "without {field}");
@@ -776,11 +781,11 @@ mod tests {
             format!("{:?} {:?}", registration.key, registration.secret),
         ]
         .concat();
-        for field in ["address", "key", "secret"] {
+        for field in ["address", "signer", "key", "secret"] {
             let written = body[field].as_str().expect("a text");
             assert!(!shown.contains(written), "{field}: {shown}");
         }
-        for part in ["googleapis", "made-up", "85", "102", "119", "0x"] {
+        for part in ["googleapis", "made-up", "68", "85", "102", "119", "0x"] {
             assert!(!shown.contains(part), "{part}: {shown}");
         }
         assert!(shown.contains("PushAddress(..)"), "{shown}");

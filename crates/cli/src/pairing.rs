@@ -498,6 +498,11 @@ mod tests {
             ends(with(PhonePush::Lost, phone(behind, Some(PhoneWay::Direct)))),
             format!("{said}\tNotices stopped: open the app on this phone once")
         );
+        assert_eq!(
+            ends(with(PhonePush::UnusableKey, phone(None, None))),
+            "phone app\tNotices stopped: phone-push.key cannot be used. Delete it in the data \
+             directory, then open the app on this phone once"
+        );
     }
 
     #[tokio::test]

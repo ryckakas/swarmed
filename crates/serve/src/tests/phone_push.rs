@@ -11,8 +11,8 @@ use iroh::endpoint::QuicTransportConfig;
 use serde_json::{Value, json};
 use swarmed_core::PhonePush;
 use swarmed_phone::{
-    AskError, Link, Phone, PhoneKey, PushError, PushStanding, PushTried, Pushed, Request,
-    WaitingKind,
+    AskError, Link, Phone, PhoneKey, PushError, PushRegistration, PushStanding, PushTried, Pushed,
+    Request, WaitingKind,
 };
 use swarmed_protocol::{CloseCode, EventLine};
 use tokio::time::sleep;
@@ -26,7 +26,7 @@ use super::phone_world::{
     no_checks, opened, phone, raw, relay, run, through,
 };
 use super::push_world::{
-    ANOTHER, Came, GOOGLE, Google, Receiver, Says, host_key, listed, registers, stands,
+    ANOTHER, Came, GOOGLE, Google, Receiver, Says, host_key, listed, registers, signer, stands,
     telling_with_chats, turn, waits,
 };
 use super::served;
@@ -94,6 +94,11 @@ impl Home {
         (key, phone)
     }
 
+    /// What the phone registers with.
+    fn registration(&self) -> PushRegistration {
+        self.phone.registration(signer(&self.host.core))
+    }
+
     fn registered(&self) -> bool {
         let devices = self.host.core.paired_devices().expect("lists");
         let mut its_own = devices.iter().filter(|device| device.id == self.id);
@@ -123,7 +128,7 @@ async fn a_phone_registers_gets_a_sample_and_ends_it_again() {
     assert!(standing.on && standing.key.is_some() && !standing.registered);
     assert_eq!(refusal(link.push_try().await).0, 409, "not registered yet");
 
-    let to = home.phone.registration();
+    let to = home.registration();
     link.push_register(&to).await.expect("registers");
     link.push_register(&to).await.expect("registers again");
     let now = link.push_standing().await.expect("is told");
@@ -153,12 +158,13 @@ async fn a_phone_registers_gets_a_sample_and_ends_it_again() {
 async fn while_notices_are_off_a_phone_is_told_so_and_can_still_end_them() {
     let home = Home::new().await;
     registers(&home.host.core, &home.key, &home.phone);
+    let to = home.registration();
     turn(&home.host.core, [true, true, false]);
     let (_app, link) = home.link().await;
     let standing = link.push_standing().await.expect("is told");
     assert!(!standing.on && standing.key.is_none());
     assert!(standing.registered, "it is kept for when they are on again");
-    let (status, words) = refusal(link.push_register(&home.phone.registration()).await);
+    let (status, words) = refusal(link.push_register(&to).await);
     assert_eq!(status, 409);
     assert_ne!(words, "");
     assert_eq!(refusal(link.push_try().await).0, 409);
@@ -166,6 +172,28 @@ async fn while_notices_are_off_a_phone_is_told_so_and_can_still_end_them() {
     turn(&home.host.core, [true; 3]);
     assert!(!home.registered());
     home.google.is_left_alone("notices were off");
+}
+
+/// As the file of the key was deleted, and an app sends the address that it still has.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_address_for_the_key_before_is_refused_as_what_the_phone_has_to_ask_about_again() {
+    let home = Home::new().await;
+    let (_app, link) = home.link().await;
+    let before = home.registration();
+    link.push_register(&before).await.expect("registers");
+    std::fs::remove_file(home.host.paths.phone_push_key()).expect("is there");
+    assert_eq!(refusal(link.push_register(&before).await).0, 409);
+
+    let standing = link.push_standing().await.expect("is told");
+    assert!(standing.on && !standing.registered);
+    let (status, words) = refusal(link.push_register(&before).await);
+    assert_eq!(status, 409);
+    assert!(!words.contains(&before.signer.written()) && !words.contains(GOOGLE));
+    assert!(!home.registered());
+
+    let to = home.phone.registration(standing.key.expect("is on"));
+    link.push_register(&to).await.expect("registers");
+    assert!(home.registered());
 }
 
 /// The app waits for as long as the host is there, however long Google takes.
@@ -227,7 +255,7 @@ async fn what_the_door_does_not_take_is_refused_in_words_that_repeat_nothing() {
         "https://fcm.googleapis.com/wp/a\r\nHost: push.test",
         &longest,
     ] {
-        let to = home.phone.registration_at(address);
+        let to = home.phone.registration_at(address, signer(&home.host.core));
         let body = serde_json::to_vec(&to).expect("JSON");
         let refused = caller.asks_with(&post("/", body.len()), &body).await;
         assert_eq!(refused.head.status, 400, "{address}");
@@ -238,7 +266,7 @@ async fn what_the_door_does_not_take_is_refused_in_words_that_repeat_nothing() {
         );
     }
 
-    let mut short = serde_json::to_value(home.phone.registration()).expect("JSON");
+    let mut short = serde_json::to_value(home.registration()).expect("JSON");
     short["key"] = json!("AAAA");
     let short = short.to_string();
     for (body, status) in [
@@ -275,8 +303,8 @@ async fn a_fault_of_the_hosts_says_nothing_of_a_key_or_an_address() {
     let home = Home::new().await;
     registers(&home.host.core, &home.key, &home.phone);
     let caller = home.raw(&home.key).await;
+    let body = serde_json::to_vec(&home.registration()).expect("JSON");
     std::fs::write(home.host.paths.phone_push_key(), "no key").expect("writes");
-    let body = serde_json::to_vec(&home.phone.registration()).expect("JSON");
     is_the_hosts_fault(&home, &caller.asks(&get("push", "/")).await);
     is_the_hosts_fault(&home, &caller.asks(&post("/try", 0)).await);
     let registers = caller.asks_with(&post("/", body.len()), &body).await;
@@ -289,7 +317,7 @@ async fn a_phone_that_was_revoked_meanwhile_registers_nothing() {
     let home = Home::new().await;
     let caller = home.raw(&home.key).await;
     let ending = ending_of(&caller.connection);
-    let body = serde_json::to_vec(&home.phone.registration()).expect("JSON");
+    let body = serde_json::to_vec(&home.registration()).expect("JSON");
     let (first, rest) = body.split_at(body.len() / 2);
     let mut exchange = caller.begins(&post("/", body.len())).await;
     exchange.says(first).await;
@@ -316,7 +344,8 @@ fn a_browser_finds_no_such_door() {
         .core
         .phone_app_add("Phone", &key.public())
         .expect("pairs");
-    let to = serde_json::to_value(Receiver::new(1).registration()).expect("JSON");
+    let to =
+        serde_json::to_value(Receiver::new(1).registration(signer(&served.core))).expect("JSON");
     let asks = |method: &'static str, path: &str| {
         let asked = Asked::new(method, path).token(&token);
         let asked = if method == "POST" {

@@ -25,7 +25,10 @@
 //!   notices, or that they stopped ([`PhonePush`]).
 //! - **An address stops working** when the app is installed anew or Google drops it, and when the
 //!   signing key is another. Nobody here can mend that: the phone registers again by itself, once its
-//!   user opens the app. The list of devices says so until then.
+//!   user opens the app. The list of devices says so until then. So the phone says which key its
+//!   address is for, and one for another key than there is now is not taken.
+//! - **A signing key that is there and cannot be used** is left as it is, and no other is made: the user
+//!   may have it from a backup, and every address there is hangs on it. The list says what to do.
 //! - **No clock of its own.** The time is given in ([`PhonePushTime`]), so that tests need not wait.
 
 mod address;
@@ -62,6 +65,9 @@ pub enum PhonePush {
     On,
     /// They were, and cannot be any more until its user opens the app, which registers it again.
     Lost,
+    /// They were, and cannot be to any phone: the file of the signing key is there and cannot be used.
+    /// Opening the app does not help until the user has deleted it.
+    UnusableKey,
 }
 
 /// A moment, by both clocks that count here.
@@ -189,10 +195,11 @@ impl Core {
     /// pushes, in place of what it said before. The same may be said again at will. One that leads
     /// elsewhere than before has the phone told anew what waits, once it is not connected.
     ///
-    /// Refused with [`Error::PhonePushOff`] while notices are off, and with
-    /// [`Error::PhonePushNotTaken`] for an address that is not one of Google's push service, or that
-    /// belongs to no signing key of this host, and for a key that is none. A phone that is not paired
-    /// is noted nowhere, which is no error.
+    /// Refused with [`Error::PhonePushNotTaken`] for an address that is not one of Google's push
+    /// service, and for a key that is none: neither is ever taken. And with what says that notices
+    /// stand otherwise than the phone was told, so that it asks again: [`Error::PhonePushOff`] while
+    /// they are off, and [`Error::PhonePushAnotherKey`] for an address that the phone got for another
+    /// signing key than there is now. A phone that is not paired is noted nowhere, which is no error.
     ///
     /// Publishes [`DEVICES_CHANGED`](crate::DEVICES_CHANGED) when the phone had no notices before.
     pub fn phone_push_register(
@@ -209,10 +216,11 @@ impl Core {
         if !message::usable(&to.key)? {
             return Err(Error::PhonePushNotTaken("its key is not one"));
         }
-        // A phone gets its address for a key it was told, so without one there is none for it.
+        // Kept under a key that it is not for, the address would seem to work until Google had refused
+        // it for long enough.
         let signer = SigningKey::read(&self.paths.phone_push_key())?;
-        let another_key = "its address is for another key than this host's";
-        let signer = signer.ok_or(Error::PhonePushNotTaken(another_key))?;
+        let signer = signer.filter(|signer| *signer.public() == to.signer);
+        let signer = signer.ok_or(Error::PhonePushAnotherKey)?;
         self.phone_push_registers(under, key, to, &signer.mark())
     }
 
@@ -272,9 +280,14 @@ impl Core {
         if !self.phone_pushes_on() {
             return Ok(HashMap::new());
         }
-        // A key that is gone or cannot be used signs nothing, so they have stopped either way.
         let signer = SigningKey::read(&self.paths.phone_push_key());
+        let unusable = signer.is_err();
         let mark = signer.ok().flatten().map(|signer| signer.mark());
-        self.store().pushes_standing(mark.as_deref())
+        let mut stand = self.store().pushes_standing(mark.as_deref())?;
+        if unusable {
+            let all = stand.values_mut();
+            all.for_each(|push| *push = PhonePush::UnusableKey);
+        }
+        Ok(stand)
     }
 }

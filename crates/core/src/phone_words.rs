@@ -170,6 +170,10 @@ pub const fn notices(push: PhonePush) -> &'static str {
     match push {
         PhonePush::On => "Notices on",
         PhonePush::Lost => "Notices stopped: open the app on this phone once",
+        PhonePush::UnusableKey => {
+            "Notices stopped: phone-push.key cannot be used. Delete it in the data directory, then \
+             open the app on this phone once"
+        }
     }
 }
 
@@ -496,7 +500,7 @@ mod tests {
 
     #[test]
     fn how_notices_stand_is_said_in_the_window_as_in_the_command() {
-        for push in [PhonePush::On, PhonePush::Lost] {
+        for push in [PhonePush::On, PhonePush::Lost, PhonePush::UnusableKey] {
             let said = format!("\"{}\"", notices(push));
             assert!(REMOTE_ACCESS_TS.contains(&said), "{said}");
         }

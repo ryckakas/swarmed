@@ -423,6 +423,7 @@ fn about_pushes() -> [(&'static str, Said); 12] {
         let address = "https://fcm.googleapis.com/fcm/send/made-up-address-of-no-phone";
         Said::Registered(PushRegistration {
             address: PushAddress::new(address),
+            signer: key(0x11, 0x22),
             key: key(0x55, 0x66),
             secret: PushSecret::new([0x77; 16]),
             off: off.iter().copied().collect(),
@@ -451,7 +452,7 @@ fn about_pushes() -> [(&'static str, Said); 12] {
         ),
         (
             "push/phone-request-register.json",
-            head(Method::Post, "/", 216),
+            head(Method::Post, "/", 315),
         ),
         (
             "push/phone-request-standing.json",

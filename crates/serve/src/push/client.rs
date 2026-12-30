@@ -1,5 +1,5 @@
 //! The client that hands a push to Google's push service, made in this one place: `clippy.toml`
-//! refuses making one anywhere else.
+//! refuses the usual ways to make one anywhere else.
 //!
 //! - **`https` alone, and where the push says.** The core has judged the address (`phone_push/address.rs`
 //!   there), and nothing here leads away from it: no redirect is followed, and no proxy is used, of

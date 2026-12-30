@@ -10,6 +10,8 @@
 //! - **A sample is answered once Google has,** or has not in its time. The app looks meanwhile whether
 //!   this Mac is still there, and waits for as long as it is. The sample goes on without the phone, so
 //!   that the core hears what came of it: until then it hands out no other.
+//! - **`409` to where a phone gets its pushes says that notices stand otherwise** than it was told: they
+//!   are off by now, or signed with another key. It asks again how they stand, and goes by that.
 //! - **No answer repeats what the phone said of itself,** and where this Mac could not do what it was
 //!   asked, it says no more than that: a key and an address are secrets.
 
@@ -133,7 +135,9 @@ fn said(answer: &impl Serialize) -> Reply {
 /// What a phone is told of `error`. Only those that are about what it asked for have words for it.
 fn why(error: &Error) -> Stop {
     let status = match error {
-        Error::PhonePushOff | Error::PhonePushNotRegistered => StatusCode::CONFLICT,
+        Error::PhonePushOff | Error::PhonePushAnotherKey | Error::PhonePushNotRegistered => {
+            StatusCode::CONFLICT
+        }
         Error::PhonePushNotTaken(_) => StatusCode::BAD_REQUEST,
         Error::PhonePushTooSoon => StatusCode::TOO_MANY_REQUESTS,
         _ => return could_not(),

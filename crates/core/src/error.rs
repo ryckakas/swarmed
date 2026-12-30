@@ -849,6 +849,13 @@ pub enum Error {
     /// of what it was.
     #[error("this phone cannot get notices: {0}")]
     PhonePushNotTaken(&'static str),
+    /// A phone registers for notices with an address that it got for another signing key than there is
+    /// now, or while there is none (`phone_push.rs`).
+    #[error(
+        "this phone's notices would go to an address that is for another key than this Swarmed signs \
+         them with now"
+    )]
+    PhonePushAnotherKey,
     /// A phone wants a sample of its notices, and has no address that they could go to
     /// (`phone_push.rs`).
     #[error("this phone is not registered for notices")]

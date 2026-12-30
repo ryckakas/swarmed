@@ -17,8 +17,11 @@ const ADDRESS: &str = "https://fcm.googleapis.com/wp/a-phone";
 fn registration() -> PushRegistration {
     let mut point = [7; 65];
     point[0] = 4;
+    let mut host = point;
+    host[1] = 8;
     PushRegistration {
         address: PushAddress::new(ADDRESS),
+        signer: PushKey::new(host),
         key: PushKey::new(point),
         secret: PushSecret::new([9; 16]),
         off: [].into(),
@@ -149,7 +152,7 @@ async fn nothing_is_sent_without_a_link() {
 fn no_debug_tells_where_a_phone_gets_its_pushes() {
     let written = format!("{:?}", registration());
     let as_json = serde_json::to_value(registration()).expect("JSON");
-    for secret in ["address", "key", "secret"] {
+    for secret in ["address", "signer", "key", "secret"] {
         let secret = as_json[secret].as_str().expect("is written");
         assert!(!written.contains(secret), "{written}");
     }
