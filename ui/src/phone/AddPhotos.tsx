@@ -12,6 +12,11 @@ import "./photos.css";
 /** Where photos come from: those the phone has, or its camera. */
 type Source = "gallery" | "camera";
 
+/** What the field takes: images, and a type that no file has, by which the phone app knows it. */
+function accepted(word: string | null): string {
+    return word === null ? "image/*" : `image/*,application/x-swarmed-${word}`;
+}
+
 /** The field behind the browser's own chooser, from the press that opened it until it is used. */
 let chooser: HTMLInputElement | null = null;
 
@@ -23,7 +28,8 @@ function chooserGone() {
 /**
  * Opens the browser's own chooser on `source`, and hands on what is picked there. To be called
  * straight from a press, or the browser opens nothing. A phone app that shows views is told first,
- * and is waited for a moment (`PhoneApp.announceChoice`): a browser remembers a press for longer.
+ * and gives a word for the field, for which the page waits a moment (`PhoneApp.announceChoice`): a
+ * browser remembers a press for longer.
  *
  * The field is the page's, not a component's, and listens by itself: the user can be in the camera
  * for minutes, and what drew the button may be gone by then. An older browser does not say that the
@@ -36,7 +42,6 @@ export function choosePhotos(source: Source, onPicked: (photos: File[]) => void)
     chooserGone();
     const field = document.createElement("input");
     field.type = "file";
-    field.accept = "image/*";
     field.hidden = true;
     if (source === "camera") {
         field.setAttribute("capture", "environment");
@@ -61,10 +66,13 @@ export function choosePhotos(source: Source, onPicked: (photos: File[]) => void)
     });
     document.body.append(field);
     chooser = field;
-    const open = () => field.click();
+    const open = (word: string | null) => {
+        field.accept = accepted(word);
+        field.click();
+    };
     const app = api.remote?.app;
     if (app === undefined) {
-        open();
+        open(null);
     } else {
         app.announceChoice(open);
     }

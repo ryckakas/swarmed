@@ -135,8 +135,10 @@ untrue updates it. These are the rules that keep the promises.
   go to a document that the app does not serve (`navigation.rs`).
 - **Somebody else's HTML is in the page of the phone app too, and Android asks the app, not the page,
   for what a frame wants.** WebView does not say which frame it is that asks for files. So the page
-  announces each field for photos (`choosing` in `bridge.ts`), and the app opens none that was not
-  announced. Whatever else a frame could have Android ask for goes the same way, or is refused.
+  announces each field for photos (`choosing` in `bridge.ts`), and the app gives it a word for that
+  field, which no frame can read. An announcement alone would not do: a frame could ask in the moment
+  after it. The app serves only the field with the word, and only once. The word goes into no log and
+  no error. Whatever else a frame could have Android ask for goes the same way, or is refused.
 - **What a view or an app asks the user stands in one bar** (`AskedBar.tsx`), which stays as it is
   until it is answered and takes no press in its first moment, nor just after it was moved. While it
   is in sight, a conversation that follows what is written pauses for it (`useScrollSpot.ts`). An

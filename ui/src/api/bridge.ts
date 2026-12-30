@@ -42,9 +42,12 @@ import { PRESS_HEADER } from "./presses";
 //   was given says nothing.
 // - The page is told of a press right before it goes out (`PhoneApp.onPress`), to say first what it
 //   has not said of its drafts: the app holds a press until its disk has all that was said before.
-// - A field for photos is announced to an app that shows views (`choosing`), and opened as that says
-//   that it knows (`choose`). Somebody else's HTML is in the page there, and could ask for files too.
-//   A browser opens such a field only for a while after the press, so it is not waited for long.
+// - A field for photos is announced to an app that shows views (`choosing`), and opened with the word
+//   that comes back (`choose`). Somebody else's HTML is in the page there, and could ask for files too:
+//   by the word, which no frame can read, the app knows the page's own field. It goes from the message
+//   into the field and is kept nowhere. A browser opens a field only for a while after the press, so
+//   the word is not waited for long. The app answers each `choosing` once and in order, which is how
+//   the page tells the word of this press from that of one before.
 // - Which document did not come into its frame only the app knows (`view-failed`): to the page a frame
 //   that was refused one has loaded like any other.
 
@@ -78,11 +81,14 @@ const BRINGS: Partial<Record<AppOffer, string>> = {
     drafts: "Unsent text that stays when Android ends the app",
 };
 
-/** How long the app has to say that it knows of a field for photos, in milliseconds. */
+/** How long the app has to give the word for a field for photos, in milliseconds. */
 export const CHOOSE_WITHIN = 1000;
 
 /** The statuses that come without a body, with which a `Response` takes none. */
 const WITHOUT_BODY: ReadonlySet<number> = new Set([204, 205, 304]);
+
+/** Opens a field for photos that carries `word`, or none. */
+type OpensField = (word: string | null) => void;
 
 type Said<Type extends AppSays["type"]> = Extract<AppSays, { type: Type }>;
 
@@ -317,7 +323,9 @@ class Bridge implements Carrier {
     private readonly uiListeners = new Set<() => void>();
     private readonly viewListeners = new Set<(view: string) => void>();
     /** Opens the field for photos that the app was told of last; `null` once it did. */
-    private opensField: (() => void) | null = null;
+    private opensField: OpensField | null = null;
+    /** How many words the app has still to give, one for each field it was told of. */
+    private wordsDue = 0;
 
     constructor(private readonly port: AppPort) {
         port.onmessage = ({ data }) => this.heard(readApp(data));
@@ -382,7 +390,7 @@ class Bridge implements Carrier {
                 tellAll(this.backListeners);
                 break;
             case "choose":
-                this.opensField?.();
+                this.gaveWord(said.word);
                 break;
             case "view-failed":
                 this.viewFailed(said.view);
@@ -436,20 +444,29 @@ class Bridge implements Carrier {
         }
     }
 
-    private announceChoice(open: () => void) {
+    private announceChoice(open: OpensField) {
         if (!this.app.offers("views")) {
-            open();
+            open(null);
             return;
         }
-        const once = () => {
+        const once: OpensField = (word) => {
             if (this.opensField === once) {
                 this.opensField = null;
-                open();
+                open(word);
             }
         };
         this.opensField = once;
+        this.wordsDue += 1;
         this.say({ type: "choosing" });
-        setTimeout(once, CHOOSE_WITHIN);
+        setTimeout(once, CHOOSE_WITHIN, null);
+    }
+
+    /** One that is not the last still due answers an earlier press, and is good for nothing. */
+    private gaveWord(word: string) {
+        this.wordsDue = Math.max(0, this.wordsDue - 1);
+        if (this.wordsDue === 0) {
+            this.opensField?.(word);
+        }
     }
 
     private viewFailed(view: string) {

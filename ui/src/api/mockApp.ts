@@ -177,7 +177,7 @@ export class MockApp implements PhoneApp {
     };
 
     /** This browser gives the field for photos its own window, whoever asks. */
-    announceChoice = (open: () => void) => open();
+    announceChoice = (open: (word: string | null) => void) => open(null);
 
     onViewFailed = (listener: (view: string) => void) => {
         this.viewsFailed.add(listener);

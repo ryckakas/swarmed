@@ -605,20 +605,25 @@ describe("the browser's own chooser", () => {
         expect(isChoosing()).toBe(false);
     });
 
-    it("opens in the phone app once that has heard of it, and not a moment before", () => {
+    it.each([
+        ["with the word it gives", "k3v9", "image/*,application/x-swarmed-k3v9"],
+        ["for images alone where it gives none", null, "image/*"],
+    ])("opens in the phone app once that has heard of it, %s", (_, word, accept) => {
         const fields = page();
-        const opens: (() => void)[] = [];
-        const announceChoice = (open: () => void) => void opens.push(open);
+        const opens: ((word: string | null) => void)[] = [];
+        const announceChoice = (open: (word: string | null) => void) => void opens.push(open);
         api.remote = { app: { announceChoice } } as unknown as RemoteLink;
         choosePhotos("gallery", () => undefined);
         const field = opened(fields);
         expect(field.opened).toBe(false);
         expect(isChoosing()).toBe(true);
         for (const open of opens) {
-            open();
+            open(word);
         }
-        expect(field.opened).toBe(true);
+        expect(field).toMatchObject({ opened: true, accept });
+        // The word goes with the field.
         field.dispatchEvent(new Event("cancel"));
+        expect(fields.size).toBe(0);
     });
 
     it("counts as open until whoever opened it has the photos", () => {

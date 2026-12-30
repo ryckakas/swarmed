@@ -397,10 +397,11 @@ export interface PhoneApp {
     showOwnScreen(): void;
     /**
      * Tells the app that the page is about to open a field for photos, and calls `open`, which opens
-     * it, once the app has heard that: after a second at most, and in place of one that still waits.
-     * At once where the app does not offer `views`, as only one that shows them has to be told.
+     * it, with the word the field is to carry: `null` where the app gave none within a second. In
+     * place of one that still waits. At once, and without a word, where the app does not offer
+     * `views`, as only one that shows them has to tell the page's field from another.
      */
-    announceChoice(open: () => void): void;
+    announceChoice(open: (word: string | null) => void): void;
     /**
      * Calls `listener` with the id of each view or app, as the host gave it one, whose document did
      * not come into its frame.

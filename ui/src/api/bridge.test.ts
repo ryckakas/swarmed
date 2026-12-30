@@ -607,12 +607,16 @@ describe("the app's own screen", () => {
 });
 
 describe("a field for photos", () => {
-    /** A page in an app that offers `offers`, with what opened its fields, by the word of each. */
+    const WORDS = ["k3v9", "x0q7"] as const;
+
+    /** A page in an app that offers `offers`, with the fields it opened and the word of each. */
     async function choosing(offers: string[]) {
         const { app, transport } = await greeted({ hello: { ...HELLO, offers } });
-        const opens: string[] = [];
-        const announce = (word: string) => transport.app?.announceChoice(() => opens.push(word));
-        return { app, opens, announce };
+        const opens: [string, string | null][] = [];
+        const announce = (field: string) =>
+            transport.app?.announceChoice((word) => opens.push([field, word]));
+        const gives = (word: string) => app.says({ type: "choose", word });
+        return { app, opens, announce, gives };
     }
 
     beforeEach(() => {
@@ -621,49 +625,61 @@ describe("a field for photos", () => {
     afterEach(() => vi.useRealTimers());
 
     it("opens at once with an app that shows no views, which is not told", async () => {
-        const { app, opens, announce } = await choosing(["photos", "drafts"]);
+        const { app, opens, announce, gives } = await choosing(["photos", "drafts"]);
         announce("gallery");
-        expect(opens).toEqual(["gallery"]);
+        expect(opens).toEqual([["gallery", null]]);
         expect(app.toldOf("choosing")).toEqual([]);
-        app.says({ type: "choose" });
-        expect(opens).toEqual(["gallery"]);
+        gives(WORDS[0]);
+        expect(opens).toHaveLength(1);
     });
 
-    it("opens as the app says that it knows, and once", async () => {
-        const { app, opens, announce } = await choosing(["photos", "views"]);
-        app.says({ type: "choose" });
+    it("opens with the word the app gives, and once", async () => {
+        const { app, opens, announce, gives } = await choosing(["photos", "views"]);
+        gives("early");
         announce("gallery");
         expect(app.toldOf("choosing")).toEqual([{ type: "choosing" }]);
         expect(opens).toEqual([]);
-        app.says({ type: "choose" });
-        expect(opens).toEqual(["gallery"]);
-        app.says({ type: "choose" });
+        gives(WORDS[0]);
+        gives(WORDS[1]);
         vi.advanceTimersByTime(2 * CHOOSE_WITHIN);
-        expect(opens).toEqual(["gallery"]);
+        expect(opens).toEqual([["gallery", WORDS[0]]]);
     });
 
-    it("opens all the same where the app says nothing for a second", async () => {
-        const { app, opens, announce } = await choosing(["photos", "views"]);
+    it("opens without a word where the app gives none for a second, and not again", async () => {
+        const { opens, announce, gives } = await choosing(["photos", "views"]);
         announce("gallery");
         vi.advanceTimersByTime(CHOOSE_WITHIN - 100);
         expect(opens).toEqual([]);
         vi.advanceTimersByTime(100);
-        expect(opens).toEqual(["gallery"]);
-        // Its word is late then, and opens nothing more.
-        app.says({ type: "choose" });
-        expect(opens).toEqual(["gallery"]);
+        expect(opens).toEqual([["gallery", null]]);
+        gives(WORDS[0]);
+        expect(opens).toHaveLength(1);
     });
 
-    it("gives way to the next, which has its own second", async () => {
-        const { app, opens, announce } = await choosing(["photos", "views"]);
+    it("gives way to the next, which has its own second and its own word", async () => {
+        const { app, opens, announce, gives } = await choosing(["photos", "views"]);
         announce("gallery");
         vi.advanceTimersByTime(CHOOSE_WITHIN - 100);
         announce("camera");
         expect(app.toldOf("choosing")).toHaveLength(2);
         vi.advanceTimersByTime(200);
+        gives(WORDS[0]);
         expect(opens).toEqual([]);
-        app.says({ type: "choose" });
-        expect(opens).toEqual(["camera"]);
+        gives(WORDS[1]);
+        expect(opens).toEqual([["camera", WORDS[1]]]);
+    });
+
+    it("takes no word that comes late for that of the next press", async () => {
+        const { opens, announce, gives } = await choosing(["photos", "views"]);
+        announce("gallery");
+        vi.advanceTimersByTime(CHOOSE_WITHIN);
+        announce("camera");
+        gives(WORDS[0]);
+        gives(WORDS[1]);
+        expect(opens).toEqual([
+            ["gallery", null],
+            ["camera", WORDS[1]],
+        ]);
     });
 });
 
