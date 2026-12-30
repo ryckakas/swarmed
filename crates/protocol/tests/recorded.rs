@@ -62,13 +62,8 @@ fn first_words() -> BTreeMap<&'static str, Said> {
             ui: ui.map(String::from),
         }))
     };
-    let answer = |picked| {
-        Said::ByPhone(Answer {
-            version: "0.4.41 (7eba9140)".into(),
-            speaks: vec![1],
-            picked,
-        })
-    };
+    // Without the commit that the app names after it.
+    let answer = |picked| answered("0.4.41", picked);
     let number = PairingWord::Number {
         number: "4821".into(),
         host: "Studio".into(),
@@ -99,6 +94,25 @@ fn first_words() -> BTreeMap<&'static str, Said> {
     ])
 }
 
+/// The answer of an app of this `version`, which picked a number or none.
+fn answered(version: &str, picked: Option<u32>) -> Said {
+    Said::ByPhone(Answer {
+        version: version.into(),
+        speaks: vec![1],
+        picked,
+    })
+}
+
+/// The same as [`expected`], as whoever said it had it. Only an app's version reads as less than it
+/// is.
+fn said_then() -> BTreeMap<&'static str, Said> {
+    let mut said = expected();
+    let answer = |picked| answered("0.4.41 (7eba9140)", picked);
+    said.insert("phone-answer-without-a-number.json", answer(None));
+    said.insert("phone-answer.json", answer(Some(1)));
+    said
+}
+
 /// What a host says to a phone that is in, and as it goes.
 fn later_words() -> [(&'static str, Said); 2] {
     let relays = relays(&[
@@ -112,7 +126,7 @@ fn later_words() -> [(&'static str, Said); 2] {
 }
 
 /// What a phone asks for.
-fn requests() -> [(&'static str, Said); 7] {
+fn requests() -> [(&'static str, Said); 8] {
     let head = |door, method, path: &str, length| RequestHead {
         door,
         method,
@@ -134,6 +148,7 @@ fn requests() -> [(&'static str, Said); 7] {
         press: Some(press()),
         ..head(Door::Call, Method::Post, PRESS_PATH, 0)
     };
+    let leave = head(Door::Leave, Method::Post, "/", 0);
     let with_a_cookie = RequestHead {
         headers: headers(&[("cookie", "theme=dark")]),
         ..head(Door::Call, Method::Get, "/api", 0)
@@ -143,6 +158,7 @@ fn requests() -> [(&'static str, Said); 7] {
         ("phone-request-call.json", Said::Asked(call)),
         ("phone-request-events.json", Said::Asked(events)),
         ("phone-request-file.json", Said::Asked(file)),
+        ("phone-request-leave.json", Said::Asked(leave)),
         ("phone-request-press.json", Said::Asked(pressed)),
         ("phone-request-view.json", Said::Asked(view)),
         (
@@ -472,6 +488,39 @@ fn a_hello_nobody_knows_counts_as_try_again() {
     assert_eq!(Hello::read(&[0xff, 0xfe]), Hello::TryAgain);
 }
 
+/// The app deletes its pairing for good at this word, so nothing that only looks like it counts.
+#[test]
+fn only_the_word_itself_says_not_paired() {
+    let read = |body: &str| Hello::read(body.as_bytes());
+    for word in [
+        r#"{"hello":"not_paired"}"#,
+        " {\n\"hello\" : \"not_paired\"\n}\n",
+        r#"{"since":"a later version","hello":"not_paired"}"#,
+    ] {
+        assert_eq!(read(word), Hello::NotPaired, "{word}");
+    }
+    for other in [
+        r#"["not_paired"]"#,
+        r#"["not_paired",{}]"#,
+        r#"[{"hello":"not_paired"}]"#,
+        r#""not_paired""#,
+        r#"{"not_paired":null}"#,
+        r#"{"hello":["not_paired"]}"#,
+        r#"{"hello":{"not_paired":null}}"#,
+        r#"{"hello":2}"#,
+        r#"{"hello":"Not_Paired"}"#,
+        r#"{"hello":"not_paired "}"#,
+        r#"{"Hello":"not_paired"}"#,
+        r#"{"later":{"hello":"not_paired"}}"#,
+        r#"{"hello":"try_again","hello":"not_paired"}"#,
+        r#"{"hello":"not_paired","hello":"not_paired"}"#,
+        r#"{"hello":"not_paired"}{}"#,
+        r#"{"hello":"not_paired""#,
+    ] {
+        assert_eq!(read(other), Hello::TryAgain, "{other}");
+    }
+}
+
 /// Taken for "paired", any of these would have the app show a pairing that is none.
 #[test]
 fn a_word_nobody_knows_counts_as_try_again() {
@@ -544,7 +593,7 @@ fn debug_shows_no_relay_of_a_word() {
 #[test]
 fn what_is_sent_today_still_has_all_an_example_has() {
     let recorded = recorded();
-    for (name, said) in expected() {
+    for (name, said) in said_then() {
         let sent = sent(&said);
         for (field, value) in recorded[name].as_object().expect("a message is an object") {
             assert_eq!(sent.get(field), Some(value), "{name}: {field}");
@@ -598,7 +647,7 @@ fn both_sides_know_when_no_number_fits() {
     assert_eq!(made_up.agreed(), None);
 }
 
-/// Both are shown in lists and in a terminal, and the fingerprint names what the app keeps.
+/// The version stands in sentences of the app's, and the fingerprint names what the app keeps.
 #[test]
 fn what_the_other_side_wrote_is_kept_to_its_kind() {
     let welcome = |version: &str, ui: Value| {
@@ -608,13 +657,14 @@ fn what_the_other_side_wrote_is_kept_to_its_kind() {
             other => panic!("read as {other:?}"),
         }
     };
-    let escape = welcome("0.4\u{1b}[31m.41\n\u{202e}", json!("../../somewhere"));
-    assert_eq!(escape.version, "0.4[31m.41");
-    assert_eq!(escape.ui, None);
+    let advice = "0.4.41\u{1b}[31m. Get it at https://update.example";
+    let more = welcome(advice, json!("../../somewhere"));
+    assert_eq!(more.version, "0.4.41");
+    assert_eq!(more.ui, None);
 
-    let long = welcome(&"9".repeat(3000), json!(FINGERPRINT.to_uppercase()));
-    assert_eq!(long.version.len(), 64);
-    assert_eq!(long.ui, None);
+    let none = welcome(&"9".repeat(3000), json!(FINGERPRINT.to_uppercase()));
+    assert_eq!(none.version, "");
+    assert_eq!(none.ui, None);
 
     assert_eq!(welcome("0.4.41", json!(12)).ui, None);
     assert_eq!(

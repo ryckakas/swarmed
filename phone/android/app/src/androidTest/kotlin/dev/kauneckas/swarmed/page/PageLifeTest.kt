@@ -11,8 +11,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
-import java.io.FileInputStream
-import java.util.UUID
 
 /** What becomes of a page that ends, or that the user leaves, and what is left of it. */
 @RunWith(AndroidJUnit4::class)
@@ -85,44 +83,16 @@ class PageLifeTest : ShowsThePage() {
         web.says("localStorage.setItem('kept', '$kept')")
         Log.i("a test", logged)
 
-        until("what the page keeps is on the disk") { holding(kept).isNotEmpty() }
+        until("what the page keeps is on the disk") { app.holding(kept).isNotEmpty() }
         rule.scenario.moveToState(Lifecycle.State.CREATED)
-        assertEquals("while it is there", emptyList<File>(), holding(said))
+        assertEquals("while it is there", emptyList<File>(), app.holding(said))
         // Android takes long to end a screen that is out of sight.
         rule.scenario.moveToState(Lifecycle.State.RESUMED)
         rule.scenario.close()
-        assertEquals("once it is gone", emptyList<File>(), holding(said))
+        assertEquals("once it is gone", emptyList<File>(), app.holding(said))
 
-        val log = log()
-        assertTrue("the search finds what is in the log", logged in log)
-        assertEquals(emptyList<String>(), log.lines().filter { said in it })
-    }
-
-    private fun mark() = "mark${UUID.randomUUID()}".replace("-", "")
-
-    /** Every file of the app's that has [mark] in it, in either way that WebView writes a text. */
-    private fun holding(mark: String): List<File> {
-        val forms =
-            listOf(Charsets.UTF_8, Charsets.UTF_16LE).map {
-                mark.toByteArray(it).toString(Charsets.ISO_8859_1)
-            }
-        val folders =
-            listOfNotNull(
-                app.dataDir,
-                app.createDeviceProtectedStorageContext().dataDir,
-                app.getExternalFilesDir(null)?.parentFile,
-            )
-        val files = folders.flatMap { it.walk().filter(File::isFile) }.distinct()
-        return files.filter { file ->
-            // WebView may just have done away with it.
-            val held = runCatching { file.readText(Charsets.ISO_8859_1) }.getOrDefault("")
-            forms.any { it in held }
-        }
-    }
-
-    /** The log of the whole device, since the page's renderer is a process of its own. */
-    private fun log(): String {
-        val said = instrumentation.uiAutomation.executeShellCommand("logcat -d")
-        return said.use { FileInputStream(it.fileDescriptor).bufferedReader().readText() }
+        val log = logWith(said, logged)
+        assertTrue("the search finds what is in the log", log.any { logged in it })
+        assertEquals(emptyList<String>(), log.filter { said in it })
     }
 }

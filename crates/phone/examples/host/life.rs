@@ -16,6 +16,7 @@ use tokio::time::sleep;
 
 use crate::lots;
 use crate::made_up::by_argument;
+use crate::starts;
 
 /// How many events wait for a phone that is slow, before it is told that it missed some: as many as
 /// at a real host.
@@ -56,6 +57,8 @@ struct Now {
     histories: BTreeMap<i64, Vec<Value>>,
     /// The id of the last event that was kept.
     last: i64,
+    /// How many tasks were started.
+    started: i64,
 }
 
 impl Life {
@@ -73,6 +76,7 @@ impl Life {
                 overview,
                 histories,
                 last: 0,
+                started: 0,
             }),
             told: broadcast::Sender::new(WAITING),
         })
@@ -127,6 +131,17 @@ impl Life {
         let message = json!({ "type": "user_message", "text": text });
         self.keeps(&mut now, id, status, &message);
         Ok(())
+    }
+
+    /// Starts a task called `name` in the project of this name, with one session that hears `prompt`,
+    /// and gives both. Nobody answers it.
+    pub(crate) fn starts(&self, project: &str, name: &str, prompt: &str) -> Result<Value, String> {
+        let mut now = self.lock();
+        let (task, id) = now.adds(project, name)?;
+        let session = task["sessions"][0].clone();
+        let message = json!({ "type": "user_message", "text": prompt });
+        self.keeps(&mut now, id, "idle", &message);
+        Ok(json!({ "task": task, "session": session }))
     }
 
     /// Has a session that is idle ask for permission. False if none is.
@@ -257,6 +272,19 @@ impl Now {
         let status = session["status"].as_str();
         let known = ["idle", "waiting", "working", "errored"];
         known.into_iter().find(|known| Some(*known) == status)
+    }
+
+    /// Adds a task called `name` to the project of this name, and gives it with its session's id.
+    fn adds(&mut self, project: &str, name: &str) -> Result<(Value, i64), String> {
+        let mut projects = self.overview.as_array_mut().into_iter().flatten();
+        let project = projects.find(|one| one["name"] == project);
+        let project = project.ok_or("There is no such project.")?;
+        let (task, id) = starts::task(project, name, self.started, seconds())?;
+        if let Some(tasks) = project["tasks"].as_array_mut() {
+            tasks.push(task.clone());
+        }
+        self.started += 1;
+        Ok((task, id))
     }
 
     /// Puts the session `id` down as `status` since `at`. Whether it was another before.
@@ -405,6 +433,46 @@ mod tests {
         life.hears(3, "Go on.").expect("a session");
         assert_eq!(status(&life, 1, 0), "working");
         assert!(life.hears(9, "Hello?").is_err());
+    }
+
+    #[test]
+    fn a_task_that_is_started_is_there_once_with_its_words() {
+        let overview = json!([
+            { "name": "shed", "tasks": [{
+                "id": 1, "name": "roof", "running": [7], "closed": 2, "slot": 3,
+                "sessions": [{ "id": 7, "task_id": 1, "status": "waiting", "agent": "claude" }],
+            }] },
+            { "name": "empty", "tasks": [] },
+        ]);
+        let life = Life::new(overview, &json!({ "by": "id", "answers": {} })).expect("sessions");
+        let started = life
+            .starts("shed", "hedge", "Plant a hedge")
+            .expect("a task");
+        let id = started["session"]["id"].as_i64().expect("an id");
+        assert_eq!(started["session"]["task_id"], started["task"]["id"]);
+        assert_eq!(started["task"]["slot"], 3, "the rest is as in the other");
+        let tasks = life.overview()[0]["tasks"].clone();
+        assert_eq!(tasks.as_array().map(Vec::len), Some(2));
+        assert_eq!(
+            (&tasks[1]["name"], &tasks[1]["closed"]),
+            (&json!("hedge"), &json!(0))
+        );
+        assert_eq!(tasks[1]["running"], json!([]));
+        let history = life.history(id, false).expect("a session");
+        let said = json!([{ "type": "user_message", "text": "Plant a hedge" }]);
+        assert_eq!(history["events"], said);
+        life.hears(id, "And water it").expect("a session");
+
+        for (project, name) in [
+            ("shed", "hedge"),
+            ("shed", ""),
+            ("empty", "a"),
+            ("none", "a"),
+        ] {
+            assert!(life.starts(project, name, "").is_err(), "{project} {name}");
+        }
+        let another = life.starts("shed", "fence", "").expect("a task");
+        assert_ne!(another["session"]["id"], id);
     }
 
     #[test]

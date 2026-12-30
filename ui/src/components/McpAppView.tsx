@@ -79,8 +79,7 @@ function said(error: unknown): string {
 
 /** What an app asked that waits for the user's yes. */
 type Asked =
-    | { kind: "link"; id: RpcId; to: AskedAddress }
-    | { kind: "message"; id: RpcId; text: string };
+    { kind: "link"; id: RpcId; to: AskedAddress } | { kind: "message"; id: RpcId; text: string };
 
 /** Everything the bridge needs to act on one message of an app's. */
 interface Bridge {

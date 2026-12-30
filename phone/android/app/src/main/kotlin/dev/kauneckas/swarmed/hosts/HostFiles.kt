@@ -1,15 +1,17 @@
 package dev.kauneckas.swarmed.hosts
 
+import android.util.Log
 import dev.kauneckas.swarmed.hosts.HostFile.Companion.ASIDE
 import dev.kauneckas.swarmed.hosts.HostFile.Companion.BESIDE
 import java.io.File
-import java.security.MessageDigest
+import java.io.IOException
+import java.nio.file.DirectoryIteratorException
+import java.nio.file.Files
+import java.nio.file.NoSuchFileException
 
 /**
- * One [HostFile] for each host, in [folder], which has to be where no backup looks.
- *
- * **A file is named by a hash of the host's ID,** since a path stands in the texts of exceptions and
- * in Android's own logs.
+ * One [HostFile] for each host, in [folder], which has to be where no backup looks. It is named by
+ * [HostId.hashed].
  */
 internal class HostFiles(
     private val folder: File,
@@ -24,6 +26,30 @@ internal class HostFiles(
         return filesOn(ENDING).mapNotNull { HostFile(it).read() }
     }
 
+    /**
+     * The names of all hosts that have a file, whatever is in it, or null if they cannot be listed. One
+     * that is set aside, or was not written to its end, counts too.
+     */
+    fun names(): Set<String>? =
+        try {
+            Files.newDirectoryStream(folder.toPath()).use { files ->
+                files.map { it.fileName.toString().substringBefore('.') }.toSet()
+            }
+        } catch (_: NoSuchFileException) {
+            // Nobody was ever asked.
+            emptySet()
+        } catch (error: IOException) {
+            notListed(error)
+        } catch (error: DirectoryIteratorException) {
+            notListed(error)
+        }
+
+    /** By its kind alone, since the words of an exception may name a file. */
+    private fun notListed(why: Exception): Set<String>? {
+        Log.w("Swarmed", "The hosts' files cannot be listed: ${why.javaClass.simpleName}")
+        return null
+    }
+
     /** Whether it is on the disk now. If not, what was there before still is. */
     fun write(entry: Entry): Boolean {
         folder.mkdirs()
@@ -36,10 +62,7 @@ internal class HostFiles(
     private fun filesOn(ending: String): List<File> =
         folder.listFiles().orEmpty().filter { it.name.endsWith(ending) }
 
-    private fun fileOf(id: HostId): HostFile {
-        val hash = MessageDigest.getInstance("SHA-256").digest(id.bytes())
-        return HostFile(File(folder, hash.joinToString("") { "%02x".format(it) } + ENDING))
-    }
+    private fun fileOf(id: HostId) = HostFile(File(folder, id.hashed() + ENDING))
 
     private companion object {
         const val ENDING = ".json"

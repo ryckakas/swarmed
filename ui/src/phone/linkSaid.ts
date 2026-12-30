@@ -76,7 +76,18 @@ export function useLinkLine(): Line {
 
 /** Why the Mac cannot be reached. A cause this does not know is one more way of not answering. */
 export function awaySaid({ kind, since }: Down, now: Date): string {
-    return kind === "offline"
-        ? "The phone is offline."
-        : `No answer from the Mac since ${clockTime(since / 1000, now)}.`;
+    switch (kind) {
+        case "connecting":
+            return "Connecting to the Mac.";
+        case "offline":
+            return "The phone is offline.";
+        case "no-relay":
+            return "The phone reaches no relay.";
+        case "app-too-old":
+            return "This app is too old for the relay. Update it.";
+        case "stopped":
+            return "The app has stopped connecting.";
+        default:
+            return `No answer from the Mac since ${clockTime(since / 1000, now)}.`;
+    }
 }

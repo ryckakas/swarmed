@@ -7,8 +7,9 @@ use std::time::{Duration, Instant};
 use swarmed_core::agent::{AgentEvent, FakeBackend};
 use swarmed_core::{
     CONNECTED_FOR, Core, DEVICES_CHANGED, DeviceKind, Error, KEY_BYTES, PHONE_RELAYS, PairedDevice,
-    PhoneCaller, PhoneConnection, PhoneHostKey, PhoneWay, SEEN_EVERY,
+    PhoneAppMark, PhoneAppSaid, PhoneCaller, PhoneConnection, PhoneHostKey, PhoneWay, SEEN_EVERY,
 };
+use swarmed_protocol::SPOKEN;
 
 use crate::common::{Fixture, fixture};
 
@@ -200,6 +201,58 @@ fn a_new_host_key_forgets_the_revoked_phones_too() {
     let asked = core.phone_caller(&new, &PHONE);
     assert_eq!(asked.expect("asks"), PhoneCaller::Unknown);
     assert_eq!(revoked(&fx), 0);
+}
+
+#[test]
+fn a_phone_that_unpairs_itself_is_a_stranger_at_once_and_leaves_no_row_and_every_other_phone() {
+    let fx = fixture();
+    let core = core_on(&fx);
+    let host = host_key(&core);
+    core.phone_app_add("Pixel", &PHONE).expect("pairs");
+    // By the same name, as a phone that was paired anew has it.
+    let anew = core.phone_app_add("Pixel", &TABLET).expect("pairs").id;
+    let (_, by_token) = browser(&core, "Pixel");
+    let mut bus = core.subscribe();
+
+    core.phone_app_unpair(&host, &PHONE).expect("unpairs");
+    assert_eq!(told(&mut bus), [DEVICES_CHANGED]);
+    assert_eq!(ids(&core), [anew, by_token.id]);
+    assert_eq!(revoked(&fx), 0);
+    for core in [&core, &core_on(&fx)] {
+        assert_eq!(core.phone_app(&host, &PHONE).expect("asks"), None);
+        let caller = core.phone_caller(&host, &PHONE).expect("asks");
+        assert_eq!(caller, PhoneCaller::Unknown);
+        let anew = core.phone_caller(&host, &TABLET).expect("asks");
+        assert_eq!(anew, PhoneCaller::Paired);
+    }
+
+    // It is off the list whichever way it went, and only a change is told.
+    core.phone_app_unpair(&host, &PHONE).expect("it is off");
+    assert_eq!(told(&mut bus), Vec::<String>::new());
+}
+
+/// A phone that hears that it is off the list forgets the host, and would be back on it as soon as
+/// the file is.
+#[test]
+fn no_phone_is_unpaired_under_a_host_key_that_is_gone_or_from_a_store_that_cannot_be_written() {
+    let fx = fixture();
+    let core = core_on(&fx);
+    let host = host_key(&core);
+    let id = core.phone_app_add("Pixel", &PHONE).expect("pairs").id;
+    let mut bus = core.subscribe();
+    let (file, away) = (fx.paths.phone_host_key(), fx.paths.data_dir.join("away"));
+    std::fs::rename(&file, &away).expect("takes it away");
+    let gone = core.phone_app_unpair(&host, &PHONE);
+    assert!(matches!(gone, Err(Error::HostKeyGone(_))), "{gone:?}");
+    std::fs::write(&file, [7; KEY_BYTES]).expect("puts another there");
+    let another = core.phone_app_unpair(&host, &PHONE);
+    assert!(matches!(another, Err(Error::HostKeyGone(_))), "{another:?}");
+
+    std::fs::rename(&away, &file).expect("puts it back");
+    assert_eq!(ids(&core), [id]);
+    break_store(&fx);
+    assert!(core.phone_app_unpair(&host, &PHONE).is_err());
+    assert_eq!(told(&mut bus), Vec::<String>::new());
 }
 
 #[test]
@@ -409,15 +462,110 @@ fn a_phone_that_is_not_paired_is_noted_nowhere_and_that_is_no_error() {
         direct(key).expect("is no error");
         core.phone_app_disconnected(&host, key)
             .expect("is no error");
+        core.phone_app_said(&host, key, "0.4.41", SPOKEN)
+            .expect("is no error");
     }
     assert_eq!(told(&mut bus), Vec::<String>::new());
     assert_eq!(ways(&core), [None]);
+    assert_eq!(said(&core), [None]);
     let asked = core.phone_caller(&host, &PHONE);
     assert_eq!(asked.expect("asks"), PhoneCaller::Revoked);
 
     // Paired again, it is a new device, and not connected until it is noted.
     core.phone_app_add("Pixel", &PHONE).expect("pairs");
     assert_eq!(ways(&core), [None; 2]);
+}
+
+/// What the app of each device on the list of `core` said of itself.
+fn said(core: &Core) -> Vec<Option<PhoneAppSaid>> {
+    let devices = core.paired_devices().expect("lists");
+    devices.into_iter().map(|device| device.app).collect()
+}
+
+/// An app that said it is this `version`, with what has to be updated by its numbers.
+fn app(version: &str, mark: Option<PhoneAppMark>) -> PhoneAppSaid {
+    let version = version.to_string();
+    PhoneAppSaid { version, mark }
+}
+
+#[test]
+fn what_a_phone_app_says_it_is_stands_on_every_swarmeds_list_and_a_change_is_told_once() {
+    let fx = fixture();
+    let (core, beside) = (core_on(&fx), core_on(&fx));
+    browser(&core, "Laptop");
+    core.phone_app_add("Pixel", &PHONE).expect("pairs");
+    core.phone_app_add("Tablet", &TABLET).expect("pairs");
+    let host = host_key(&core);
+    assert_eq!(said(&core), [None, None, None]);
+
+    let mut bus = core.subscribe();
+    let newest = SPOKEN[0];
+    let nobody: [&str; 0] = [];
+    for (version, speaks, mark) in [
+        ("0.4.41", SPOKEN, None),
+        ("0.4.42", SPOKEN, None),
+        // Of today's numbers the next one and the one before are made up here.
+        (
+            "0.4.42",
+            &[newest + 1, newest],
+            Some(PhoneAppMark::HostBehind),
+        ),
+        ("0.4.40", &[0], Some(PhoneAppMark::AppTooOld)),
+        ("0.9.0", &[newest + 2], Some(PhoneAppMark::HostTooOld)),
+        // An app that names neither.
+        ("", &[], Some(PhoneAppMark::AppTooOld)),
+    ] {
+        for heard in [&[DEVICES_CHANGED][..], &nobody] {
+            core.phone_app_said(&host, &PHONE, version, speaks)
+                .expect("notes");
+            assert_eq!(told(&mut bus), heard, "{version} {speaks:?}");
+            assert_eq!(said(&core), [None, Some(app(version, mark)), None]);
+            assert_eq!(said(&beside), [None, Some(app(version, mark)), None]);
+        }
+    }
+
+    // It stays once the phone has gone, and as it is paired again.
+    core.phone_app_disconnected(&host, &PHONE).expect("notes");
+    core.phone_app_add("Fold", &PHONE).expect("pairs");
+    assert_eq!(said(&core)[1], Some(app("", Some(PhoneAppMark::AppTooOld))));
+}
+
+#[test]
+fn of_what_a_phone_app_speaks_a_few_numbers_are_kept_and_never_what_follows_from_them() {
+    let fx = fixture();
+    let core = core_on(&fx);
+    core.phone_app_add("Pixel", &PHONE).expect("pairs");
+    let host = host_key(&core);
+    let kept = |speaks: &[u32]| -> String {
+        core.phone_app_said(&host, &PHONE, "0.4.41", speaks)
+            .expect("notes");
+        let sql = "SELECT app_speaks FROM phone_apps";
+        db(&fx).query_row(sql, [], |row| row.get(0)).expect("reads")
+    };
+    assert_eq!(kept(&[]), "[]");
+    assert_eq!(kept(&[1, 3, 2, 3]), "[3,2,1]");
+    let many: Vec<u32> = (0..500).collect();
+    assert_eq!(kept(&many), "[499,498,497,496,495,494,493,492]");
+}
+
+#[test]
+fn numbers_that_cannot_be_read_count_as_never_heard_until_the_app_says_them_again() {
+    let fx = fixture();
+    let core = core_on(&fx);
+    core.phone_app_add("Pixel", &PHONE).expect("pairs");
+    let host = host_key(&core);
+    let says = || {
+        core.phone_app_said(&host, &PHONE, "0.4.41", SPOKEN)
+            .expect("notes");
+    };
+    says();
+    let sql = "UPDATE phone_apps SET app_speaks = 'one'";
+    db(&fx).execute(sql, []).expect("sets");
+    assert_eq!(said(&core), [None]);
+    // The phone gets in all the same.
+    assert!(core.phone_app(&host, &PHONE).expect("asks").is_some());
+    says();
+    assert_eq!(said(&core), [Some(app("0.4.41", None))]);
 }
 
 #[test]
@@ -740,7 +888,7 @@ fn the_relays_are_irohs_own_four_unless_the_user_names_others() {
     // Nor for one that nobody can read.
     std::fs::remove_file(fx.paths.settings()).expect("removes");
     std::fs::create_dir(fx.paths.settings()).expect("makes");
-    assert_eq!(core.phone_relays(), [""; 0]);
+    assert_eq!(core.phone_relays(), Vec::<String>::new());
 }
 
 /// How long `core` takes to leave.

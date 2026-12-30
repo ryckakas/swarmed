@@ -13,7 +13,8 @@ import { type TitleDraft, titleUnchanged } from "./titles";
 import { findSession } from "./tree";
 
 // Where the user typed or chose something that has not been sent, which loading the page would
-// lose: it is all in memory only. And what those places are called, for the line that says so.
+// lose: it is all in memory only, but for the text that the phone app keeps (`unsentWaits.ts` tells
+// that apart). And what those places are called, for the line that says so.
 // Pure, and of the state it is handed alone, so that whoever asks can be any screen. What is sent
 // already, or only shown, is no part of it: an app's context (`appContexts`), a side chat's
 // answers, a plan opened for feedback (`planRevisions`), whose words are the message box's.

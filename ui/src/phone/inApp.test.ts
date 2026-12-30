@@ -14,11 +14,13 @@ import { UpdatedNotice } from "../components/UpdatedNotice";
 import { useStore } from "../store";
 import { findSession } from "../tree";
 import { Conversation } from "./Conversation";
+import { LinkLine } from "./LinkLine";
 import { MessageBox } from "./MessageBox";
 import { PhoneScreens } from "./PhoneScreens";
+import { OwnScreen, TaskList } from "./TaskList";
 import { TABS } from "./tabs";
 
-// The phone screens inside a phone app that brings nothing beyond the link to its host.
+// The phone screens inside the sample's phone app, which brings photos and no views.
 vi.mock("../api", async () => {
     const { createMockApi } = await import("../api/mock");
     return { api: createMockApi("?remote&app") };
@@ -207,7 +209,84 @@ describe("a newer version that waits for what is unsent", () => {
     });
 });
 
-describe("what this app does not bring", () => {
+describe("the line about the link", () => {
+    const line = (says: "away" | "back" = "away") => {
+        initial.link = says === "away" ? DOWN : LINK_UP;
+        const last = { up: false, kind: "connecting", since: 1000, trying: false } as const;
+        return renderToStaticMarkup(createElement(LinkLine, { line: { says, last, screen: "a" } }));
+    };
+    const LEADS = ">Phone app</button>";
+
+    it("leads to the app's own screen, from the start and in the same place", () => {
+        expect(line()).toContain(LEADS);
+        // It stays there, unseen, as the Mac answers again.
+        expect(line("back")).toContain(LEADS);
+        const none = createElement(LinkLine, { line: { says: "nothing", last: null, screen: "" } });
+        expect(renderToStaticMarkup(none)).not.toContain("<button");
+    });
+
+    it("does not where the app is an older one, and never in a browser", () => {
+        inAppWith({ offers: () => false });
+        expect(line()).not.toContain(LEADS);
+        const { app: _, ...browser } = remote as RemoteLink;
+        api.remote = browser;
+        expect(line()).not.toContain(LEADS);
+        expect(line()).toContain("Try again");
+    });
+
+    it("keeps room for no answer while the link is only being made, and does not say it", () => {
+        expect(line()).toContain('<p class="phone-link-away">Connecting to the Mac.</p>');
+        expect(line()).toMatch(
+            /<p class="phone-link-room" aria-hidden="true">No answer from the Mac since [^<]*<\/p>/,
+        );
+    });
+});
+
+/** The entry as it is pressed: tests have no page to press it on, so what it draws is asked. */
+function PressedEntry() {
+    const entry = OwnScreen();
+    entry?.props.children.props.onClick();
+    return entry;
+}
+
+describe("the entry at the end of the tasks", () => {
+    const LEADS = /<button type="button" class="phone-row phone-quiet">Phone app<\/button>/;
+    const tasks = () => renderToStaticMarkup(createElement(TaskList));
+
+    beforeEach(() => {
+        initial.load = "ready";
+    });
+
+    it("leads to the app's own screen while the Mac answers, under all that is listed", () => {
+        initial.projects = sampleProjects();
+        const [listed = "", after] = tasks().split(LEADS);
+        expect(listed).toContain("storefront");
+        expect(after).toBe("</div></div></main>");
+    });
+
+    it("is there before there is a repository", () => {
+        const [listed, after] = tasks().split(LEADS);
+        expect(listed).toContain("Add one on the Mac");
+        expect(after).toBe("</div></div></main>");
+    });
+
+    it("is not where the app is an older one, and never in a browser", () => {
+        inAppWith({ offers: () => false });
+        expect(tasks()).not.toContain("Phone app");
+        const { app: _, ...browser } = remote as RemoteLink;
+        api.remote = browser;
+        expect(tasks()).not.toContain("Phone app");
+    });
+
+    it("has the app show its own screen as it is pressed", () => {
+        const showOwnScreen = vi.fn();
+        inAppWith({ showOwnScreen });
+        expect(renderToStaticMarkup(createElement(PressedEntry))).toMatch(LEADS);
+        expect(showOwnScreen).toHaveBeenCalledOnce();
+    });
+});
+
+describe("what the app does not bring", () => {
     const VIEW: AgentEvent = { type: "view", id: "v", title: "Chart", html: "<p>Hi</p>", data: 1 };
     const VIEW_SAID =
         "This view comes with the next version of the phone app. For now it shows in Swarmed on the Mac.";
@@ -222,13 +301,13 @@ describe("what this app does not bring", () => {
     const box = () =>
         touched(createElement(MessageBox, { session: sampleSession(), asked: false }));
 
-    it("is no way to add photos, and no other part of the box is gone", () => {
+    it("is no way to add photos in an older one, and no other part of the box is gone", () => {
+        expect(box()).toContain('aria-label="Add photos"');
+        inAppWith({ offers: () => false });
         const without = box();
         expect(without).not.toContain("Add photos");
         expect(without).toContain('aria-label="Message"');
         expect(without).toContain("round-button-send");
-        withAll();
-        expect(box()).toContain('aria-label="Add photos"');
     });
 
     it("is a view, which says so in its place", () => {

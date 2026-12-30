@@ -4,6 +4,7 @@ import dev.kauneckas.swarmed.rust.Asked
 import dev.kauneckas.swarmed.rust.CameOf
 import dev.kauneckas.swarmed.rust.Code
 import dev.kauneckas.swarmed.rust.CodeRead
+import dev.kauneckas.swarmed.rust.Fit
 import dev.kauneckas.swarmed.rust.Heard
 import dev.kauneckas.swarmed.rust.Host
 import dev.kauneckas.swarmed.rust.HostRead
@@ -17,11 +18,17 @@ import dev.kauneckas.swarmed.rust.RelaysTold
 import dev.kauneckas.swarmed.rust.Request
 import dev.kauneckas.swarmed.rust.Rust
 import dev.kauneckas.swarmed.rust.Standing
+import dev.kauneckas.swarmed.rust.Unpaired
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.transformWhile
+import kotlinx.coroutines.launch
+import java.util.Collections
 import kotlin.random.Random
 
 private const val NOT_HERE = "keeping hosts needs none of this"
@@ -30,6 +37,19 @@ private const val NOT_HERE = "keeping hosts needs none of this"
 class MadeUpRust : Rust {
     /** Each phone that was made, in order. */
     val phones = mutableListOf<MadeUpPhone>()
+
+    /** What was asked of the phones, in order, each named by its place in [phones]. */
+    val calls = mutableListOf<String>()
+
+    /** How many phones with one key were ever open at once. A second would take the relay from it. */
+    var mostWithOneKey = 0
+        private set
+
+    /** What each phone waits for as it closes, as Rust does until the host has heard of it. */
+    var closes: suspend () -> Unit = {}
+
+    /** What a host says that is asked to take the phone off its list. Until then it says nothing. */
+    var unpairs: suspend (Host) -> Unpaired = { awaitCancellation() }
 
     /** What [newKey] says instead of giving one, if anything. */
     var noKey: KeyRead? = null
@@ -45,6 +65,8 @@ class MadeUpRust : Rust {
 
     override fun code(text: String): CodeRead = error(NOT_HERE)
 
+    override fun fit(speaks: List<UInt>): Fit = error(NOT_HERE)
+
     override fun host(
         id: ByteArray,
         relays: List<String>,
@@ -53,7 +75,17 @@ class MadeUpRust : Rust {
     override fun phone(
         key: PhoneKey,
         appVersion: String,
-    ): Phone = MadeUpPhone(key.bytes()).also { phones += it }
+    ): Phone = MadeUpPhone(key.bytes(), this).also { phones += it }
+
+    internal fun hears(
+        phone: MadeUpPhone,
+        what: String,
+    ) {
+        calls += "${phones.indexOf(phone)} $what"
+        val open = phones.filter { it.isOpen }
+        val withOneKey = open.maxOfOrNull { one -> open.count { it.key.contentEquals(one.key) } }
+        mostWithOneKey = maxOf(mostWithOneKey, withOneKey ?: 0)
+    }
 }
 
 class MadeUpKey(
@@ -77,7 +109,15 @@ class MadeUpCode(
 
 class MadeUpPhone(
     val key: ByteArray,
+    private val rust: MadeUpRust,
 ) : Phone {
+    /** Whether it has an endpoint: from the first call on until it has closed. */
+    var isOpen = false
+        private set
+
+    /** What it is asked over [unpair], as long as nothing else was. */
+    private var leaving: CompletableDeferred<Unpaired>? = null
+
     /** The link it keeps now. */
     var link: MadeUpLink? = null
         private set
@@ -85,21 +125,43 @@ class MadeUpPhone(
         private set
 
     override fun keep(host: Host): Kept {
-        link?.stop()
+        begins("keeps")
         return MadeUpLink(host) { link = null }.also { link = it }
+    }
+
+    /** As Rust does: over once the host answers, or the phone is asked for something else. */
+    override suspend fun unpair(host: Host): Unpaired {
+        begins("unpairs")
+        val over = CompletableDeferred<Unpaired>().also { leaving = it }
+        return coroutineScope {
+            val asks = launch { over.complete(rust.unpairs(host)) }
+            over.await().also { asks.cancel() }
+        }
     }
 
     override suspend fun close() {
         closed++
-        link?.stop()
+        begins("closes")
+        rust.closes()
+        isOpen = false
+        rust.hears(this, "is closed")
     }
 
-    /** As its pairing does, which ends what it did before. */
+    /** Ends what it did before. */
+    private fun begins(what: String) {
+        // To close one that is closed opens nothing.
+        isOpen = isOpen || what != "closes"
+        rust.hears(this, what)
+        link?.stop()
+        leaving?.complete(Unpaired.NotConfirmed)
+        leaving = null
+    }
+
     override suspend fun pair(
         code: Code,
         name: String,
     ): Pair {
-        link?.stop()
+        begins("pairs")
         return Pair.Known
     }
 }
@@ -152,27 +214,85 @@ class MadeUpLink(
 
     override suspend fun cameOf(press: Press): CameOf = comesOf(press)
 
-    override fun tryNow() = error(NOT_HERE)
+    /** Each [rest] and [tryNow], in order. */
+    val looks = mutableListOf<String>()
+
+    override fun tryNow() {
+        looks += "try"
+    }
+
+    override fun rest() {
+        looks += "rest"
+        stands.value = Standing.Reaching(null)
+    }
 }
 
-/** Turns every byte over and puts the host in front, so that a test sees what is bound to it. */
+/**
+ * Turns every byte over, by which key it has, and puts what it is bound to in front, so that a test sees
+ * that. Behind it stands which key it was, since no other opens it.
+ */
 class MadeUpSafe : KeySafe {
+    @Volatile
+    override var keysMade = 0
+        private set
+
+    /** How long each thing was that it encrypted. */
+    val lengths: MutableList<Int> = Collections.synchronizedList(mutableListOf())
     var seals = true
     var opens = true
 
+    /**
+     * Whether it finds its key as it looks for it. It is not gone if not, and a test can have it found
+     * again. But the Keystore is back as soon as a key is made, and that one takes its place.
+     */
+    var findsKey = true
+
+    /** Whether there is none where it finds none, as since Android 12. */
+    var missingIsCertain = true
+
+    /** How often it was asked to open something. */
+    var opened = 0
+        private set
+
+    /** From now on it has another key. */
+    fun replacesKey() {
+        keysMade++
+        findsKey = true
+    }
+
+    /** Called before it encrypts something. */
+    var before: () -> Unit = {}
+
     override fun seal(
         secret: ByteArray,
-        host: HostId,
-    ): ByteArray? = if (seals) host.bytes() + turned(secret) else null
+        boundTo: ByteArray,
+    ): ByteArray? {
+        before()
+        if (!seals) return null
+        if (!findsKey) replacesKey()
+        lengths += secret.size
+        return boundTo + turned(secret) + keysMade.toByte()
+    }
+
+    override fun sealWithKept(
+        secret: ByteArray,
+        boundTo: ByteArray,
+    ): Sealed =
+        when {
+            !findsKey && !missingIsCertain -> Sealed.KeyNotFound
+            else -> seal(secret, boundTo)?.let(Sealed::With) ?: Sealed.Not
+        }
 
     override fun open(
         sealed: ByteArray,
-        host: HostId,
+        boundTo: ByteArray,
     ): ByteArray? {
-        val own = sealed.copyOf(host.bytes().size).contentEquals(host.bytes())
-        return if (opens && own) turned(sealed.drop(host.bytes().size).toByteArray()) else null
+        opened++
+        val own = sealed.copyOf(boundTo.size).contentEquals(boundTo)
+        val can = opens && findsKey && own && sealed.last() == keysMade.toByte()
+        return if (can) turned(sealed.copyOfRange(boundTo.size, sealed.size - 1)) else null
     }
 
     private fun turned(bytes: ByteArray) =
-        ByteArray(bytes.size) { bytes[it].toInt().inv().toByte() }
+        ByteArray(bytes.size) { (bytes[it].toInt().inv() xor keysMade).toByte() }
 }

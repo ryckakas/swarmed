@@ -2,6 +2,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
+    <!-- To say that the phone is offline, and to try at once when a network comes. The user is not
+         asked about it. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
     <application
         android:name=".SwarmedApp"
         android:allowBackup="false"
@@ -37,6 +41,17 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- By this a camera app writes the one picture that the app asked it for: TakenPhotos.kt. -->
+        <provider
+            android:name=".page.TakenPhotosProvider"
+            android:authorities="${applicationId}.photos"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/taken_photos" />
+        </provider>
 
         <!-- It would start Google's library at every start of the app. GoogleScanner does that
              instead, once somebody scans. -->

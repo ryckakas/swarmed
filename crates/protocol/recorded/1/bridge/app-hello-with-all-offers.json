@@ -1,0 +1,15 @@
+{
+  "type": "hello",
+  "picked": 1,
+  "version": "0.1.0",
+  "ui": "5f1d7a84db00d2fce00b31a7fc73224f5f1d7a84db00d2fce00b31a7fc73224f",
+  "offers": ["look", "own-screen", "photos"],
+  "host": {
+    "name": "Studio",
+    "colour": "blue"
+  },
+  "look": {
+    "text": "{\"theme\":\"dark\",\"palette\":\"plum\",\"style\":\"plain\",\"layout\":\"senior\",\"text_scale\":120,\"custom_layout\":null,\"stylesheet\":\".phone { letter-spacing: 0.01em; }\\n\"}",
+    "background": "#1a1420"
+  }
+}

@@ -233,10 +233,7 @@ export function moveRow(questions: Question[], asking: Asking, by: number): Aski
 
 /** What a key does: a new state, the user's own answer to be typed, or the answers to send. */
 export type Keyed =
-    | { kind: "state"; asking: Asking }
-    | { kind: "type" }
-    | { kind: "send" }
-    | { kind: "none" };
+    { kind: "state"; asking: Asking } | { kind: "type" } | { kind: "send" } | { kind: "none" };
 
 const MOVES: Record<string, [number, number]> = {
     ArrowDown: [0, 1],

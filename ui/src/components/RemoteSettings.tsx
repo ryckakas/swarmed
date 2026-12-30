@@ -1,23 +1,31 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useId, useRef, useState } from "react";
 import { api } from "../api";
 import type { PairedDevice, PairingStart, RemoteStatus, Settings } from "../api/types";
 import {
     countdown,
-    deviceSaid,
+    DEVICES_LABELS,
+    type DevicesListed,
+    deviceParts,
+    devicesListed,
     hasPhoneApp,
     listensSaid,
+    NONE_PAIRED,
     pairBrowserLabel,
     reachSaid,
     revokingSaid,
     secondsLeft,
     shellSwitchLocked,
+    toUpdateSaid,
     viewsPortOf,
 } from "../remoteAccess";
+import { remoteParts } from "../settingsMenu";
 import { useStore } from "../store";
 import { useNow } from "../useNow";
+import { useWords } from "../useWords";
 import { Copyable } from "./Copyable";
 import { KeepAwakeSwitch, PhonePairRow, PhoneReach, PhoneSwitch } from "./PhoneSettings";
 import { QrCode } from "./QrCode";
+import { SettingsParts } from "./SettingsParts";
 import { ChangesRow, Row } from "./SettingsRow";
 import { Skeleton } from "./Skeleton";
 import { Switch } from "./Switch";
@@ -31,26 +39,86 @@ import { Switch } from "./Switch";
 const PHONES_READ_EVERY = 15_000;
 
 /**
- * Remote access, in Settings: the switch, with all it opens listed beside it; a second for
+ * Remote access, in Settings. All there is for a browser is one part (`Browsers`). The phone app has
+ * a part of its own beside it (`Phones`), and only with `phoneApp`: nobody else is to hear of it, so
+ * without it there is one part and no row of them. The devices are kept here, as both need them, and
+ * so is a code that is still good, as `Browsers` is drawn anew when the phone app's part joins it.
+ * Only the Mac's own window shows any of it: a window elsewhere never sees or changes settings or
+ * pairing.
+ */
+export function RemoteSettings({ settings, phoneApp }: { settings: Settings; phoneApp: boolean }) {
+    const words = useWords();
+    const [code, setCode] = useState<PairingStart | "asking" | null>(null);
+    const devices = useDevices();
+    return (
+        <SettingsParts tab="remote" parts={remoteParts(words, phoneApp)}>
+            {(part) => (
+                <section className="settings-group" aria-label="Remote access">
+                    {part === "phone" ? (
+                        <Phones settings={settings} devices={devices} />
+                    ) : (
+                        <>
+                            {!phoneApp && <h3>Remote access</h3>}
+                            <Browsers
+                                settings={settings}
+                                phoneApp={phoneApp}
+                                code={code}
+                                setCode={setCode}
+                                devices={devices}
+                            />
+                        </>
+                    )}
+                </section>
+            )}
+        </SettingsParts>
+    );
+}
+
+/**
+ * The phone app's part: its rows (`PhoneSettings.tsx`) and the phones paired. The switch it waits
+ * for is in the other part, so where that is off, it is said here.
+ */
+function Phones({ settings, devices }: { settings: Settings; devices: Paired }) {
+    return (
+        <>
+            {!settings.remote_access && (
+                <p className="settings-hint">
+                    Remote access is off, so no phone reaches this Mac. Turn it on under General.
+                </p>
+            )}
+            <PhoneSwitch settings={settings} />
+            <PhoneReach />
+            <PhonePairRow settings={settings} />
+            <KeepAwakeSwitch settings={settings} />
+            <Devices listed="phones" devices={devices.list} onRevoke={devices.revoke} />
+        </>
+    );
+}
+
+interface BrowsersProps {
+    settings: Settings;
+    phoneApp: boolean;
+    code: PairingStart | "asking" | null;
+    setCode(code: PairingStart | "asking" | null): void;
+    devices: Paired;
+}
+
+/**
+ * Remote access for browsers: the switch, with all it opens listed beside it; a second for
  * terminals and the task's browser (`remote_shell`), which only counts while the first is on and
  * is turned on only then, but off at any time (`shellSwitchLocked`);
  * where it listens, or why it reaches no other device; a one-time code to pair a device with;
- * and the devices paired, each with Revoke. The phone app's rows (`PhoneSettings.tsx`) stand
- * between them only with `phoneApp`: nobody else is to hear of it. Only the Mac's own window shows
- * any of it: a window elsewhere never sees or changes settings or pairing.
+ * and the devices paired, each with Revoke, but for phones where those have a part of their own.
  */
-export function RemoteSettings({ settings, phoneApp }: { settings: Settings; phoneApp: boolean }) {
+function Browsers({ settings, phoneApp, code, setCode, devices }: BrowsersProps) {
     const change = useStore((state) => state.changeSettings);
     const on = settings.remote_access;
     const port = settings.remote_port;
     const status = useRemoteStatus(on, port);
-    const [code, setCode] = useState<PairingStart | "asking" | null>(null);
-    const devices = useDevices();
     const shellLocked = shellSwitchLocked(settings);
     const pairBrowser = pairBrowserLabel(phoneApp);
     return (
-        <section className="settings-group" aria-label="Remote access">
-            <h3>Remote access</h3>
+        <>
             <ChangesRow
                 label="Remote access"
                 said="Lets a browser on another of your devices, such as your phone, use Swarmed, once paired with a code from here."
@@ -87,11 +155,9 @@ export function RemoteSettings({ settings, phoneApp }: { settings: Settings; pho
                     onChange={(remote_shell) => void change(api, { remote_shell })}
                 />
             </ChangesRow>
-            {phoneApp && <PhoneSwitch settings={settings} />}
             <Row label="Where it listens">
                 <Reach status={status} />
             </Row>
-            {phoneApp && <PhoneReach />}
             <Row
                 label={pairBrowser}
                 hint="A one-time code, good for five minutes. Open its address on the device, or scan the QR code there, and give the device a name."
@@ -113,10 +179,12 @@ export function RemoteSettings({ settings, phoneApp }: { settings: Settings; pho
                 </button>
             </Row>
             {code !== null && <PairingCode code={code} onDone={() => setCode(null)} />}
-            {phoneApp && <PhonePairRow settings={settings} />}
-            {phoneApp && <KeepAwakeSwitch settings={settings} />}
-            <Devices devices={devices.list} onRevoke={devices.revoke} />
-        </section>
+            <Devices
+                listed={phoneApp ? "browsers" : "all"}
+                devices={devices.list}
+                onRevoke={devices.revoke}
+            />
+        </>
     );
 }
 
@@ -223,13 +291,19 @@ function PairingCode({ code, onDone }: { code: PairingStart | "asking"; onDone()
     );
 }
 
+/** The devices paired, as `useDevices` keeps them. */
+interface Paired {
+    list: PairedDevice[] | null;
+    revoke(id: number): void;
+}
+
 /**
  * The devices paired, read when shown and again whenever the core says one was paired or revoked,
  * or how a phone is connected changed (`pairedDevicesChanged`), so a code redeemed shows its device
  * at once; and, for what the core tells nobody, every `PHONES_READ_EVERY` while a phone app is
  * among them; and a revoke of one. `null` until first read.
  */
-function useDevices() {
+function useDevices(): Paired {
     const changed = useStore((state) => state.pairedDevicesChanged);
     const [list, setList] = useState<PairedDevice[] | null>(null);
     // Which read or revoke was asked for last: the answer to an earlier one can come after its.
@@ -255,50 +329,172 @@ function useDevices() {
     return { list, revoke };
 }
 
-/**
- * The devices paired, each with when it was paired and last seen, and Revoke; with a phone app among
- * them, also with what each is and how a phone is connected.
- */
-function Devices(props: { devices: PairedDevice[] | null; onRevoke(id: number): void }) {
-    const { devices, onRevoke } = props;
-    const now = new Date();
-    const kinds = hasPhoneApp(devices);
+/** How a list draws a device: with what each is (`kinds`), and in one line each (`wide`). */
+interface DeviceDrawn {
+    device: PairedDevice;
+    now: Date;
+    kinds: boolean;
+    wide: boolean;
+}
+
+/** What a device's line says. One that is cut where there is no room for it is whole on hover. */
+function DeviceLine({ device, now, kinds, wide }: DeviceDrawn) {
+    const parts = deviceParts(device, now, kinds);
+    const whole = wide ? parts.map(({ said }) => said).join(" · ") : undefined;
     return (
-        <div className="settings-row remote-devices-row">
+        <span className="settings-hint" title={whole}>
+            {parts.map(({ said, mark }, at) => (
+                <Fragment key={said}>
+                    {at > 0 && " · "}
+                    {mark === undefined ? (
+                        said
+                    ) : (
+                        <span className="remote-device-mark" data-mark={mark}>
+                            {said}
+                        </span>
+                    )}
+                </Fragment>
+            ))}
+        </span>
+    );
+}
+
+/**
+ * What the marks in the list mean and what to do, a sentence for each device that has one, in the
+ * list's order and with the id that its row names (`idOf`). The name before it is drawn as in the
+ * list: the phone chose it, so it is not to read like words of Swarmed's.
+ *
+ * It comes and goes as phones connect, so it stands last in its part, below the last Revoke, where
+ * it moves no control. Nothing may come after it.
+ */
+function ToUpdate(props: { devices: PairedDevice[]; idOf(device: PairedDevice): string }) {
+    const { devices, idOf } = props;
+    const marked = devices.flatMap((device) => {
+        const said = toUpdateSaid(device);
+        return said === null ? [] : [{ device, said }];
+    });
+    if (marked.length === 0) {
+        return null;
+    }
+    return (
+        <div className="remote-devices-update">
+            {marked.map(({ device, said }) => (
+                <p key={device.id} id={idOf(device)} className="settings-hint">
+                    <bdi className="remote-device-name">{device.name}</bdi>: {said}
+                </p>
+            ))}
+        </div>
+    );
+}
+
+/** The list while it is read: with `wide` in rows as high as those to come. */
+function DevicesAwaited({ wide }: { wide: boolean }) {
+    const row = wide ? (
+        <>
+            <span className="remote-device-name">
+                <Skeleton width="10em" />
+            </span>
+            <span className="settings-hint">
+                <Skeleton width="24em" />
+            </span>
+        </>
+    ) : (
+        <>
+            <Skeleton width="10em" />
+            <Skeleton width="18em" />
+        </>
+    );
+    return (
+        <ul className="remote-devices" aria-busy="true">
+            {[0, 1].map((at) => (
+                <li key={at} className="remote-device">
+                    {row}
+                </li>
+            ))}
+        </ul>
+    );
+}
+
+/**
+ * One device. What has to be updated is said below the list, by this id (`updateId`) where there is
+ * something: for a screen reader it belongs to the row, and to Revoke, which alone takes the
+ * keyboard.
+ */
+function DeviceRow(props: DeviceDrawn & { updateId: string; onRevoke(id: number): void }) {
+    const { updateId, onRevoke, ...drawn } = props;
+    const { device, wide } = drawn;
+    const update = toUpdateSaid(device) === null ? undefined : updateId;
+    return (
+        <li className="remote-device" aria-describedby={update}>
+            <span className="remote-device-name" title={wide ? device.name : undefined}>
+                {device.name}
+            </span>
+            <DeviceLine {...drawn} />
+            <button
+                type="button"
+                className="button button-danger"
+                aria-label={`Revoke ${device.name}`}
+                aria-describedby={update}
+                onClick={() => onRevoke(device.id)}
+            >
+                Revoke
+            </button>
+        </li>
+    );
+}
+
+interface DevicesProps {
+    listed: DevicesListed;
+    /** All that are paired, whichever are listed. */
+    devices: PairedDevice[] | null;
+    onRevoke(id: number): void;
+}
+
+/**
+ * The devices paired that are `listed`, each with when it was paired and last seen, and Revoke; with
+ * a phone app among them, also with what each is, how a phone is connected, and whether its app or
+ * this Swarmed has to be updated.
+ *
+ * Where phones can be listed, the list has the whole width below its label (`wide`): a phone's line
+ * needs it, and every row is one height. Browsers alone stand beside the label, on as many lines as
+ * they take. Both that and the words above the list go by `listed`, not by what is in it: so no
+ * Revoke moves as the list is read, or as a phone is paired or connects.
+ */
+export function Devices({ listed, devices: paired, onRevoke }: DevicesProps) {
+    const now = new Date();
+    const devices = devicesListed(paired, listed);
+    const kinds = hasPhoneApp(devices);
+    const wide = listed !== "browsers";
+    const id = useId();
+    const idOf = (device: PairedDevice) => `${id}-${device.id}`;
+    return (
+        <div className="settings-row remote-devices-row" data-wide={wide}>
             <div>
-                <p className="settings-label">Paired devices</p>
-                <p className="settings-hint">{revokingSaid(kinds)}</p>
+                <p className="settings-label">{DEVICES_LABELS[listed]}</p>
+                {/* Never `mixed`: phones have a list of their own as soon as Settings shows them. */}
+                <p className="settings-hint">{revokingSaid(listed, false)}</p>
             </div>
             {devices === null ? (
-                <ul className="remote-devices" aria-busy="true">
-                    {[0, 1].map((row) => (
-                        <li key={row} className="remote-device">
-                            <Skeleton width="10em" />
-                            <Skeleton width="18em" />
-                        </li>
-                    ))}
-                </ul>
+                <DevicesAwaited wide={wide} />
             ) : (
                 <ul className="remote-devices">
                     {devices.length === 0 && (
-                        <li className="settings-hint">No device is paired.</li>
+                        <li className="settings-hint">{NONE_PAIRED[listed]}</li>
                     )}
                     {devices.map((device) => (
-                        <li key={device.id} className="remote-device">
-                            <span className="remote-device-name">{device.name}</span>
-                            <span className="settings-hint">{deviceSaid(device, now, kinds)}</span>
-                            <button
-                                type="button"
-                                className="button button-danger"
-                                aria-label={`Revoke ${device.name}`}
-                                onClick={() => onRevoke(device.id)}
-                            >
-                                Revoke
-                            </button>
-                        </li>
+                        <DeviceRow
+                            key={device.id}
+                            device={device}
+                            now={now}
+                            kinds={kinds}
+                            wide={wide}
+                            updateId={idOf(device)}
+                            onRevoke={onRevoke}
+                        />
                     ))}
                 </ul>
             )}
+            {devices !== null && <ToUpdate devices={devices} idOf={idOf} />}
         </div>
     );
 }

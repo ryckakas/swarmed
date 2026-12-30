@@ -56,6 +56,11 @@ pub enum Door {
     /// What a paired browser calls too: `/api`, `/api/events`, `/api/call/` with a command's name,
     /// and [`PRESS_PATH`](crate::PRESS_PATH).
     Call,
+    /// The way off the host's list of paired devices, for the phone that asks and for no other. It
+    /// takes [`Method::Post`] alone, at `/`, with no body, press or header, so that nothing in the
+    /// request could name a phone: which one it is, its key has proven. A host from before this door
+    /// was there refuses it as one it does not know.
+    Leave,
     /// One this version does not know, which it refuses.
     #[serde(other)]
     Unknown,

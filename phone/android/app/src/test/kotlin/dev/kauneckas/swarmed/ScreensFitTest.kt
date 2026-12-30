@@ -5,6 +5,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -14,12 +15,19 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import dev.kauneckas.swarmed.hosts.Shown
+import dev.kauneckas.swarmed.hosts.Stands
+import dev.kauneckas.swarmed.list.knowsNoHost
+import dev.kauneckas.swarmed.list.listStates
+import dev.kauneckas.swarmed.list.someMayList
+import dev.kauneckas.swarmed.page.Sight
 import dev.kauneckas.swarmed.pairing.Ending
 import dev.kauneckas.swarmed.pairing.PairingScreen
 import dev.kauneckas.swarmed.pairing.ScriptedHosts
 import dev.kauneckas.swarmed.pairing.Step
+import dev.kauneckas.swarmed.rust.Broke
 import dev.kauneckas.swarmed.rust.PairFailed
 import dev.kauneckas.swarmed.rust.ReachFailed
+import dev.kauneckas.swarmed.rust.Side
 import dev.kauneckas.swarmed.rust.Standing
 import dev.kauneckas.swarmed.rust.Unreached
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -123,12 +131,39 @@ class ScreensFitTest {
                 compose.app.hosts.shown.value = shown
                 assertAllInSight("a host", words)
             }
+            // The longest words there are, with all three buttons.
+            for ((words, host) in behindThePage) {
+                compose.draw { host() }
+                assertAllInSight("behind the page", words)
+                assertAllInSight("behind the page", "Hosts that you unpaired may still list")
+            }
             for ((words, step) in steps) {
                 compose.draw { step.Drawn() }
                 assertAllInSight("$step", words)
             }
             compose.app.hosts.shown.value = Shown.Nobody
+            assertListFits()
         }
+    }
+
+    private fun assertListFits() {
+        compose.activityRule.scenario.recreate()
+        for (state in listStates) {
+            compose.runOnUiThread { state.begins(compose.app) }
+            compose.waitForIdle()
+            compose.onNode(isHeading()).performScrollTo().assertIsDisplayed()
+            for (button in compose.buttons()) {
+                val says = button.text()
+                if (says !in state.actions) button.performScrollTo()
+                assertTrue("${state.name}: $says", button.isWhole())
+                button.assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+            }
+            val said = compose.buttons().map { it.text() }
+            assertEquals(state.name, emptyList<String>(), state.actions - said.toSet())
+            val last = compose.onNodeWithText(state.last, substring = true)
+            last.performScrollTo().assertIsDisplayed()
+        }
+        compose.runOnUiThread { compose.app.knowsNoHost() }
     }
 
     private fun textAt(scale: Float) {
@@ -154,16 +189,44 @@ class ScreensFitTest {
     }
 
     @Composable
-    private fun Step.Drawn() = PairingScreen(this, compose.app.pairer)
+    private fun Step.Drawn() = PairingScreen(this, compose.app.pairer, compose.app.list)
 
     private val hosts =
         listOf(
+            "If that was a mistake" to
+                on(Standing.Over(ReachFailed.NotPaired), Stands.NotPaired),
+            "If that was a mistake" to
+                on(Standing.Over(ReachFailed.NotPaired), Stands.AskedAnew),
             "Nothing was deleted" to
-                on(Standing.Over(ReachFailed.NotPaired)),
-            "The phone tries again" to
-                on(Standing.Reaching(ReachFailed.NotReached(Unreached.NoAnswer))),
+                on(Standing.Over(ReachFailed.VersionsDoNotFit(Side.Host, "0.9.1", listOf(0u)))),
+            "The app tries again by itself" to on(Broke("link.rs:12")),
             "Nothing was deleted" to Shown.KeyUnreadable(ScriptedHosts.host("Studio")),
         )
+
+    private val behindThePage: List<Pair<String, @Composable () -> Unit>> =
+        listOf(
+            "The app connects by itself as soon" to { Behind(null, Network.None) },
+            "update this app and the Swarmed there" to {
+                Behind(ReachFailed.NotReached(Unreached.NoAnswer))
+            },
+            "The app tries again by itself" to {
+                Behind(
+                    ReachFailed.NotReached(Unreached.NoRelay),
+                )
+            },
+        )
+
+    @Composable
+    private fun Behind(
+        why: ReachFailed?,
+        network: Network = Network.There(1),
+    ) = HostScreen(
+        shown = on(Standing.Reaching(why)),
+        network = network,
+        page = PageBehind(Sight(saysWhy = true)),
+        mayList = someMayList,
+        presses = Presses({}, {}, {}),
+    )
 
     private val steps =
         listOf(
@@ -171,13 +234,21 @@ class ScreensFitTest {
             "A number to compare" to Step.Calling,
             "This phone waits" to Step.Number("4815", "Studio"),
             "If you said yes" to
-                Step.Over(Ending.NotPaired(PairFailed.NotReached(Unreached.NoAnswer), true)) {},
+                Step.Over(
+                    Ending.NotPaired(PairFailed.NotReached(Unreached.NoAnswer), true),
+                    again = {},
+                ),
+            "Only then make a new one" to Step.Over(Ending.KeyNotFound, {}, {}),
+            "it may find the old key again" to
+                Step.Over(Ending.KeyNotFound, {}, {}).apply { isAsking = true },
             "Take the code that" to Step.Over(Ending.BadCode.NotOne, null),
             "Blue" to Step.Naming(ScriptedHosts.host("Studio")),
         )
 
-    private fun on(standing: Standing) =
-        Shown.OnHost(ScriptedHosts.host("Studio"), MutableStateFlow(standing))
+    private fun on(
+        standing: Standing,
+        stands: Stands = Stands.Paired,
+    ) = Shown.OnHost(ScriptedHosts.host("Studio", stands), MutableStateFlow(standing))
 
     private companion object {
         const val NORMAL = 1f

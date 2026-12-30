@@ -5,8 +5,9 @@ use std::sync::Arc;
 
 use iroh::endpoint::{Connection, ConnectionError, VarInt};
 use swarmed_protocol::{CloseCode, Welcome};
-use tokio::sync::watch;
+use tokio::sync::{Notify, watch};
 
+use crate::answer::Room;
 use crate::call::Limits;
 use crate::words::Words;
 
@@ -23,6 +24,10 @@ pub struct Link {
     welcome: Welcome,
     number: u32,
     pub(crate) limits: Arc<Limits>,
+    /// What the answers of its phone share while they come.
+    pub(crate) room: Arc<Room>,
+    /// That something that was asked over it waits long for its answer, for the one who keeps it.
+    pub(crate) in_doubt: Notify,
     /// Where the host says more, until somebody listens. It is kept all the same: without it the
     /// host would hear that this phone takes no words.
     words: Option<Words>,
@@ -52,7 +57,7 @@ impl Link {
         connection: Connection,
         welcome: Welcome,
         number: u32,
-        limits: Arc<Limits>,
+        (limits, room): (Arc<Limits>, Arc<Room>),
         words: Words,
     ) -> Self {
         let (ends, end) = watch::channel(None);
@@ -66,6 +71,8 @@ impl Link {
             welcome,
             number,
             limits,
+            room,
+            in_doubt: Notify::new(),
             words: Some(words),
             end,
         }
@@ -145,6 +152,11 @@ fn ended_by(error: &ConnectionError) -> Ended {
 }
 
 /// The code the host closed the connection with, if it is one this version knows.
+///
+/// The app deletes its pairing for good at [`CloseCode::NotPaired`], and nothing here checks who says
+/// it: iroh takes an application's close only once the host has proven its key, and no test of ours
+/// holds that. So look at it again with each new major version of iroh (`process_early_payload` in
+/// `noq-proto`).
 pub(crate) fn closed_with(error: &ConnectionError) -> Option<CloseCode> {
     match error {
         ConnectionError::ApplicationClosed(close) => {

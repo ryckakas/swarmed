@@ -41,7 +41,7 @@ class MadeUpUi(
 
     val fingerprint: String = sha256(list.toByteArray() + files.getValue(ROOT_PAGE))
 
-    val up = Standing.Up(Welcome("0.4.41", fingerprint), Way.Relay)
+    val up = Standing.Up(Welcome("0.4.41", listOf(1u), fingerprint), Way.Relay)
 
     fun answers(path: String): Answer =
         when (val name = path.removePrefix("/")) {
@@ -81,9 +81,18 @@ class ScriptedUiHost(
 
     val link = MutableStateFlow<Standing?>(Standing.Reaching(null))
 
-    override suspend fun file(path: String): Asked {
+    /** How many bytes the last answer to each path could have. */
+    val limits: MutableMap<String, Long> = Collections.synchronizedMap(mutableMapOf())
+
+    override suspend fun file(
+        path: String,
+        atMost: Long,
+    ): Asked {
         asked += path
-        return instead(path) ?: Asked.Answered(ui.answers(path))
+        limits[path] = atMost
+        val came = instead(path) ?: Asked.Answered(ui.answers(path))
+        val isTooLarge = came is Asked.Answered && came.answer.body.size > atMost
+        return if (isTooLarge) AskFailed.TooLarge else came
     }
 
     /** The link is up, and the host says that it has [ui]. */
@@ -113,10 +122,15 @@ class ScriptedUiHost(
 @OptIn(ExperimentalCoroutinesApi::class)
 class StartedApp(
     private val test: TestScope,
-    folder: File,
+    private val folder: File,
+    val made: MadeUpFiles = MadeUpFiles(),
 ) {
-    val files = PageFiles(folder, StandardTestDispatcher(test.testScheduler))
-    val ui = files.of(HOST)
+    val disk = HeldDisk(StandardTestDispatcher(test.testScheduler))
+    val files = made.inside(folder, disk)
+    val ui = files.of(MadeUpFiles.host(HOST))
+
+    /** What was typed and not sent, as the disk has it now. */
+    val typed get() = made.typed(folder, MadeUpFiles.host(HOST))
 
     init {
         test.runCurrent()

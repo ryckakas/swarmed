@@ -18,7 +18,7 @@ In the data directory:
 
 | File | Holds |
 | --- | --- |
-| `swarmed.db` | projects, [groups](#groups-of-repositories) with the repositories each names, tasks, sessions and everything said in them, the [accounts](#accounts), each repository's source of issues and whom you are signed in to Linear and Jira as, never the tokens ([Signing in to Linear and Jira](#signing-in-to-linear-and-jira)), and the devices paired for [remote access](#remote-access), a browser by a hash of its token alone and a [phone app](#the-phone-app-not-released) by the public half of its key (SQLite) |
+| `swarmed.db` | projects, [groups](#groups-of-repositories) with the repositories each names, tasks, sessions and everything said in them, the [accounts](#accounts), each repository's source of issues and whom you are signed in to Linear and Jira as, never the tokens ([Signing in to Linear and Jira](#signing-in-to-linear-and-jira)), and the devices paired for [remote access](#remote-access), a browser by a hash of its token alone and a [phone app](#the-phone-app-not-released) by the public half of its key, with the version and the protocol numbers its app named last (SQLite) |
 | `settings.toml` | the settings, the rules every agent is given among them |
 | `projects/<project>.toml` | a project's configuration, below |
 | `projects/<project>.environments.toml` | its environments, readable by you alone |
@@ -38,7 +38,7 @@ In the data directory:
 | `browsers/<task id>/` | the task's browser: its Chrome's profile, what its pages downloaded and what Chrome printed, readable by you alone; deleted with the task. On macOS, with the data directory in its default place, Chrome keeps the profile's cache apart, in `~/Library/Caches/swarmed/browsers/<task id>/`, which goes with it |
 | `devices/<task id>/` | the task's own [devices](#the-tasks-devices): its iOS Simulator's UDID, in `ios/udid`, and its Android virtual device, in `android/avd/`, with the port the emulator takes, whether it was last started in the [Device pane](#the-device-pane) or a window, and what it printed, readable by you alone; deleted with the task. The simulator's own data is where Xcode keeps every simulator's, in `~/Library/Developer/CoreSimulator/Devices/<UDID>`, and goes with it |
 | `repolore/` | the built-in repolore's home, once you turn it on: its configuration, index and model; kept when you turn it off. See [repolore, built in](coding-agents.md#repolore-built-in) |
-| `run/` | stacks' logs and what Swarmed is running |
+| `run/` | stacks' logs and what Swarmed is running; `run/shell-path.log` says when your shell was slow to say its `PATH`, or did not: see [Your shell's `PATH`](#your-shells-path) |
 
 The app and the `swarmed` command write these. The TOML and JSON files may be edited by hand
 as well, and so may `style.css`, whose change the window asks about before applying it.
@@ -74,6 +74,19 @@ file as it is.
 
 Whether the built-in repolore is turned on is kept in `swarmed.db`, not in `settings.toml`, so
 that a Swarmed older than the built-in has no key it does not know to name.
+
+### Your shell's `PATH`
+
+An app opened from the Finder, the Dock or at login gets the system's short `PATH`, without what
+your shell adds to it. So Swarmed asks your shell for its `PATH` as it starts, and gives that to
+agents, hooks and stacks.
+
+If the shell takes longer than 8 seconds, as it can right after the Mac started, Swarmed opens
+without waiting any longer and goes on asking. What it starts before the answer comes gets the
+system's `PATH` and the folders `/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin`,
+`~/.opencode/bin` and `~/.grok/bin`; what it starts afterwards gets your shell's. An agent that
+runs already keeps the `PATH` it was started with. If no answer comes at all, that stays so until
+you start Swarmed again. `run/shell-path.log` in the data directory says when either happened.
 
 ### What Swarmed cannot understand
 
@@ -1933,7 +1946,8 @@ wide, or any phone, however it is held. They come with the page, and nothing is 
     is one in HEIC, the format of an iPhone's camera.
   - **Android may end the browser while its camera is open**, to free memory. What you had not sent
     is lost then: your words, the photos in the box and the new picture. A picture taken with the
-    phone's own camera app first, and then picked from the gallery, is safe.
+    phone's own camera app first, and then picked from the gallery, is safe. In [the phone
+    app](#what-you-typed-and-did-not-send) your words stay, and only the photos are lost.
   - **If the plus opens nothing any more** after you went back from the gallery or the camera with
     nothing picked, that is Chrome on Android (seen in version 149), which then opens neither again in
     that tab, not even once it is reloaded. Send what is in the box, which still works, and open
@@ -2052,7 +2066,8 @@ is a message, an answer half given, a waiting message you opened and changed, a 
 if only its first letter, a task not started yet, a session's new title, and the like. The edit of
 a waiting message stays while its message still waits: once the message is sent, the edit goes.
 **Reload** beside the line loads the page at once, and loses what is not sent. The page never loads
-itself while the Mac cannot be reached: it waits until it can. A part of the window that could not
+itself while the Mac cannot be reached: it waits until it can. Nor does it while you choose a photo
+or take one, so that the photo still finds its message. A part of the window that could not
 be loaded, such as the terminal once its file is gone from the updated Mac, says so in its place
 and offers **Reload** too. Where only the link was lost, **Try again** beside it is enough, and the
 part also tries once by itself as soon as the Mac can be reached.
@@ -2112,13 +2127,13 @@ the codes waiting. The server logs nothing of what passes through it, and no tok
 ## The phone app (not released)
 
 A phone app that reaches Swarmed from any network, without Tailscale, is being built. It is not
-released and not supported. **So far it pairs, connects and shows the [phone
-screens](#on-a-phone)**, [without all of what they have in a browser](#in-the-app). There is no
-download of it, only its source, to [build yourself](../phone/README.md). What is in every release
-is the Mac's side: its way in, off and shown nowhere until it is turned on by hand, and pairing a
-phone, in Settings or with a command. What the way in connects to and listens on, what others can
-see, what a paired phone can do, and what the app keeps and sends, is in
-[SECURITY.md](../SECURITY.md#the-phone-app-not-released).
+released and not supported. **So far it pairs with one Mac or [several](#several-hosts), connects to
+the one you choose and shows its [phone screens](#on-a-phone)**, [without all of what they have in a
+browser](#in-the-app). There is no download of it, only its source, to [build
+yourself](../phone/README.md). What is in every release is the Mac's side: its way in, off and shown
+nowhere until it is turned on by hand, and pairing a phone, in Settings or with a command. What the
+way in connects to and listens on, what others can see, what a paired phone can do, and what the app
+keeps and sends, is in [SECURITY.md](../SECURITY.md#the-phone-app-not-released).
 
 ### Turning it on
 
@@ -2130,7 +2145,9 @@ lead nowhere. So **the first time you turn it on by hand,** in one of two ways:
   few seconds.
 - Or run [the command that pairs a phone](#pairing-a-phone-app), which sets it too.
 
-**From then on it is in Settings → Remote access,** for as long as it is on or a phone is paired:
+**From then on Settings → Remote access has two parts,** as tabs across its top: **General**, with
+all there is for browsers, and **Phone app**, for as long as that is on or a phone is paired. Under
+Phone app are:
 
 | Row | What it is for |
 | --- | --- |
@@ -2138,10 +2155,11 @@ lead nowhere. So **the first time you turn it on by hand,** in one of two ways:
 | How phones reach this Mac | the relay they reach it by, or since when none can and why. Under it [the relays](#the-relays) they look for it at, with a mark at the one in use |
 | Pair the phone app | [pairing one](#pairing-a-phone-app), while remote access and the phone app are on |
 | Keep this Mac awake for the phone app | [keeps it from going to sleep by itself](#keeping-this-mac-awake), so that a phone reaches it. It can be turned on only while remote access and the phone app are on, and off at any time |
-| Paired devices | the phones among the browsers: what each device is, how a phone is connected, and Revoke |
+| Paired phones | the phones, how each is connected, [whether its app or Swarmed has to be updated](#whether-a-phone-app-and-swarmed-fit), and Revoke. The browsers stay under General, as Paired browsers |
 
-The button that pairs a browser is called **Pair a browser** then, instead of **Pair a device**.
-Once the phone app is off and no phone is paired, all of this is gone again when you close Settings.
+The button that pairs a browser, under General, is called **Pair a browser** then, instead of **Pair
+a device**. Once the phone app is off and no phone is paired, all of this is gone again when you
+close Settings.
 
 The setting is `remote_phone`. Swarmed does not write it into the file while it is off. It counts
 only while [remote access](#remote-access) is on (`remote_access`). While `settings.toml` cannot be
@@ -2174,8 +2192,8 @@ In Settings, or with a command, as where no window is open. Both show a code for
 then ask you to compare a number, and pair the phone only on your yes. What to do on the phone
 meanwhile is under [In the app](#in-the-app).
 
-**In Settings:** press **Pair the phone app** in Settings → Remote access. It is there once the
-phone app is [turned on](#turning-it-on).
+**In Settings:** press **Pair the phone app** in Settings → Remote access → Phone app. It is there
+once the phone app is [turned on](#turning-it-on).
 
 1. **It shows the code** once a relay answers, as a QR code and as text, with how long it is still
    good for. The code can be used once, within five minutes and only while the dialog is open. It is
@@ -2185,7 +2203,7 @@ phone app is [turned on](#turning-it-on).
    another number, or none, somebody else has used the code: press **Refuse**. Both buttons are
    there only while a number is shown, and take no press in their first moment, which may have been
    meant for something else.
-3. **It says that the phone is paired.** From then on the phone is under Paired devices.
+3. **It says that the phone is paired.** From then on the phone is under Paired phones.
 
 While no phone can reach this Mac, the dialog says why, and goes on by itself once one can. A
 pairing that ended without a phone says why too, and **New code** starts another.
@@ -2239,40 +2257,100 @@ other end pairs nobody and says why, with exit code 1:
 **A phone that is paired already** only takes over the relays the code names. Nothing is asked then,
 and the code goes on waiting: close the dialog, or press Ctrl-C.
 
-**A phone you lost,** or one you no longer use: **Revoke** in Settings → Remote access, or
-`swarmed device revoke ID`. Once a phone app is paired, Settings and `swarmed device list` say of
-each device whether it is a browser or a phone app. For a phone app that is connected they say how,
-"Connected directly" or "Connected through a relay", in place of when it was last seen.
+**A phone you lost:** **Revoke** in Settings → Remote access → Phone app, or `swarmed device revoke
+ID`. It gets into nothing here from then on. The app deletes what it holds of this Mac as it hears
+of that: at once if it is connected, otherwise when it next gets through to this Mac, which it may
+never do. An app that shows another host is not connected to this one.
+
+**A phone you no longer use** can go the same way, or [unpair on the
+phone](#unpairing-on-the-phone): then it takes itself off the list here.
+
+**In the list,** once a phone app is paired, `swarmed device list` says of each device whether it is a
+browser or a phone app. Settings has the phones in a list of their own, **Paired phones**. For a phone
+app that is connected both say how, "Connected directly" or "Connected through a relay", in place of
+when it was last seen. Once it has connected, they name the version of its app too, and say
+[whether it or Swarmed has to be updated](#whether-a-phone-app-and-swarmed-fit).
 
 What the number protects you from, who can do what with a code, and what is kept of a pairing, is in
 [SECURITY.md](../SECURITY.md#the-phone-app-not-released).
 
+### Whether a phone app and Swarmed fit
+
+The phone app and Swarmed are updated each on its own, so one of them can be too old for the other.
+As they connect, each tells the other its version and which numbers of the phone app's protocol it
+speaks. They can talk while they have a number in common. A change that would break one of them gets
+a new number, and both keep speaking the one before it until the next such change, so that there is
+time to update. Only a number with a security hole goes at once.
+
+Settings → Remote access → Phone app, under **Paired phones**, and `swarmed device list` say it of
+each phone app that has connected at least once, also of one that was turned away for its version.
+The command prints the whole sentence in the phone's line. In Settings a few words stand there,
+right after the version, and the sentence stands below the list, after the phone's name:
+
+| In the phone's line in Settings | The sentence | What to do |
+| --- | --- | --- |
+| nothing after the version | none | nothing: the two fit |
+| Update in time | "Works now, but will stop working with a later update of Swarmed. Install a newer phone app on it in time." | [build a newer app](../phone/README.md#build-it-and-install-it) and install it over the old one. The phone stays paired |
+| Too old | "Too old for this Swarmed, so it cannot connect. Install a newer phone app on it." | the same, now: the phone gets in again once its app is newer |
+| Update Swarmed in time | "Works now, but a later phone app will not work with this Swarmed. Update Swarmed here in time." | update the Swarmed that says it before you put a newer app on the phone. On a Mac, [Install](../README.md#install) says how. On another server that runs `swarmed serve`, [build it from the repository](development/commands.md#building-from-source) after `pnpm build`: what `cargo install swarmed` builds [has no page to serve](#serving-with-no-window) |
+| Swarmed too old | "Newer than this Swarmed, so it cannot connect. Update Swarmed here." | the same, now: the phone gets in again once Swarmed is newer |
+
+**"As of its last connection."** stands after the sentence while the phone is not connected. For one
+that cannot connect it is **"As of its last try to connect."** The app may be another by now, and
+Swarmed learns that only as the phone connects again. After an update of Swarmed itself it is right
+at once: Swarmed compares the numbers anew each time you look.
+
+**The two versions alone do not tell.** They are often different without anything being wrong, and
+then nothing is said. A phone app that has not connected since it was paired, or not since this
+Swarmed can tell, has no version there. For an app that named none, `swarmed device list` says
+"no version".
+
+**In a script:** `swarmed device list` puts the version, and then what has to be updated, at the end
+of a phone app's line, each after a tab. A browser's line has neither.
+
+**The app says the same of each host,** in its [list of hosts](#several-hosts) and in shorter words,
+or names the version of its Swarmed where neither has to be updated. For the host that is shown it
+goes by the link it has now. For any other it goes by what that host said when it was last reached,
+and claims no more than that. The three dots beside a host lead to the reason, both versions and how
+to update. What each text means is in
+[the app's own page](../phone/README.md#when-you-need-a-newer-app).
+
+What Swarmed keeps for this, and what the app does, is in
+[SECURITY.md](../SECURITY.md#the-phone-app-not-released).
+
 ### In the app
 
-1. **Press Scan a code, or Paste a code.** If the app has a host already, **Scan or paste a code**
-   leads there, for as long as [that Mac's screens](#when-the-macs-screens-show) do not show. Google
-   Play services does the scanning, and downloads its scanner first if the phone does not have it.
-   Without Play services, copy the code as text, get it to the phone and paste it. What Google
-   learns from a scan, and that pasting tells it nothing, is in
-   [SECURITY.md](../SECURITY.md#the-phone-app-not-released).
+1. **Press Scan a code, or Paste a code.** If the app has a host already, **Pair with another host**
+   leads there, at the end of its [list of hosts](#several-hosts). Google Play services does the
+   scanning, and downloads its scanner first if the phone does not have it. Without Play services,
+   copy the code as text, get it to the phone and paste it. What Google learns from a scan, and that
+   pasting tells it nothing, is in [SECURITY.md](../SECURITY.md#the-phone-app-not-released).
 2. **Compare the number** in the app with the one on this Mac, and answer on the Mac. If the Mac
    shows none, press **Stop** in the app: then the phone called another host.
-3. **Give the Mac a name and a colour,** by which you tell it from others. The app proposes both.
+3. **Give the Mac a name and a colour,** by which you tell it from [others](#several-hosts). The app
+   proposes both.
 
 After that the app connects to that Mac, says whether it is directly or through a relay, and shows
-the Mac's screens as soon as they are there. It stays connected while it is open.
+the Mac's screens as soon as they are there.
+
+**It is connected while you have it in front of you.** A few seconds after you leave it the
+connection ends, as Android would cut it off soon anyway, and once you are back the app connects
+anew at once. It also tries at once when the phone gets a network or goes to another one. What
+agents do goes on without it, since they run on the Mac. The app does not end a pairing while you
+look at another app, and asks for the Mac's answer at once when you are back.
 
 **What it shows are the phone screens** of the Swarmed on that Mac, the same as
 [in a narrow browser](#on-a-phone), at any width. They come from the Mac and stay on the phone.
 After an update of Swarmed on the Mac the app fetches the new ones, and changes to them by itself
-as [a browser does](#after-swarmed-is-updated): not while something you typed is not sent. What is
-different in the app:
+as [a browser does](#after-swarmed-is-updated). But it waits only for what you typed on the screen
+in front of you, and for what is not kept: [the rest of it](#what-you-typed-and-did-not-send) is
+there again afterwards. The line at the top says what **Reload** would lose: "Reloading now keeps
+it.", "Reloading now loses the photos." or "Reloading now loses it." What is different in the app:
 
-- **Photos cannot be added yet,** so there is no plus beside the message box.
 - **Agents' views and MCP servers' apps do not show yet.** Their place in the conversation says so.
 - **There is no full window.** What the phone screens do not have is on the Mac.
-- **It does not say yet that the phone is offline.** Then too it says "No answer from the Mac since
-  14:02.", which can take half a minute.
+- **The line about a lost connection says more,** and has a second button, **Phone app**:
+  [what it says](#when-the-mac-is-not-there).
 
 **To speak instead of typing, use your keyboard's own voice input,** such as the microphone key of
 Google's keyboard. It writes into the message box as your typing does. The app has no microphone
@@ -2281,41 +2359,213 @@ Mac's app. Where the keyboard sends what it hears is for its settings to say.
 
 #### When the Mac's screens show
 
-**Each time the app starts, they come once it has reached the Mac.** Until then the app has a screen
-of its own, which says how the connection stands. If the connection is lost later on, the Mac's
-screens stay, with what you typed, and [say that the Mac does not answer](#on-a-phone). They go when
-the phone is not paired any more, or when the app and the Swarmed on the Mac do not fit together any
-more.
+**They stay on the phone, so after a start they are there at once,** before the Mac is reached.
+Until then their places are empty, and they say "Connecting to Studio…", with the name you gave the
+Mac: nothing of your conversations is kept on the phone, but for what you typed yourself and [did
+not send](#what-you-typed-and-did-not-send).
 
-- **While they show, you cannot pair with another Mac yet.** The way to that is on the app's own
-  screen, which is there after a start until the Mac is reached.
+**The app also has a screen of its own,** which says how the connection stands, what that may come
+from and what helps. It takes the place of the Mac's screens:
+
+- when the phone is offline as the app starts;
+- when the Mac was not reached within ten seconds after a start;
+- until the Mac's screens are there for the first time, as right after pairing;
+- when the Mac's screens [cannot be shown](#when-the-macs-screens-do-not-open).
+
+In the first three cases the Mac's screens come by themselves as soon as the Mac is reached. The
+button **Your hosts** on the app's screen leads to [the list of hosts](#several-hosts).
+
+**Once the Mac was reached, its screens stay,** with what you typed, also when the connection is
+lost. A line at the top then says so. They go only when the phone is not paired any more, when the
+app and the Swarmed on the Mac do not fit together any more, or when you go to the list of hosts or
+to another host yourself.
+
+- **Phone app,** at the end of the Tasks tab, opens [the list of hosts](#several-hosts), also while
+  the Mac answers. It is the way to pair with another Mac and to unpair. While the connection is
+  lost, the button in that line leads there too, and the list [says the
+  cause](#when-the-mac-is-not-there) beside the host that is shown. Back, or a press on the host
+  that is shown, leads back to what you typed.
 - **Back** closes what is open on top, one thing at a time, and then leaves the app. What you typed
-  is still there when you come back by the app's icon. But on Android 10 and 11, and where something
-  else than the home screen opened the app, such as the installer, Back ends it, and what you had
-  not sent is lost.
+  is still there when you come back by the app's icon. But where something else than the home screen
+  opened the app, such as the installer, Back may end it. What you typed is [there
+  again](#what-you-typed-and-did-not-send) then, but photos are not.
 - **Turning the phone, dark mode and Android's text size** change how they look, and nothing that
   you typed is lost.
-- **If Android ends the app or its screens to free memory,** what you had not sent is lost.
+- **If Android ends the app or its screens to free memory,** what you typed is [there
+  again](#what-you-typed-and-did-not-send) as you open the app the next time. Photos are not.
 
-**If they do not come,** the app says why, and what helps:
+#### What you typed and did not send
+
+**The app keeps it on the phone, encrypted,** as Android ends apps in the background whenever it
+needs the memory. So these are there again where you typed them, however the app ended:
+
+- a message in a conversation's box, with what you pasted into it;
+- the words in **New**, for each place, and New opens at the place that has some;
+- your comments on lines.
+
+While you type, it is kept every two seconds or so, and at once as you leave the app. So if the app
+ends while it is in front of you, the last two or three seconds of your typing can be missing.
+
+- **It goes from the phone as it is sent or cleared,** and with its session, its task or its
+  repository. It also goes as you [unpair](#unpairing-on-the-phone), as the phone is revoked on the
+  Mac, and after 90 days in which you did not change it.
+- **Photos are not kept.** The box says so: "2 photos are gone, as only text is kept. Add them
+  again." Nor is an answer half given to an agent's question, which you can answer anew.
+- **What was on its way as the app ended is not sent twice.** Its words are in the box again, which
+  says "Finding out whether the Mac got this…". If it was sent, they leave the box; if not, it says
+  so, and you can send them again. Where the Mac cannot say it, as a day later, the conversation and
+  the queue are read, as [after a lost connection](#on-a-phone). New does the same with a start, and
+  comments say "Maybe sent already" meanwhile.
+- **A comment on a file that git ignores** comes back in the list of your comments, and not at its
+  line: the line's own text may be a secret, such as a password, and is not kept.
+- **Some text is too long,** at about 260,000 characters for one box and a million for all of a
+  host. It is less for text with many line breaks or quotes, which count twice. The box then says
+  "This is too long to be kept on the phone: it is gone if Android ends the app."
+- **If a host's screens did not open, or closed again and again,** the app opens them once without
+  your text, in case that is why. It says so above them, until you press **OK**: "Text you typed
+  before is not shown now. It is back the next time the app starts, except where you type something
+  else." Where the phone cannot keep your text, as when it is full, the app says that there too.
+- **It takes a Swarmed on the Mac that knows of it.** With an older one, what you typed is lost as
+  the app ends, as in a browser. What was kept before stays on the phone meanwhile, and is in its
+  box again once the Mac has the newer Swarmed.
+
+#### Several hosts
+
+The app can be paired with several Macs, or with a Mac and a server that runs `swarmed serve`. It
+calls each of them a host, and shows one at a time.
+
+- **A strip at the top names the host** whose screens you see, beside a dot in its colour, so that
+  you know whose agent asks you something. The app draws it itself, above everything that comes from
+  the Mac. It is there once the app's list has more than one host, also when one of them has revoked
+  this phone.
+- **Press the strip for the list, Your hosts.** **Phone app**, at the end of the Tasks tab, opens it
+  as well, also with one host alone.
+- **The list** says below each name how that host stands: "Shown", "Paired", or "Not paired any
+  more" where this phone was revoked, and after the first two the version of its Swarmed or
+  [which of the two has to be updated](#whether-a-phone-app-and-swarmed-fit). While the one that is
+  shown is not connected, it says the cause instead, such as "Shown. The host does not answer" or
+  "Shown. This phone is offline". It also says when the phone cannot read that one's key. Press a
+  host to go to it. One that has revoked this phone has **Pair again** below it instead. The list is
+  in the order of the names, so nothing in it moves as you go from one host to another.
+- **The three dots beside a host** lead to the name and the colour that it has on this phone, and to
+  **[Unpair](#unpairing-on-the-phone)**, also for one that has revoked this phone. For the host that
+  is shown they also say [what may be behind a lost connection, and what
+  helps](#when-the-mac-is-not-there).
+- **Pair with another host,** at the end of the list, leads through [the same steps](#in-the-app) as
+  the first time. The new host is shown afterwards, and the others stay paired.
+- **Two that look alike:** the app proposes a colour that no other host has, as long as there is
+  one. If you choose both the name and the colour of another, it says "Another host has this name
+  and this colour already." You can keep them all the same.
+
+**The app is connected to the host it shows, and to no other.** So an agent that waits for you on
+another one shows only once you go there. And what a host has to tell the phone, such as that you
+revoked it there or that the host has [other relays](#what-a-change-does), the phone hears only
+while it shows that host.
+
+**What you typed stays when you go to another host and come back,** and so does the place you were
+at. The app asks nothing before it goes. It keeps the screens of the host you were at last, and of
+no other beside the shown one's. So they are opened anew if you went to a third host meanwhile, or
+if Android needed the memory. What you typed is [there again](#what-you-typed-and-did-not-send)
+then. Only where the host has an older Swarmed, which does not know of that, is it lost. The app
+then says above them, until you press **OK** or go to another host: "These screens were opened anew.
+Text that you typed here before and did not send is gone."
+
+**What you pressed just before you went** may have reached the Mac or not. Its screens find that out
+as you come back, as [after a lost connection](#on-a-phone).
+
+**A host's screens take no touch in their first half second,** each time they come up, and again
+when they move, as when a line of the app's above them comes or goes. So a finger that was meant for
+something else cannot allow something there. Nor can Enter or Space on a keyboard connected to the
+phone, if you pressed it before the screens had been there for that long.
+
+#### Unpairing on the phone
+
+In [the list of hosts](#several-hosts), press the three dots beside the host, then **Unpair**. The
+app asks "Unpair this host?" and says what is lost. If you press **Unpair** there too, it deletes
+what it holds of that Mac, whether the Mac can be reached or not, and asks the Mac to take the phone
+off its list of paired devices, which takes about ten seconds at most. Meanwhile the list says
+"Studio is asked to take this phone off its list." If it was the host that the app showed, the one
+you looked at last before it is shown next. After the last one the app is as it was before the first
+pairing, but for the note below where there is one.
+
+| What happens | What it means, and what to do |
+| --- | --- |
+| The host is gone from the app, which says nothing more | the Mac has taken the phone off its list, or had revoked it before. There is nothing left to do |
+| "Studio may still list this phone. Revoke it there: in Settings → Remote access, or with “swarmed device revoke” in a terminal." | the Mac did not confirm it: it was not reached, or its Swarmed is too old for that; or the phone was offline, could not read its key, or the app was left or ended meanwhile. Or it did, but an earlier try to pair was still open, and you may have said yes to that without the app hearing of it. The phone cannot get in any more, but may still be on the list there: press **Revoke** beside it in the settings, or run `swarmed device revoke ID` with the ID that `swarmed device list` shows, which is the way on a server that runs `swarmed serve`. The app says this in the list until you press **OK** there, also after a new start. Above the Mac's screens a shorter line, "Studio may still list this phone.", leads to it. The app's own screen in their place has that line too, and **Your hosts** there leads to the list |
+| "This phone has no room to save that" | nothing was changed, and the phone is still paired. Make room on the phone, then unpair again |
+
+**What the phone had begun on the Mac goes on,** as after revoking it: an agent that you gave work
+to keeps working.
+
+**To pair with that Mac again,** use a new code. The app then takes it for a new host, and proposes
+a name and a colour as for any other, not those that you gave it before. If you do so while the Mac
+is still being asked to take the phone off its list, the app gives that up and says nothing more of
+it, so the Mac may list the phone twice. The older entry lets nobody in: revoke it there.
+
+**Removing the app does not unpair the phone.** No Mac hears of it, so unpair before you remove it,
+or revoke the phone on the Mac. What the app deletes and what stays is in
+[SECURITY.md](../SECURITY.md#the-phone-app-not-released).
+
+#### When the Mac is not there
+
+Unless it says otherwise below, the app tries again by itself for as long as you have it in front of
+you: first after a second, then after longer and longer pauses of up to half a minute. **Try again**
+tries at once. By itself the app deletes something only when the phone is not paired any more.
+
+**In the Mac's screens** a line at the top says why:
+
+| It says | What it means |
+| --- | --- |
+| Connecting to the Mac. | the app is making the connection. If it stays like this, press **Phone app**: the list says the cause beside the host that is shown, once the app knows it |
+| The phone is offline. | the phone has no network. The app connects by itself as soon as it has one |
+| The phone reaches no relay. | every connection begins at a [relay](#the-relays), and the phone reaches none. That says nothing of the Mac |
+| This app is too old for the relay. Update it. | build a newer one and install it over the old one. If the relay is your own, it may be the older one |
+| The app has stopped connecting. | something in the app broke, and it waits for a while before it tries again; or it does not try any more, such as when it and the Swarmed on the Mac do not fit each other. **Try again** may help. **Phone app** leads to the cause |
+| No answer from the Mac since 14:02. | the Mac may be asleep, turned off or offline, or Swarmed is closed there |
+
+**Phone app** beside it opens [the list of hosts](#several-hosts), which says the cause beside the
+host that is shown. The three dots there lead to what may be behind it and what helps, with **Try
+again** where there is something to try. From the list you can also go to another host, or pair
+again by a new code, with **Pair with another host**. Back, or a press on the host that is shown,
+leads back, and what you typed is still there.
+
+**Behind the three dots, and on the app's own screen** that takes the place of the Mac's, it says:
+
+| It says | What it means, and what helps |
+| --- | --- |
+| Connecting to the host | the app is at its first try. If that fails, it says why: after about a quarter of a minute where the Mac does not answer, and half a minute where the network leads nowhere |
+| This phone is offline | Android says that there is no network. Turn on Wi-Fi or mobile data, or turn off flight mode. There is nothing to press: the app connects by itself as soon as there is a network |
+| This network wants a sign-in | as in many hotels and trains. Sign in by Android's notification or in the phone's Wi-Fi settings. The app connects by itself after that |
+| This phone reaches no relay | the network may not lead to the internet, or it keeps [relays](#the-relays) out, or the relays are down. Another network may help. That says nothing of the Mac |
+| The host does not answer | the Mac may be asleep, turned off or offline, or Swarmed is closed there, or remote access or the phone app is turned off in its settings. It also says when the Mac last answered. If the Mac is on and this stays, update the app and the Swarmed on the Mac |
+| The host does not take this phone now | the Mac turned the call away, which may pass. If it stays like this, pair again with a new code |
+| The host fell silent | the Mac took the call and then said nothing. If it stays like this, start Swarmed on the Mac again |
+| The host cannot answer now | the Mac is there and asks the phone to try again later, which the app does |
+| This phone has no connection | the app could not open a connection of any kind: check the phone's Wi-Fi or mobile data |
+| Update this app | it is too old for the Swarmed on the Mac, or for the relay. Both versions are named. Build a newer one and install it over the old one. If the relay is your own, that may be the older one |
+| Update Swarmed on the host | it is too old for this app: update the Swarmed on the Mac. The app then connects as you come back to it, or when you press **Try again** |
+| This phone is not paired any more | somebody revoked it on the Mac, and the app [has deleted](../SECURITY.md#the-phone-app-not-released) its key for that Mac and the Mac's screens. If you had just tried to pair the two again, it keeps the key until it knows what became of that code, and says so. If that was a mistake, press **Pair again** and use a new code |
+| The host cannot be reached | the app does not try any more: press **Pair again** and use a new code |
+| This phone cannot read its key for this host | press **Try again**, also after a restart of the phone. If it stays like this, press **Pair again** and use a new code. On Android 10 and 11 the app may then say "This phone cannot read its key for now": try the same code again, then restart the phone. Press **Make a new key** only if neither helps, since every other host has to be paired again after that |
+| Something in the app broke | a mistake in the app, which tries again by itself after a while. If it stays like this, close the app in the list of recent apps and open it again |
+| The phone app cannot start | close the app and open it again. If that does not help, install it again |
+
+#### When the Mac's screens do not open
+
+The Mac is there then, and the app's own screen in their place says why they are not, and what
+helps:
 
 | It says | What helps |
 | --- | --- |
 | This phone's WebView is too old | update **Android System WebView** in the Play Store, or Chrome if that is what shows web pages on the phone, then press **Try again**. WebView is the part of Android that shows the screens. The app names the version it needs, 152 or newer, and the one that the phone has |
 | This phone cannot show the host's screens | the phone has no WebView, or it is turned off, or the app cannot read its version, or it lacks something that the app needs: the app says which. Turn on or update **Android System WebView** in the Play Store, or Chrome if that is what shows web pages on the phone, then press **Try again**. If a version that is new enough lacks something, an update may not help |
-| Update Swarmed on the host | update the Swarmed on the Mac. If there is **Try again**, press it afterwards; otherwise the screens come by themselves |
+| Update Swarmed on the host | the Swarmed on the Mac has no screens for this app, or none that fit it: update it. If there is **Try again**, press it afterwards; otherwise the screens come by themselves |
 | Update this app | build a newer one and install it over the old one |
 | The host's screens did not come whole | press **Try again**. If it stays like this, start Swarmed on the Mac again |
 | This phone could not keep the host's screens | free some storage, then press **Try again** |
 | The host's screens closed again and again | the phone has too little memory: close other apps, then press **Try again** |
 | The host's screens do not open | they are on the phone and show nothing: press **Try again**. If it stays like this, update the app and the Swarmed on the Mac |
 | The host's screens stay closed | the app could not set what keeps them apart from the internet, and does not show them without it: press **Try again**. If it stays like this, close the app in the list of recent apps and open it again |
-| Connecting to the host | the app tries again by itself, and says why it is not there yet. Check that the phone and the Mac are online and that Swarmed is open on the Mac. If it says that the host does not take this phone, and it stays like this, pair again |
-| This phone is not paired any more | somebody revoked it on the Mac. If that was a mistake, press **Pair again** and use a new code |
-| The host cannot be reached | the app does not try any more: press **Pair again** and use a new code |
-| This phone cannot read its key for this host | press **Try again**, also after a restart of the phone. If it stays like this, press **Pair again** and use a new code |
-| Something in the app broke | press **Try again**. If it stays like this, close the app in the list of recent apps and open it again |
-| The phone app cannot start | close the app and open it again. If that does not help, install it again |
 
 #### If something goes wrong
 
@@ -2324,7 +2574,8 @@ yes may have come without the app hearing of it. Try again, or use another code 
 within a week: if you did say yes, the phone is paired at once.
 
 **A new phone pairs again.** Nothing that the app keeps moves to another phone, neither with a
-backup nor as you set the new one up. Revoke the old one.
+backup nor as you set the new one up. [Unpair](#unpairing-on-the-phone) on the old one, or revoke it
+on the Mac.
 
 **If the app keeps saying that it cannot keep its key,** remove it, install it again and pair again:
 the phone's own store for keys does not work for it any more.
@@ -2340,15 +2591,16 @@ have an agent run commands on this Mac.
 
 **That switch, `remote_shell`, changes nothing for a phone app.** Terminals, Claude Code's screens
 and the tasks' browsers and devices stay on this Mac, whichever way it is, and so does the rest of
-[what stays on the Mac](#what-stays-on-the-mac).
+[what stays on the Mac](#what-stays-on-the-mac). So does the list of paired devices, but for one
+thing: a phone can take [itself](#unpairing-on-the-phone) off it.
 
 ### Keeping this Mac awake
 
 **A Mac that sleeps is reached by no phone,** and its agents stop until it wakes. Left alone, most
 Macs go to sleep by themselves after a while. To keep yours awake while you are out, without
 changing the system's settings, turn on **Keep this Mac awake for the phone app** in
-Settings → Remote access. It is off by default. It works on a Mac alone: on another system, where
-only `swarmed serve` runs, the setting does nothing.
+Settings → Remote access → Phone app. It is off by default. It works on a Mac alone: on another
+system, where only `swarmed serve` runs, the setting does nothing.
 
 This Mac then does not go to sleep by itself while all of these are so:
 
@@ -2388,7 +2640,7 @@ remote_relays = ["https://relay.example.com", "https://relay-2.example.com"]
 ```
 
 - **Your list takes the place of the default one.** To keep one of n0's relays beside your own, name
-  it too: Settings → Remote access lists them.
+  it too: Settings → Remote access → Phone app lists them.
 - **An address** begins with `https://` and is at most 200 bytes long. It has no user name and no
   password in it, since every phone is told it.
 - **Eight count at most,** the first eight that can be used.
@@ -2433,9 +2685,9 @@ more. It has to scan [a new code](#pairing-a-phone-app). It stays the same phone
 only takes over the relays, and you are not asked again.
 
 **To spare yourself that,** open the app on every phone before you change the list, and leave it
-open until Settings → Remote access marks a relay of the new list as in use. Phones that are
-connected are told the new ones. A phone that is paired with several Macs hears it only from the one
-it shows.
+open until Settings → Remote access → Phone app marks a relay of the new list as in use. Phones that
+are connected are told the new ones. A phone that is paired with several Macs hears it only from the
+one it shows, so have it show this one.
 
 **Until a new relay has answered,** do not quit Swarmed, and turn off neither remote access nor the
 phone app. If the list is wrong, correct it instead. Swarmed looks for no old relay when it starts,

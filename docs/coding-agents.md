@@ -214,7 +214,9 @@ be out of date:
   of the new window is used. The warning on the coins goes at that time, with nothing asked.
 - The extra usage is as it stood when Claude Code last started for a session, or last ran a
   turn on extra usage. Claude Code starts with a session's first message after Swarmed opens,
-  or after the session was stopped.
+  or after the session was stopped. Once it answers that the account has none, the amount goes.
+- After you sign an account in to another subscription, `main` included, the figures are the old
+  one's until Claude Code next answers: press the coins, or send a message.
 - Usage from other devices or claude.ai shows up after the next turn of any Claude Code session
   on the account.
 

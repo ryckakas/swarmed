@@ -106,6 +106,11 @@ of what the page may connect to. An older one does so only with two flags, which
 `phone/device-test.sh` sets for its run, and only on a test image of Android. So whoever uses a test
 build on a phone needs WebView 152 or newer there for the same protection.
 
+**A picture from the emulator can lack parts of a row**, as seen with WebView 149 there: its software
+graphics lose them with multisampling, and the page is not at fault. To tell, put
+`_ --gpu-rasterization-msaa-sample-count=0` into `/data/local/tmp/webview-command-line` on a test
+image, start the app anew, look whether they are back, and then delete the file.
+
 **The tests that need a real Android** are in `phone/android/app/src/androidTest`. They are few, and
 none needs a host:
 
@@ -114,18 +119,35 @@ none needs a host:
 - a link to a host that is not there is tried again until it is ended;
 - Android lets the app look up a name, and says when there is none;
 - the phone's key for a host is in none of the app's files but encrypted, opens again after a new
-  start, and opens for no other host; and the Keystore gives nobody the key it is encrypted with;
+  start, and opens for no other host; and the Keystore gives nobody the key it is encrypted with.
+  Where that one is not found, none is made if it may be there all the same, as on Android 10 and 11;
+- text that was typed and not sent is in none of the app's files but encrypted, and not in the log.
+  It is back after a new start, and its file goes once it is sent or cleared or its host is
+  forgotten. Without its key it is lost, and the key for the host still opens. A key for it that
+  does not work is replaced, once in a start, and the file of another host is known to need another
+  write then;
 - the page in the app's WebView, with a small test page in the tests' `assets` in place of a host's:
   none of the ways that it tries to another address leads out of the app, only the page itself is
   heard, links lead out only after a touch, Back closes its layers, it is there again after its
   renderer ended, and nothing that it showed is on the disk or in the log;
-- a page does not get what it has no use for;
+- a photo from the camera or the gallery reaches the page byte for byte, neither opens without a
+  touch, and no picture is left once the page has closed or loaded itself again. Android's own
+  screens do not open for this: the test stands in for them, with pictures that it draws. Those for
+  the gallery it puts among the device's photos, and takes them out again. Only one test opens
+  Android's picker: the page loads itself again behind it, and can have photos chosen after that;
+- a page does not get what it has no use for, and from an empty frame, where it still finds the
+  functions that open files, it opens none;
 - what a page keeps on the phone is there for its own host's next page and for no other host's, and
-  it can keep no cookie and no service worker.
+  it can keep no cookie and no service worker. What the page of a forgotten host kept is gone at the
+  app's next start.
 
 What a page may do depends on the device's WebView, so the tests of the page print its version.
 Each way out is first tried in a WebView without the app's rules, where it has to reach the test's
 own listener on the device: a test that sends nothing at all would pass otherwise.
+
+WebView deletes what a forgotten host's page kept only in a process that has not used it. So the
+command runs `KeptApartTest` a second time, in a new process, which fails if it finds nothing to
+delete. In the first run that test prints that this is not checked there, as it should.
 
 On a test image (a `userdebug` build of Android, as Google's emulator images without the Play Store
 are) the command sets two flags for the WebView, with which an older one goes by the app's list too,
@@ -143,8 +165,17 @@ It passes only if at least one test ran and all of them passed; one that was lef
 failed. Never use Gradle's own `connectedAndroidTest`: it installs on every device that is
 connected.
 
-This command takes no flags for Gradle. To test the Rust part as the real app has it, run its two
-steps by hand, as CI does. The second builds nothing and takes the APKs that are there:
+**The test build on that device must not be paired.** The command installs over the one that is
+there, which keeps its pairings, and a paired app shows its host's page.
+`RustOnAndroidTest#the_screen_shows_the_version_that_rust_says` then fails with "A WebView method
+was called on thread Instr". So remove the test build first, which deletes its pairings too:
+
+```sh
+adb -s <serial> uninstall dev.kauneckas.swarmed.dev
+```
+
+`pnpm phone:device-test` takes no flags for Gradle. To test the Rust part as the real app has it,
+run its two steps by hand, as CI does. The second builds nothing and takes the APKs that are there:
 
 ```sh
 phone/gradle.sh -PrustProfile=release :app:assembleDebug :app:assembleDebugAndroidTest
@@ -298,6 +329,8 @@ cargo run -p swarmed-phone --example host -- \
     --ui ui/dist --calls crates/phone/examples/host/made-up
 ```
 
+`--name NAME` says what the app calls it, to tell several of them apart that run at the same time.
+
 It prints a code as text, to paste into the app, and takes these words, each with Enter:
 
 | Word | Does |
@@ -305,19 +338,33 @@ It prints a code as text, to paste into the app, and takes these words, each wit
 | `yes`, `no` | answers for the phone that asks, after you compared the number |
 | `unpair` | tells every paired phone that it is not paired any more |
 | `code` | shows another code, in place of the one before |
+| `older`, `newer` | is a host too old, or too new, for the app from then on |
+| `ahead` | is a host one break ahead of the app from then on, which still works with it |
+| `refuse` | refuses every call from then on, as a real host does that of a phone it never knew |
+| `later` | tells every phone from then on to try again later |
+| `keep` | is a host from then on that is too old to let a phone take itself off the list |
+| `usual` | ends each of these six, `huge` and `slow` |
 | `ask` | has a made-up session ask for permission |
 | `drop` | ends every link, so that the phones come again |
 | `early` | does the same as a phone next asks for the overview, which is among the first it reads |
 | `large` | gives the first conversation a past of several megabytes, and ends every link, so that it is read anew |
 | `many` | has a thousand texts come to the first conversation at once |
 | `update` | goes over to the UI of `--next-ui`, as when a host is updated, and back the next time |
+| `huge` | answers every call from then on with just under 64 MB, and sends the first script of the UI as large |
+| `slow` | does at once what is pressed from then on, and answers it 20 seconds later, so that the app can be ended in between. What came of a press it says after 6 seconds |
 
-It says of each phone whether it is connected directly or through a relay, and when it is gone. It
-also says which commands were pressed in the app, and which came again and were not done twice.
+It says of each phone whether it is connected directly or through a relay, when it is gone, and when
+it has taken itself off the list. It also says which commands were pressed in the app, which came
+again and were not done twice, and how many pictures a message had, with the bytes of each. It keeps
+none of them and shows none.
 Ctrl-Z pauses it, so that the app loses its host, and `fg` brings it back with the same key. Ctrl-C
 ends it for good: what was paired with it stays without a host.
 
-The last six need a page. What to know of that:
+`older` to `usual`, `huge` and `slow` end every link too, so that the phones come again and find it
+so. After `older` and `newer` the app tries again only as its user presses **Try again** or comes
+back to it.
+
+The last eight need a page. What to know of that:
 
 - **The folders are read once, as it starts, into memory.** A link in one of them is refused, and no
   request leads to the disk. Give it only what any phone paired with it may see.
@@ -325,8 +372,11 @@ The last six need a page. What to know of that:
   shapes in `ui/src/api/types.ts`. `made_up.rs` beside their folder says how an answer depends on an
   argument, and how times are written. A command without a file is refused as an unknown one.
 - **Some things happen,** in memory alone: a permission request goes once it is answered, a message
-  that is sent is in the conversation, and the session at work goes on writing by itself.
+  that is sent is in the conversation, a task that is started is there with its words, and the
+  session at work goes on writing by itself.
 - **`--next-ui` names a second build,** which needs another fingerprint than the first.
+- **An app asks for the files of a UI only if it does not have that one yet.** So for the huge
+  script type `huge`, and then `update`.
 
 **The code gets onto an emulator** without anybody's hand in two ways:
 

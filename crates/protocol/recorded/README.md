@@ -27,6 +27,13 @@ Two more need a word:
 today's code has to go on reading it. A new message, or a new field worth an example, gets a file of
 its own. A folder goes when its number is no longer spoken.
 
+`phone-request-leave.json` takes the phone that sends it off the host's list of paired devices. It
+names no phone, and none can be named: the host goes by the key that the connection proved, and
+refuses the request with any other path or method, with a body, a press or a header. It answers 200
+with `{}`, and then ends every connection of that phone as "not paired" (`CloseCode::NotPaired`), so
+that a phone whose answer was lost learns it from that. A host from before this request knows no such
+door and answers 404, which says nothing of whether the phone is still paired.
+
 `phone-request-with-a-cookie.json` is one that the phone app never sends. A host has to read it all
 the same, so that it can refuse it.
 
@@ -48,6 +55,12 @@ knows no more. `app-piece-events-begun.json` and `app-piece-events-rest.json` ar
 events.
 `page-look.json` has the user's look for the app to keep, and `app-hello-with-a-look.json` is the
 first word of an app that kept it, to a later page of the same host.
+`app-hello-with-own-screen.json` is the first word of an app that takes `page-own-screen.json`, and
+`app-hello-with-all-offers.json` that of one that does both and has the user choose photos.
+`app-hello-with-drafts.json` is that of one that also keeps what the user typed and has not sent. A
+page says `page-drafts.json` to it once, `page-draft.json` for a text that changed, and
+`page-draft-gone.json` for one that is gone.
+`app-hello-with-a-clock.json` is the first word of an app that says how the phone writes its times.
 
 Both sides keep to these rules:
 
@@ -72,6 +85,35 @@ Both sides keep to these rules:
   never cut.
 - **The `background` of a look is the colour behind the page,** for the app to have around it. It is
   `#rrggbb`. Anything else counts as none, and the look is kept all the same.
+- **An app that offers `drafts` keeps what the user typed and has not sent,** encrypted, and gives it
+  to the next page of the same host in the `drafts` of its `hello`. Without any there is no such
+  field.
+- **`drafts` says that the page took these over,** and hands over each change from now on. It says so
+  once, right after the app's `hello` and before any `draft`. The app then knows that nothing which
+  was typed is lost with that page.
+- **A `draft` is all that is at its `place` from now on.** Without a `text` there is nothing any more,
+  as after the text was sent or cleared.
+- **The `place` and the `text` of a draft are the page's own.** The app compares places, and reads
+  neither. The page that gets them may be another version than the one that wrote them: it leaves
+  alone what it does not know, and the app keeps that until a page says something else of that place.
+- **A place has at most 1,024 UTF-16 units, a text 262,144, and all texts of a host 1,048,576** at no
+  more than 200 places. The page tells the user of a text that is past that, and says that there is
+  nothing at its place. Where it hands over too much all the same, the app drops what it had at that
+  place, so that no older text stays there.
+- **A press waits for the phone's disk:** it goes out once the drafts that the page said before it are
+  written. So a page marks a text as being sent, says that, and then presses. A text that a later page
+  finds without a mark was then never sent. If the disk cannot be written, the app deletes what it
+  had there, and the press goes out. After 5 seconds it goes out in any case, and there alone a
+  text without a mark may have been sent.
+- **The `clock` of the app's `hello` is the phone's own setting** for the times it writes: 12 or 24
+  hours. The page writes its times so too, since a WebView goes by the language alone. An app that
+  sends no `clock`, or anything but these two numbers, leaves the page to its language. The page takes
+  it from the `hello` alone, so a setting that is changed while a page is open holds from the page's
+  next load on.
+- **An app that offers `photos` has the user choose them for a field for files,** which no message is
+  about. It does so only where the field's `accept` is `image/*`, word for word: for one, for several
+  with `multiple`, or for one from the camera with `capture`, and never for the last two together.
+  Any other field hears that nothing was chosen.
 - **A body comes in pieces, up to the one that is `last`.** An ask says how many follow it, and 0 is
   no body. An answer has at least one, with an empty `text` if there is nothing to say.
 - **A piece never ends inside a character.** It may end inside a line of the events, which can be
@@ -93,7 +135,25 @@ Both sides keep to these rules:
   may be stopped.
 - **`failed` says that no answer comes,** or, after an `answer`, that the rest of it does not.
 - **`standing` follows the app's `hello`,** and comes again with each change. Down without a `cause`,
-  the link is only being made, or was just lost.
+  the link is only being made, or was just lost, and nothing more is known.
+- **A `cause` says no more than the app has found out:** the phone is `offline`; it reaches
+  `no-relay`, so that nothing is known of the host; a relay no longer takes an app this old,
+  `app-too-old`; the app itself has `stopped` trying, for a while after a mistake of its own or for
+  good; or the host was tried and is `silent`. A page that does not know a cause says that the host
+  does not answer.
+- **`try` is the user's press on "Try again",** on which the app tries at once. It goes out with
+  every such press while the page's link is down, and never by itself. The page also asks for the
+  events again and again by itself, so an ask for them is no such wish. No offer names it: an app that
+  does not know it passes it over.
+- **`own-screen` asks for the app's own screen,** as the user does with a press. It goes out only to
+  an app that offers it. The page stays behind that screen as it is.
+- **`newer` says what a newer app would add,** to be shown as the host's words on the app's own
+  screens. Its `text` is at most 4 entries, one to a line, each of at most 48 letters: more than 4 are
+  left out, and a longer one is cut. An entry is words alone: letters and digits of any script with
+  the marks that belong to them, spaces and `' ’ , - ( ) &`. One with any other sign is left out
+  whole, and so is one with a letter that looks like a dot, a slash or a colon, or with letters of two
+  scripts in a word that are not written together. The last `newer` counts, and an empty one takes
+  it back. The app stores nothing of it.
 - **`ui` names a newer UI only once a new page would get that one,** or the page would load again
   and again.
 - **What cannot be read breaks nothing.** An `ask`, an `answer` or a `piece` with an `id` and a

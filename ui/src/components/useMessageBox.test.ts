@@ -209,7 +209,7 @@ describe("a message the Mac is asked after", () => {
         const whenSought: RemoteLink["whenSought"] = (_call, told) => {
             lose = told;
         };
-        api.remote = { whenSought } as RemoteLink;
+        api.remote = { whenSought, whenNamed: vi.fn() } as unknown as RemoteLink;
         vi.spyOn(api, "sessionQueue").mockReturnValue(new Promise(() => undefined));
         vi.spyOn(api, "sessionEvents").mockReturnValue(new Promise(() => undefined));
         vi.mocked(api.sessionSend).mockImplementation(

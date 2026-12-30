@@ -14,6 +14,10 @@
 //! - **A connection lost while the user is asked is made again,** until the time is over. If the
 //!   host welcomes the phone then, the user has said yes. A host that says "try again" meanwhile,
 //!   or a word this version does not know, is called again too: it may still be asking.
+//! - **An app that comes back to the front calls again at once** ([`Pairing::try_now`]), with a new
+//!   endpoint, for the reason that `kept.rs` has. That is the usual way: the user looks at the host's
+//!   screen meanwhile, or at a page on it, and the connection may be dead by then without a word.
+//!   Refusals count as before, and so does the time.
 //! - **"Not paired" never comes out of here.** The app forgets all it holds of a host at these
 //!   words, while a phone that was revoked is just about to be let in again, with the same key.
 
@@ -24,7 +28,7 @@ use std::thread;
 use swarmed_protocol::{BadCode, Claim, Hello, NAME_LENGTH, PairingCode, PairingWord, Welcome};
 use tokio::sync::watch;
 use tokio::task::AbortHandle;
-use tokio::time::{sleep, timeout};
+use tokio::time::timeout;
 
 use crate::call::{Call, Caller};
 use crate::earlier::Earlier;
@@ -32,6 +36,7 @@ use crate::host::Host;
 use crate::key::PhoneKey;
 use crate::link::Link;
 use crate::phone::{Phone, ReachError, Side, Unreached};
+use crate::wanted::Wanted;
 
 /// How often in a row a host has to refuse a phone that waits for the yes before that counts.
 ///
@@ -71,6 +76,7 @@ pub struct Pairing {
     host_name: String,
     answer: watch::Receiver<Answered>,
     waiting: AbortHandle,
+    wanted: Arc<Wanted>,
 }
 
 /// What came of the wait for the yes, or none while it goes on.
@@ -111,7 +117,7 @@ pub enum PairError {
     VersionsDoNotFit {
         /// Which of the two has to be updated.
         older: Side,
-        /// The Swarmed version of the host.
+        /// The Swarmed version of the host, as `0.4.41`, or empty if it said none.
         host_version: String,
     },
     /// The host did not come to say anything. After the number was shown, its user may have said
@@ -176,7 +182,7 @@ impl Phone {
     pub async fn pair(&self, code: &Code, name: &str) -> Result<Pair, PairError> {
         let turn = self.caller.next_turn();
         let mut earlier = self.caller.earlier.lock().await;
-        if let Some(link) = self.known(&mut earlier, &code.host).await? {
+        if let Some(link) = self.known(turn, &mut earlier, &code.host).await? {
             return Ok(Pair::Known(link));
         }
         let once = self.caller.with_key(code.key.clone());
@@ -189,7 +195,7 @@ impl Phone {
             Claimed::Heard(word) => return Err(ending(&word)),
             Claimed::Unheard(why) => Some(why),
         };
-        let asked = self.ask(&mut earlier, &code.host, turn).await;
+        let asked = self.ask(turn, &mut earlier, &code.host).await;
         match (asked, why) {
             // Then the claim did not arrive, and the code itself may be fine.
             (Err(PairError::NotKnown), Some(why)) => Err(why),
@@ -202,10 +208,11 @@ impl Phone {
     /// one may be over, and of another code, so it is not gone on with here.
     async fn known(
         &self,
+        turn: u64,
         earlier: &mut Option<Earlier>,
         host: &Host,
     ) -> Result<Option<Link>, PairError> {
-        match self.caller.call(earlier, host).await {
+        match self.caller.call(turn, earlier, host).await {
             Ok((call, Hello::Welcome(welcome))) => {
                 Ok(Some(self.caller.welcomed(call, welcome).await?))
             }
@@ -226,11 +233,11 @@ impl Phone {
     /// Calls with the phone's own key after the claim, for the number.
     async fn ask(
         &self,
+        turn: u64,
         earlier: &mut Option<Earlier>,
         host: &Host,
-        turn: u64,
     ) -> Result<Pair, PairError> {
-        match hear(&self.caller, earlier, host).await? {
+        match hear(&self.caller, turn, earlier, host).await? {
             (call, Heard::Welcome(welcome)) => {
                 Ok(Pair::Known(self.caller.welcomed(call, welcome).await?))
             }
@@ -246,6 +253,7 @@ impl Phone {
                     host: host.clone(),
                     number,
                     turn,
+                    wanted: Arc::default(),
                 };
                 Ok(Pair::Asked(waiting.begin(call, host_name)))
             }
@@ -258,7 +266,7 @@ impl Phone {
 async fn claim(once: &Caller, host: &Host, claim: Claim) -> Result<Claimed, PairError> {
     let frame = claim.framed().map_err(|_| PairError::TryAgain)?;
     let mut earlier = once.earlier.lock().await;
-    let (mut call, hello) = once.call(&mut earlier, host).await?;
+    let (mut call, hello) = once.call(once.turn(), &mut earlier, host).await?;
     match hello {
         Hello::Pair(numbers) => once.agree(&mut call, numbers).await?,
         Hello::NotPaired => return Err(PairError::NotKnown),
@@ -279,10 +287,11 @@ async fn claim(once: &Caller, host: &Host, claim: Claim) -> Result<Claimed, Pair
 /// Calls with the phone's own key, and hears whether it is in or how its pairing stands.
 async fn hear(
     caller: &Caller,
+    turn: u64,
     earlier: &mut Option<Earlier>,
     host: &Host,
 ) -> Result<(Call, Heard), PairError> {
-    let (mut call, hello) = caller.call(earlier, host).await?;
+    let (mut call, hello) = caller.call(turn, earlier, host).await?;
     let heard = match hello {
         Hello::Welcome(welcome) => Heard::Welcome(welcome),
         Hello::Pair(numbers) => {
@@ -366,17 +375,20 @@ struct Waiting {
     number: String,
     /// What the app asked for as this began: once it asks for anything else, this ends.
     turn: u64,
+    wanted: Arc<Wanted>,
 }
 
 impl Waiting {
     fn begin(self, call: Call, host_name: String) -> Pairing {
         let number = self.number.clone();
+        let wanted = Arc::clone(&self.wanted);
         let (answer, waiting) = beside(self.answer(call));
         Pairing {
             number,
             host_name,
             answer,
             waiting,
+            wanted,
         }
     }
 
@@ -386,17 +398,20 @@ impl Waiting {
         answered.unwrap_or(Err(unreached))
     }
 
-    /// Waits for the word that ends the pairing, and calls again as often as the connection is lost
-    /// or the host cannot say. Why the phone does not wait on a connection at the moment stands in
-    /// `unreached`, for when the time is over.
+    /// Waits for the word that ends the pairing, and calls again as often as the connection is lost,
+    /// the host cannot say, or the app wants it. Why the phone does not wait on a connection at the
+    /// moment stands in `unreached`, for when the time is over.
     async fn wait(&self, mut call: Call, unreached: &mut PairError) -> Result<(), PairError> {
         loop {
-            *unreached = match call.word().await.map(|word| answer(&word)) {
+            let word = self.wanted.unless(self.caller.limits.young, call.word());
+            let word = word.await.and_then(Result::ok);
+            *unreached = match word.map(|word| answer(&word)) {
                 // The host may still be asking its user, whose yes would pair the phone.
-                Ok(Err(PairError::TryAgain)) => PairError::TryAgain,
+                Some(Err(PairError::TryAgain)) => PairError::TryAgain,
                 // The connection ends as `call` goes, which tells the host that its word arrived.
-                Ok(answer) => return answer,
-                Err(_lost) => PairError::NotReached(Unreached::NoAnswer),
+                Some(answer) => return answer,
+                // It is lost, or it is not waited on any more, since the app wants another call.
+                None => PairError::NotReached(Unreached::NoAnswer),
             };
             call = match self.call_again(unreached).await? {
                 Some(again) => again,
@@ -411,20 +426,32 @@ impl Waiting {
         let mut refusals = 0;
         loop {
             self.still_wanted()?;
-            sleep(self.caller.limits.pause).await;
-            let error = match self.called().await {
-                Err(error) => error,
-                called => return called,
+            self.waits().await;
+            let young = self.caller.young().await;
+            let error = match self.wanted.unless(young, self.called()).await {
+                // It was broken off, and the wish that did so is still there.
+                None => continue,
+                Some(Err(error)) => error,
+                Some(called) => return called,
             };
             refusals = refusals_after(refusals, &error).ok_or_else(|| error.clone())?;
             *unreached = error;
         }
     }
 
+    /// Waits for a moment, or until the app wants a call, which then begins with a new endpoint.
+    async fn waits(&self) {
+        let pause = timeout(self.caller.limits.pause, self.wanted.comes());
+        if pause.await.is_ok() {
+            // Where the app has asked for something else, the call finds that out.
+            let _still_ours = self.caller.begins_anew(self.turn).await;
+        }
+    }
+
     async fn called(&self) -> Result<Option<Call>, PairError> {
-        let mut earlier = self.caller.earlier.lock().await;
-        self.still_wanted()?;
-        match hear(&self.caller, &mut earlier, &self.host).await? {
+        let earlier = self.caller.held(self.turn).await;
+        let mut earlier = earlier.ok_or(PairError::Stopped)?;
+        match hear(&self.caller, self.turn, &mut earlier, &self.host).await? {
             (_, Heard::Welcome(_)) => Ok(None),
             (call, Heard::Word(PairingWord::Number { number, .. })) if number == self.number => {
                 Ok(Some(call))
@@ -470,6 +497,14 @@ impl Pairing {
         answer.unwrap_or(Err(PairError::Stopped))
     }
 
+    /// Has the phone call the host again now, for when the app comes back to the front or the network
+    /// changed. The pairing's time stays as it is.
+    ///
+    /// It may be called as often as there is a reason to: what began a moment ago is left alone.
+    pub fn try_now(&self) {
+        self.wanted.now();
+    }
+
     /// Ends the wait. Whoever waits for the answer hears [`PairError::Stopped`], unless it had come.
     ///
     /// The host's user may still say yes, and the phone is then paired all the same:
@@ -490,9 +525,11 @@ impl From<ReachError> for PairError {
         match error {
             ReachError::NotPaired | ReachError::NotReached(Unreached::Refused) => Self::NotKnown,
             ReachError::TryAgain => Self::TryAgain,
+            // The app keeps nothing of a host that it is not paired with.
             ReachError::VersionsDoNotFit {
                 older,
                 host_version,
+                host_speaks: _,
             } => Self::VersionsDoNotFit {
                 older,
                 host_version,
@@ -520,6 +557,7 @@ impl fmt::Debug for Pairing {
 #[cfg(test)]
 mod tests {
     use std::future::{pending, ready};
+    use std::sync::Arc;
     use std::time::Duration;
 
     use tokio::task::yield_now;
@@ -534,6 +572,7 @@ mod tests {
             host_name: "Studio".into(),
             answer,
             waiting,
+            wanted: Arc::default(),
         }
     }
 

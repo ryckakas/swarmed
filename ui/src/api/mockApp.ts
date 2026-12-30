@@ -1,8 +1,11 @@
 import { type Look, lookText } from "../look";
-import type { Api, AppHost, AppLook, AppOffer, PhoneApp } from "./client";
+import type { Api, AppClock, AppDraft, AppHost, AppLook, AppOffer, PhoneApp } from "./client";
 
 // The sample inside the phone app, where the address of a window elsewhere asks for that. The app is
-// one that brings nothing beyond the link to its host, which it calls "Studio": no photos, no views.
+// one that brings photos, which this browser's own window for files gives, and no views. It calls its
+// host "Studio". It shows its own screen where the page asks for that, which only `pressBack()` tells
+// here. What the page hands it of unsent text it keeps in its memory, which goes with the page:
+// `keptDrafts()` in the console shows it.
 //
 // - `?remote&app`: the listing is there at once.
 // - `?remote&app=slow`: the app's first word takes a second, before which nothing is drawn, and the
@@ -10,9 +13,12 @@ import type { Api, AppHost, AppLook, AppOffer, PhoneApp } from "./client";
 //   before the listing came.
 // - `?remote&app&look`: the app kept a look of its host, dark and in plum with large text, in which
 //   the screens stand until the host says its own. With `app=slow` that takes as long as the listing.
+// - `?remote&app&drafts`: the app kept unsent text of a page before (`unsent`).
+// - `?remote&app&clock=12` or `=24`: the phone is set to write its times so. Without it the app says
+//   nothing of that, as an older one, and the times are written as the browser's language does.
 //
 // The phone's Back is `pressBack()` in the console. It says how many layers were open, and closes the
-// one on top; with none the app itself would close.
+// one on top; with none the app itself would close. The app's own screen lies over them all.
 
 const HOST: AppHost = { name: "Studio", colour: "blue" };
 
@@ -27,6 +33,50 @@ const KEPT: Look = {
     stylesheet: ".phone { letter-spacing: 0.02em; }",
 };
 
+/**
+ * What a page before this one had not sent, in the form it writes that in (`keptDrafts.ts`): a
+ * message and its photos, one that was sent and may have arrived, New's words and two comments.
+ */
+function unsent(): AppDraft[] {
+    const press = { command: "session_send", key: "5a".repeat(16), run: "sample", at: Date.now() };
+    const texts = {
+        "1/message/3": { text: "Could you also look at the rounding, as in", photos: 2 },
+        "1/message/6": {
+            text: "And what is a comonad, then?",
+            sent: [{ press, before: 0, shown: true, inBox: true }],
+        },
+        "1/new-task/storefront": { text: "Show the price without tax\nto business customers" },
+        "1/comments/1": {
+            comments: [
+                {
+                    path: "src/auth/login.ts",
+                    line: 12,
+                    side: "new",
+                    code: "    const session = await readSession(request);",
+                    text: "Is this still needed?",
+                },
+                {
+                    path: "src/auth/safe-next.ts",
+                    line: 3,
+                    side: "new",
+                    text: "Say why it is safe.",
+                    unquoted: true,
+                },
+            ],
+        },
+    };
+    return Object.entries(texts).map(([place, text]) => ({ place, text: JSON.stringify(text) }));
+}
+
+/** What the phone can be set to, by the word in the address. */
+const CLOCKS: ReadonlyMap<string | null, AppClock> = new Map([
+    ["12", 12],
+    ["24", 24],
+]);
+
+/** What the app brings whatever the address asks for. */
+const BRINGS: ReadonlySet<AppOffer> = new Set<AppOffer>(["own-screen", "photos", "drafts"]);
+
 /** How long after the page was opened a slow app says its first word, and its host lists anything. */
 const FIRST_WORD = 1000;
 const LISTED = 6000;
@@ -35,25 +85,39 @@ const LISTED = 6000;
 export class MockApp implements PhoneApp {
     private greeted: boolean;
     private open = 0;
+    /** Whether its own screen would be over the page. */
+    private own = false;
     private readonly saidTo = new Set<() => void>();
     private readonly backs = new Set<() => void>();
+    private readonly unsent: Map<string, string>;
 
-    /** One that keeps looks has the one it `kept`, or `null`; one that keeps none has nothing. */
+    /**
+     * One that keeps looks has the one it `kept`, or `null`; one that keeps none has nothing. The
+     * `drafts` are those a page before this one handed it, and `hours` what the phone is set to.
+     */
     constructor(
         saidIn = 0,
         private kept?: AppLook | null,
+        drafts: readonly AppDraft[] = [],
+        private readonly hours: AppClock | null = null,
     ) {
+        this.unsent = new Map(drafts.map(({ place, text }) => [place, text]));
         this.greeted = saidIn === 0;
         if (!this.greeted) {
             setTimeout(() => this.sayFirst(), saidIn);
         }
     }
 
-    offers = (offer: AppOffer) => offer === "look" && this.greeted && this.kept !== undefined;
+    offers = (offer: AppOffer) => {
+        const brings = offer === "look" ? this.kept !== undefined : BRINGS.has(offer);
+        return this.greeted && brings;
+    };
 
     said = () => this.greeted;
 
     host = () => (this.greeted ? HOST : null);
+
+    clock = () => (this.greeted ? this.hours : null);
 
     look = () => (this.greeted ? (this.kept ?? null) : null);
 
@@ -62,6 +126,23 @@ export class MockApp implements PhoneApp {
             this.kept = look;
         }
     };
+
+    drafts = () => (this.greeted ? this.keptDrafts() : []);
+
+    takeDrafts = () => undefined;
+
+    keepDraft = (place: string, text: string | null) => {
+        if (text === null) {
+            this.unsent.delete(place);
+        } else {
+            this.unsent.set(place, text);
+        }
+    };
+
+    /** Nothing waits here for what the page says before a press. */
+    onPress = () => () => undefined;
+
+    keptDrafts = (): AppDraft[] => Array.from(this.unsent, ([place, text]) => ({ place, text }));
 
     onSaid = (listener: () => void) => {
         this.saidTo.add(listener);
@@ -77,9 +158,17 @@ export class MockApp implements PhoneApp {
         return () => this.backs.delete(listener);
     };
 
+    showOwnScreen = () => {
+        this.own = true;
+    };
+
     /** The phone's Back, which the app keeps to itself while no layer is open. */
     pressBack = (): string => {
-        const { open } = this;
+        const { open, own } = this;
+        if (own) {
+            this.own = false;
+            return "The app's own screen was over the page: it closes.";
+        }
         if (open === 0) {
             return "Nothing is open: the app closes.";
         }
@@ -106,8 +195,9 @@ export function inMockApp(api: Api, search: string): Api {
     }
     const slow = asked === "slow";
     const kept = words.has("look") ? { text: lookText(KEPT), background: null } : undefined;
-    const app = new MockApp(slow ? FIRST_WORD : 0, kept);
-    Object.assign(globalThis, { pressBack: app.pressBack });
+    const drafts = words.has("drafts") ? unsent() : [];
+    const app = new MockApp(slow ? FIRST_WORD : 0, kept, drafts, CLOCKS.get(words.get("clock")));
+    Object.assign(globalThis, { pressBack: app.pressBack, keptDrafts: app.keptDrafts });
     const inApp = { ...api, remote: { ...api.remote, app } };
     if (!slow) {
         return inApp;

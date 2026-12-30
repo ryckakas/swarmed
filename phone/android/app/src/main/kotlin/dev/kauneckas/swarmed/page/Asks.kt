@@ -1,38 +1,43 @@
 package dev.kauneckas.swarmed.page
 
-import dev.kauneckas.swarmed.hosts.MayAsk
+import dev.kauneckas.swarmed.hosts.NoLink
+import dev.kauneckas.swarmed.hosts.Shown
 import dev.kauneckas.swarmed.rust.Answer
 import dev.kauneckas.swarmed.rust.AskFailed
-import dev.kauneckas.swarmed.rust.CameOf
 import dev.kauneckas.swarmed.rust.Heard
 import dev.kauneckas.swarmed.rust.Request
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart.UNDISPATCHED
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 /**
  * What one page asks of its host, from its hello until the page is gone. It is for one thread at a
  * time.
  *
- * - **A press goes on to its end,** whatever becomes of the page that made it. So it is [app]'s, and
- *   the page only waits for it. Everything else ends as soon as nobody waits for it.
+ * - **A press goes on to its end,** whatever becomes of the page that made it. So it is made by
+ *   [presses], and the page only waits for it. Everything else ends as soon as nobody waits for it.
  * - **Nothing goes out twice.** Each ask leads to one request.
  * - **What is over is forgotten,** so whatever the page still says of it is passed over.
+ * - **Without a link nothing is held.** The page of a host that is not shown has none ([NoLink]), and
+ *   goes on asking. What it waited for ends as the link goes ([linkGone]), and what it asks from then
+ *   on ends at once. Its events alone wait for the next link: to be told no would have it ask for them
+ *   again and again.
  */
 internal class Asks(
-    /** The link there is now, which may be another one than when the page was loaded. */
-    private val host: () -> MayAsk,
+    /** With the link there is now, which may be another one than when the page was loaded. */
+    private val host: StateFlow<Shown.OnHost>,
     private val room: Room,
     /** Ends with the page. */
     private val page: CoroutineScope,
-    /** Goes on when the page has ended. */
-    private val app: CoroutineScope,
+    private val presses: Presses,
     private val standing: TellsStanding,
     private val post: (String) -> Unit,
 ) {
     private val open = mutableMapOf<Long, Open>()
+    private val link get() = host.value.asks
 
     /** One that waits for its answer, under the number that its page gave it. */
     private inner class Open(
@@ -43,6 +48,9 @@ internal class Asks(
     ) {
         val body = Body(pieces, share)
         val delivery = Delivery(id, post)
+
+        /** Whether the page was told that no answer comes, since the link was gone. */
+        var isGivenUp = false
 
         /** Null as long as its body comes, and it is not sent. */
         private var job: Job? = null
@@ -81,6 +89,16 @@ internal class Asks(
 
     /** The page is gone, or began anew. */
     fun end() = open.values.toList().forEach(Open::ends)
+
+    /**
+     * There is no link any more. What was under way over it has no answer, so nobody knows what became
+     * of a press, and the page can ask after it once there is a link again.
+     */
+    fun linkGone() =
+        open.values.filter { it.wants !is Wants.Events }.forEach {
+            it.isGivenUp = true
+            fails(it.id)
+        }
 
     private fun begins(ask: PageSays.Ask) {
         val wants = ask.wants()
@@ -139,39 +157,48 @@ internal class Asks(
             }
 
             is Wants.Listing -> {
-                val asked = room.listing { host().ask(Request.listing()) }
-                gives(ask, answerTo(asked, named = false))
+                gives(ask) { place ->
+                    val asked =
+                        room.listing { place.ask { link.ask(Request.listing().atMost(it)) } }
+                    answerTo(asked, named = false)
+                }
             }
 
             is Wants.CameOf -> {
-                val came = room.question { host().cameOf(wants.press) }
-                gives(ask, answerTo(came))
+                gives(ask) { place ->
+                    room.question { place.cameOf { link.cameOf(wants.press) } }
+                }
             }
 
             is Wants.Call -> {
                 val call = Request.call(wants.command, ask.body.taken())
                 val press = wants.press
-                val answer =
+                gives(ask) { place ->
                     if (press == null) {
-                        answerTo(room.call { host().ask(call) }, named = false)
+                        val asked = room.call { place.ask { link.ask(call.atMost(it)) } }
+                        answerTo(asked, named = false)
                     } else {
-                        presses(ask, call.withPress(press))
+                        presses(ask, call.withPress(press), place)
                     }
-                gives(ask, answer)
+                }
             }
         }
 
-    /** The press itself goes on when this is cancelled. */
+    /**
+     * The press itself goes on when this is cancelled. But one that was still to be sent as the link
+     * went is not sent over the next: the page may have asked after it by then, and heard that it was
+     * not done. That is so too for one that waited for the disk.
+     */
     private suspend fun presses(
         ask: Open,
         call: Request,
+        place: Room.Place,
     ): Answer? {
         val pressed =
-            app.async(start = UNDISPATCHED) {
-                try {
-                    room.press { host().ask(call) }
-                } finally {
-                    ask.share.ends()
+            presses.makes(ends = ask.share::ends) {
+                room.press {
+                    val over = if (ask.isGivenUp) NoLink else link
+                    place.ask { over.ask(call.atMost(it)) }
                 }
             }
         val asked = pressed.await() ?: return noRoom()
@@ -179,20 +206,18 @@ internal class Asks(
         return answerTo(asked, named = true)
     }
 
-    /** Has the page get [answer], or hear that there is none. */
+    /** Has the page get what [comes] to its place, or hear that there is none. */
     private suspend fun gives(
         ask: Open,
-        answer: Answer?,
+        comes: suspend (Room.Place) -> Answer?,
     ) {
-        if (answer == null) return ask.delivery.fails()
-        val fits = room.holding(answer.body.size) { ask.delivery.whole(answer) }
-        if (fits) return
-        val instead =
-            when (ask.wants) {
-                is Wants.CameOf -> answerTo(CameOf.TooLarge)
-                else -> answerTo(AskFailed.TooLarge, named = ask.wants.press != null)
-            }
-        if (instead == null) ask.delivery.fails() else ask.delivery.whole(instead)
+        val place = room.Place()
+        try {
+            val answer = comes(place)
+            if (answer == null) ask.delivery.fails() else ask.delivery.whole(answer)
+        } finally {
+            place.ends()
+        }
     }
 
     /** The host tells its events once, so whoever listened on this page before hears no more. */
@@ -201,7 +226,8 @@ internal class Asks(
         if (before != null) fails(before.id)
         var why: AskFailed? = null
         room.listening {
-            host().events.collect { heard ->
+            val linked = host.first { it.asks !== NoLink }
+            linked.asks.events.collect { heard ->
                 when (heard) {
                     is Heard.Line -> ask.delivery.line(heard.json)
                     is AskFailed -> why = heard

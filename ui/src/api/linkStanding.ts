@@ -1,4 +1,4 @@
-import type { LinkCause, LinkStanding, Unsubscribe } from "./client";
+import type { LinkDown, LinkStanding, Unsubscribe } from "./client";
 import { LINK_UP } from "./client";
 
 // How the link to the Mac stands (`LinkStanding`), and what keeps it: the tries at the Mac's
@@ -21,7 +21,9 @@ import { LINK_UP } from "./client";
 //   back before the refusal is here. So what was sent since is spared, with that limit from then
 //   on, whatever becomes of the next try. One that ran into its own limit proves it to its end.
 // - Whether this device is offline (`cause`) only names why a link is down. It never takes one
-//   down: a Mac without a network still reaches itself.
+//   down: a Mac without a network still reaches itself. So a browser's word counts only once the Mac
+//   is known to be out of reach. The phone app's counts at once: it is the app that holds the link
+//   (`Transport.holdsLink`), and one that is only being made is not to read as no answer.
 // - Times are the clock's own, which goes on while a phone sleeps; a page's own count may not.
 //   `foundOut` is the one exception, and for that very reason: what is pressed right before a phone
 //   is locked is lost the most often. By the clock its time would be over before the link is back,
@@ -140,8 +142,14 @@ export class Standing {
     private losses = 0;
     private readonly listeners = new Set<() => void>();
 
-    /** `cause` is what this device knows by itself of why the Mac is out of reach. */
-    constructor(private readonly cause: () => LinkCause | null) {}
+    /**
+     * `cause` is what this device knows by itself of why the Mac is out of reach. With `atOnce` it
+     * counts before the Mac is known to be.
+     */
+    constructor(
+        private readonly cause: () => LinkDown | null,
+        private readonly atOnce = false,
+    ) {}
 
     now(): LinkStanding {
         return this.value;
@@ -173,7 +181,7 @@ export class Standing {
 
     /**
      * The link is lost, and is tried right now or not. While the Mac is not known to be out of
-     * reach (`proven` is false) nothing this device knows by itself is named as the cause.
+     * reach (`proven` is false) a browser names nothing it knows by itself as the cause.
      */
     down(how: { trying: boolean; proven: boolean }) {
         if (!this.lost) {
@@ -190,7 +198,7 @@ export class Standing {
     }
 
     private sayDown({ trying, proven }: { trying: boolean; proven: boolean }) {
-        const named = proven || !this.value.up ? this.cause() : null;
+        const named = this.atOnce || proven || !this.value.up ? this.cause() : null;
         this.say({ up: false, kind: named ?? "silent", since: this.heardAt, trying });
     }
 

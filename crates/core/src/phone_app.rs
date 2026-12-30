@@ -30,7 +30,9 @@
 //!   (`phone_pairing.rs`). [`Core::phone_caller`] says who calls, by the key alone. A
 //!   phone the user revoked has to be told, so its key is kept (`phone_apps_revoked`), without
 //!   name or time, until it is paired again or a new host key is made. That key lets nobody in.
-//!   Only the user's revoke keeps one: a phone that unpairs itself knows, and is to leave none.
+//!   Only the user's revoke keeps one: a phone that unpairs itself knows, and leaves none.
+//! - **A phone takes itself off the list** ([`Core::phone_app_unpair`]), by the key it proved and
+//!   no other: nothing it says names a device. From then on it is a stranger.
 //! - **The host key** ([`PhoneHostKey`]) is what phones know this host by: [`KEY_BYTES`] random
 //!   bytes in a file of the data directory that only the user can read, the same for the app and
 //!   `swarmed serve`. Not the keychain, which asks for a password when a second program reads
@@ -69,6 +71,15 @@
 //!   for a moment first. That is known, and let be: all it costs is a few short reads of the store.
 //! - **Being connected is being seen,** so a note also says when the phone was last seen, and
 //!   [`Core::phone_app`] leaves that alone meanwhile: one write a minute for a phone, not two.
+//! - **What a phone app says of itself is kept,** its version and the protocol numbers it speaks
+//!   ([`Core::phone_app_said`]), each time a paired phone connects, also as it is turned away because
+//!   the two do not fit. A new app is installed by hand, at the computer, so the list has to say in
+//!   time that it is due. Of a phone that is still pairing, was revoked or was never known nothing is
+//!   kept.
+//! - **What has to be updated goes by the numbers alone** ([`PhoneAppMark`]), never by a version, which
+//!   is only shown: an app's below this Swarmed's is normal. It is worked out as the list is read,
+//!   against the numbers this Swarmed speaks, and never stored. So it is right as soon as this side
+//!   was updated, before the phone has connected again.
 //! - **Not reachable through `configure`**, not even as a proposal (`configure.rs`).
 
 use std::collections::HashSet;
@@ -80,6 +91,7 @@ use std::path::Path;
 
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
+use swarmed_protocol::{Fit, Older, SPOKEN, fit, noted};
 
 use crate::account_usage::seconds_now;
 use crate::error::{Error, Result};
@@ -187,6 +199,56 @@ impl PhoneWay {
     }
 }
 
+/// Which side has to be updated, a phone app or this Swarmed, and whether that is urgent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PhoneAppMark {
+    /// The app is too old to connect.
+    AppTooOld,
+    /// The app connects, and is the one that stops at a later break.
+    AppBehind,
+    /// This Swarmed is too old for the app, which cannot connect.
+    HostTooOld,
+    /// The app connects, and a later one will not: this Swarmed is behind.
+    HostBehind,
+}
+
+impl PhoneAppMark {
+    /// What has to be updated of a host that speaks the numbers `ours` and an app that speaks
+    /// `theirs`, or none where both have the same newest one.
+    fn of(ours: &[u32], theirs: &[u32]) -> Option<Self> {
+        match fit(ours, theirs) {
+            Fit::Fits => None,
+            Fit::Behind(Older::Theirs) => Some(Self::AppBehind),
+            Fit::Behind(Older::Ours) => Some(Self::HostBehind),
+            Fit::Apart(Older::Theirs) => Some(Self::AppTooOld),
+            Fit::Apart(Older::Ours) => Some(Self::HostTooOld),
+        }
+    }
+}
+
+/// What a phone app said of itself as it last connected.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PhoneAppSaid {
+    /// Its version, such as `0.4.41`, for a person to read; empty if it named none.
+    pub version: String,
+    /// What has to be updated, by the numbers it named and those this Swarmed speaks now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mark: Option<PhoneAppMark>,
+}
+
+impl PhoneAppSaid {
+    /// What the store has of it, for a Swarmed that speaks the numbers `ours`: none before the app
+    /// was heard, or when the list of its numbers cannot be read.
+    fn kept(ours: &[u32], version: Option<String>, speaks: Option<&str>) -> Option<Self> {
+        let theirs: Vec<u32> = serde_json::from_str(speaks?).ok()?;
+        Some(Self {
+            version: version?,
+            mark: PhoneAppMark::of(ours, &theirs),
+        })
+    }
+}
+
 /// Who is calling, by its key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PhoneCaller {
@@ -286,7 +348,8 @@ fn unhexed(written: &str) -> Option<[u8; KEY_BYTES]> {
 }
 
 /// The columns of a phone app, as [`phone_from_row`] reads them.
-const COLUMNS: &str = "id, name, paired_at, last_seen_at, connected_way, connected_until";
+const COLUMNS: &str = "id, name, paired_at, last_seen_at, connected_way, connected_until, \
+                       app_version, app_speaks";
 
 /// How a phone is connected at `now`, by the last note of it, which counts until `until`.
 fn connected_at(now: i64, way: Option<&str>, until: Option<i64>) -> Option<PhoneWay> {
@@ -297,6 +360,7 @@ fn connected_at(now: i64, way: Option<&str>, until: Option<i64>) -> Option<Phone
 
 fn phone_from_row(row: &Row<'_>) -> rusqlite::Result<PairedDevice> {
     let way: Option<String> = row.get(4)?;
+    let speaks: Option<String> = row.get(7)?;
     Ok(PairedDevice {
         id: row.get(0)?,
         name: row.get(1)?,
@@ -304,6 +368,7 @@ fn phone_from_row(row: &Row<'_>) -> rusqlite::Result<PairedDevice> {
         paired_at: row.get(2)?,
         last_seen_at: row.get(3)?,
         connected: connected_at(seconds_now(), way.as_deref(), row.get(5)?),
+        app: PhoneAppSaid::kept(SPOKEN, row.get(6)?, speaks.as_deref()),
     })
 }
 
@@ -474,6 +539,23 @@ impl Store {
         Ok(ended > 0)
     }
 
+    /// Notes what the phone with this key said of itself: its version, and the numbers it speaks as
+    /// they are written. Says whether that is news. A phone that is not there is noted nowhere, and
+    /// is no news.
+    fn phone_app_said(
+        &self,
+        phone_key: &str,
+        host_key_hash: &str,
+        version: &str,
+        speaks: &str,
+    ) -> Result<bool> {
+        let sql = "UPDATE phone_apps SET app_version = ?3, app_speaks = ?4 \
+                   WHERE phone_key = ?1 AND host_key_hash = ?2 \
+                   AND (app_version IS NOT ?3 OR app_speaks IS NOT ?4)";
+        let said = params![phone_key, host_key_hash, version, speaks];
+        Ok(self.conn.execute(sql, said)? > 0)
+    }
+
     /// Deletes phone `id` and keeps its key as a revoked one; says whether it was there. The key
     /// is kept under the host key the phone was paired under, which its row alone knows while the
     /// key's file cannot be read.
@@ -484,6 +566,14 @@ impl Store {
         revoking.execute(kept, params![id])?;
         let gone = revoking.execute("DELETE FROM phone_apps WHERE id = ?1", params![id])?;
         revoking.commit()?;
+        Ok(gone > 0)
+    }
+
+    /// Deletes the phone with this key, paired under the host key with this hash, and keeps nothing
+    /// of it; says whether it was there.
+    fn phone_app_unpair(&self, phone_key: &str, host_key_hash: &str) -> Result<bool> {
+        let sql = "DELETE FROM phone_apps WHERE phone_key = ?1 AND host_key_hash = ?2";
+        let gone = self.conn.execute(sql, params![phone_key, host_key_hash])?;
         Ok(gone > 0)
     }
 
@@ -589,6 +679,49 @@ impl Core {
         Ok(())
     }
 
+    /// Notes what the app on the phone with this key, paired under the host key `under`, said of
+    /// itself as it connected: its `version`, and the protocol numbers it `speaks`, of which a few are
+    /// kept. For the endpoint alone, before it decides whether the two fit, so that the list of
+    /// devices names a phone that is turned away because they do not.
+    ///
+    /// Publishes [`DEVICES_CHANGED`](crate::DEVICES_CHANGED) if it said something else before, or
+    /// nothing yet. A phone that is not paired is noted nowhere, which is no error.
+    pub fn phone_app_said(
+        &self,
+        under: &PhoneHostKey,
+        key: &[u8; KEY_BYTES],
+        version: &str,
+        speaks: &[u32],
+    ) -> Result<()> {
+        let speaks = serde_json::to_string(&noted(speaks))?;
+        let news = self
+            .store()
+            .phone_app_said(&hex(key), &under.hashed(), version, &speaks)?;
+        if news {
+            self.paired_devices_changed();
+        }
+        Ok(())
+    }
+
+    /// Takes the phone with this key, paired under the host key `under`, off the list of paired
+    /// devices, as the phone itself asked for. For the endpoint alone, by the key the phone's
+    /// connection has proven.
+    ///
+    /// Unlike [`Core::pairing_revoke`] it keeps no key to tell the phone by later: the phone knows.
+    /// One that is not on the list, as when the user revoked it a moment ago, is no error, since it
+    /// is off either way.
+    ///
+    /// [`Error::HostKeyGone`] when `under` is not the key that is there, and then nothing is
+    /// changed: put back, the file would bring the phone back.
+    pub fn phone_app_unpair(&self, under: &PhoneHostKey, key: &[u8; KEY_BYTES]) -> Result<()> {
+        self.phone_host_key_still(under)?;
+        let news = self.store().phone_app_unpair(&hex(key), &under.hashed())?;
+        if news {
+            self.paired_devices_changed();
+        }
+        Ok(())
+    }
+
     /// Who calls with this key, for a host that phones know by the key `under`: asked before the
     /// call is answered, by the key the caller is named by and has not proven yet. So it lets
     /// nobody in, which is [`Core::phone_app`]'s to say, and marks none as seen. An error as
@@ -613,9 +746,9 @@ impl Core {
         Ok(written.iter().filter_map(|key| unhexed(key)).collect())
     }
 
-    /// Refuses unless `under` is the host key that is there. Asked after the store was read:
-    /// making another key deletes the rows of this one, so a row that was not found says
-    /// something only while this key still stands.
+    /// Refuses unless `under` is the host key that is there. Whoever reads the store asks it
+    /// afterwards: making another key deletes the rows of this one, so a row that was not found
+    /// says something only while this key still stands.
     pub(crate) fn phone_host_key_still(&self, under: &PhoneHostKey) -> Result<()> {
         if self.phone_host_key()?.as_ref() == Some(under) {
             Ok(())
@@ -834,6 +967,45 @@ mod tests {
         }
         assert_eq!(connected_at(1_000, None, Some(1_050)), None);
         assert_eq!(connected_at(1_000, Some("direct"), None), None);
+    }
+
+    #[test]
+    fn what_has_to_be_updated_goes_by_the_numbers_of_both_sides() {
+        for (host, app, mark) in [
+            (&[1][..], &[1][..], None),
+            (&[2, 1], &[1], Some(PhoneAppMark::AppBehind)),
+            (&[1], &[2, 1], Some(PhoneAppMark::HostBehind)),
+            (&[2, 1], &[2, 1], None),
+            (&[3, 2], &[2, 1], Some(PhoneAppMark::AppBehind)),
+            (&[2, 1], &[3, 2], Some(PhoneAppMark::HostBehind)),
+            (&[3, 2], &[1], Some(PhoneAppMark::AppTooOld)),
+            (&[1], &[3, 2], Some(PhoneAppMark::HostTooOld)),
+            // The host dropped the older one for a security hole.
+            (&[3], &[2, 1], Some(PhoneAppMark::AppTooOld)),
+            (&[3], &[3, 2], None),
+            // The app named none.
+            (&[1], &[], Some(PhoneAppMark::AppTooOld)),
+        ] {
+            let speaks = serde_json::to_string(app).expect("writes");
+            let said = PhoneAppSaid::kept(host, Some("0.4.41".to_string()), Some(&speaks));
+            let expected = PhoneAppSaid {
+                version: "0.4.41".to_string(),
+                mark,
+            };
+            assert_eq!(said, Some(expected), "host {host:?}, app {app:?}");
+        }
+    }
+
+    #[test]
+    fn an_app_whose_numbers_cannot_be_read_was_never_heard() {
+        let version = || Some("0.4.41".to_string());
+        for speaks in ["", "1", "[1", "[-1]", "[\"1\"]", "{\"speaks\":[1]}"] {
+            let said = PhoneAppSaid::kept(&[1], version(), Some(speaks));
+            assert_eq!(said, None, "{speaks}");
+        }
+        assert_eq!(PhoneAppSaid::kept(&[1], version(), None), None);
+        assert_eq!(PhoneAppSaid::kept(&[1], None, Some("[1]")), None);
+        assert_eq!(PhoneAppSaid::kept(&[1], None, None), None);
     }
 
     #[test]

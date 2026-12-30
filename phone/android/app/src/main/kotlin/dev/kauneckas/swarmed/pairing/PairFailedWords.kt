@@ -3,11 +3,13 @@ package dev.kauneckas.swarmed.pairing
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import dev.kauneckas.swarmed.R
+import dev.kauneckas.swarmed.appVersion
 import dev.kauneckas.swarmed.rust.Broke
 import dev.kauneckas.swarmed.rust.PairFailed
 import dev.kauneckas.swarmed.rust.Side
 import dev.kauneckas.swarmed.rust.Unreached
-import dev.kauneckas.swarmed.withHostVersion
+import dev.kauneckas.swarmed.toUpdate
+import dev.kauneckas.swarmed.versionsDoNotFit
 
 /** The words for a pairing that the host ended, or that did not reach it. */
 @Composable
@@ -28,38 +30,42 @@ internal fun PairFailed.words(afterNumber: Boolean): EndingWords =
 
 @Composable
 private fun PairFailed.VersionsDoNotFit.words(): EndingWords =
-    when (older) {
-        Side.App -> {
-            say(
-                R.string.app_too_old_heading,
-                withHostVersion(
-                    hostVersion,
-                    with = R.string.app_too_old_body,
-                    without = R.string.app_too_old_no_version_body,
-                ),
-            )
-        }
-
-        Side.Host -> {
-            say(
-                R.string.host_too_old_heading,
-                withHostVersion(
-                    hostVersion,
-                    with = R.string.host_too_old_body,
-                    without = R.string.host_too_old_no_version_body,
-                ),
-            )
-        }
-    }
+    EndingWords(
+        heading = stringResource(older.toUpdate()),
+        body = versionsDoNotFit(older, hostVersion),
+        more =
+            when (older) {
+                Side.App -> stringResource(R.string.pair_app_too_old_do)
+                Side.Host -> stringResource(R.string.pair_host_too_old_do)
+            },
+    )
 
 @Composable
 private fun Unreached.words(): EndingWords =
     when (this) {
         Unreached.Phone -> say(R.string.no_connection_heading, R.string.no_connection_body)
+        Unreached.NoRelay -> noRelay()
+        Unreached.RelayRefuses -> relayRefuses()
         Unreached.NoAnswer -> say(R.string.no_answer_heading, R.string.no_answer_body)
         Unreached.Refused -> say(R.string.not_taken_heading, R.string.not_taken_body)
         Unreached.Silent -> say(R.string.silent_heading, R.string.silent_body)
     }
+
+@Composable
+private fun noRelay() =
+    EndingWords(
+        heading = stringResource(R.string.no_relay_heading),
+        body = stringResource(R.string.no_relay_why),
+        more = stringResource(R.string.pair_no_relay_do),
+    )
+
+@Composable
+private fun relayRefuses() =
+    EndingWords(
+        heading = stringResource(R.string.app_too_old_heading),
+        body = stringResource(R.string.relay_refuses_why, appVersion()),
+        more = stringResource(R.string.pair_app_too_old_do),
+    )
 
 @Composable
 private fun tryAgain(): EndingWords = say(R.string.try_again_heading, R.string.try_again_body)
@@ -75,7 +81,8 @@ private fun stopped(afterNumber: Boolean): EndingWords =
 @Composable
 private fun EndingWords.orYes(afterNumber: Boolean): EndingWords =
     if (afterNumber) {
-        EndingWords(heading, body, stringResource(R.string.yes_found_out))
+        val found = stringResource(R.string.yes_found_out)
+        EndingWords(heading, body, listOfNotNull(more, found).joinToString(" "))
     } else {
         this
     }

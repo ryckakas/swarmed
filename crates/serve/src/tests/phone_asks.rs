@@ -1,5 +1,6 @@
-//! What a paired phone is given at each of the three doors, and what it is refused: through the
-//! app's own side (`swarmed-phone`), and by a caller that writes what the app never does.
+//! What a paired phone is given at the doors to files, documents and commands, and what it is
+//! refused: through the app's own side (`swarmed-phone`), and by a caller that writes what the app
+//! never does. The door off the list is in `phone_leaves.rs`.
 
 use serde_json::{Value, json};
 use swarmed_core::VIEW_POLICY;

@@ -1,4 +1,4 @@
-import type { AppHost, AppLook, HostColour, LinkCause } from "./client";
+import type { AppClock, AppDraft, AppHost, AppLook, HostColour, LinkCause } from "./client";
 
 // What the page and the phone app around it say to each other, as JSON text, each with a `type`:
 // what the page says is written here, and what the app says is read. When each is said, and why, is
@@ -59,7 +59,15 @@ export type PageSays =
     /** What a newer app would add, a line each. */
     | { type: "newer"; text: string }
     /** The user's look, for the app to keep; without a `background` where that is no plain colour. */
-    | { type: "look"; text: string; background?: string };
+    | { type: "look"; text: string; background?: string }
+    /** The page took over the drafts the app had, and says each change of them from now on. */
+    | { type: "drafts" }
+    /** All that is at `place` of what was typed and not sent; without a `text`, nothing any more. */
+    | { type: "draft"; place: string; text?: string }
+    /** The user wants the app's own screen, which it shows over the page. */
+    | { type: "own-screen" }
+    /** The user pressed Try again. No ask says so: the page makes the same ones by itself. */
+    | { type: "try" };
 
 /** What the app says to the page. */
 export type AppSays =
@@ -72,8 +80,12 @@ export type AppSays =
           ui: string | null;
           offers: string[];
           host: AppHost | null;
+          /** The hours of the phone's times; `null` where the app says none, or others than these. */
+          clock: AppClock | null;
           /** What the app kept of the user's look; `null` for none. */
           look: AppLook | null;
+          /** What the app kept of what was typed and not sent. */
+          drafts: AppDraft[];
       }
     /** The head of an answer, whose body follows in pieces. */
     | { type: "answer"; id: number; status: number; headers: Record<string, string> }
@@ -81,7 +93,7 @@ export type AppSays =
     /** No answer comes, or no more of it. */
     | { type: "failed"; id: number }
     | { type: "standing"; up: true }
-    /** With no `cause` the app has nothing to name: the link is only being made, or just lost. */
+    /** With no `cause` the app has nothing to name: the link is only being made. */
     | { type: "standing"; up: false; cause: LinkCause | null }
     | { type: "back" }
     /** A newer UI of the host's is there, which the page gets once it is loaded again. */
@@ -160,7 +172,8 @@ function readPiece(id: number, { text, last }: Fields): AppSays | null {
 }
 
 /** Whatever else is broken in it, the app has answered: without that the page would wait for good. */
-function readHello({ picked, version, ui, offers, host, look }: Fields): AppSays {
+function readHello(said: Fields): AppSays {
+    const { picked, version, ui, offers, host, clock, look, drafts } = said;
     return {
         type: "hello",
         picked: typeof picked === "number" ? picked : null,
@@ -168,9 +181,19 @@ function readHello({ picked, version, ui, offers, host, look }: Fields): AppSays
         ui: typeof ui === "string" ? ui : null,
         offers: Array.isArray(offers) ? offers.filter((offer) => typeof offer === "string") : [],
         host: readHost(fieldsOf(host)),
+        clock: CLOCKS.find((one) => one === clock) ?? null,
         look: readLook(fieldsOf(look)),
+        drafts: Array.isArray(drafts) ? drafts.flatMap(readDraft) : [],
     };
 }
+
+/** One draft of a list, or none where it is broken. */
+function readDraft(draft: unknown): AppDraft[] {
+    const { place, text } = fieldsOf(draft);
+    return typeof place === "string" && typeof text === "string" ? [{ place, text }] : [];
+}
+
+const CLOCKS: readonly AppClock[] = [12, 24];
 
 const COLOURS: readonly HostColour[] = ["blue", "green", "violet", "berry", "grey"];
 
@@ -185,16 +208,23 @@ function readLook({ text, background }: Fields): AppLook | null {
     return typeof text === "string" ? { text, background: colour } : null;
 }
 
-const CAUSES: readonly LinkCause[] = ["offline", "silent"];
+const CAUSES: readonly LinkCause[] = ["offline", "no-relay", "app-too-old", "stopped", "silent"];
 
-/** A cause that only a newer app names is one this page has no words for: as good as none. */
 function readStanding({ up, cause }: Fields): AppSays | null {
     if (typeof up !== "boolean") {
         return null;
     }
-    return up
-        ? { type: "standing", up }
-        : { type: "standing", up, cause: CAUSES.find((one) => one === cause) ?? null };
+    return up ? { type: "standing", up } : { type: "standing", up, cause: readCause(cause) };
+}
+
+/**
+ * A cause that only a newer app names is one this page has no words for. The app has found out
+ * something, so it is not taken for a link that is only being made: the host does not answer.
+ */
+function readCause(cause: unknown): LinkCause | null {
+    return cause === undefined || cause === null
+        ? null
+        : (CAUSES.find((one) => one === cause) ?? "silent");
 }
 
 function readUi({ fingerprint }: Fields): AppSays | null {

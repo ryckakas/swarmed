@@ -1,9 +1,13 @@
 package dev.kauneckas.swarmed.pairing
 
+import dev.kauneckas.swarmed.Network
+import dev.kauneckas.swarmed.Watch
+import dev.kauneckas.swarmed.hosts.Hosts
 import dev.kauneckas.swarmed.hosts.KeptHosts
 import dev.kauneckas.swarmed.hosts.MadeUpCode
 import dev.kauneckas.swarmed.hosts.MadeUpRust
 import dev.kauneckas.swarmed.hosts.MadeUpSafe
+import dev.kauneckas.swarmed.hosts.Phones
 import dev.kauneckas.swarmed.hosts.Shown
 import dev.kauneckas.swarmed.rust.Code
 import dev.kauneckas.swarmed.rust.CodeRead
@@ -18,6 +22,7 @@ import dev.kauneckas.swarmed.rust.Welcome
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -35,15 +40,26 @@ class LinkAfterPairingTest {
     @get:Rule
     val folder = TemporaryFolder()
 
+    private fun TestScope.watch() =
+        Watch(MutableStateFlow(true), { MutableStateFlow(Network.There(1)) }, backgroundScope)
+
+    private fun TestScope.hosts(rust: Rust): KeptHosts {
+        val phones = Phones(rust, MadeUpSafe(), "1")
+        return KeptHosts(folder.root, phones, { 0 }, backgroundScope, watch().wanted)
+    }
+
+    private fun TestScope.pairer(
+        rust: Rust,
+        hosts: Hosts,
+    ) = Pairer(rust, hosts, ScriptedScanner(), watch(), "Pixel 9", backgroundScope)
+
     @Test
     fun `a paired host has its link again after a try that failed, and nothing closes it`() =
         runTest(UnconfinedTestDispatcher()) {
             val made = MadeUpRust()
             val rust = HearsWhatIsSaid(made)
-            val hosts = KeptHosts(folder.root, MadeUpSafe(), rust, "1", { 0 }, backgroundScope)
-            val inFront = MutableStateFlow(true)
-            val pairer =
-                Pairer(rust, hosts, ScriptedScanner(), inFront, "Pixel 9", backgroundScope)
+            val hosts = hosts(rust)
+            val pairer = pairer(rust, hosts)
             pairer.paste(Pasted.Text("a code"))
             pairer.nameHost()
             assertTrue("${hosts.shown.value}", hosts.shown.value is Shown.OnHost)
@@ -52,7 +68,7 @@ class LinkAfterPairingTest {
             pairer.paste(Pasted.Text("a code"))
             assertTrue((pairer.step.value as Step.Over).canTryAgain)
 
-            val up = Standing.Up(Welcome("0.4.40", null), Way.Relay)
+            val up = Standing.Up(Welcome("0.4.40", listOf(1u), null), Way.Relay)
             made.links.single().says(up)
             assertEquals(up, (hosts.shown.value as Shown.OnHost).link.value)
         }
@@ -62,10 +78,8 @@ class LinkAfterPairingTest {
     fun `a link is stopped only until a try with its host has let go of the phone`() =
         runTest(UnconfinedTestDispatcher()) {
             val rust = HearsWhatIsSaid(MadeUpRust())
-            val hosts = KeptHosts(folder.root, MadeUpSafe(), rust, "1", { 0 }, backgroundScope)
-            val inFront = MutableStateFlow(true)
-            val pairer =
-                Pairer(rust, hosts, ScriptedScanner(), inFront, "Pixel 9", backgroundScope)
+            val hosts = hosts(rust)
+            val pairer = pairer(rust, hosts)
             pairer.paste(Pasted.Text("a code"))
             pairer.nameHost()
 

@@ -71,8 +71,8 @@ class KeptLookTest : StartsUi() {
             runCurrent()
             assertEquals("no colour" to null, found())
 
-            val next = PageFiles(temporary.root, StandardTestDispatcher(testScheduler))
-            val ui = next.of(StartedApp.HOST)
+            val next = MadeUpFiles().inside(temporary.root, StandardTestDispatcher(testScheduler))
+            val ui = next.of(MadeUpFiles.host(StartedApp.HOST))
             var atFirst: String? = null
             backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
                 ui.opens.first { it }
@@ -124,7 +124,7 @@ class KeptLookTest : StartsUi() {
             )
             assertNull(
                 next.files
-                    .of(HostId(ByteArray(32) { 9 }))
+                    .of(MadeUpFiles.host(HostId(ByteArray(32) { 9 })))
                     .look.now.value,
             )
         }
@@ -212,13 +212,13 @@ class KeptLookTest : StartsUi() {
             gone.look.keep(dark)
             runCurrent()
             assertTrue(file.exists())
-            app.files.keepOnly(emptyList())
+            app.files.keepOnly(emptySet())
             assertFalse(hostFolder.exists())
             gone.look.keep(light)
             runCurrent()
             assertFalse(hostFolder.exists())
 
-            val back = app.files.of(StartedApp.HOST)
+            val back = app.files.of(MadeUpFiles.host(StartedApp.HOST))
             assertNotSame(gone, back)
             backgroundScope.launch { back.follow(host.link, host) }
             runCurrent()
@@ -239,7 +239,7 @@ class KeptLookTest : StartsUi() {
     fun `a host that stays keeps its look as others go`() =
         withPage { app ->
             app.ui.look.keep(dark)
-            app.files.keepOnly(listOf(StartedApp.HOST))
+            app.files.keepOnly(setOf(hostFolder.name))
             app.ui.look.keep(light)
             runCurrent()
             assertEquals(light.text to light.background, found())

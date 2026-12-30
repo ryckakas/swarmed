@@ -18,11 +18,15 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -35,6 +39,7 @@ import dev.kauneckas.swarmed.Page
 import dev.kauneckas.swarmed.R
 import dev.kauneckas.swarmed.hosts.HOST_NAME_LENGTH
 import dev.kauneckas.swarmed.hosts.HostColour
+import dev.kauneckas.swarmed.hosts.KnownHost
 import dev.kauneckas.swarmed.hosts.shownName
 import dev.kauneckas.swarmed.shownHostName
 import dev.kauneckas.swarmed.word
@@ -44,6 +49,7 @@ import dev.kauneckas.swarmed.word
 internal fun NamingScreen(
     step: Step.Naming,
     pairer: Pairer,
+    all: List<KnownHost>,
 ) {
     Page(
         heading = stringResource(R.string.naming_heading),
@@ -51,23 +57,44 @@ internal fun NamingScreen(
         actions = { MainButton(stringResource(R.string.done), pairer::nameHost) },
     ) {
         Body(stringResource(R.string.naming_body))
-        NameField(
-            name = step.name,
-            onName = { step.name = it.take(HOST_NAME_LENGTH) },
-            label = stringResource(R.string.host_name),
-            hint =
-                stringResource(
-                    if (step.notKept) R.string.host_name_not_kept else R.string.host_name_hint,
-                ),
-            wrong = step.notKept,
-        )
-        Colours(step.colour) { step.colour = it }
+        Choices(step, all)
     }
+}
+
+/** The name and the colour to choose for a host, and whether another of [all] has both already. */
+@Composable
+internal fun Choices(
+    knownBy: KnownBy,
+    all: List<KnownHost>,
+) {
+    NameField(
+        name = knownBy.name,
+        onName = { knownBy.name = it.take(HOST_NAME_LENGTH) },
+        label = stringResource(R.string.host_name),
+        hint =
+            stringResource(
+                if (knownBy.notKept) R.string.host_name_not_kept else R.string.host_name_hint,
+            ),
+        wrong = knownBy.notKept,
+    )
+    Colours(knownBy.colour) { knownBy.colour = it }
+    TwoAlike(knownBy.isTakenIn(all))
+}
+
+/** It is drawn at all times, so that it has its room, and is there for nobody while it is not so. */
+@Composable
+private fun TwoAlike(isSo: Boolean) {
+    val said = Modifier.semantics { liveRegion = LiveRegionMode.Polite }
+    Text(
+        text = stringResource(R.string.host_two_alike),
+        modifier = if (isSo) said else Modifier.alpha(0f).clearAndSetSemantics {},
+        style = MaterialTheme.typography.bodyMedium,
+    )
 }
 
 /** The host as it is going to be shown, while the user chooses. */
 @Composable
-private fun Host(
+internal fun Host(
     name: String,
     colour: HostColour,
 ) {

@@ -1,4 +1,5 @@
 import type { ScreenRow, ScreenSection } from "./api/types";
+import { timeOfDay } from "./clock";
 
 // One of an agent's own screens, such as `/usage`, as the HTML it is shown with. The words in
 // it are the agent's: they are shown in the same sandboxed frame as a view, and written into
@@ -27,13 +28,10 @@ export function escaped(text: string): string {
 export type TimeFormat = (time: Date) => string;
 
 const READABLE: TimeFormat = (time) =>
-    time.toLocaleString(undefined, {
-        weekday: "short",
-        month: "short",
-        day: "numeric",
-        hour: "numeric",
-        minute: "2-digit",
-    });
+    [
+        time.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" }),
+        time.toLocaleTimeString([], timeOfDay()),
+    ].join(", ");
 
 /** When a row's measure starts over, in words; nothing if the agent gave no usable time. */
 export function resetsLine(resetsAt: string | null | undefined, format: TimeFormat): string {

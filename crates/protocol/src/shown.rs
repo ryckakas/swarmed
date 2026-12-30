@@ -3,8 +3,8 @@
 
 use serde::{Deserialize, Deserializer};
 
-/// The longest version one side takes from the other, in characters.
-const VERSION_LENGTH: usize = 64;
+/// How many digits each of the three numbers of a version has at most.
+const VERSION_DIGITS: usize = 5;
 
 /// The longest name of a phone or a host, in characters: as long as a paired device's may be. A
 /// claim with it is well within its limit in any language.
@@ -13,9 +13,15 @@ pub const NAME_LENGTH: usize = 60;
 /// The longest number two people compare, in characters.
 const NUMBER_LENGTH: usize = 16;
 
-/// A version.
+/// The three numbers that a version begins with, as `0.4.41`, or nothing where it begins otherwise.
+///
+/// The phone app names its host's version in sentences of its own, such as the one that says which
+/// side to update, and whoever makes a code chooses what its host says. Words or an address behind
+/// the numbers would read as the app's advice there. So nothing that follows them is taken, and nor
+/// is the commit that a phone app names after its version.
 pub(crate) fn version<'de, D: Deserializer<'de>>(from: D) -> Result<String, D::Error> {
-    Ok(plain(&String::deserialize(from)?, VERSION_LENGTH))
+    let written = String::deserialize(from)?;
+    Ok(three_numbers(&written).unwrap_or_default().to_string())
 }
 
 /// The number that both sides show while a phone pairs.
@@ -26,6 +32,18 @@ pub(crate) fn number<'de, D: Deserializer<'de>>(from: D) -> Result<String, D::Er
 /// The name of a phone or a host, in whatever language it is.
 pub(crate) fn name<'de, D: Deserializer<'de>>(from: D) -> Result<String, D::Error> {
     Ok(shown_name(&String::deserialize(from)?))
+}
+
+/// What `written` begins with, if that is three numbers with dots between them.
+fn three_numbers(written: &str) -> Option<&str> {
+    let mut rest = written;
+    for before in ["", ".", "."] {
+        rest = rest.strip_prefix(before)?;
+        let digits = rest.bytes().take_while(u8::is_ascii_digit).count();
+        let is_number = (1..=VERSION_DIGITS).contains(&digits);
+        rest = is_number.then(|| &rest[digits..])?;
+    }
+    written.strip_suffix(rest)
 }
 
 /// `written` without all but the letters, digits and signs of ASCII.
@@ -83,7 +101,7 @@ const fn is_unseen(letter: char) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{NAME_LENGTH, plain, shown_name};
+    use super::{NAME_LENGTH, plain, shown_name, three_numbers};
 
     #[test]
     fn a_name_in_any_language_stays_as_it_is() {
@@ -149,7 +167,41 @@ mod tests {
     }
 
     #[test]
-    fn a_version_or_number_is_ascii_alone() {
+    fn a_version_is_the_three_numbers_it_begins_with() {
+        for (written, version) in [
+            ("0.4.41", "0.4.41"),
+            ("0.4.41 (7eba9140)", "0.4.41"),
+            ("1.0.0-rc.1", "1.0.0"),
+            ("99999.99999.99999", "99999.99999.99999"),
+            ("9.9.9. Get it at https://update.example", "9.9.9"),
+            ("9.9.9.update.example", "9.9.9"),
+            ("9.9.9\n9.9.9", "9.9.9"),
+        ] {
+            assert_eq!(three_numbers(written), Some(version), "{written:?}");
+        }
+    }
+
+    #[test]
+    fn what_begins_otherwise_is_no_version() {
+        for written in [
+            "",
+            "9.9",
+            "9.9. Get it at https://update.example",
+            "https://update.example 9.9.9",
+            "v9.9.9",
+            " 9.9.9",
+            "9..9.9",
+            ".9.9.9",
+            "123456.9.9",
+            "9.9.123456",
+            "\u{669}.\u{669}.\u{669}",
+        ] {
+            assert_eq!(three_numbers(written), None, "{written:?}");
+        }
+    }
+
+    #[test]
+    fn a_number_to_compare_is_ascii_alone() {
         assert_eq!(plain("12\u{1b} 3\n4\u{202e}é", 16), "12 34");
         assert_eq!(plain("123456", 4), "1234");
     }

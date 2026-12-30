@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { LINK_UP, ON_THE_MAC, type RemoteLink } from "./api/client";
-import type { PairedDevice, PhoneStatus, RemoteStatus } from "./api/types";
+import type { PairedDevice, PhoneAppMark, PhoneStatus, RemoteStatus } from "./api/types";
 import {
     countdown,
     deviceNameGuess,
-    deviceSaid,
+    deviceParts,
+    devicesListed,
     hasPhoneApp,
     inertProps,
     keepAwakeLocked,
@@ -25,6 +26,7 @@ import {
     shellSwitchLocked,
     shellsServed,
     showsAgainOnLink,
+    toUpdateSaid,
     typedCode,
     viewsPortOf,
 } from "./remoteAccess";
@@ -45,6 +47,8 @@ function linkServing(...served: string[]): RemoteLink {
         onStanding: () => () => undefined,
         retry: () => undefined,
         whenSought: () => undefined,
+        whenNamed: () => undefined,
+        askAfter: async () => undefined,
     };
 }
 
@@ -180,7 +184,11 @@ describe("the port for agents' views", () => {
     });
 });
 
-describe("deviceSaid", () => {
+describe("a device's line", () => {
+    const deviceSaid = (...given: Parameters<typeof deviceParts>) =>
+        deviceParts(...given)
+            .map(({ said }) => said)
+            .join(" · ");
     const now = new Date(2026, 11, 22, 12, 0);
     const at = (date: Date) => Math.floor(date.getTime() / 1000);
     const device: PairedDevice = {
@@ -211,6 +219,72 @@ describe("deviceSaid", () => {
         expect(deviceSaid({ ...seen, connected: "relay" }, now, true)).toMatch(
             /^Phone app · Paired .* · Connected through a relay$/,
         );
+    });
+
+    it("names the version of a phone app that has said it, and of no other", () => {
+        const phone: PairedDevice = { ...device, id: 2, kind: "phone_app" };
+        expect(deviceSaid({ ...phone, app: { version: "0.4.41" } }, now, true)).toMatch(
+            /^Phone app 0\.4\.41 · Paired .* · never seen since$/,
+        );
+        expect(deviceSaid({ ...phone, app: { version: "" } }, now, true)).toMatch(
+            /^Phone app · Paired /,
+        );
+    });
+
+    it.each([
+        ["app_too_old", "Too old"],
+        ["app_behind", "Update in time"],
+        ["host_too_old", "Swarmed too old"],
+        ["host_behind", "Update Swarmed in time"],
+    ] as const)("says for %s in short what to update, right after the version", (mark, short) => {
+        const app = { version: "0.4.41", mark };
+        const phone: PairedDevice = { ...device, kind: "phone_app", app };
+        const [what, update, paired, seen, ...more] = deviceParts(phone, now, true);
+        expect(what).toEqual({ said: "Phone app 0.4.41" });
+        expect(update).toEqual({ said: short, mark });
+        expect(paired?.said).toMatch(/^Paired /);
+        expect(seen?.said).toBe("never seen since");
+        expect(more).toEqual([]);
+    });
+
+    it("has no mark for a browser, a phone never heard and one that fits", () => {
+        const phone: PairedDevice = { ...device, kind: "phone_app" };
+        for (const fits of [device, phone, { ...phone, app: { version: "0.4.41" } }]) {
+            const marks = deviceParts(fits, now, true).filter(({ mark }) => mark !== undefined);
+            expect(marks).toEqual([]);
+        }
+    });
+});
+
+describe("toUpdateSaid", () => {
+    const phone: PairedDevice = {
+        id: 1,
+        name: "Pixel",
+        kind: "phone_app",
+        paired_at: 0,
+        last_seen_at: null,
+    };
+    const marked = (mark: PhoneAppMark): PairedDevice => ({
+        ...phone,
+        app: { version: "0.4.41", mark },
+    });
+
+    it("says nothing where nothing has to be updated, or no phone app has said what it is", () => {
+        expect(toUpdateSaid({ ...phone, kind: "browser" })).toBeNull();
+        expect(toUpdateSaid(phone)).toBeNull();
+        expect(toUpdateSaid({ ...phone, app: { version: "0.4.41" } })).toBeNull();
+    });
+
+    it.each([
+        ["app_too_old", /cannot connect\. Install a newer phone app/, "try to connect"],
+        ["app_behind", /^Works now, .* Install a newer phone app on it in time\./, "connection"],
+        ["host_too_old", /cannot connect\. Update Swarmed here\./, "try to connect"],
+        ["host_behind", /^Works now, .* Update Swarmed here in time\./, "connection"],
+    ] as const)("says for %s what to update, and as of when while away", (mark, words, last) => {
+        const away = toUpdateSaid(marked(mark));
+        expect(away).toMatch(words);
+        const here = toUpdateSaid({ ...marked(mark), connected: "relay" });
+        expect(`${here} As of its last ${last}.`).toBe(away);
     });
 });
 
@@ -268,9 +342,22 @@ describe("the phone app beside browsers", () => {
         expect(hasPhoneApp(null)).toBe(false);
         expect(hasPhoneApp([browser])).toBe(false);
         expect(hasPhoneApp([browser, { ...browser, id: 2, kind: "phone_app" }])).toBe(true);
-        expect(revokingSaid(false)).not.toMatch(/phone app/i);
-        expect(revokingSaid(true)).toMatch(/phone app/i);
+        expect(revokingSaid("all", false)).not.toMatch(/phone app/i);
+        expect(revokingSaid("all", true)).toMatch(/phone app/i);
         expect(pairBrowserLabel(false)).toBe("Pair a device");
+    });
+
+    it("has the phones in one list and the browsers in the other, and none in neither", () => {
+        const phone: PairedDevice = { ...browser, id: 2, kind: "phone_app" };
+        const all = [browser, phone];
+        expect(devicesListed(all, "all")).toEqual(all);
+        expect(devicesListed(all, "browsers")).toEqual([browser]);
+        expect(devicesListed(all, "phones")).toEqual([phone]);
+        for (const listed of ["all", "browsers", "phones"] as const) {
+            expect(devicesListed(null, listed)).toBeNull();
+        }
+        expect(revokingSaid("phones", true)).toMatch(/^Revoking a phone /);
+        expect(revokingSaid("browsers", false)).not.toMatch(/phone/);
     });
 
     it("is turned on only with remote access, and off at any time", () => {

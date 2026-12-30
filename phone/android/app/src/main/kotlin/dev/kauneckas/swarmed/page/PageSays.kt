@@ -28,10 +28,25 @@ internal sealed interface PageSays {
         val look: PageLook,
     ) : PageSays
 
+    /** The page has taken over what was typed, and hands over each change from now on. */
+    data object Drafts : PageSays
+
+    /** What was typed at one [place] and not sent. Without a [text] there is nothing there any more. */
+    class Draft(
+        val place: String,
+        val text: String?,
+    ) : PageSays
+
     /** What a newer app would add, a line each. */
     class Newer(
         val text: String,
     ) : PageSays
+
+    /** The user asked on the page for the app's own screen. */
+    data object OwnScreen : PageSays
+
+    /** The user pressed "Try again" on the page. */
+    data object Try : PageSays
 
     /** Something about the ask that the page counts as [id]. */
     sealed interface OfAnAsk : PageSays {
@@ -88,7 +103,11 @@ internal fun readPage(text: String): PageSays? {
         "hello" -> said.hello()
         "layers" -> said.layers()
         "look" -> PageLook.of(said.text("text"), said.text("background"))?.let(PageSays::Look)
+        "drafts" -> PageSays.Drafts
+        "draft" -> said.text("place")?.let { PageSays.Draft(it, said.text("text")) }
         "newer" -> said.text("text")?.let(PageSays::Newer)
+        "own-screen" -> PageSays.OwnScreen
+        "try" -> PageSays.Try
         else -> said?.ofAnAsk(type)
     }
 }
@@ -168,6 +187,7 @@ private class Fields(
                 "speaks",
                 "open",
                 "background",
+                "place",
             )
 
         /** The fields of the message [text], or null if it is no object in JSON, or more than one. */

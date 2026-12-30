@@ -195,6 +195,74 @@ describe("a page in the phone app", () => {
     });
 });
 
+describe("a link that the app has just lost", () => {
+    /** What the page's link is from the first moment on, each time that changes. */
+    async function lost(...standings: object[]) {
+        const { app, host, remote } = await linked();
+        app.says({ type: "standing", up: true });
+        const kinds: string[] = [];
+        remote.onStanding(() => {
+            const now = remote.standing();
+            const kind = now.up ? "up" : now.kind;
+            if (kinds.at(-1) !== kind) {
+                kinds.push(kind);
+            }
+        });
+        // Asks wait for a link in the app, as the host's events do.
+        host[""] = undefined;
+        for (const standing of standings) {
+            app.says({ type: "standing", up: false, ...standing });
+            await later();
+        }
+        delete host[""];
+        app.says({ type: "standing", up: true });
+        await vi.waitFor(() => expect(remote.standing()).toEqual({ up: true }));
+        return kinds;
+    }
+
+    it("is only being made, until the app says more, and never reads as no answer", async () => {
+        expect(await lost({})).toEqual(["connecting", "up"]);
+        expect(await lost({ cause: "offline" }, {})).toEqual(["offline", "connecting", "up"]);
+        expect(await lost({}, { cause: "no-relay" })).toEqual([
+            "connecting",
+            "no-relay",
+            "connecting",
+            "up",
+        ]);
+    });
+});
+
+describe("Try again in the phone app", () => {
+    it("is told to the app with each press while the link is down, and never by itself", async () => {
+        const { app, host, remote, show } = await linked();
+        app.says({ type: "standing", up: true });
+        remote.retry();
+        expect(app.toldOf("try")).toEqual([]);
+        // Asks wait for a link in the app, and the page asks for the events by itself.
+        host[""] = undefined;
+        host.events = undefined;
+        app.says({ type: "standing", up: false });
+        show();
+        app.says({ type: "standing", up: false, cause: "stopped" });
+        await later();
+        expect(remote.standing()).toMatchObject({ up: false, kind: "stopped" });
+        expect(app.toldOf("try")).toEqual([]);
+        const asked = app.askedFor("/api/events").length;
+        remote.retry();
+        remote.retry();
+        await later();
+        expect(app.toldOf("try")).toHaveLength(2);
+        // The page's own try is young, and goes on.
+        expect(app.askedFor("/api/events")).toHaveLength(asked);
+        delete host[""];
+        delete host.events;
+        app.says({ type: "standing", up: true });
+        await vi.waitFor(() => expect(remote.standing()).toEqual({ up: true }));
+        remote.retry();
+        expect(app.toldOf("try")).toHaveLength(2);
+    });
+});
+
 describe("a press in the phone app", () => {
     const SENT = "/api/call/session_send";
 
@@ -243,6 +311,40 @@ describe("a press in the phone app", () => {
         expect(question).toHaveLength(1);
         expect(question[0]).toMatchObject({ method: "POST", body: "" });
         expect(question[0]?.headers["swarmed-press"]).toBe(sent[0]?.headers["swarmed-press"]);
+    });
+
+    it("says its name before it goes out, by which a later page can ask what came of it", async () => {
+        const done = { body: { press: "done", status: 200, answer: { queued: 1 } } };
+        const { api, app, remote } = await linked({ session_send: { body: null }, press: done });
+        const told = vi.fn(() => expect(app.askedFor(SENT)).toEqual([]));
+        const call = api.sessionSend(12, "hello");
+        remote.whenNamed(call, told);
+        await call;
+        const key = app.askedFor(SENT)[0]?.headers["swarmed-press"] ?? "";
+        const press = { command: "session_send", key, run: LISTING.run };
+        expect(told.mock.calls).toEqual([[press]]);
+        const late = vi.fn();
+        remote.whenNamed(call, late);
+        expect(late).toHaveBeenCalledWith(press);
+        const next = await linked({ press: done });
+        expect(await next.remote.askAfter(press)).toEqual({ queued: 1 });
+        const [question] = next.app.askedFor("/api/press");
+        expect(question?.headers).toMatchObject({
+            "swarmed-press": key,
+            "swarmed-run": LISTING.run,
+        });
+        expect(next.app.askedFor(SENT)).toEqual([]);
+    });
+
+    it.each([
+        ["did not get", { press: "not_done" }, NotSent],
+        ["got, and forgot what came of it", { press: "answer_gone" }, AnswerGone],
+        ["is another run by now, which cannot say it", { press: "another_run" }, AnswerLost],
+    ])("asked after by a later page, is one that the host %s", async (_, body, kind) => {
+        const { remote } = await linked({ press: { body } });
+        const press = { command: "session_send", key: "0".repeat(32), run: LISTING.run };
+        const came = await remote.askAfter(press).catch((error: unknown) => error);
+        expect(came).toBeInstanceOf(kind);
     });
 
     it("is left to the app as the link proves dead, and answered once it knows", async () => {

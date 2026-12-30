@@ -12,8 +12,7 @@ import {
 } from "./usageAsk";
 
 describe("askedLine", () => {
-    const second = (d: Date) =>
-        d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    const second = (d: Date) => d.toLocaleTimeString([], { timeStyle: "medium" });
     const now = new Date(2026, 10, 25, 16, 33, 23);
 
     it("names the reader whose figures were requested", () => {
@@ -67,8 +66,7 @@ describe("askedLine", () => {
 });
 
 describe("askedDetail", () => {
-    const second = (d: Date) =>
-        d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    const second = (d: Date) => d.toLocaleTimeString([], { timeStyle: "medium" });
     const now = new Date(2026, 10, 25, 16, 33, 23);
     const copyFrom = new Date(2026, 10, 25, 16, 32, 34);
     const goesAt = new Date(2026, 10, 25, 16, 33, 35);
@@ -201,8 +199,9 @@ describe("usageFigures", () => {
                     decimals: 2,
                     limit_reached: false,
                 },
+                { type: "no_extra_usage" },
             ]),
-        ).toBe(2);
+        ).toBe(3);
         expect(usageFigures([])).toBe(0);
     });
 });

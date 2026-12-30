@@ -250,14 +250,14 @@ describe("what is said of photos", () => {
 
     it("names the format of those that cannot be opened, where it is known", () => {
         expect(unopenedSaid(["HEIC"])).toBe(
-            "1 photo was not added: this browser cannot open HEIC photos.",
+            "1 photo was not added: HEIC photos cannot be opened here.",
         );
         expect(unopenedSaid(["HEIC", "TIFF", "HEIC"])).toBe(
-            "3 photos were not added: this browser cannot open HEIC and TIFF photos.",
+            "3 photos were not added: HEIC and TIFF photos cannot be opened here.",
         );
-        expect(unopenedSaid([null])).toBe("1 photo was not added: this browser cannot open it.");
+        expect(unopenedSaid([null])).toBe("1 photo was not added: it cannot be opened here.");
         expect(unopenedSaid(["HEIC", null])).toBe(
-            "2 photos were not added: this browser cannot open them.",
+            "2 photos were not added: they cannot be opened here.",
         );
     });
 

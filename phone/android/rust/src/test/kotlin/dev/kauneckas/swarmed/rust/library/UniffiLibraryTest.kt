@@ -4,6 +4,7 @@ import android.content.ContextWrapper
 import dev.kauneckas.swarmed.rust.AskFailed
 import dev.kauneckas.swarmed.rust.CameOf
 import dev.kauneckas.swarmed.rust.CodeRead
+import dev.kauneckas.swarmed.rust.Fit
 import dev.kauneckas.swarmed.rust.Host
 import dev.kauneckas.swarmed.rust.HostRead
 import dev.kauneckas.swarmed.rust.KeyRead
@@ -13,7 +14,9 @@ import dev.kauneckas.swarmed.rust.Press
 import dev.kauneckas.swarmed.rust.RelaysTold
 import dev.kauneckas.swarmed.rust.Request
 import dev.kauneckas.swarmed.rust.Rust
+import dev.kauneckas.swarmed.rust.Side
 import dev.kauneckas.swarmed.rust.Standing
+import dev.kauneckas.swarmed.rust.Unpaired
 import dev.kauneckas.swarmed.rust.generated.Broken
 import dev.kauneckas.swarmed.rust.generated.Engine
 import dev.kauneckas.swarmed.rust.generated.Family
@@ -71,6 +74,20 @@ class UniffiLibraryTest {
         assertEquals(HostRead.NoRelay, rust.host(ID, emptyList()))
     }
 
+    /** Whatever this version speaks: no host speaks 0, and none the highest number there is. */
+    @Test
+    fun `numbers say which of the two has to be updated`() {
+        assertEquals(Fit.Apart(Side.Host), rust.fit(listOf(0u)))
+        assertEquals(Fit.Apart(Side.Host), rust.fit(emptyList()))
+        assertEquals(Fit.Apart(Side.App), rust.fit(listOf(UInt.MAX_VALUE)))
+        val spoken = (1u..99u).filter { rust.fit(listOf(it)) !is Fit.Apart }
+        assertEquals(Fit.Fits, rust.fit(spoken))
+        assertEquals(Fit.Fits, rust.fit(listOf(spoken.max())))
+        val next = spoken.max() + 1u
+        assertEquals(Fit.Behind(Side.App), rust.fit(listOf(next, spoken.max())))
+        assertEquals(Fit.Apart(Side.App), rust.fit(listOf(next + 1u, next)))
+    }
+
     @Test
     fun `a code says which host shows it, or what it is instead`() {
         val code = (rust.code(CODE) as CodeRead.Read).code
@@ -114,10 +131,14 @@ class UniffiLibraryTest {
             kept.standing.first { it is Standing.Reaching && it.why != null }
             assertEquals(AskFailed.NotSent, kept.ask(call))
 
+            kept.rest()
+            kept.standing.first { it == Standing.Reaching(null) }
+            assertEquals(AskFailed.NotSent, kept.ask(call))
             kept.tryNow()
             kept.end()
             kept.end()
             kept.tryNow()
+            kept.rest()
             assertEquals(listOf(Standing.Stopped), kept.standing.toList())
             assertEquals(emptyList<RelaysTold>(), kept.relays.toList())
             assertEquals(AskFailed.NotSent, kept.ask(call))
@@ -165,6 +186,15 @@ class UniffiLibraryTest {
             val after = phone.keep(nobody())
             assertEquals(Standing.Reaching(null), after.standing.first())
             after.end()
+        }
+
+    @Test
+    fun `a phone that unpairs ends its link, and says so where no host confirmed it`() =
+        soon {
+            val phone = phone()
+            val kept = phone.keep(nobody())
+            assertEquals(Unpaired.NotConfirmed, phone.unpair(nobody()))
+            assertEquals(listOf(Standing.Stopped), kept.standing.toList())
         }
 
     @Test

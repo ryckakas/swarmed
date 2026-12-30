@@ -455,10 +455,10 @@ its source, to [build yourself](phone/README.md). Whose code it runs, what it ke
 and what Google's scanner in it sends, is at the end of this section.
 
 **Off, nothing of it runs.** It is off by default, and Settings and the command line show nothing of
-it until it is turned on by hand or a phone is paired. From then on, Settings → Remote access has
-its switch, says how phones reach this Mac, and pairs and revokes them. Hiding it until then spares
-people a switch that leads nowhere; it is not a protection. The protection is that Swarmed opens its
-way in for phones only while all of these are so:
+it until it is turned on by hand or a phone is paired. From then on, Settings → Remote access has a
+part for it, **Phone app**, with its switch, how phones reach this Mac, and what pairs and revokes
+them. Hiding it until then spares people a switch that leads nowhere; it is not a protection. The
+protection is that Swarmed opens its way in for phones only while all of these are so:
 
 - remote access is on;
 - `remote_phone` is on;
@@ -485,10 +485,10 @@ server that passes on what it cannot read, where it does not.
 | Name lookups | the name servers your system uses | the relays' addresses |
 | UDP | the addresses named by a phone that you paired, or by whoever has a pairing code while it is known, also on the local network | the direct way |
 
-**Which relays.** Those that Settings → Remote access lists: n0's four, or the ones you name in
-`settings.toml` (`remote_relays`), which take their place. Swarmed takes `https` addresses alone.
-Where you name some and none can be used, it does not go to n0's in their place. After you change
-the list, it finds out first whether one of the new relays answers. For that it opens a second,
+**Which relays.** Those that Settings → Remote access → Phone app lists: n0's four, or the ones you
+name in `settings.toml` (`remote_relays`), which take their place. Swarmed takes `https` addresses
+alone. Where you name some and none can be used, it does not go to n0's in their place. After you
+change the list, it finds out first whether one of the new relays answers. For that it opens a second,
 short connection to them, with a key made for that alone. Until one answers it stays at the old
 relay and tells your phones nothing. That holds while Swarmed runs and the phone app stays on: when
 it opens the way in anew, it goes to the new list at once. Once a new relay has answered, it tells
@@ -552,9 +552,9 @@ holds the key.
 
 **How a phone is paired.** With a one-time code, a number and your yes:
 
-1. You press **Pair the phone app** in Settings → Remote access, which works only while remote
-   access and the phone app are on. Or you run `swarmed device pair --app` in a terminal of your
-   own. It turns `remote_phone` on if it is off, and says so. It leaves remote access as it is.
+1. You press **Pair the phone app** in Settings → Remote access → Phone app, which works only while
+   remote access and the phone app are on. Or you run `swarmed device pair --app` in a terminal of
+   your own. It turns `remote_phone` on if it is off, and says so. It leaves remote access as it is.
 2. Once a relay answers, the window or the terminal shows the code, as a QR code and as text. In it
    are this Mac's host ID, the addresses of the relays, and 32 random bytes that make a key for this
    one pairing. It can be used once, within five minutes.
@@ -617,14 +617,13 @@ though its IP address may. Swarmed keeps the public half in `swarmed.db`, which 
 reads it. The key is looked up at every connection, and again for every request: once all of the
 request is there, and right before anything is done or given.
 
-At the words "not paired" the app is to delete what it holds of this Mac, so Swarmed says them only
-to a phone that you revoked, and only when it is sure. So far the app deletes nothing then: it says
-that it is not paired any more, and offers to pair again. While it cannot read its list of phones,
-or the host key they were paired under is not in its file, it tells paired phones "try again", lets
-nobody in, does nothing they ask for and ends the connections there are. The phones keep their
-pairing. One that is neither paired nor revoked here, as after an older copy of the data directory
-was put back, hears "try again" if it is connected, and is refused like a stranger after that.
-Nothing tells it to delete anything.
+At the words "not paired" the app deletes what it holds of this Mac, as told further below, so
+Swarmed says them only to a phone that you revoked or that has just taken itself off the list, and
+only when it is sure. While it cannot read its list of phones, or the host key they were paired
+under is not in its file, it tells paired phones "try again", lets nobody in, does nothing they ask
+for and ends the connections there are. The phones keep their pairing. One that is neither paired
+nor revoked here, as after an older copy of the data directory was put back, hears "try again" if it
+is connected, and is refused like a stranger after that. Nothing tells it to delete anything.
 
 Strangers, revoked phones and phones that pair share a few places, for a few seconds each at most,
 apart from the room kept for paired phones. A phone that waits for your yes holds none of them.
@@ -666,17 +665,24 @@ What would control them is refused, and what they print or show is not sent. Cla
 reach a phone by their command and title alone, and a repository's environments with their
 variables' names alone. Everything else that stays on the Mac for [a paired browser](#remote-access)
 stays there for a phone too, such as deleting a session, removing a task, changing Settings, API
-keys, secrets, sign-ins and the list of paired devices. As with a browser, what you ran in a
-terminal goes to the agent with your next message, and from then on a phone reads it in the
-conversation.
+keys, secrets, sign-ins and the list of paired devices. Of that list it can do one thing: take
+itself off, as told below. As with a browser, what you ran in a terminal goes to the agent with your
+next message, and from then on a phone reads it in the conversation.
 
-**How a phone asks.** At one of three doors, each with code of its own. One gives the files of
+**How a phone asks.** At one of four doors, each with code of its own. One gives the files of
 Swarmed's page, which hold nothing of yours. One gives agents' views and MCP servers' apps, only
 those handed to that very phone, and under the policy they have in a paired browser. The [second
 header](#remote-access) that goes with it there is not sent to a phone yet, and the phone app does
-not show them so far. Neither door has a way to a command. Only the third does. At each of them a
-request that says which web page it comes from (`Origin`), or brings a cookie or a token, is refused
-before anything of it is acted on: a phone is known by its key, and by nothing a page could add.
+not show them so far. One takes the phone that asks off the list of paired devices, and does nothing
+else. None of these three has a way to a command. Only the fourth does. At each of them a request
+that says which web page it comes from (`Origin`), or brings a cookie or a token, is refused before
+anything of it is acted on: a phone is known by its key, and by nothing a page could add.
+
+**A phone can take only itself off the list.** Which one goes is said by the key it has proven, and
+by nothing else: a request at that door that brings anything with it, such as a text or a header, is
+refused. The app asks this by itself when you [unpair on the
+phone](docs/configuration.md#unpairing-on-the-phone). The page in it cannot ask it, and a paired
+browser has no such way.
 
 How much one phone may ask for and send at once, and how long a request may take to come and its
 answer to be taken, is limited. So one that fell silent, or that somebody else holds, can neither
@@ -696,14 +702,15 @@ same data revoked it. The server for browsers does the same with a request that 
 Swarmed's own page gives one to each thing you press, made up at random for that alone. It is sent
 in a header, never as part of an address, and the page keeps it only until it knows what came of it.
 
-**Revoking.** If you lose a phone, revoke it at once: in Settings → Remote access, or with
-`swarmed device list`, which gives its number, and `swarmed device revoke ID`. A revoked phone gets
-into nothing here from then on. One that is connected, even the only one, is cut off and hears "not
-paired": at once when the Swarmed that serves it revoked it, and within 15 seconds when another one
+**Revoking.** If you lose a phone, revoke it at once: in Settings → Remote access → Phone app, or
+with `swarmed device list`, which gives its number, and `swarmed device revoke ID`. A revoked phone
+gets into nothing here from then on. One that is connected, even the only one, is cut off and hears
+"not paired": at once when the Swarmed that serves it revoked it, and within 15 seconds when another one
 on the same data did. One that is away hears it when it next reaches this Mac, which it can do only
-while another phone is paired or being paired, since the way in is closed otherwise. Until it hears
-it, it keeps what it holds of this Mac. Putting back an older copy of the data directory can pair a
-revoked phone again, [as it can a browser](#remote-access).
+while another phone is paired or being paired, since the way in is closed otherwise. A phone is away
+too while the app on it is not in front of anybody, or shows another host. Until it hears it, it
+keeps what it holds of this Mac. Putting back an older copy of the data directory can pair a revoked
+phone again, [as it can a browser](#remote-access).
 
 Until it is cut off, the phone still gets what was on its way to it and hears what happens in your
 sessions. It can have nothing new done: its next request is refused, and cuts it off at once. **What
@@ -716,6 +723,20 @@ nothing else. As that connection is made the phone can learn this Mac's network 
 Swarmed keeps the public key of each revoked phone, without its name or a time, until that phone is
 paired again or there is a new host key. The key lets nobody in.
 
+**Unpairing on the phone.** The app can end the pairing too, from its list of hosts. It first
+deletes what it holds of this Mac, as told further below, and then asks this Mac once, for about ten
+seconds, to take the phone off its list. Once that is done, Swarmed keeps nothing of the phone, not
+even the public key that it keeps of a revoked one, unless you had revoked the phone before it
+asked: then that key stays, as told above. Otherwise the phone is a stranger here from then on. Its
+connections end, and **what it had begun goes on,** as after you revoke one.
+
+This Mac may not hear of it, as when it is asleep, cannot be reached or runs a Swarmed too old to
+know the request. Then the phone may still be on the list, though it has no key for this Mac any
+more and cannot get in. The app says so, and you take it off by revoking it.
+
+Whoever holds the phone unlocked can unpair it too. So a phone you lost may be gone from the list
+without your doing. It gets in no more, but look at your sessions all the same.
+
 Turning `remote_phone` or remote access off closes the way in for every phone within a few seconds,
 also while a code waits or a phone waits for your yes, and revokes none. While one of them is off, or
 no Swarmed is open to answer phones, a yes pairs nobody.
@@ -723,10 +744,47 @@ no Swarmed is open to answer phones, a yes pairs nobody.
 **What is kept of a connection.** While a phone is connected, `swarmed.db` holds whether that is
 directly or through a relay, and until when this counts, which is 90 seconds at most unless it is
 noted anew. `swarmed device list` shows it. It is taken back as the phone goes, and what stays is
-when the phone was last seen. No address is kept, neither the phone's nor this Mac's.
+when the phone was last seen, and what its app said of itself as it last connected: its version, and
+which numbers of the phone app's protocol it speaks. Those two are kept also of a paired phone that
+is turned away because its version does not fit, so that Settings and `swarmed device list` can say
+[which of the two has to be updated](docs/configuration.md#whether-a-phone-app-and-swarmed-fit). The
+next connection puts others in their place, and they go once the phone is off the list. Of a phone
+that is only being paired, was revoked or is a stranger, they are not kept. No address is kept,
+neither the phone's nor this Mac's.
 
 **Nothing is logged,** here or by the app on the phone: no key, no pairing code, no number, no
 address and nothing of what passes, be it a request, its answer or the name it was given.
+
+**The app is connected only while it is in front of you.** Three seconds after you leave it, it ends
+its connection and tries nothing until you come back. Only a pairing goes on meanwhile, since you
+may have to look at another app for it. While you are in the app, it hears from Android whether the
+phone has a network, when that is another one, whether it wants a sign-in, and whether Android keeps
+the app off it. It does not ask what the network is called or where you are. For this it has the
+permission `ACCESS_NETWORK_STATE`, which Android gives without asking you.
+
+**It is connected to one host at a time,** the one it shows. For the others that the phone is paired
+with it opens no connection, tries nothing and looks up no name. Only what you press yourself makes
+a second connection meanwhile: pairing with another host, and unpairing, which asks the host that
+you unpair, once.
+
+**Your hosts learn nothing of each other from the app.** A phone that is paired with several shares
+nothing between them:
+
+- **A key for each.** What proves the phone to one host is unknown to the others.
+- **A page for each,** with a place of its own for what it keeps on the phone, as told below. The
+  app keeps the page of the host before in memory while you look at another, with what you typed
+  there, one page at most. It is not certain that such a page stands still: WebView slows it down
+  and may stop it, as it sees fit. What protects you is that it has no connection, so it can neither
+  ask its host for anything nor hear from it, and that what it asks of the app meanwhile, such as to
+  open a link, counts for nothing. What a page showed that the app has closed since can still be in
+  the phone's memory, until the app ends at the latest.
+- **No word of another host.** The app tells neither a host nor its page that there are others. Once
+  there are, it shows the name and the colour of the host in a strip above the page. The strip is
+  the app's own: no page can cover it, or put another host's name into it.
+
+**It can still be seen that it is one phone,** by its IP address, by when it is connected to which
+host, by the version of its app, and by what it calls itself as it pairs. Two hosts could compare
+all four, and a relay that both of them use sees the first two.
 
 **The app runs the code that this Mac sends it.** What it shows of your sessions is Swarmed's own
 page, the one that a paired browser gets. The app fetches it from this Mac, over the encrypted link,
@@ -746,15 +804,34 @@ too. So it treats the page as somebody else's code:
   to, which WebView goes by from version 152 on (for a test build, read
   [what it needs](phone/README.md#build-it-and-install-it)). The one exception is a link after a
   touch, as told below.
-- **What the app tells it** is the name and the colour you gave this Mac, whether the link stands,
-  which version of the page it is, which version the app has, and the look that this Mac's last page
-  gave the app, as told below. The app never hands it the phone's key, the host ID, the relays or
-  anything of another host. What a page keeps on the phone itself, as it does in a browser, is apart
-  for each host, so no host's page can read what another's left there. Swarmed's page keeps numbers
-  there and no names, such as those of the repositories and tasks you folded and, while it loads
-  itself again, of the sessions on screen.
+- **What the app tells it** is the name and the colour you gave this Mac, whether the link stands
+  and if not, why, which version of the page it is, which version the app has, and what this Mac's
+  last page gave the app to keep: the look, and the text you had not sent, as told below. The app
+  never hands it the phone's key, the host ID, the relays or anything of another host, and does not
+  tell it that there is one. What a page keeps on the phone itself, as it does in a browser, is
+  apart for each host, so no host's page can read what another's left there. Swarmed's page keeps
+  numbers there and no names, such as those of the repositories and tasks you folded and, while it
+  loads itself again, of the sessions on screen.
+- **What it says of a newer app is shown as its own words.** The page can tell the app what a newer
+  one would add, such as "Photos in a message". The app shows that for the host that is shown: below
+  its list of hosts, behind the three dots of that host, and on its own screen that says how the
+  link to it stands. The host is always named as the one who says it. The app shows it as text and
+  never as a link, four entries at most and each of 48 letters at most. An entry may have letters,
+  digits, spaces and `' ’ , - ( ) &` in it. One with any other sign, such as a dot, a colon or a
+  slash, or with a letter that only looks like one of these, is left out whole, so no address gets
+  through. The same goes for one with a word that mixes letters of two scripts, but for those that
+  Chinese, Japanese and Korean are written with, which may stand beside each other and beside Latin
+  ones. The words are kept nowhere, neither on the phone nor in its log: they go with the page.
+  **Plain words can still say anything,** such as where to look for an app that is not Swarmed's. So
+  take a newer app only from [where you got this one](phone/README.md), whatever is said there.
 - **It cannot use the camera, the microphone or your location,** since the app has no permission for
-  them. The app also refuses a page that wants you to pick a file.
+  them. Nor has it one for the photos on the phone.
+- **It gets a photo only by your hand.** After a touch the page can have the app open Android's own
+  photo picker or the phone's camera app. What you pick there, or take and confirm, goes to the page
+  that asked, and nothing else does. So you trust this Mac with the two as you open them: the app
+  cannot tell a page that adds your photo to a message from one that does something else with it.
+  The page gets no other kind of file, no folder and no place to save something. The app also looks
+  at what it is given in answer, and passes on none of its own files, whichever app you picked with.
 - **A link leads out of the app only after a touch.** The app goes by what Android says of that, and
   to Android a touch counts for a few seconds. So in those the page can open a website by itself. A
   website opens in the phone's browser, or in the app that Android opens such an address with, and
@@ -768,9 +845,12 @@ too. So it treats the page as somebody else's code:
 SHA-256 of each, and the app takes a file only if it fits. One file is not in the list, the one that
 loads the others: that and the list itself the app takes only if this Mac names the same version
 before and after them. It refuses a list of which one line cannot be right, and a page of more than
-1,000 files or 50 MB. It never makes a page of files from two versions. If what comes does not fit
-together three times in a row, the app stops fetching until it connects anew or is told to try
-again, and goes on with the last version it has all of, if there is one.
+1,000 files or 50 MB. It takes in no file of more than 8 MB, and no more than 64 MB of all that this
+Mac answers at the same time, so that nothing from here fills the phone's memory. Of what the page
+asked for it holds less on a phone with little memory: a quarter of what Android gives the app. It
+never makes a page of files from two versions. If what comes does not fit together three times in a
+row, the app stops fetching until it connects anew or is told to try again, and goes on with the
+last version it has all of, if there is one.
 
 **WebView's own reports to Google are turned off,** as Android lets an app do: looking up the
 addresses it opens (Safe Browsing), and figures about its use.
@@ -778,8 +858,8 @@ addresses it opens (Safe Browsing), and figures about its use.
 **The page's files stay on the phone,** so that they need not come each time. Nothing of yours is in
 them: they are the same for everybody who has that version of Swarmed. They are in the app's own
 folder, where no other app can read them, and backups leave them out. An older version goes once a
-newer one has taken its place, and the files of a host that the app does not know any more go when
-it next starts.
+newer one has taken its place, and all of them go once the app hears that it is not paired any more,
+or once you unpair on the phone.
 
 **Your look stays there too,** so that the page starts in it, before it has heard anything from this
 Mac. It is what you chose in Swarmed's settings for how the window looks: the theme, the palette,
@@ -794,23 +874,146 @@ tries again after a page that showed nothing or kept ending, since the look may 
 page starts without it, and the app keeps your look again once that page has heard it from this Mac.
 It is never in the app's log.
 
-**Of your conversations the app writes nothing to the phone,** neither to its disk nor to its log:
-WebView keeps no cache and no cookies for the page, and Android saves no state of it. What the page
-itself keeps is told above, numbers and no names. But Android keeps a picture of the last screen of
-each app, for its list of recent apps, and so of this one too. The app does not prevent that.
+**What you typed and did not send stays there encrypted,** so that it is not lost when Android ends
+the app, as it does with apps in the background. The page hands it to the app as you type, and the
+app gives it to the next page of the same Mac alone.
+
+- **What is kept:** your messages with what you pasted or quoted in them and the paths of the files
+  that go with them, the words for a new task or session with the issue or pull request that they
+  are for, and your comments on lines with the file, the line's number and its text. Of a line in a
+  file that git ignores the text is left out, since it may be a secret. While something is being
+  sent, a note of that is kept with it, so that it is not sent twice.
+- **What is not:** photos, of which only the number is kept, and an answer to a question or a
+  permission request that you have begun and not given.
+- **How:** in one file for each Mac, encrypted with a key that is in the Android Keystore, apart
+  from the one below for the pairings. Android gives it out to nobody, the app included. The file
+  opens for this Mac and this pairing alone. It lies beside the page's files, so no other app can
+  read it, and backups leave it out. Whoever has a copy of the files can see that there is such text
+  for one of the hosts, when it last changed, and how much there is of all of it, in steps of 4 KB.
+  As with the pairings' key, it is no protection from whoever holds the phone unlocked, nor from
+  what has taken over the phone itself.
+- **When it goes:** a text goes as soon as you have cleared it or this Mac has said that it got it,
+  or once the page has heard from this Mac that its session, task or repository is not there any
+  more. With the last one the file goes. All of it goes with this Mac's other files when you revoke
+  or unpair the phone. A text that you have not changed for 90 days goes when the app next starts.
+  Where there is a newer one for the same Mac, it goes once the app shows that Mac.
+- **If it cannot be kept,** as when the phone is full, the app says so above the page, and deletes
+  the older file rather than leave a text there that you have sent or cleared. Only where the phone
+  can neither write nor delete does such a text stay until it can again. One that you have sent can
+  then come up again as not sent. If a page says more at once than the app can take in, the app
+  deletes all that it keeps for this Mac, since what it missed may be that you sent some of it. It
+  keeps nothing more until the page is opened anew, and says that too.
+- **If it cannot be read any more,** as when Android lost the key, the app says that too. The text
+  is lost, the pairing is not, and the file goes as you press OK.
+- **If the key does not encrypt any more,** the app makes a new one, once in a start at most. The
+  text that is kept for your other hosts can be lost with the old one, and the app says so as it
+  shows them. On Android 13 and newer it does that only where Android says that the key is what
+  failed. A few rare failures of the phone's security chip count as that too though they may pass,
+  such as too little memory in it. Before Android 13, Android does not say what failed, so there a
+  short failure can cost that text. Only where the Keystore is not there at all for a moment does the
+  app know that it is not the key, and leaves it alone. Where the key stays, the app says that it
+  cannot keep what you type for now. The pairings are never touched by any of this.
+- **It is never in the app's log,** nor is where you typed it or how long it is.
+
+**Of your conversations the app writes nothing else to the phone,** neither to its disk nor to its
+log: WebView keeps no cache and no cookies for the page, and Android saves no state of it. What the
+page itself keeps is told above, numbers and no names. The exceptions are a picture that you take,
+and what WebView can log of a photo that it cannot open: both are told next. And Android keeps a
+picture of the last screen of each app, for its list of recent apps, and so of this one too. The app
+does not prevent that.
+
+**A picture that you take is in the app's folder for ten minutes at most, or until you come back to
+the app.** A camera app hands over a whole picture in one way only: it writes it into a file. So the
+app gives it one place in the app's own folder, under a random name. No other app can read what is
+there, and the camera app can use that one place only while it is open for it. The app deletes the
+picture
+
+- when you go back from the camera app without it;
+- when the page closes or loads itself again;
+- at the latest ten minutes after the page got it, which leaves the page the time to read it;
+- as the app comes back to the front, where Android held the app still by then or the phone slept, or
+  where the camera app wrote the picture only after that time;
+- where Android has ended the app by then: at its next start. What the camera app writes only after
+  that start goes as you come back to the app.
+
+Whether the camera app keeps the picture among your photos as well is up to that app. What you pick
+from your photos is not copied.
+
+**The app writes nothing of a photo into Android's log, but WebView can.** When it cannot open one,
+such as one that was deleted meanwhile, it writes down the photo's address and what went wrong. That
+never has in it what the photo shows, but it tells something else of the photo:
+
+- of a photo from Android's photo picker, a number and the name of the app that keeps the photos;
+- of one from the file screen, which takes the picker's place on a phone that has none, possibly its
+  folder and its file's name. Another app that you pick with can have the same in its addresses;
+- of a picture that you just took, its random name.
+
+Android itself can write down a photo's folder and its file's name as the photo is read, also when
+nothing goes wrong. And the camera app can write down the random name of the picture that it takes.
+
+Of the other apps only those that came with the phone can read that log, and one that somebody gave
+the permission to from a computer, over USB debugging. The computer itself can read it that way too,
+once somebody has unlocked the phone and agreed to that computer. And it is in each bug report that
+somebody takes of the phone.
 
 **What the app keeps on the phone beside them.** For each host one small file, in the app's own
 folder, where no other app can read it. Backups leave it out, and so does moving to a new phone. In
-it are the host ID, the relays, the host's name and colour, and the phone's key for that host. The
-key is the one secret among them, and it is encrypted, with another key that is in the Android
-Keystore and that Android gives out to nobody, the app included. So whoever has a copy of the files
-gets in nowhere with it. It is no protection from whoever holds the phone unlocked, nor from what
-has taken over the phone itself: the app may use its keys without asking for an unlock.
+it are the host ID, the relays, the host's name and colour, when it last answered, the version of
+its Swarmed and the protocol numbers that this speaks, with when it said so, names made up at random
+for the places in WebView that its pages keep something in, and the phone's key for that host. From
+the version and the numbers the app says which of the two has to be updated, also while it is not
+connected. The key is the one secret among them, and it is encrypted, with another key that is in
+the Android Keystore and that Android gives out to nobody, the app included. So whoever has a copy
+of the files gets in nowhere with it. It is no protection from whoever holds the phone unlocked, nor
+from what has taken over the phone itself: the app may use its keys without asking for an unlock.
+Android 10 and 11 can fail to find that other key though it is there. So where a new one could cost
+the phone its key for another host, the app makes it on these two only after you said so.
 
 A new key is kept from right before the app calls with a code, since a yes could come that the app
 does not hear of. If the pairing fails for good, that key is deleted at once. If it stays open how
 it ended, the app deletes the key when it next starts after a week. Removing the app deletes
-everything it holds, and tells this Mac nothing: revoke the phone here.
+everything it holds, and tells this Mac nothing: unpair on the phone before you remove it, or revoke
+the phone here.
+
+**What the app deletes when you revoke it.** It does so once it hears "not paired" from this Mac.
+Beside your own unpairing, nothing else has it delete anything: not when this Mac does not answer,
+refuses the call or says "try again", nor when the versions do not fit.
+
+- **At once:** the phone's key for this Mac, the relays, the version and the protocol numbers of its
+  Swarmed, the files of the page, your look and the text you had not sent. What the page itself kept
+  goes with them, once the page is closed: if the app was not in front of you then, that is when you
+  next open it. The process that drew the page ends then too, and with it what the page had in
+  memory.
+- **When Android or WebView ends it, or as the app ends:** the process of a page that was closed
+  before that, since you had gone on to a third host or Android had closed the app's screen. WebView
+  may keep it, with what the page showed still in its memory, and the app cannot end it any more. No
+  script of the page runs in it any more, and no page of another host gets it.
+- **When the app next starts:** the emptied place in WebView that the page kept that in. Android
+  does not let an app delete it before.
+- **What stays** is the host ID, the name and the colour you gave this Mac, its place in the order
+  in which the app last showed its hosts, and that it is not paired any more, so that the app can
+  say which Mac it was and knows it again if you pair anew. Beside these it notes what is still to
+  be deleted. If the phone has asked this Mac to pair anew, and has not heard yet what became of it,
+  the key for that stays too, since you may have said yes: for a week, as told above. It can be the
+  very key that the phone had for this Mac before, and the app then says that it keeps it. Removing
+  the app deletes the rest.
+
+If the app is ended in the middle of this, it does what is left when it next starts. If the phone's
+storage takes nothing just then, the app tries again until it does.
+
+**What it deletes when you unpair on the phone** is the same, before this Mac is asked, and whether
+it answers or not. The key of a pairing of which the app has not heard how it ended goes too. If the
+phone has no room to save that, the app changes nothing, asks this Mac nothing and says so. The key
+by which this Mac knows the phone is in the app's memory alone from then on, until this Mac was
+asked. What stays on the phone is less:
+
+- **Until this Mac has confirmed it, or you press OK:** the host ID, and the name and the colour you
+  gave this Mac. The app needs them to say, also after a new start, which Mac may still list the
+  phone. Pairing the phone with this Mac again ends this too. If such a pairing was open, this Mac's
+  answer does not, since you may have said yes to it here.
+- **After that, until the app next starts:** the emptied place in WebView, and the host ID with the
+  note that this place is still to be deleted. Then nothing of this Mac is on the phone any more:
+  what was still in memory went as the app ended.
 
 **Scanning is Google's.** The app may not use the camera, and does not ask to. When you press **Scan
 a code**, Google Play services, which most Android phones have, shows a camera of its own and gives
@@ -875,10 +1078,13 @@ Anything that breaks one of the promises above is in scope, for example:
   of what is left out on purpose; or the host key, the host ID or a pairing code reaching a log.
 - A paired phone reaching a terminal, a Claude Code screen, a task's browser or its devices,
   whichever way `remote_shell` is; a request for a file or a view having anything done; a view or an
-  app handed to a phone reaching another device; or a phone's address being kept.
-- The phone app keeping a key where a copy of its files gives it away, logging a key, a pairing code
-  or an address, reading the clipboard before you press **Paste a code**, or starting anything of
-  Google's scanner before you press **Scan a code**.
+  app handed to a phone reaching another device; a phone taking another device off the list of
+  paired ones; or a phone's address being kept.
+- The phone app keeping a key, or text that you have not sent, where a copy of its files gives it
+  away, logging either, a pairing code or an address, reading the clipboard before you press **Paste
+  a code**, starting anything of Google's scanner before you press **Scan a code**, connecting to a
+  host that it does not show, but to pair with it or unpair from it, telling a host or its page of
+  another, or giving one host's page what is for another's.
 - A problem in a release artefact or the way it is built and published: the app, the install
   script, the Homebrew cask or the crates.
 

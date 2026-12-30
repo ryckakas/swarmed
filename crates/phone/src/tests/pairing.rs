@@ -4,10 +4,10 @@
 use iroh::endpoint::{Connection, RecvStream, SendStream};
 use iroh::{Endpoint, SecretKey};
 use swarmed_protocol::{Answer, Claim, CloseCode, Hello, Numbers, PairingCode, PairingWord, frame};
-use tokio::time::{Duration, sleep, timeout};
+use tokio::time::{Duration, Instant, sleep, timeout};
 
 use super::{
-    APP, Ending, PATIENCE, Relay, call, closed_with, connection, ending_of, endpoint_on,
+    APP, APP_READ, Ending, PATIENCE, Relay, call, closed_with, connection, ending_of, endpoint_on,
     first_through, found_at, framed, hello, reaches, relay, welcome, welcomes,
 };
 use crate::call::Limits;
@@ -317,7 +317,10 @@ async fn a_phone_pairs_by_a_code_a_number_and_a_yes() {
     assert_eq!(shown.claim.key, world.key.public());
     assert_eq!(shown.asked.caller(), world.key.public());
     let answer = shown.asked.answer.as_ref().expect("the phone's answer");
-    assert_eq!((answer.version.as_str(), answer.agreed()), (APP, Some(1)));
+    assert_eq!(
+        (answer.version.as_str(), answer.agreed()),
+        (APP_READ, Some(1))
+    );
     let done = CloseCode::Done.number();
     assert_eq!(closed_with(shown.claimed.ending).await, done);
 
@@ -483,6 +486,56 @@ async fn a_connection_lost_while_the_user_is_asked_is_made_again() {
     world.refuses().await;
     let _last = world.says(&[number(NUMBER), PairingWord::Paired]).await;
     assert_eq!(answered(&pairing).await, Ok(()));
+}
+
+/// The user went to the host and said yes there, while the system had cut the app off: its
+/// connection is dead, and neither side knows.
+#[tokio::test]
+async fn a_pairing_hears_its_yes_at_once_when_the_app_is_back() {
+    let young = Duration::from_millis(300);
+    let world = world_with(Limits {
+        young,
+        // So long that nothing here waits for it.
+        pause: PATIENCE * 2,
+        ..limits()
+    });
+    let world = world.await;
+    let (pairing, _dead) = world.asked().await;
+    let first = world.phone.caller.bound().await;
+    pairing.try_now();
+    let called = timeout(young / 2, first_through(&world.endpoint)).await;
+    assert!(called.is_err(), "it has only just called");
+
+    sleep(young).await;
+    let since = Instant::now();
+    pairing.try_now();
+    pairing.try_now();
+    let mut again = world.says(&[number(NUMBER)]).await;
+    assert_ne!(world.phone.caller.bound().await, first, "a new endpoint");
+    again.says(&PairingWord::Paired).await;
+    assert_eq!(answered(&pairing).await, Ok(()));
+    assert!(since.elapsed() < Duration::from_secs(2));
+}
+
+/// An app that is opened again and again would otherwise wait for a host that knows nothing of it
+/// until the time for the yes is over.
+#[tokio::test]
+async fn refusals_count_however_often_the_app_wants_a_call() {
+    let world = world().await;
+    let (pairing, shown) = world.asked().await;
+    shown.asked.goes();
+    let on_host = async {
+        tokio::join!(refuses_all(&world.endpoint), wants_for_long(&pairing));
+    };
+    let answer = answered_by(&pairing, on_host).await;
+    assert_eq!(answer, Err(PairError::NotKnown));
+}
+
+async fn wants_for_long(pairing: &Pairing) {
+    for _ in 0..200 {
+        pairing.try_now();
+        sleep(Duration::from_millis(100)).await;
+    }
 }
 
 /// The host still asks its user, whose yes would otherwise pair a phone that has given up.
@@ -658,6 +711,21 @@ async fn whatever_else_the_app_asks_for_ends_the_wait() {
     assert_eq!(answered(&waits).await, Err(PairError::Stopped));
     sleep(Duration::from_millis(500)).await;
     assert_eq!(link.expect("a welcome").has_ended(), None);
+}
+
+/// The phone's own call follows the claim, which goes out over an endpoint of its own.
+#[tokio::test]
+async fn a_phone_that_is_closed_while_it_claims_a_code_opens_nothing_after_it() {
+    let world = world().await;
+    let host = async {
+        let mut claimed = world.hears_a_claim_alone().await;
+        world.phone.close().await;
+        claimed.says(&PairingWord::CallAgain).await;
+        claimed
+    };
+    let (error, _claimed) = world.fails(host).await;
+    assert_eq!(world.phone.caller.bound().await, None);
+    assert_eq!(error, PairError::NotReached(Unreached::Phone));
 }
 
 #[tokio::test]

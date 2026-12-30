@@ -9,10 +9,13 @@ import dev.kauneckas.swarmed.rust.PairFailed
 import dev.kauneckas.swarmed.rust.Paired
 import dev.kauneckas.swarmed.rust.Pairing
 import dev.kauneckas.swarmed.rust.Phone
+import dev.kauneckas.swarmed.rust.Unpaired
+import dev.kauneckas.swarmed.rust.generated.Broken
 import dev.kauneckas.swarmed.rust.generated.PairException
 import dev.kauneckas.swarmed.rust.generated.Pair as RustPair
 import dev.kauneckas.swarmed.rust.generated.Pairing as RustPairing
 import dev.kauneckas.swarmed.rust.generated.Phone as RustPhone
+import dev.kauneckas.swarmed.rust.generated.Unpaired as RustUnpaired
 
 /**
  * What Rust gives is used on the coroutine it came to, never through a `withContext`: that one drops
@@ -36,6 +39,15 @@ internal class UniffiPhone(
     override fun keep(host: Host): Kept =
         orThrow("Phone.keep") { UniffiKept(phone.keep((host as UniffiHost).host)) }
 
+    override suspend fun unpair(host: Host): Unpaired =
+        orBroke("Phone.unpair", { it }) {
+            try {
+                phone.unpair((host as UniffiHost).host).told()
+            } catch (error: Broken) {
+                error.told()
+            }
+        }
+
     override suspend fun close() = orLog("Phone.close") { phone.shut() }
 }
 
@@ -43,6 +55,12 @@ private fun RustPair.told(): Pair =
     when (this) {
         RustPair.Known -> Pair.Known
         is RustPair.Asked -> Pair.Asked(UniffiPairing(pairing))
+    }
+
+internal fun RustUnpaired.told(): Unpaired =
+    when (this) {
+        RustUnpaired.OFF_THE_LIST -> Unpaired.OffTheList
+        RustUnpaired.NOT_CONFIRMED -> Unpaired.NotConfirmed
     }
 
 /** Reads what there is to show as it is made, so that nothing can break later. */
@@ -61,6 +79,8 @@ private class UniffiPairing(
                 error.told()
             }
         }
+
+    override fun tryNow() = orLog("Pairing.tryNow") { pairing.tryNow() }
 
     override fun end() = orLog("Pairing.end") { pairing.end() }
 }

@@ -21,7 +21,8 @@ notice adds its line under Unreleased.
   from the gallery or the camera. They are made smaller on the phone, so that a dozen fit into one
   message, and only the picture is sent: where and when it was taken stays on the phone. A picture
   you copied can be pasted into the box as well. If the link to the Mac drops, the photos stay in
-  the box. See [On a phone](docs/configuration.md#on-a-phone).
+  the box. And if Swarmed is updated on the Mac while you choose or take one, the page waits for it
+  before it loads itself again. See [On a phone](docs/configuration.md#on-a-phone).
 - **Use an agent's view over your phone's whole screen.** On the phone screens, a view an agent
   shows and an MCP server's app now have **Full screen** at their top. Close it with the arrow or
   Back, and it is in its place in the conversation again, with all you did in it still there. If the
@@ -115,9 +116,28 @@ notice adds its line under Unreleased.
   you write in the task or press **Resume**. Whether an agent may push without asking you stays
   with its session's mode, and on a pull request from a fork it is still told not to push. See
   [Pull requests](docs/configuration.md#pull-requests).
+- **A phone that unpairs itself is gone from the list of paired devices.** The phone app is not
+  released yet. If you built it yourself and unpair on the phone, the phone goes from Settings →
+  Remote access and from `swarmed device list` by itself, and there is nothing left to revoke. If
+  this Mac does not hear of it, as when it is asleep, the app says so, and you revoke the phone as
+  before. See [Unpairing on the phone](docs/configuration.md#unpairing-on-the-phone).
+- **See which phone app is too old, before it stops working.** The phone app is not released yet. If
+  you built it yourself, Settings → Remote access → Phone app and `swarmed device list` now name the
+  version of the app on each phone, and say whether that app or Swarmed has to be updated: at once, or
+  in time before a later update keeps the phone out. See
+  [Whether a phone app and Swarmed fit](docs/configuration.md#whether-a-phone-app-and-swarmed-fit).
 
 ### Changed
 
+- **Settings' long pages are split into tabs.** Sessions, Agents, Appearance, Shortcuts, Skills, MCP
+  servers and API keys now have their parts as tabs across the top, as Storage and activity had, so
+  that you no longer scroll past one group to reach the next. Every agent has a tab of its own, with
+  a tick once it is ready to use. **Find a setting** and the command palette say which tab a setting
+  is under, and open it there. If you turned on the phone app, which is not released yet, it has a
+  tab of its own in Remote access, with the phones you paired.
+- **A time is written as your language writes it.** In American English that is "7:22 PM", and no
+  longer "07:22 PM", wherever a limit, a snooze or a session that goes on by itself says when. In many
+  other languages nothing changes.
 - **The app needs macOS 11 (Big Sur) or later.** A library it is built with uses a part of macOS
   that older versions do not have.
 - **A comment on a line is kept as you type it.** There is no Save any more: **Done** only closes the
@@ -158,8 +178,8 @@ notice adds its line under Unreleased.
   agent may do without asking is chosen in the session's mode menu. Every other setting goes through
   `/config` as before.
 - **The download is about 11 MB bigger.** Swarmed now carries the code by which a phone app will
-  reach it from any network. The app is not released and cannot pair yet, and this code is off: it
-  connects to nothing and listens on nothing until you turn it on yourself to pair a phone.
+  reach it from any network. The app is not released, and this code is off: it connects to nothing
+  and listens on nothing until you turn it on yourself to pair a phone.
   [SECURITY.md](SECURITY.md#the-phone-app-not-released) says what it does then.
 - **In Firefox and Safari, agents' views and MCP servers' apps wait for a press.** Neither browser
   can keep one off the network whole, so one that wants to can send out what is in it. When you pair
@@ -167,6 +187,10 @@ notice adds its line under Unreleased.
   holds until you load the page again. In Chrome, and in Swarmed on the Mac, they show by themselves
   as before; a Chrome too old to keep them in asks as well. See
   [What a paired device can do](docs/configuration.md#what-a-paired-device-can-do).
+- **Paired devices have the whole width in Settings.** In Settings → Remote access the list stands
+  below its label now, with one line for each device under its name. A name or a line that is too
+  long is cut, and shown whole as you hover over it. If you turned on the phone app, this is so for
+  Paired phones, and Paired browsers look as before.
 
 ### Fixed
 
@@ -197,6 +221,10 @@ notice adds its line under Unreleased.
 - **Links that nobody touched are no longer looked up.** Some browsers look up the names of links
   ahead of a press, and agents write the links in a conversation. Swarmed's page in a paired browser,
   the views in it and a conversation exported as HTML now tell them not to.
+- **Extra usage of another subscription no longer stays on show.** After signing in to a Claude
+  subscription without extra usage, the coins, the context card and `swarmed limits` kept the
+  amount and the monthly cap of the one before. Both now go as soon as Claude Code says that the
+  account has none, which it does when it starts for a session and when you press the coins.
 - **Back works after you moved about inside an agent's view.** On the phone screens, when a view had
   gone to another place in itself, as one with tabs of its own may, and you then closed it, or the
   conversation, with its arrow, the next Back did nothing. It now closes what is open. In Safari
@@ -256,6 +284,11 @@ notice adds its line under Unreleased.
   full, all your settings were lost. The file now changes in one step, and if it cannot be saved, it
   stays as it was. So do the files of your agents, MCP servers, actions and saved prompts, of the
   skills you keep back, of your custom layout and the terminal, and `style.css`.
+- **Agents find `gh`, `npx` and your other tools also when Swarmed opens as you log in.** Right after
+  the Mac started, your shell could take longer to say its `PATH` than Swarmed waited, and until you
+  opened Swarmed again no agent found what Homebrew or a version manager installed. Swarmed now goes
+  on asking, and agents get the usual install folders until your shell has answered. See
+  [Your shell's `PATH`](docs/configuration.md#your-shells-path).
 
 ## [0.4.40] - 2026-12-25
 

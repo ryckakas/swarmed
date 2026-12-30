@@ -1,5 +1,7 @@
 package dev.kauneckas.swarmed.pairing
 
+import dev.kauneckas.swarmed.Network
+import dev.kauneckas.swarmed.Watch
 import dev.kauneckas.swarmed.hosts.HostColour
 import dev.kauneckas.swarmed.hosts.MadeUpCode
 import dev.kauneckas.swarmed.hosts.Ready
@@ -46,8 +48,10 @@ class PairerTest {
     private val rust = ScriptedRust { if (it == SECRET) CodeRead.Read(code) else CodeRead.NotOne }
     private val hosts = ScriptedHosts()
     private val scanner = ScriptedScanner()
+    private val inFront = MutableStateFlow(true)
+    private val network = MutableStateFlow<Network>(Network.There(1))
     private val pairer =
-        Pairer(rust, hosts, scanner, MutableStateFlow(true), model = "Pixel 9", scope)
+        Pairer(rust, hosts, scanner, Watch(inFront, { network }, scope), "Pixel 9", scope)
 
     @Test
     fun `a scan leads to the number, the yes, and the name of the host`() {
@@ -76,6 +80,26 @@ class PairerTest {
         assertEquals(HostColour.Green, hosts.described?.colour)
         val expected = listOf("ready", "pair as Pixel 9", "number came", "paired", "describe")
         assertEquals(expected, hosts.log)
+    }
+
+    @Test
+    fun `it calls at once whenever that may help, and never rests`() {
+        paste()
+        network.value = Network.There(2)
+        assertEquals("it is calling anyway", listOf("ready", "pair as Pixel 9"), hosts.log)
+        val pairing = hosts.asks()
+        hosts.log.clear()
+        inFront.value = false
+        time.advanceTimeBy(1.minutes)
+        assertEquals("the user is away", emptyList<String>(), hosts.log)
+        inFront.value = true
+        network.value = Network.None
+        network.value = Network.There(3)
+        assertEquals(listOf("try now", "try now"), hosts.log)
+        pairing.answer.complete(Paired.Yes)
+        hosts.log.clear()
+        network.value = Network.There(4)
+        assertEquals("it is over", emptyList<String>(), hosts.log)
     }
 
     @Test
@@ -140,6 +164,86 @@ class PairerTest {
         hosts.notReady = null
         pairer.tryAgain()
         assertSame(Step.Calling, pairer.step.value)
+    }
+
+    @Test
+    fun `a key that is not found calls nobody, and the same code goes on without a new one`() {
+        val over = notFound()
+        assertSame(Ending.KeyNotFound, over.ending)
+        assertFalse(over.isAsking)
+        pairer.tryAgain(withNewKey = true)
+        assertSame("no yes without the question", over, pairer.step.value)
+        assertEquals(listOf("ready"), hosts.log)
+
+        hosts.notReady = null
+        pairer.tryAgain()
+        assertSame(Step.Calling, pairer.step.value)
+        assertEquals(listOf("ready", "ready", "pair as Pixel 9"), hosts.log)
+        hosts.codes.forEach { assertSame(code, it) }
+    }
+
+    @Test
+    fun `Back on the question for a new key leads to the ending, and from there on`() {
+        val over = notFound()
+        over.isAsking = true
+        pairer.back()
+        assertSame(over, pairer.step.value)
+        assertFalse(over.isAsking)
+        pairer.back()
+        assertNull(pairer.step.value)
+        assertEquals(listOf("ready"), hosts.log)
+    }
+
+    @Test
+    fun `the yes to a new key goes on with the same code`() {
+        val over = notFound()
+        hosts.notReady = null
+        over.isAsking = true
+        pairer.tryAgain(withNewKey = true)
+        assertSame(Step.Calling, pairer.step.value)
+        assertEquals(listOf("ready", LOSES, "pair as Pixel 9"), hosts.log)
+        hosts.codes.forEach { assertSame(code, it) }
+
+        pairer.back()
+        assertSame("Stop leads to the ending", over, pairer.step.value)
+        assertFalse("and not to the question", over.isAsking)
+        pairer.tryAgain(withNewKey = true)
+        assertSame(over, pairer.step.value)
+        assertEquals(1, hosts.log.count { it == LOSES })
+    }
+
+    /** Whatever comes of it: each of these endings leaves the same code to be tried again. */
+    @Test
+    fun `the yes to a new key is for one press, and no later try has it`() {
+        val after =
+            mapOf(
+                "the host was not reached" to {
+                    hosts.notReady = null
+                    hosts.hears = CompletableDeferred(PairFailed.NotReached(Unreached.NoAnswer))
+                },
+                "the yes was not kept" to {
+                    hosts.notReady = null
+                    hosts.keeps = false
+                    hosts.hears = CompletableDeferred(Pair.Known)
+                },
+                "the key was not kept" to { hosts.notReady = Ready.KeyNotKept },
+                "something broke" to { hosts.notReady = Ready.Bug(Broke("keys.rs:7")) },
+                "it is not found all the same" to { hosts.notReady = Ready.KeyNotFound },
+            )
+        for ((what, comes) in after) {
+            hosts.keeps = true
+            notFound().isAsking = true
+            comes()
+            pairer.tryAgain(withNewKey = true)
+            assertEquals(what, LOSES, hosts.log.last { it.startsWith("ready") })
+            val over = pairer.step.value as Step.Over
+            assertFalse(what, over.isAsking)
+
+            pairer.tryAgain(withNewKey = true)
+            assertSame(what, over, pairer.step.value)
+            pairer.tryAgain()
+            assertEquals(what, "ready", hosts.log.last { it.startsWith("ready") })
+        }
     }
 
     @Test
@@ -435,6 +539,13 @@ class PairerTest {
 
     private fun paste() = pairer.paste(Pasted.Text(SECRET))
 
+    /** Gets as far as the word that the key is not found. */
+    private fun notFound(): Step.Over {
+        hosts.notReady = Ready.KeyNotFound
+        paste()
+        return pairer.step.value as Step.Over
+    }
+
     private fun scan(comes: Scanned) {
         scanner.comes = CompletableDeferred()
         pairer.scan()
@@ -445,6 +556,9 @@ class PairerTest {
 
     private companion object {
         const val SECRET = "a made-up code"
+
+        /** What [ScriptedHosts] note of a try that has the yes. */
+        const val LOSES = "ready, the others may be lost"
 
         /** After these only a new code pairs. */
         val final =

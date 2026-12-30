@@ -16,13 +16,15 @@
 //!   addition: it gets a name and moves no number.
 //! - **Each side speaks the newest number and the one before** ([`SPOKEN`]), so a break never cuts
 //!   off an app that is one step behind. The app picks the newest that both know ([`picked`]).
-//!   With none in common, each side can say which of the two is older ([`older`]).
+//!   Either side can say which of the two has to be updated ([`fit`]): the older one, once they have
+//!   no number in common, and already before that, while they still have one but not the same newest.
 //! - **What a side cannot read costs only itself.** An unknown field is skipped. A hello the app
 //!   does not know counts as [`Hello::TryAgain`], never as [`Hello::NotPaired`], which makes the
 //!   app forget all it holds of that host. A request for what the host does not know is refused
 //!   alone, and an event of a kind the app does not know is skipped.
 //! - **Only a phone that was paired once and revoked hears "not paired",** and nothing more. A
-//!   stranger gets no connection at all, and so learns nothing of the host.
+//!   stranger gets no connection at all, and so learns nothing of the host. A phone that takes itself
+//!   off the list ([`Door::Leave`]) hears it as its connections end, and is a stranger from then on.
 //! - **A phone pairs in two calls,** of which the first is made with a key that its code gives it
 //!   ([`PairingCode`]). So a phone that pairs is no stranger, and the host goes on refusing all
 //!   others while a code waits. `pairing.rs` has what the two say.
@@ -69,7 +71,7 @@ pub use close::CloseCode;
 pub use code::{BadCode, PairingCode};
 pub use events::{EventLine, HookLine};
 pub use first::{Answer, Hello, Numbers, Unreadable, Welcome};
-pub use numbers::{Older, SPOKEN, older, picked};
+pub use numbers::{Fit, Older, SPOKEN, fit, noted, older, picked};
 pub use pairing::{Claim, PairingWord};
 pub use press::{
     CameOf, NotStarted, PRESS_HEADER, PRESS_KEY_LENGTH, PRESS_PATH, Press, RUN_HEADER, Refused,

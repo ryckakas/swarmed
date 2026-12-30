@@ -42,6 +42,8 @@ import java.lang.reflect.Proxy
 class PageClientTest : StartsPages() {
     private val screen: Activity = Robolectric.buildActivity(Activity::class.java).setup().get()
     private val view = WebView(screen)
+    private val screens = ScriptedScreens()
+    private val photos = PhotoChooser(screen, screens).also { it.takesKey() }
     private var gone = 0
 
     @Test
@@ -102,12 +104,27 @@ class PageClientTest : StartsPages() {
 
     @Test
     fun `a link that is touched opens in another app, and one that is not does nothing`() {
-        val links = LinksOut(screen)
+        val links = LinksOut(screen) { true }
         assertFalse(links.follow("https://example.com/a", touched = false))
         assertNull(started())
         assertFalse(links.follow("https://example.com/a", touched = true))
         assertEquals("https://example.com/a", started()?.dataString)
         assertEquals(0, ShadowToast.shownToastCount())
+    }
+
+    @Test
+    fun `a page that the user does not see leads them nowhere, and may still load itself`() {
+        var isSeen = false
+        val links = LinksOut(screen) { isSeen }
+        for (address in listOf("https://example.com/a", "tel:110")) {
+            assertFalse(links.follow(address, touched = true))
+        }
+        assertTrue(links.follow("$PAGE_ADDRESS/", touched = true))
+        assertNull(started())
+        assertEquals(0, ShadowToast.shownToastCount())
+        isSeen = true
+        links.follow("https://example.com/a", touched = true)
+        assertEquals("https://example.com/a", started()?.dataString)
     }
 
     @Test
@@ -119,18 +136,21 @@ class PageClientTest : StartsPages() {
 
     @Test
     fun `one line says of every link that was touched that it does not open`() {
-        val links = LinksOut(screen)
+        val links = LinksOut(screen) { true }
         for (nowhere in listOf("tel:110", "$PAGE_ADDRESS/other", "$VIEWS_ADDRESS/")) {
             assertSaysSo(nowhere, links)
         }
-        assertSaysSo("https://example.com/", LinksOut(refusing(ActivityNotFoundException())))
-        assertSaysSo("https://example.com/", LinksOut(refusing(SecurityException())))
+        assertSaysSo(
+            "https://example.com/",
+            LinksOut(refusing(ActivityNotFoundException())) { true },
+        )
+        assertSaysSo("https://example.com/", LinksOut(refusing(SecurityException())) { true })
         assertNull(started())
     }
 
     @Test
     fun `a page that goes nowhere by itself says nothing, and many presses have one line`() {
-        val links = LinksOut(screen)
+        val links = LinksOut(screen) { true }
         links.follow("tel:110", touched = false)
         assertEquals(0, ShadowToast.shownToastCount())
         repeat(20) { links.follow("tel:110", touched = true) }
@@ -147,7 +167,7 @@ class PageClientTest : StartsPages() {
 
     @Test
     fun `whatever a page wants of the phone is refused, and what it prints goes nowhere`() {
-        val refuses = RefusesAll()
+        val refuses = RefusesAll(photos)
         val asks = Asks()
         refuses.onPermissionRequest(asks)
         assertEquals(listOf("deny"), asks.log)
@@ -160,17 +180,43 @@ class PageClientTest : StartsPages() {
         refuses.onGeolocationPermissionsShowPrompt(PAGE_ADDRESS, place)
         assertEquals(listOf(listOf<Any>(PAGE_ADDRESS, false, false)), answers)
 
-        val chosen = mutableListOf<Array<Uri>?>()
-        assertTrue(refuses.onShowFileChooser(view, { chosen += it }, NoFiles))
-        assertEquals(listOf(null), chosen)
+        val files = Waits()
+        assertTrue(refuses.onShowFileChooser(view, files, Files(accepts = emptyArray())))
+        assertNull(files.got)
+        assertEquals(emptyList<Intent>(), screens.opened)
 
         val printed = ConsoleMessage("a word", "main.js", 1, ConsoleMessage.MessageLevel.ERROR)
         assertTrue(refuses.onConsoleMessage(printed))
     }
 
     @Test
+    fun `photos are chosen by the user, until the page loads anew`() =
+        with { client, _ ->
+            val chosen = Waits()
+            val asked = Files(accepts = arrayOf("image/*"))
+            assertTrue(RefusesAll(photos).onShowFileChooser(view, chosen, asked))
+            assertEquals(1, screens.opened.size)
+            assertFalse(chosen.isOver)
+            client.onPageStarted(view, "$PAGE_ADDRESS/", null)
+            assertNull(chosen.got)
+            assertEquals("in this WebView nothing could be chosen any more", 1, gone)
+        }
+
+    @Test
+    fun `a load anew with nothing being chosen keeps the WebView, the first load too`() =
+        with { client, _ ->
+            client.onPageStarted(view, "$PAGE_ADDRESS/", null)
+            val asked = Files(accepts = arrayOf("image/*"))
+            val chosen = Waits().also { RefusesAll(photos).onShowFileChooser(view, it, asked) }
+            screens.ends(Activity.RESULT_CANCELED)
+            assertNull(chosen.got)
+            client.onPageStarted(view, "$PAGE_ADDRESS/", null)
+            assertEquals(0, gone)
+        }
+
+    @Test
     fun `a dialog of the page's is cancelled without a look, and none keeps a page that goes`() {
-        val refuses = RefusesAll()
+        val refuses = RefusesAll(photos)
         val words = "Sure?"
         val alert = Answer(JsResult::class.java)
         assertTrue(refuses.onJsAlert(view, PAGE_ADDRESS, words, alert.given))
@@ -218,7 +264,7 @@ class PageClientTest : StartsPages() {
         if (comes) host.comes()
         runCurrent()
         val loads = Loading(this, app.ui).loads
-        does(PageClient(loads, LinksOut(screen)) { gone++ }, loads)
+        does(PageClient(loads, LinksOut(screen) { true }, photos) { gone++ }, loads)
     }
 
     private fun PageClient.asks(
@@ -254,16 +300,19 @@ class PageClientTest : StartsPages() {
         override fun getRequestHeaders(): Map<String, String> = emptyMap()
     }
 
-    private object NoFiles : android.webkit.WebChromeClient.FileChooserParams() {
+    /** What a field for files asks for. Its title and its name for the file go nowhere. */
+    private class Files(
+        private val accepts: Array<String>,
+    ) : android.webkit.WebChromeClient.FileChooserParams() {
         override fun getMode(): Int = MODE_OPEN
 
-        override fun getAcceptTypes(): Array<String> = emptyArray()
+        override fun getAcceptTypes(): Array<String> = accepts
 
         override fun isCaptureEnabled(): Boolean = false
 
-        override fun getTitle(): CharSequence? = null
+        override fun getTitle(): CharSequence = "a title"
 
-        override fun getFilenameHint(): String? = null
+        override fun getFilenameHint(): String = "../a.txt"
 
         override fun createIntent(): Intent = Intent()
     }

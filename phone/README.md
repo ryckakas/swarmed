@@ -4,9 +4,9 @@
 
 This will be Swarmed's own app for a phone, Android first. It is at its beginning. It pairs with a
 host, a computer that runs Swarmed, by a code that you scan or paste, connects to it and shows the
-phone screens of the Swarmed there: read your sessions, answer what agents ask, send messages and
-start work. It cannot add photos yet, nor show agents' views and MCP servers' apps. How to pair and
-what else is different from a browser is in
+phone screens of the Swarmed there: read your sessions, answer what agents ask, send messages with
+photos and start work. It cannot show agents' views and MCP servers' apps yet. How to pair and what
+else is different from a browser is in
 [Projects and configuration](../docs/configuration.md#the-phone-app-not-released), and what the app
 runs, keeps and sends in [SECURITY.md](../SECURITY.md#the-phone-app-not-released).
 
@@ -45,7 +45,40 @@ the same protection.
 - **If you give your own builds to other people, give them another ID and another name.** Otherwise
   nobody can tell your app from this one.
 
-When a new build is needed or worth installing is in the [app's changelog](CHANGELOG.md).
+## When you need a newer app
+
+Mostly you do not: what is new in the screens comes with the Swarmed on your computer. What needs a
+newer app is in the [app's changelog](CHANGELOG.md), which says for each change whether a new build is
+needed or only worth installing.
+
+**The app also says so itself,** in its list of hosts. The app and the Swarmed on a host agree on a
+number for the language they speak. When a change would break one of them, that number moves, and each
+side goes on speaking the one before it until the next such change. So there is time to update, but
+for a number that had a security hole, which goes at once. In the list stands:
+
+| Below the host's name | What it means | What to do |
+| --- | --- | --- |
+| "Swarmed 0.4.41" or "Swarmed 0.4.41 when last reached" | the two fit, also where the app has another version | nothing |
+| "Works now. Update this app in time" or "Update this app in time" | they still fit, until a later update of Swarmed there | [build a newer app](#build-it-and-install-it) and install it over this one |
+| "Update this app" | the app is too old for that Swarmed and cannot connect | the same, now |
+| "Works now. Update Swarmed there in time" or "Was due for an update when last reached" | they still fit, until you install a later app | update Swarmed on that computer first, as below |
+| "Update Swarmed on the host" or "Was too old when last reached" | the Swarmed there is too old for this app and cannot connect | the same, now |
+
+- **To update Swarmed on a Mac,** see [Install](../README.md#install). On a server that runs
+  `swarmed serve` without the app, build it from the repository after `pnpm build`
+  ([Building from source](../docs/development/commands.md#building-from-source)) and start it again.
+  `cargo install swarmed` is not enough there: it leaves out the page, and its `swarmed serve` ends
+  at once.
+- **"When last reached"** is about a host that the app does not show. The app is connected to the one
+  it shows alone, so another may have been updated since. Press it, and the app finds out.
+- **The three dots beside a host** lead to why, which versions the two have, how to update and, for a
+  host that is not connected, when it last answered.
+- **What is wrong with the connection comes first.** While a host does not answer, its row says that,
+  and the rest is behind its three dots.
+
+**"Studio says that a newer app would add: Photos in a message"** can stand below the list. Those are
+words of the host that is shown, and the app only passes them on. Take a newer app from this
+repository alone, whatever is said there.
 
 ## The relays it needs
 
@@ -80,8 +113,9 @@ figures. But ML Kit, which the scanner belongs to, has
 [terms](https://developers.google.com/ml-kit/terms) that take in the
 [terms of Google's APIs](https://developers.google.com/terms). Their section 3a says that Google may
 monitor the use of its APIs, and: "You will not interfere with this monitoring." So the uploader
-stays, with the permission it brings, `ACCESS_NETWORK_STATE`. What the app does leave out is the
-part that would start Google's library each time the app starts: it is started when you first scan.
+stays, with the permission it brings, `ACCESS_NETWORK_STATE`, which the app also uses itself, to
+notice when the phone gets a network. What the app does leave out is the part that would start
+Google's library each time the app starts: it is started when you first scan.
 
 ## Before this project gives it to anyone
 

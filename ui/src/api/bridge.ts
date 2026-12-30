@@ -7,7 +7,7 @@ import {
     type Unread,
     written,
 } from "./bridgeMessages";
-import type { AppLook, AppOffer, LinkCause, PhoneApp, Unsubscribe } from "./client";
+import type { AppLook, AppOffer, LinkCause, LinkDown, PhoneApp, Unsubscribe } from "./client";
 import type { Transport } from "./http";
 import { PRESS_HEADER } from "./presses";
 
@@ -35,8 +35,13 @@ import { PRESS_HEADER } from "./presses";
 //   be an older one that it kept, and says `ui` once it has all of a newer one. That is kept for who
 //   listens later, and needs no timer: those of a page in the background stand still.
 // - `newer` goes out once: what this page could do with a newer app, for the app to tell its user.
+// - `try` goes out with each press on Try again while the link is down, also where the page leaves a
+//   try of its own alone (`LinkKeeper.retry`), and never by itself. The app may wait half a minute
+//   for its next try, and asks for the events, which the page makes by itself, do not cut that short.
 // - `look` goes out only where it is another than the app has, so that a page which draws the look it
 //   was given says nothing.
+// - The page is told of a press right before it goes out (`PhoneApp.onPress`), to say first what it
+//   has not said of its drafts: the app holds a press until its disk has all that was said before.
 
 /** The app's end of the bridge, as Android puts it into the page. */
 export interface AppPort {
@@ -57,10 +62,16 @@ export interface PageAround {
 /**
  * What each offer of the app brings the user, for an app that does not have it yet: a few words. Not
  * the look, which is no thing to do with the app: only the page's first moments are another without.
+ * Nor its own screen, which every app shows when it has to: only the way there from the page is new.
+ * Nor agents' views and MCP apps: no phone app can show them yet, so it would be untrue that a newer
+ * one adds them. #867 puts them back.
+ *
+ * The app shows four at most, each of at most 48 letters, digits, spaces and `' ’ , - ( ) &`, and
+ * leaves out one with any other sign (`page/PlainLines.kt`): so none can be an address.
  */
 const BRINGS: Partial<Record<AppOffer, string>> = {
-    views: "Agents' views and MCP apps",
     photos: "Photos in a message",
+    drafts: "Unsent text that stays when Android ends the app",
 };
 
 /** The statuses that come without a body, with which a `Response` takes none. */
@@ -195,7 +206,7 @@ class Ask {
     }
 
     /** Whether it is a press, by its name, and not the question what came of one. */
-    private get isPress(): boolean {
+    get isPress(): boolean {
         return this.path.startsWith("/api/call/") && PRESS_HEADER.toLowerCase() in this.headers;
     }
 
@@ -294,6 +305,7 @@ class Bridge implements Carrier {
     private newest: string | null = null;
     private readonly saidListeners = new Set<() => void>();
     private readonly backListeners = new Set<() => void>();
+    private readonly pressListeners = new Set<() => void>();
     private readonly standingListeners = new Set<() => void>();
     private readonly uiListeners = new Set<() => void>();
 
@@ -306,14 +318,25 @@ class Bridge implements Carrier {
         said: () => this.hello !== null,
         offers: (offer) => this.hello?.offers.includes(offer) ?? false,
         host: () => this.hello?.host ?? null,
+        clock: () => this.hello?.clock ?? null,
         look: () => this.look,
         keepLook: (look) => this.keepLook(look),
+        drafts: () => this.hello?.drafts ?? [],
+        takeDrafts: () => this.sayOfDrafts({ type: "drafts" }),
+        keepDraft: (place, text) =>
+            this.sayOfDrafts({ type: "draft", place, ...(text === null ? {} : { text }) }),
+        onPress: (listener) => added(this.pressListeners, listener),
         onSaid: (listener) => added(this.saidListeners, listener),
         layers: (open) => {
             this.open = open;
             this.sayLayers();
         },
         onBack: (listener) => added(this.backListeners, listener),
+        showOwnScreen: () => {
+            if (this.app.offers("own-screen")) {
+                this.say({ type: "own-screen" });
+            }
+        },
     };
 
     /** Says it to an app that goes by a number the page speaks, and to no other. */
@@ -389,6 +412,12 @@ class Bridge implements Carrier {
         this.say({ type: "look", text, ...(background === null ? {} : { background }) });
     }
 
+    private sayOfDrafts(says: PageSays) {
+        if (this.app.offers("drafts")) {
+            this.say(says);
+        }
+    }
+
     /** How many are open, once anybody said it: to the app none is until then. */
     private sayLayers() {
         if (this.open !== null) {
@@ -413,6 +442,9 @@ class Bridge implements Carrier {
 
     private goesOut(ask: Ask) {
         if (this.agreed) {
+            if (ask.isPress) {
+                tellAll(this.pressListeners);
+            }
             this.sent.set(ask.id, ask);
             ask.send();
         } else {
@@ -434,9 +466,12 @@ class Bridge implements Carrier {
         }
     }
 
-    cause(): LinkCause | null {
-        // Any other cause is what the link says by itself of a host that does not answer.
-        return causeOf(this.standing) === "offline" ? "offline" : null;
+    /**
+     * What the page's link is while it is down. With the app's own link up it is only being made
+     * too, over that one: where the host does not answer on it, the app gives it up and says so.
+     */
+    cause(): LinkDown {
+        return causeOf(this.standing) ?? "connecting";
     }
 
     /** The first the app says of its link is how it stands, and no change. */
@@ -484,6 +519,7 @@ export function bridgeTransport(port: AppPort, page: PageAround): Transport {
         hostname: page.hostname,
         open: (url) => page.open(url),
         cause: () => bridge.cause(),
+        tryNow: () => bridge.say({ type: "try" }),
         onDoubt: (listener) => {
             const unheard = bridge.onStanding(listener);
             const unseen = page.onShown(listener);
@@ -493,6 +529,7 @@ export function bridgeTransport(port: AppPort, page: PageAround): Transport {
             };
         },
         onUiChanged: (listener) => bridge.onUiChanged(listener),
+        holdsLink: true,
         findsOut: true,
         app: bridge.app,
     };

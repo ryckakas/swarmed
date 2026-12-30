@@ -44,12 +44,22 @@ impl Ui {
         &self.fingerprint
     }
 
-    /// The file at `path`, as a page asks for it: a slash alone is the root page.
+    /// The file at `path` ([`name_of`]).
     pub(crate) fn file(&self, path: &str) -> Option<Reply> {
-        let path = path.trim_start_matches('/');
-        let path = if path.is_empty() { ROOT_PAGE } else { path };
-        self.files.get(path).cloned()
+        self.files.get(name_of(path)).cloned()
     }
+
+    /// The name of the first of its scripts.
+    pub(crate) fn first_script(&self) -> Option<&str> {
+        let is_script = |name: &&String| mime_of(name).starts_with("text/javascript");
+        self.files.keys().find(is_script).map(String::as_str)
+    }
+}
+
+/// The name of the file at `path`, as a page asks for it: a slash alone is the root page.
+pub(crate) fn name_of(path: &str) -> &str {
+    let name = path.trim_start_matches('/');
+    if name.is_empty() { ROOT_PAGE } else { name }
 }
 
 fn as_given(path: &str, bytes: Vec<u8>) -> Reply {

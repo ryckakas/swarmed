@@ -11,7 +11,106 @@ Swarmed it was built from. Each entry begins with one of these:
 - **New APK needed**: the app you have stops working with a newer Swarmed.
 - **New APK worth installing**: the app you have keeps working, without what is new.
 
+## 2026-12-30
+
+**New APK worth installing**: times as your phone writes them.
+
+- **The times on a host's screens follow your phone's setting for 12 or 24 hours,** as the app's own
+  screens did already. If you change it while the screens are open, they follow once they are loaded
+  again. The host needs a Swarmed that has this too.
+
+**New APK worth installing**: on Android 10 and 11, pairing with a host no longer puts your other hosts
+at risk.
+
+- **All your pairings hang on one key in the phone,** and Android 10 and 11 can fail to find it for a
+  moment though it is there. If you paired with a host just then, the app made a new key, and every
+  other host had to be paired again. That is known from Android's source: nobody has seen it happen.
+- **Now the app changes nothing then and says so:** "This phone cannot read its key for now". Try the
+  same code again, then restart the phone. Only if neither helps, press **Make a new key**. The app
+  asks once more, and your other hosts have to be paired again after that.
+- **The app no longer closes by itself** if the part of Android that keeps its keys is not there for a
+  moment.
+
+## 2026-12-29
+
+**New APK worth installing**: what you typed and did not send stays when Android ends the app.
+
+- **It is all there again as you come back:** a message, the words for a new task or session, and
+  your comments on lines, each where you typed it. That is so after Android ended the app in the
+  background or behind the camera, and after you were on a third host meanwhile. Photos are not
+  kept: add them again. The host needs a Swarmed that has this too.
+- **It is encrypted on the phone,** apart for each host, and goes once you send it or clear it, or
+  unpair the phone. [SECURITY.md](../SECURITY.md#the-phone-app-not-released) has all of it.
+- **The app tells you when it cannot keep your text,** as when the phone is full, when it can no
+  longer read what it kept, and when it does not show it for now.
+- **A message is not sent twice** where the app was ended as it went out: the next time it finds out
+  first whether the host got it.
+
+**New APK worth installing**: the app says in time what has to be updated.
+
+- **Each host in the list has its Swarmed's version,** or which of the two has to be updated: this app
+  or the Swarmed there. It says so while the two still work together, before an update of one of them
+  would end that. Of a host that is not shown it says what was so when it was last reached.
+- **The three dots beside the host lead to the reason,** both versions and how to update. So do the
+  app's words where one of the two is too old already. What each of them means is in
+  [When you need a newer app](README.md#when-you-need-a-newer-app).
+- **What a newer app would add stands below the list,** where the shown host's screens say so, with
+  the host's name. It is four short entries at most, of words alone: one with an address or any other
+  sign in it is left out.
+
+**New APK worth installing**: several hosts in one app.
+
+- **Pair with another host while one is shown,** and go from one to the other in the app's list of
+  hosts. The three dots beside a host lead to its name and its colour, and to unpairing.
+- **You see whose screens these are:** with more than one host, the name and the colour of the one
+  that is shown stand above everything else. Press them for the list.
+- **"Phone app" at the end of the Tasks tab** leads to that list, also while the host answers. The
+  host needs a Swarmed that has this entry. The button of that name in the line about a lost
+  connection leads to the list too, which says beside the host why it is not connected. The three
+  dots there lead to what helps.
+- **What you typed is still there when you come back to a host,** unless you went to a third one
+  meanwhile or Android needed the memory. The app tells you when it had to open the screens anew.
+- **Unpair on the phone.** The app deletes what it holds of that host, and the phone takes itself
+  off the host's list of paired devices. If the host does not confirm that, as when it is not
+  reached or its Swarmed is an older one, the app says that it may still list this phone, and how to
+  revoke it there.
+- **The app is connected to the host it shows alone.** What waits for you on another one you see
+  once you go there.
+- **A press that was meant for something else does nothing on a host's screens:** they take none in
+  the first half second after they come up.
+
 ## 2026-12-28
+
+**New APK worth installing**: photos in a message.
+
+- **Add photos to a message,** by the plus beside the message box: from the gallery, in Android's own
+  picker, or a new one from the phone's camera app. The app asks for no permission for either. A
+  picture that you take is deleted from the app's folder within ten minutes, or as you come back to
+  the app: [SECURITY.md](../SECURITY.md#the-phone-app-not-released) has all of it.
+
+**New APK worth installing**: the app is connected again at once, and says what is wrong when it is
+not.
+
+- **Back at once.** When you come back to the app, when the phone gets a network or goes to another
+  one, and when you said yes on the host while you looked elsewhere, the app no longer waits for its
+  next try. That could take half a minute, and now takes about a second.
+- **It says why there is no connection:** the phone is offline, the network wants a sign-in, no
+  relay is reached, the host does not answer and since when, or one of the two has to be updated.
+  With it stands what that may come from and what helps. It no longer blames the host for a network
+  that leads nowhere.
+- **The host's screens are there as the app starts,** before the host is reached. If that takes
+  longer than ten seconds, or the phone is offline, the app's own screen takes their place until the
+  host is there.
+- **"Phone app"** stands beside "Try again" in the line about a lost connection. It leads to the
+  app's own screen, from which you can pair again or with another host, and back to what you typed.
+  The host needs a Swarmed that has this button.
+- **A phone that you revoke deletes what it holds of the host:** its key, the relays, the host's
+  screens and what they kept, your look too. Only a host that says "not paired" has the app do that.
+  If yours heard it with an older APK, this one deletes it as it first starts.
+- **No connection in the background.** It ends a few seconds after you leave the app.
+- **On Android 10 and 11 Back keeps what you typed,** as it does on newer ones: it leaves the app
+  and does not end it.
+- **No host can fill the phone's memory** with what it sends.
 
 **New APK worth installing**: the app shows your sessions.
 
@@ -39,8 +138,7 @@ Swarmed it was built from. Each entry begins with one of these:
   on it goes itself by the app's list of what the page may connect to. What a test build does with
   an older one is in [the README](README.md#build-it-and-install-it).
 
-Photos in a message, agents' views and MCP servers' apps are still to come, and so is a way to pair
-with another host while one's screens show.
+Agents' views and MCP servers' apps are still to come.
 
 ## 2026-12-27
 

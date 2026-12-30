@@ -46,6 +46,8 @@
 //! - **A revoked phone is cut off** (`phones.rs`, `serving.rs`): every phone that is in is looked
 //!   up again as soon as the paired devices change here, and at every check for a revoke by
 //!   another Swarmed on the data. One that cannot be looked up is cut off too, with "try again".
+//! - **A phone may take itself off the list,** and no other one (`requests/leave.rs`, #869). It hears
+//!   that it is off before it is cut off, also as the last one, with which this closes.
 //! - **How a phone is connected** (`way.rs`), directly or through a relay, is noted for the list of
 //!   devices.
 //! - **How it stands** (`relay.rs`) goes to `Core::phone_connection_set`, in words of our own:

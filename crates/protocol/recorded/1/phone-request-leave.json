@@ -1,0 +1,6 @@
+{
+  "door": "leave",
+  "method": "POST",
+  "path": "/",
+  "length": 0
+}

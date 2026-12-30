@@ -282,22 +282,22 @@ class PageFilesTest {
         runTest {
             val app = start()
             val other = HostId(ByteArray(32) { 9 })
-            assertSame(app.ui, app.files.of(StartedApp.HOST))
-            assertNotSame(app.ui, app.files.of(other))
+            assertSame(app.ui, app.files.of(MadeUpFiles.host(StartedApp.HOST)))
+            assertNotSame(app.ui, app.files.of(MadeUpFiles.host(other)))
             keeps(one)
             val strange =
                 File(
                     folder,
                     sha256(other.bytes()),
                 ).also { hostFolder.copyRecursively(it) }
-            app.files.keepOnly(listOf(StartedApp.HOST, other))
+            app.files.keepOnly(setOf(hostFolder.name, PageFiles.nameOf(other)))
             assertTrue(strange.exists())
-            app.files.keepOnly(listOf(StartedApp.HOST))
+            app.files.keepOnly(setOf(hostFolder.name))
             assertEquals(listOf(hostFolder.name), folder.list().orEmpty().toList())
             start().opens().assertAllOf(one)
-            app.files.keepOnly(emptyList())
+            app.files.keepOnly(emptySet())
             assertEquals(emptyList<String>(), folder.list().orEmpty().toList())
-            app.files.keepOnly(emptyList())
+            app.files.keepOnly(emptySet())
         }
 
     @Test
@@ -331,7 +331,7 @@ class PageFilesTest {
             val host = File(outside, "host.json").apply { writeText("a host") }
             Files.createSymbolicLink(File(folder, "link").toPath(), outside.toPath())
             Files.createSymbolicLink(File(of(one), "link").toPath(), outside.toPath())
-            start().files.keepOnly(emptyList())
+            start().files.keepOnly(emptySet())
             assertEquals(emptyList<String>(), folder.list().orEmpty().toList())
             assertEquals("a host", host.readText())
         }

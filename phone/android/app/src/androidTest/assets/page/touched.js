@@ -10,6 +10,36 @@ addEventListener("click", () => {
 /** What a touch led to within the page. */
 const seen = [];
 
+/** Has photos chosen as the host's page does: by a field that a press makes, hides and opens. */
+function choosePhotos(kind) {
+    const field = document.createElement("input");
+    field.type = "file";
+    field.accept = "image/*";
+    field.hidden = true;
+    if (kind === "camera") {
+        field.setAttribute("capture", "environment");
+    } else {
+        field.multiple = kind === "several";
+    }
+    field.oncancel = () => seen.push("no photo");
+    field.onchange = async () => {
+        const all = [...field.files].map(async (photo) => measured(await photo.arrayBuffer()));
+        seen.push(...(await Promise.all(all)));
+    };
+    document.body.append(field);
+    field.click();
+}
+
+/** What a page can open files by without a field, as far as it asks for photos. */
+const photosOnly = { types: [{ accept: { "image/*": [] } }], excludeAcceptAllOption: true };
+const opensFiles = {
+    one: (window) => window.showOpenFilePicker(photosOnly),
+    several: (window) => window.showOpenFilePicker({ ...photosOnly, multiple: true }),
+    oneToWriteTo: (window) => window.showOpenFilePicker({ ...photosOnly, mode: "readwrite" }),
+    aPlaceToSave: (window) => window.showSaveFilePicker(),
+    aFolder: (window) => window.showDirectoryPicker(),
+};
+
 const touchable = {
     link: (href) => add("a", { href }),
     linkToANewWindow: (href) => add("a", { href, target: "_blank" }),
@@ -19,6 +49,19 @@ const touchable = {
     downloadOfABlob: () =>
         add("a", { href: URL.createObjectURL(new Blob(["a"])), download: "a.txt" }),
     file: () => add("input", { type: "file", oncancel: () => seen.push("no file") }),
+    photo: (kind) => add("button", { onclick: () => choosePhotos(kind) }),
+    // The frame is there before the touch, which else would not count for it.
+    fromAnEmptyFrame: (way) => {
+        const empty = add("iframe", {}, document.body).contentWindow;
+        const opens = async () => opensFiles[way](empty);
+        return add("button", {
+            onclick: () =>
+                opens().then(
+                    () => seen.push("opened"),
+                    (error) => seen.push(`${error.name}: ${error.message}`),
+                ),
+        });
+    },
     microphone: () =>
         add("button", {
             onclick: () =>

@@ -11,18 +11,21 @@ use iroh::test_utils::run_relay_server;
 use iroh::tls::CaTlsConfig;
 use serde_json::{Value, json};
 use swarmed_phone::{
-    Answer, CameOf, Code, Ended, Events, Host, Kept, Link, Pair, Phone, PhoneKey, Press, Request,
-    Standing,
+    Answer, AskError, CameOf, Code, Ended, Events, Fit, Host, Kept, Link, Pair, PairError, Phone,
+    PhoneKey, Press, ReachError, Request, Side, Standing, Unpaired, Unreached, fit,
 };
 use swarmed_protocol::{Door, Method, VIEWS_ADDRESS};
 use tokio::time::timeout;
 
 use crate::alike::{made_up, ui};
+use crate::known::Known;
 use crate::lots::{AT_ONCE, past};
 use crate::made_up::MadeUp;
+use crate::moods::Mood;
 use crate::page::Page;
+use crate::reply::HUGE;
 use crate::ui::Ui;
-use crate::{StandIn, bound, endpoint_on, takes_calls};
+use crate::{NAME, StandIn, bound, endpoint_on, named, takes_calls};
 
 /// Longer than anything here takes, so that a test that hangs fails.
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -38,6 +41,8 @@ const WORKS: i64 = 3;
 struct Paired {
     stand_in: Arc<StandIn>,
     phone: Phone,
+    /// What the phone proves.
+    key: [u8; 32],
     host: Host,
     _relay: Box<dyn std::any::Any>,
 }
@@ -45,6 +50,11 @@ struct Paired {
 impl Paired {
     /// Pairs a phone, with a yes to the number that both show.
     async fn with(page: Option<Page>) -> Self {
+        Self::called(NAME, page).await
+    }
+
+    /// The same with a stand-in of this `name`.
+    async fn called(name: &str, page: Option<Page>) -> Self {
         let (relays, _, relay) = run_relay_server().await.expect("a relay on loopback");
         let builder = endpoint_on(relays.clone())
             .ca_tls_config(CaTlsConfig::insecure_skip_verify())
@@ -53,23 +63,25 @@ impl Paired {
             .expect("a loopback address");
         let endpoint: Endpoint = bound(builder).await.expect("a socket on loopback");
         within(endpoint.online()).await;
-        let stand_in = Arc::new(StandIn::new(endpoint, relays, page));
+        let stand_in = Arc::new(StandIn::new(name.to_owned(), endpoint, relays, page));
         let runs = Arc::clone(&stand_in);
         tokio::spawn(async move {
             tokio::join!(takes_calls(&runs), runs.goes_on());
         });
         let code = Code::read(&stand_in.makes_a_code()).expect("a code");
-        let phone = Phone::new(PhoneKey::generate(), "0.0.0 (tests)");
+        let key = PhoneKey::generate();
+        let phone = Phone::new(key.clone(), "0.0.0 (tests)");
         let asked = within(phone.pair(&code, "Test phone")).await;
         let Ok(Pair::Asked(asked)) = asked else {
             panic!("the stand-in asks about the phone");
         };
-        assert_eq!(asked.host_name(), crate::NAME);
+        assert_eq!(asked.host_name(), name);
         stand_in.hears("yes");
         within(asked.answered()).await.expect("a yes");
         Self {
             stand_in,
             phone,
+            key: key.public(),
             host: code.host().clone(),
             _relay: Box::new(relay),
         }
@@ -77,6 +89,16 @@ impl Paired {
 
     async fn link(&self) -> Link {
         within(self.phone.reach(&self.host)).await.expect("a link")
+    }
+
+    /// Why there is no link once the stand-in has heard `word`, which ends the one that there is.
+    async fn no_link_after(&self, word: &str) -> ReachError {
+        self.stand_in.hears("usual");
+        let link = self.link().await;
+        self.stand_in.hears(word);
+        assert_eq!(within(link.ended()).await, Ended::Going, "{word}");
+        let reached = within(self.phone.reach(&self.host)).await;
+        reached.expect_err(word)
     }
 }
 
@@ -139,6 +161,176 @@ async fn without_folders_nothing_is_there() {
         let answer = asks(&link, request).await;
         assert_eq!((answer.status, answer.headers.len()), (404, 0));
         assert_eq!(answer.body, b"");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn it_can_be_a_host_whose_version_does_not_fit() {
+    let paired = Paired::with(None).await;
+    for (word, older, version, speaks) in [
+        ("older", Side::Host, "0.0.1", 0),
+        ("newer", Side::App, "99.0.0", u32::MAX),
+    ] {
+        let host_version = || version.to_owned();
+        let reached = paired.no_link_after(word).await;
+        let fits_not = ReachError::VersionsDoNotFit {
+            older,
+            host_version: host_version(),
+            host_speaks: vec![speaks],
+        };
+        assert_eq!(reached, fits_not);
+
+        let code = Code::read(&paired.stand_in.makes_a_code()).expect("a code");
+        let another = Phone::new(PhoneKey::generate(), "0.0.0");
+        let pairs = within(another.pair(&code, "Another phone")).await;
+        let fits_not = PairError::VersionsDoNotFit {
+            older,
+            host_version: host_version(),
+        };
+        assert_eq!(pairs.err(), Some(fits_not));
+    }
+    paired.stand_in.hears("usual");
+    paired.link().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn it_can_be_a_host_one_break_ahead_that_works_all_the_same() {
+    let paired = Paired::with(None).await;
+    paired.stand_in.hears("ahead");
+    let link = paired.link().await;
+    assert_eq!(link.welcome().version, "98.0.0");
+    assert_eq!(fit(&link.welcome().speaks), Fit::Behind(Side::App));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn it_can_be_a_host_that_refuses_every_call_or_cannot_say_now() {
+    let paired = Paired::with(None).await;
+    let refused = ReachError::NotReached(Unreached::Refused);
+    assert_eq!(paired.no_link_after("refuse").await, refused);
+    assert_eq!(paired.no_link_after("later").await, ReachError::TryAgain);
+    paired.stand_in.hears("usual");
+    paired.link().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn it_can_be_a_host_whose_answers_are_huge() {
+    let paired = Paired::with(Some(page())).await;
+    let first = paired.link().await;
+    paired.stand_in.hears("huge");
+    assert_eq!(within(first.ended()).await, Ended::Going);
+    let link = paired.link().await;
+    let overview = Request::call("overview", "{}");
+    let answer = asks(&link, overview.clone()).await;
+    assert_eq!(answer.body.len(), HUGE);
+    assert!(json_of(&answer).is_array(), "it says what it always does");
+    let too_large = within(link.ask(&overview.at_most(HUGE - 1))).await;
+    assert_eq!(too_large.err(), Some(AskError::TooLarge));
+
+    let script = asks(&link, Request::file("/assets/app.js")).await;
+    assert_eq!(script.body.len(), HUGE);
+    for small in [Request::file("/"), Request::listing()] {
+        assert!(asks(&link, small).await.body.len() < 100_000);
+    }
+}
+
+/// So that the app can be ended in between, and its next page asks what came of the press.
+#[tokio::test(flavor = "multi_thread")]
+async fn it_can_be_a_host_that_does_a_press_at_once_and_answers_it_late() {
+    let paired = Paired::with(Some(page())).await;
+    let link = paired.link().await;
+    let run = json_of(&asks(&link, Request::listing()).await)["run"].clone();
+    let press = Press {
+        key: "s".repeat(16),
+        run: run.as_str().expect("a run").to_owned(),
+    };
+    let message = json!({ "id": WAITS, "text": "Not yet." }).to_string();
+    let sent = Request::call("session_send", message).with_press(press.clone());
+    paired.stand_in.hears("slow");
+    assert_eq!(within(link.ended()).await, Ended::Going);
+    let link = paired.link().await;
+    let answered = timeout(Duration::from_secs(1), link.ask(&sent)).await;
+    assert!(answered.is_err(), "it takes a while");
+    let done = CameOf::Done {
+        status: 200,
+        answer: Value::Null,
+    };
+    assert_eq!(within(link.came_of(&press)).await.expect("a word"), done);
+    let (_, history) = calls(&link, "session_events", json!({ "id": WAITS })).await;
+    assert_eq!(history.to_string().matches("Not yet.").count(), 1);
+
+    paired.stand_in.hears("usual");
+    assert_eq!(within(link.ended()).await, Ended::Going);
+    let link = paired.link().await;
+    let again = timeout(Duration::from_secs(1), link.ask(&sent)).await;
+    assert_eq!(again.expect("at once").expect("an answer").status, 200);
+}
+
+/// Has a phone take itself off the list of a stand-in with this `page`.
+async fn takes_itself_off(page: Option<Page>) {
+    let paired = Paired::with(page).await;
+    let link = paired.link().await;
+    let leave = |method, path: &str| Request::new(Door::Leave, method, path);
+    for (request, status) in [
+        (leave(Method::Get, "/"), 405),
+        (leave(Method::Post, "/1"), 404),
+        (leave(Method::Post, "/").with_body("{}"), 400),
+    ] {
+        assert_eq!(asks(&link, request).await.status, status);
+    }
+
+    let unpaired = within(paired.phone.unpair(&paired.host)).await;
+    assert_eq!(unpaired, Unpaired::OffTheList);
+    let key = paired.key;
+    let is_off = move |known: &Known| !known.is_paired(&key);
+    within(paired.stand_in.comes_to(is_off)).await;
+    let reached = within(paired.phone.reach(&paired.host)).await;
+    let refused = ReachError::NotReached(Unreached::Refused);
+    assert_eq!(reached.err(), Some(refused), "it is not told again");
+}
+
+/// Each has its own way to answer.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_that_takes_itself_off_the_list_is_one_nobody_knows_with_a_page_or_without() {
+    tokio::join!(takes_itself_off(None), takes_itself_off(Some(page())));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn it_can_be_a_host_from_before_a_phone_could_take_itself_off_the_list() {
+    for page in [None, Some(page())] {
+        let paired = Paired::with(page).await;
+        paired.stand_in.hears("keep");
+        let unpaired = within(paired.phone.unpair(&paired.host)).await;
+        assert_eq!(unpaired, Unpaired::NotConfirmed);
+        // It is paired as before, and its host is an ordinary one otherwise.
+        paired.link().await;
+        paired.stand_in.hears("usual");
+        let unpaired = within(paired.phone.unpair(&paired.host)).await;
+        assert_eq!(unpaired, Unpaired::OffTheList);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn it_is_called_what_it_is_told_to_be() {
+    let paired = Paired::called("Second host", None).await;
+    paired.link().await;
+}
+
+#[test]
+fn its_name_is_taken_from_among_the_other_arguments() {
+    let named = |arguments: &[&str]| named(arguments.iter().map(Into::into));
+    assert_eq!(named(&[]), Ok((NAME.to_owned(), vec![])));
+    let others = || ["--ui", "a", "--calls", "b"].map(Into::into).to_vec();
+    let given = ["--ui", "a", "--name", "Second host", "--calls", "b"];
+    assert_eq!(named(&given), Ok(("Second host".to_owned(), others())));
+    assert_eq!(named(&["--name"]), Err(crate::page::USAGE));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn without_a_page_no_answer_can_be_huge_or_late() {
+    let paired = Paired::with(None).await;
+    for word in ["huge", "slow"] {
+        paired.stand_in.hears(word);
+        assert_eq!(*paired.stand_in.mood.borrow(), Mood::Usual, "{word}");
     }
 }
 
@@ -229,7 +421,7 @@ async fn all_that_is_listed_can_be_called() {
         let name = command["name"].as_str().expect("a name");
         let asked = json!({
             "id": WAITS, "name": "cart-total", "task": "dark-mode", "path": "src/cart/total.ts",
-            "text": "Hello",
+            "text": "Hello", "project": "sample-garden",
         });
         let (status, said) = calls(&link, name, asked).await;
         assert_eq!(status, 200, "{name}: {said}");
@@ -294,6 +486,35 @@ async fn a_message_is_sent_once_for_one_press() {
         (late.status, &json_of(&late)["press"]),
         (409, &json!("void"))
     );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_pictures_of_a_message_are_taken() {
+    let paired = Paired::with(Some(page())).await;
+    let link = paired.link().await;
+    // As large as a page makes a call at most.
+    let large = "A".repeat(8 * 1024 * 1024 - 1024);
+    for pictures in [vec!["AAAA", "AAA="], vec![large.as_str()]] {
+        let paths: Vec<String> = (1..=pictures.len())
+            .map(|number| format!("/sample/attachments/{WAITS}/pasted-{number}.jpg"))
+            .collect();
+        let asked = json!({ "id": WAITS, "images": pictures });
+        let kept = calls(&link, "session_images_keep", asked).await;
+        assert_eq!(kept, (200, json!(paths)));
+    }
+    for (asked, error) in [
+        (
+            json!({ "id": WAITS, "images": ["no base64"] }),
+            "A picture is not in base64.",
+        ),
+        (
+            json!({ "id": 999, "images": ["AAAA"] }),
+            "There is no such session.",
+        ),
+    ] {
+        let refused = calls(&link, "session_images_keep", asked).await;
+        assert_eq!(refused, (422, json!({ "error": error })));
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

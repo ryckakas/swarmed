@@ -1,0 +1,21 @@
+{
+  "type": "hello",
+  "picked": 1,
+  "version": "0.1.0",
+  "ui": "5f1d7a84db00d2fce00b31a7fc73224f5f1d7a84db00d2fce00b31a7fc73224f",
+  "offers": ["drafts", "look", "own-screen", "photos"],
+  "host": {
+    "name": "Studio",
+    "colour": "blue"
+  },
+  "drafts": [
+    {
+      "place": "1/message/12",
+      "text": "{\"text\":\"Please water the roses 🌹 and\",\"photos\":2}"
+    },
+    {
+      "place": "1/new-task/Garden shed",
+      "text": "{\"text\":\"Plant a hedge\\nbehind the shed\",\"issue\":{\"number\":7,\"tracker_issue\":null,\"title\":\"A hedge for the shed\",\"prompt\":\"Plant a hedge\"}}"
+    }
+  ]
+}

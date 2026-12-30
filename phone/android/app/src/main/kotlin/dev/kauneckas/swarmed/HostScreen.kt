@@ -2,14 +2,15 @@ package dev.kauneckas.swarmed
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
@@ -17,51 +18,49 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import dev.kauneckas.swarmed.hosts.RemovedHost
 import dev.kauneckas.swarmed.hosts.Shown
 import dev.kauneckas.swarmed.page.PageStands
+import dev.kauneckas.swarmed.page.Sight
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.seconds
 
 /**
- * The host that the phone is paired with, and how the link to it stands. Once a [page] of the host's
- * comes this stays over it until it has drawn something, and says why if it does not come.
- * [onTryPage] tries that once more.
+ * The host that is shown, and how things stand with it. It is there while the host's [page] is not to
+ * be seen: until that has drawn something, and for as long as [Sight] says.
+ *
+ * **Its parts keep their places while the words change.** What runs has a ring that turns, and what
+ * waits for something else a still one. The last button is always there, and whatever comes with a
+ * change comes above it.
  */
 @Composable
 internal fun HostScreen(
     shown: Shown.OnHost,
-    onTry: suspend () -> Unit,
-    onPair: () -> Unit,
-    page: PageStands? = null,
-    onTryPage: () -> Unit = {},
+    network: Network,
+    page: PageBehind,
+    mayList: List<RemovedHost>,
+    presses: Presses,
 ) {
-    val standing by shown.link.collectAsState()
-    val ofPage = page.words(standing)
-    val link = ofPage ?: standing.words()
-    val tries = rememberTries(onTry)
-    val tryAgain = if (ofPage != null) onTryPage else tries::start
+    val words = shown.words(network, page)
+    val tries = rememberTries(presses.onTry)
+    val isOver = words.helps == Helps.PairingAgain
     Page(
         heading = shownHostName(shown.host.name),
-        picture = { HostPicture(shown.host.colour, works = link.works || tries.goOn) },
+        picture = {
+            // Another picture, so that nobody takes this for a host that does not answer.
+            if (isOver) EndedPicture() else HostPicture(shown.host.colour, words.works)
+        },
         actions = {
-            // The last of them has one place, so that nothing moves.
-            when (link.helps) {
-                Helps.Nothing -> {
-                    QuietButton(stringResource(R.string.another_code), onPair)
-                }
-
-                Helps.Trying -> {
-                    MainButton(stringResource(R.string.try_again), tryAgain)
-                    QuietButton(stringResource(R.string.another_code), onPair)
-                }
-
-                Helps.PairingAgain -> {
-                    MainButton(stringResource(R.string.pair_again), onPair)
-                }
-            }
+            if (words.helps == Helps.Trying) TryButton(tries, page.triesBy(tries))
+            if (isOver) MainButton(stringResource(R.string.pair_again), presses.onPair)
+            QuietButton(stringResource(R.string.your_hosts), presses.onHosts)
         },
     ) {
-        Told(link.state, link.more)
+        Told(words.state, words.more)
+        NewerApp(page.newerOf(shown.host))
+        MayList(mayList)
     }
 }
 
@@ -69,24 +68,44 @@ internal fun HostScreen(
 @Composable
 internal fun KeyUnreadableScreen(
     shown: Shown.KeyUnreadable,
-    onTry: suspend () -> Unit,
-    onPair: () -> Unit,
+    mayList: List<RemovedHost>,
+    presses: Presses,
 ) {
-    val tries = rememberTries(onTry)
+    val tries = rememberTries(presses.onTry)
     Page(
         heading = shownHostName(shown.host.name),
         picture = { HostPicture(shown.host.colour, works = tries.goOn) },
         actions = {
-            MainButton(stringResource(R.string.try_again), tries::start)
-            SecondButton(stringResource(R.string.pair_again), onPair)
+            TryButton(tries, tries::start)
+            SecondButton(stringResource(R.string.pair_again), presses.onPair)
+            QuietButton(stringResource(R.string.your_hosts), presses.onHosts)
         },
     ) {
-        Told(stringResource(R.string.key_unreadable), stringResource(R.string.key_unreadable_body))
+        val words = keyUnreadable()
+        Told(words.state, words.more)
+        MayList(mayList)
     }
 }
 
-/** The tries that the user asks for, one at a time. */
-private class Tries(
+/** What the buttons lead to that the screen of a host has. */
+internal class Presses(
+    /** Goes on until the try is over. */
+    val onTry: suspend () -> Unit,
+    val onPair: () -> Unit,
+    val onHosts: () -> Unit,
+)
+
+/** What a press has tried once more: the page where that is in the way, and else the link. */
+internal fun PageBehind.triesBy(tries: Tries): () -> Unit {
+    val isMissing = stands is PageStands.Not || stands is PageStands.Unfit
+    return if (isMissing) onTry else tries::start
+}
+
+/**
+ * The tries that the user asks for, one at a time. Each is seen to go on for a moment, also one that is
+ * begun at once and changes nothing that is said.
+ */
+internal class Tries(
     private val scope: CoroutineScope,
     private val onTry: suspend () -> Unit,
 ) {
@@ -99,31 +118,71 @@ private class Tries(
         scope.launch {
             try {
                 onTry()
+                delay(SEEN)
             } finally {
                 goOn = false
             }
         }
     }
+
+    private companion object {
+        val SEEN = 1.seconds
+    }
 }
 
 @Composable
-private fun rememberTries(onTry: suspend () -> Unit): Tries {
+internal fun rememberTries(onTry: suspend () -> Unit): Tries {
     val scope = rememberCoroutineScope()
-    return remember(scope, onTry) { Tries(scope, onTry) }
+    val latest by rememberUpdatedState(onTry)
+    return remember(scope) { Tries(scope) { latest() } }
+}
+
+@Composable
+internal fun TryButton(
+    tries: Tries,
+    onClick: () -> Unit,
+    first: Boolean = true,
+) {
+    val busy = stringResource(R.string.trying).takeIf { tries.goOn }
+    val text = stringResource(R.string.try_again)
+    if (first) MainButton(text, onClick, busy) else SecondButton(text, onClick, busy)
 }
 
 /** TalkBack says it anew when it changes, as it does by itself. */
 @Composable
-private fun Told(
+internal fun Told(
     state: String,
-    more: String,
+    more: List<String>,
+) = InWords(state, more, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+
+/** What is the case, and then each paragraph on it. TalkBack reads all of it as one. */
+@Composable
+internal fun InWords(
+    state: String,
+    more: List<String>,
+    modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier =
-            Modifier.semantics(mergeDescendants = true) { liveRegion = LiveRegionMode.Polite },
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = modifier.semantics(mergeDescendants = true) {},
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(text = state, style = MaterialTheme.typography.titleMedium)
-        Body(more)
+        more.forEach { Body(it) }
+    }
+}
+
+/**
+ * What the host's page says that a newer app would add, in its own [lines]. They come from another
+ * computer, so they are text and nothing else, under words of the app's own that say what they are.
+ */
+@Composable
+internal fun NewerApp(lines: List<String>) {
+    if (lines.isEmpty()) return
+    Column(
+        modifier = Modifier.padding(top = 12.dp).semantics(mergeDescendants = true) {},
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(stringResource(R.string.newer_adds), style = MaterialTheme.typography.titleSmall)
+        lines.forEach { Body(it) }
     }
 }

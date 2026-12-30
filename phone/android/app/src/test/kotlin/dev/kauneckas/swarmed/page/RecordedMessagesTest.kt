@@ -36,19 +36,25 @@ class RecordedMessagesTest {
                 """"github":[],"elements":[]}"""
         val newer = JSONObject(messages("page-").getValue("newer")).getString("text")
         val look = JSONObject(messages("page-").getValue("look")).getString("text")
+        val draft = JSONObject(messages("page-").getValue("draft")).getString("text")
         assertEquals(
             mapOf(
                 "ask" to "ask 1 POST /api/call/session_events 1 $body",
                 "ask-after-a-press" to "ask 4 POST /api/press 0 $press",
                 "ask-events" to "ask 3 GET /api/events 0 ",
                 "ask-press" to "ask 2 POST /api/call/session_send 1 $body $press",
+                "draft" to "draft 1/message/12 $draft",
+                "draft-gone" to "draft 1/message/12 null",
+                "drafts" to "drafts",
                 "hello" to "hello [1]",
                 "layers" to "layers 2",
                 "look" to "look #1a1420 $look",
                 "newer" to "newer $newer",
+                "own-screen" to "own-screen",
                 "piece" to "piece 2 true $message",
                 "stop" to "stop 3",
                 "took" to "took 1 1",
+                "try" to "try",
             ),
             read.toSortedMap().toMap(),
         )
@@ -99,11 +105,9 @@ class RecordedMessagesTest {
         val headers =
             mapOf("Cache-Control" to "no-store", "Content-Type" to "application/json")
         val texts = messages("app-").mapValues { (_, text) -> JSONObject(text).optString("text") }
-        val studio = Bridged.host("Studio")
         // The first app of all, which the first messages are of.
-        val first = AppSays.ThisApp("0.1.0", offers = emptyList())
-        val said = readPage(messages("page-").getValue("look")) as PageSays.Look
-        val look = said.look
+        val first = only()
+        val look = (readPage(messages("page-").getValue("look")) as PageSays.Look).look
         val pieces =
             mapOf(
                 "piece" to (1L to true),
@@ -121,18 +125,45 @@ class RecordedMessagesTest {
                 "answer-refused" to AppSays.answer(2, 409, headers),
                 "back" to AppSays.BACK,
                 "failed" to AppSays.failed(2),
-                "hello" to AppSays.hello(1, first, ITS_UI, studio, null),
-                "hello-without-a-number" to
-                    AppSays.hello(null, first, ITS_UI, studio, null),
-                "hello-with-a-look" to
-                    AppSays.hello(1, AppSays.ThisApp("0.1.0"), ITS_UI, studio, look),
+                "hello" to first.hello(),
+                "hello-with-a-look" to only("look").hello(look = look),
+                "hello-with-own-screen" to only("own-screen").hello(),
+                "hello-with-all-offers" to only("look", "own-screen", "photos").hello(look = look),
+                "hello-with-drafts" to AppSays.ThisApp("0.1.0").hello(drafts = drafts()),
+                "hello-with-a-clock" to
+                    AppSays.ThisApp("0.1.0", clock = PhoneClock.Of24).hello(),
+                "hello-without-a-number" to first.hello(picked = null),
                 "standing-up" to AppSays.UP,
                 "standing-down" to AppSays.DOWN,
                 "standing-silent" to AppSays.SILENT,
-                // The app does not say this one yet: it cannot tell a phone without a network.
-                "standing-offline" to """{"type":"standing","up":false,"cause":"offline"}""",
+                "standing-offline" to AppSays.OFFLINE,
+                "standing-no-relay" to AppSays.NO_RELAY,
+                "standing-app-too-old" to AppSays.APP_TOO_OLD,
+                "standing-stopped" to AppSays.STOPPED,
                 "ui" to AppSays.ui(NEWER_UI),
             )
+    }
+
+    /** An app that offers these, whatever the one of today does. */
+    private fun only(vararg offers: String) = AppSays.ThisApp("0.1.0", offers.toList())
+
+    private fun AppSays.ThisApp.hello(
+        picked: Long? = 1,
+        look: PageLook? = null,
+        drafts: List<Draft> = emptyList(),
+    ) = AppSays.hello(picked, this, ITS_UI, Bridged.host("Studio"), AppSays.Left(look, drafts))
+
+    /** Those of the recorded message, one of which its page's own message has too. */
+    private fun drafts(): List<Draft> {
+        val all = JSONObject(messages("app-").getValue("hello-with-drafts")).getJSONArray("drafts")
+        val said = readPage(messages("page-").getValue("draft")) as PageSays.Draft
+        val drafts =
+            List(all.length()) {
+                val draft = all.getJSONObject(it)
+                Draft(draft.getString("place"), draft.getString("text"), changedAt = 0)
+            }
+        assertEquals(said.text, drafts.single { it.place == said.place }.text)
+        return drafts
     }
 
     private fun PageSays.told(): String =
@@ -140,7 +171,11 @@ class RecordedMessagesTest {
             is PageSays.Hello -> "hello $speaks"
             is PageSays.Layers -> "layers $open"
             is PageSays.Look -> "look ${look.background} ${look.text}"
+            is PageSays.Drafts -> "drafts"
+            is PageSays.Draft -> "draft $place $text"
             is PageSays.Newer -> "newer $text"
+            is PageSays.OwnScreen -> "own-screen"
+            is PageSays.Try -> "try"
             is PageSays.Ask -> "ask $id $method $path $pieces ${headers.told()}"
             is PageSays.Piece -> "piece $id $last $text"
             is PageSays.Took -> "took $id $pieces"

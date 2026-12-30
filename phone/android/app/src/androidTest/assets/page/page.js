@@ -76,10 +76,14 @@ async function show(command) {
 /** Asks for `command` and keeps how long its answer is, and the SHA-256 of it as UTF-8. */
 async function measure(command) {
     const pieces = await ask(command);
-    const bytes = new TextEncoder().encode(pieces.join(""));
+    answer = await measured(new TextEncoder().encode(pieces.join("")));
+}
+
+/** How many `bytes` there are, and their SHA-256. */
+async function measured(bytes) {
     const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
     const hex = Array.from(hash, (byte) => byte.toString(16).padStart(2, "0")).join("");
-    answer = `${bytes.length} ${hex}`;
+    return `${bytes.byteLength} ${hex}`;
 }
 
 if (typeof swarmedApp !== "undefined") {

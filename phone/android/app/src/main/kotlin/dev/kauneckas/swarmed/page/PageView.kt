@@ -13,6 +13,7 @@ import android.webkit.ServiceWorkerController
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
+import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
@@ -23,7 +24,6 @@ import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import androidx.webkit.WebViewMediaIntegrityApiStatusConfig
-import dev.kauneckas.swarmed.hosts.HostId
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -40,20 +40,26 @@ import kotlin.math.roundToInt
  * - **Nothing of it stays on the phone** but what the page keeps in the web's own storage, such as how
  *   wide its columns are. No cookie, no cache, no state that Android saves, no line in its log.
  * - **What does stay is for the pages of the same host alone** ([movesTo]).
+ * - **It rests while its host is not the one that is shown** ([isAt]).
  *
  * The steps below are in the order in which they were tried together. What is set once for the whole
  * app comes before all of them: [AndroidWeb.shutOff].
  */
 internal class PageView(
     screen: Context,
-    host: HostId,
+    profile: String,
     private val loads: PageLoads,
 ) : HostView {
     private val main = screen.mainExecutor
     private val drawn = MutableStateFlow(0)
     private val over = MutableStateFlow(false)
     private var closed = false
-    private val web = WebView(screen)
+    private var place = Place.Behind
+    private val web = TouchedWeb(screen)
+    private val photos =
+        PhotoChooser(screen, (screen as ActivityResultRegistryOwner).activityResultRegistry) {
+            loads.speaking.value?.keepsNow()
+        }
 
     override val view: View get() = web
     override val drew: StateFlow<Int> = drawn.asStateFlow()
@@ -62,15 +68,16 @@ internal class PageView(
     init {
         // No page is in the default one. Should one ever be, it finds the same there.
         refuse(CookieManager.getInstance(), ServiceWorkerController.getInstance())
-        web.movesTo(host)
+        web.movesTo(profile)
         // Without these a page finds that the window has no height.
         web.layoutParams = ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT)
         web.shutIn()
         web.hearsNoInsets()
         web.leavesOut()
         listens()
-        web.webViewClient = PageClient(loads, LinksOut(screen)) { over.value = true }
-        web.webChromeClient = RefusesAll()
+        val links = LinksOut(screen) { place == Place.Seen }
+        web.webViewClient = PageClient(loads, links, photos) { over.value = true }
+        web.webChromeClient = RefusesAll(photos)
         val debuggable = screen.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
         WebView.setWebContentsDebuggingEnabled(debuggable)
         web.loadUrl("$PAGE_ADDRESS/")
@@ -84,9 +91,57 @@ internal class PageView(
         web.setBackgroundColor(background)
     }
 
+    /**
+     * - **One that waits is paused,** which ends its animations and has its timers come once a second.
+     *   After a minute WebView stops the page altogether. It has what was typed there, but hears
+     *   nothing of what the app says to it until it is shown again, and then all of it in order. So
+     *   nothing may wait for an answer from it. `WebView.pauseTimers` would stop every WebView of the
+     *   app, the one that the user sees too.
+     * - **Its renderer is the first to go,** as nobody would miss it at once. Each profile has a renderer
+     *   of its own, so the other host's page stays. While it is shown the renderer is as important as
+     *   the app, also when the user has another app before them: what they typed is still wanted.
+     */
+    override fun isAt(place: Place) {
+        if (closed) return
+        val waited = this.place == Place.Waits
+        val waits = place == Place.Waits
+        this.place = place
+        web.isSeen(place == Place.Seen)
+        if (!waits) photos.takesKey()
+        if (waits != waited) rests(waits)
+    }
+
+    private fun rests(rests: Boolean) {
+        if (rests) {
+            photos.letsGo()
+            web.onPause()
+            web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_WAIVED, true)
+            web.visibility = View.INVISIBLE
+        } else {
+            web.onResume()
+            web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+            web.visibility = View.VISIBLE
+        }
+    }
+
+    /**
+     * WebView may keep the renderer of a page that is closed, to have it for the next one, and all that
+     * the page said is still in its memory. The app hears of this end no more, as [close] is next.
+     */
+    override fun endsRenderer() {
+        if (closed) return
+        if (
+            WebViewFeature.isFeatureSupported(WebViewFeature.GET_WEB_VIEW_RENDERER) &&
+            WebViewFeature.isFeatureSupported(WebViewFeature.WEB_VIEW_RENDERER_TERMINATE)
+        ) {
+            WebViewCompat.getWebViewRenderProcess(web)?.terminate()
+        }
+    }
+
     override fun close() {
         if (closed) return
         closed = true
+        photos.close()
         // A WebView may only be destroyed once it is out of the window.
         (web.parent as? ViewGroup)?.removeView(web)
         web.destroy()
@@ -143,24 +198,24 @@ internal class PageView(
 }
 
 /**
- * Puts the WebView into the profile of [host], which has a web storage of its own, so that no host's
+ * Puts the WebView into the [profile] of a host, which has a web storage of its own, so that no host's
  * page finds what another's has kept. This has to come before anything else is done with the WebView.
  * [AndroidWeb.misfit] names a WebView without profiles.
  *
  * - **A profile begins with WebView's own settings,** whatever the default one has, so [refuse] is
  *   for each.
- * - **Its name does not say which host it is for** ([PageFiles.nameOf]). WebView takes any name, and
- *   counts its folders by itself.
- * - **Nothing deletes one yet,** since no host leaves the app yet once it was paired. What will has to
- *   know that `ProfileStore.deleteProfile` throws in a process that has used the profile, also after
- *   its last WebView is gone. So it is for the next start, before any page is shown.
+ * - **Its name does not say which host it is for.** WebView takes any name, and counts its folders by
+ *   itself.
+ * - **Each pairing has a new one,** so that nothing of a host that was forgotten is found again when
+ *   it is paired anew. The old one is emptied at once ([Web.empty]). It is deleted at the next start,
+ *   before any page is shown: `ProfileStore.deleteProfile` throws in a process that has used the
+ *   profile, also after its last WebView is gone.
  */
-private fun WebView.movesTo(host: HostId) {
+private fun WebView.movesTo(profile: String) {
     if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
-        val name = PageFiles.nameOf(host)
-        val profile = ProfileStore.getInstance().getOrCreateProfile(name)
-        WebViewCompat.setProfile(this, name)
-        refuse(profile.cookieManager, profile.serviceWorkerController)
+        val its = ProfileStore.getInstance().getOrCreateProfile(profile)
+        WebViewCompat.setProfile(this, profile)
+        refuse(its.cookieManager, its.serviceWorkerController)
     } else {
         error("a page would share what it keeps with other hosts' pages")
     }

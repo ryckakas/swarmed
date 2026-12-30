@@ -259,15 +259,18 @@ function notAdded(count: number): string {
     return `${counted(count, "photo")} ${count === 1 ? "was" : "were"} not added`;
 }
 
-/** Said of photos the browser could not open, each in the format given, where that is known. */
+/**
+ * Said of photos that could not be opened, each in the format given, where that is known. It names no
+ * browser, as it is said in the phone app too.
+ */
 export function unopenedSaid(formats: (OtherFormat | null)[]): string {
     const known = [...new Set(formats)];
     const what = known.includes(null)
         ? formats.length === 1
             ? "it"
-            : "them"
+            : "they"
         : `${known.join(" and ")} photos`;
-    return `${notAdded(formats.length)}: this browser cannot open ${what}.`;
+    return `${notAdded(formats.length)}: ${what} cannot be opened here.`;
 }
 
 /** Said of `count` photos whose files took too long to be read, which the browser may well open. */

@@ -106,8 +106,12 @@ private fun cameOf(press: String): Answer = answer(OK, json { name("press").valu
 
 /** As the host says it. What the press was answered is JSON already and goes in as it is. */
 private fun done(answer: Answer): Answer {
-    val begins = """{"press":"done","status":${answer.status},"answer":"""
-    return Answer(OK, HEADERS, begins.toByteArray() + answer.body + '}'.code.toByte())
+    val begins = """{"press":"done","status":${answer.status},"answer":""".toByteArray()
+    // Written once, since it may be as large as all that the phone has room for.
+    val body = begins.copyOf(begins.size + answer.body.size + 1)
+    answer.body.copyInto(body, begins.size)
+    body[body.lastIndex] = '}'.code.toByte()
+    return Answer(OK, HEADERS, body)
 }
 
 private fun answer(

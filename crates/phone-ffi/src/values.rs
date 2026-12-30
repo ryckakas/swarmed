@@ -158,7 +158,7 @@ pub enum PairError {
     VersionsDoNotFit {
         /// Which of the two has to be updated.
         older: Side,
-        /// The Swarmed version of the host.
+        /// The Swarmed version of the host, as `0.4.41`, or empty if it said none.
         host_version: String,
     },
     /// The host said nothing. After the number was shown its user may have said yes all the same,
@@ -224,8 +224,10 @@ pub enum Way {
 /// What a host says of itself once it is reached.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct Welcome {
-    /// The host's Swarmed version.
+    /// The host's Swarmed version, as `0.4.41`, or empty if it said none.
     pub version: String,
+    /// The protocol numbers that the host speaks, for the app to keep ([`fit`](crate::fit)).
+    pub speaks: Vec<u32>,
     /// The fingerprint of the host's UI: 64 hexadecimal digits in small letters, or none.
     pub ui: Option<String>,
 }
@@ -241,14 +243,26 @@ pub enum ReachError {
     VersionsDoNotFit {
         /// Which of the two has to be updated.
         older: Side,
-        /// The Swarmed version of the host.
+        /// The Swarmed version of the host, as `0.4.41`, or empty if it said none.
         host_version: String,
+        /// The protocol numbers that the host speaks, for the app to keep ([`fit`](crate::fit)).
+        host_speaks: Vec<u32>,
     },
     /// The host said nothing.
     NotReached {
         /// How far the phone came.
         how: Unreached,
     },
+}
+
+/// What came of [`Phone::unpair`](crate::Phone::unpair).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum Unpaired {
+    /// The phone is not on the host's list of paired devices any more: the host said so.
+    OffTheList,
+    /// Nobody knows: the host was not reached, did not answer, cannot tell now, or is too old to be
+    /// asked. The phone may still be on its list, where the user can take it off.
+    NotConfirmed,
 }
 
 /// One of the two sides of a connection.
@@ -260,12 +274,40 @@ pub enum Side {
     Host,
 }
 
+/// How this app and a host fit together by the protocol numbers they speak.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum Fit {
+    /// Neither has to be updated.
+    Fits,
+    /// The two work together, and stop once the other side is updated often enough: so this one has
+    /// to be updated in time.
+    Behind {
+        /// Which of the two.
+        older: Side,
+    },
+    /// The two do not work together before this side is updated.
+    Apart {
+        /// Which of the two.
+        older: Side,
+    },
+    /// Finding out broke off with a bug.
+    Broke {
+        /// The file and the line, such as `fits.rs:88`.
+        place: String,
+    },
+}
+
 /// How far the phone came towards a host that it heard no word from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum Unreached {
     /// The phone could not open a connection of any kind.
     Phone,
-    /// No relay led to the host, or nothing answered there.
+    /// No relay was reached, or none was found for some seconds, so nothing is known of the host.
+    NoRelay,
+    /// A relay does not take this app's version of iroh. That says nothing of the host.
+    RelayRefuses,
+    /// Nothing answered where the host should be. As long as it is not known whether a relay was
+    /// reached, it is this too.
     NoAnswer,
     /// The host is there and does not take this phone now. That is not "not paired", since a relay
     /// could say it too.
@@ -275,17 +317,23 @@ pub enum Unreached {
 }
 
 impl Request {
-    /// The same for `crates/phone`, under the name of `press` if there is one.
-    pub(crate) fn with(self, press: Option<Press>) -> swarmed_phone::Request {
+    /// The same for `crates/phone`, under the name of `press` if there is one, and with an answer of
+    /// `at_most` that many bytes if somebody says how many.
+    pub(crate) fn with(self, press: Option<Press>, at_most: Option<u64>) -> swarmed_phone::Request {
         let request = match self {
             Self::File { path } => swarmed_phone::Request::file(path),
             Self::View { path } => swarmed_phone::Request::view(path),
             Self::Listing => swarmed_phone::Request::listing(),
             Self::Call { command, arguments } => swarmed_phone::Request::call(&command, arguments),
         };
-        match press {
+        let request = match press {
             None => request,
             Some(press) => request.with_press(press.into()),
+        };
+        match at_most {
+            None => request,
+            // More than there can be is no limit.
+            Some(bytes) => request.at_most(usize::try_from(bytes).unwrap_or(usize::MAX)),
         }
     }
 }
@@ -386,6 +434,15 @@ impl From<swarmed_phone::PairError> for PairError {
     }
 }
 
+impl From<swarmed_phone::Unpaired> for Unpaired {
+    fn from(unpaired: swarmed_phone::Unpaired) -> Self {
+        match unpaired {
+            swarmed_phone::Unpaired::OffTheList => Self::OffTheList,
+            swarmed_phone::Unpaired::NotConfirmed => Self::NotConfirmed,
+        }
+    }
+}
+
 impl From<swarmed_phone::Standing> for Standing {
     fn from(standing: swarmed_phone::Standing) -> Self {
         match standing {
@@ -416,13 +473,16 @@ impl From<swarmed_phone::Way> for Way {
 
 impl From<swarmed_phone::Welcome> for Welcome {
     fn from(welcome: swarmed_phone::Welcome) -> Self {
-        // The numbers are for `crates/phone` alone, which has agreed on one by now.
         let swarmed_phone::Welcome {
             version,
-            speaks: _,
+            speaks,
             ui,
         } = welcome;
-        Self { version, ui }
+        Self {
+            version,
+            speaks,
+            ui,
+        }
     }
 }
 
@@ -434,9 +494,11 @@ impl From<swarmed_phone::ReachError> for ReachError {
             swarmed_phone::ReachError::VersionsDoNotFit {
                 older,
                 host_version,
+                host_speaks,
             } => Self::VersionsDoNotFit {
                 older: older.into(),
                 host_version,
+                host_speaks,
             },
             swarmed_phone::ReachError::NotReached(how) => Self::NotReached { how: how.into() },
         }
@@ -452,10 +514,26 @@ impl From<swarmed_phone::Side> for Side {
     }
 }
 
+impl From<swarmed_phone::Fit> for Fit {
+    fn from(fit: swarmed_phone::Fit) -> Self {
+        match fit {
+            swarmed_phone::Fit::Fits => Self::Fits,
+            swarmed_phone::Fit::Behind(older) => Self::Behind {
+                older: older.into(),
+            },
+            swarmed_phone::Fit::Apart(older) => Self::Apart {
+                older: older.into(),
+            },
+        }
+    }
+}
+
 impl From<swarmed_phone::Unreached> for Unreached {
     fn from(how: swarmed_phone::Unreached) -> Self {
         match how {
             swarmed_phone::Unreached::Phone => Self::Phone,
+            swarmed_phone::Unreached::NoRelay => Self::NoRelay,
+            swarmed_phone::Unreached::RelayRefuses => Self::RelayRefuses,
             swarmed_phone::Unreached::NoAnswer => Self::NoAnswer,
             swarmed_phone::Unreached::Refused => Self::Refused,
             swarmed_phone::Unreached::Silent => Self::Silent,
@@ -476,6 +554,12 @@ impl From<Place> for CameOfError {
 }
 
 impl From<Place> for PairError {
+    fn from(Place(place): Place) -> Self {
+        Self::Broke { place }
+    }
+}
+
+impl From<Place> for Fit {
     fn from(Place(place): Place) -> Self {
         Self::Broke { place }
     }

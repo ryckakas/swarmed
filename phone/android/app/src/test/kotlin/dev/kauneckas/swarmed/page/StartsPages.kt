@@ -1,12 +1,16 @@
 package dev.kauneckas.swarmed.page
 
+import dev.kauneckas.swarmed.LARGE_HEAP
+import dev.kauneckas.swarmed.Network
 import dev.kauneckas.swarmed.hosts.HostColour
 import dev.kauneckas.swarmed.hosts.HostId
 import dev.kauneckas.swarmed.hosts.KnownHost
 import dev.kauneckas.swarmed.hosts.MayAsk
 import dev.kauneckas.swarmed.hosts.Shown
 import dev.kauneckas.swarmed.hosts.Stands
+import dev.kauneckas.swarmed.madeUpBridge
 import dev.kauneckas.swarmed.rust.Answer
+import dev.kauneckas.swarmed.rust.AskFailed
 import dev.kauneckas.swarmed.rust.Asked
 import dev.kauneckas.swarmed.rust.CameOf
 import dev.kauneckas.swarmed.rust.Heard
@@ -15,6 +19,7 @@ import dev.kauneckas.swarmed.rust.Request
 import dev.kauneckas.swarmed.rust.Standing
 import dev.kauneckas.swarmed.rust.Way
 import dev.kauneckas.swarmed.rust.Welcome
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,7 +38,7 @@ val PRESS = Press(KEY, RUN)
 /** One of many presses, by its number. */
 fun press(number: Any) = Press("press-number-$number".padEnd(KEY.length, '-'), RUN)
 
-val UP = Standing.Up(Welcome("0.4.41", null), Way.Relay)
+val UP = Standing.Up(Welcome("0.4.41", listOf(1u), null), Way.Relay)
 
 fun json(
     status: Int,
@@ -51,9 +56,12 @@ class ScriptedLink : MayAsk {
     var comesOf: suspend (Press) -> CameOf = { CameOf.NotDone }
     var tells: Flow<Heard> = emptyFlow()
 
+    /** Of an answer that is larger than was asked for the app gets nothing, as Rust has it. */
     override suspend fun ask(request: Request): Asked {
         asked += request
-        return answers(request)
+        val came = answers(request)
+        val size = (came as? Asked.Answered)?.answer?.body?.size ?: 0
+        return if (size > (request.atMost ?: Long.MAX_VALUE)) AskFailed.TooLarge else came
     }
 
     override val events: Flow<Heard> get() = tells
@@ -67,20 +75,57 @@ class ScriptedLink : MayAsk {
         asked.mapNotNull { (it.what as? Request.What.Call)?.command }
 }
 
-/** The app with one host, whose pages are made up. */
-class Bridged(
+/** The app with one host, whose pages are made up, or with [another] beside it. */
+class Bridged private constructor(
     private val test: TestScope,
     val ui: OpenPage,
     private val files: HostUi,
+    private val app: ForAll,
+    name: String,
 ) {
+    /** What all hosts of the app share. */
+    private class ForAll(
+        beside: CoroutineDispatcher,
+        heap: Long,
+        copies: CoroutineDispatcher,
+    ) {
+        val network = MutableStateFlow<Network>(Network.There(1))
+        var isIn24Hours = true
+        val bridge = madeUpBridge(beside, network, heap, copies) { isIn24Hours }
+    }
+
+    constructor(
+        test: TestScope,
+        ui: OpenPage,
+        files: HostUi,
+        heap: Long = LARGE_HEAP,
+        copies: CoroutineDispatcher = StandardTestDispatcher(test.testScheduler),
+    ) : this(
+        test,
+        ui,
+        files,
+        ForAll(StandardTestDispatcher(test.testScheduler), heap, copies),
+        "Studio",
+    )
+
+    val network get() = app.network
+    var isIn24Hours by app::isIn24Hours
     val link = ScriptedLink()
     val stands = MutableStateFlow<Standing?>(UP)
-    val shown = MutableStateFlow(Shown.OnHost(host("Studio"), stands, link))
-    private val bridge = Bridge("0.1.0", StandardTestDispatcher(test.testScheduler))
+    val shown = MutableStateFlow(Shown.OnHost(host(name), stands, link))
+    private val way = app.bridge.to(shown)
+
+    /** How often a page asked for the app's own screen. */
+    var left = 0
+        private set
+
+    /** How often the user pressed "Try again" on a page. */
+    var tried = 0
+        private set
+    private val wishes = PageCalls.Wishes(leaves = { left++ }, tries = { tried++ })
 
     /** A page that has said nothing yet. */
-    fun loads(): ScriptedPage =
-        ScriptedPage(test) { post -> bridge.page(shown, ui, files.look, post) }
+    fun loads(): ScriptedPage = ScriptedPage(test) { post -> way.page(ui, files, wishes, post) }
 
     /** A page after its hello, which was answered. */
     fun opens(): ScriptedPage =
@@ -89,9 +134,29 @@ class Bridged(
             log.clear()
         }
 
+    /** Another host, whose pages have the same bridge. */
+    fun another() = Bridged(test, ui, files, app, "Den")
+
+    /** The app shows another host, so that this one has no link. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun waits() {
+        shown.value = Shown.OnHost(shown.value.host, MutableStateFlow(null))
+        test.runCurrent()
+    }
+
+    /** The app shows it again, over a new link to the same host. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun isBack() {
+        shown.value = Shown.OnHost(shown.value.host, stands, link)
+        test.runCurrent()
+    }
+
     companion object {
         fun host(name: String) =
             KnownHost(HostId(ByteArray(32)), name, HostColour.Blue, Stands.Paired)
+
+        /** A host whose [link] is up. */
+        fun shown(link: MayAsk) = Shown.OnHost(host("Studio"), MutableStateFlow(UP), link)
     }
 }
 
@@ -131,6 +196,12 @@ class ScriptedPage(
         tookOf(id, pieces)
         test.runCurrent()
     }
+
+    /** It has this [text] at one [place], or nothing any more. */
+    fun types(
+        place: String,
+        text: String?,
+    ) = says(draft(place, text))
 
     fun stops(id: Long) = says("""{"type":"stop","id":$id}""")
 
@@ -194,6 +265,19 @@ class ScriptedPage(
     fun pressOf(id: Long): Any? = JSONObject(of(id).substringAfter(' ')).opt("press")
 
     companion object {
+        /** That it takes care of what is typed. */
+        const val DRAFTS = """{"type":"drafts"}"""
+
+        fun draft(
+            place: String,
+            text: String?,
+        ): String =
+            JSONObject()
+                .put("type", "draft")
+                .put("place", place)
+                .putOpt("text", text)
+                .toString()
+
         fun piece(
             id: Long,
             text: String,
@@ -220,12 +304,22 @@ fun Any?.plain(): Any? =
 /** Tests over the bridge, with a UI that is really on the disk. */
 @OptIn(ExperimentalCoroutinesApi::class)
 open class StartsPages : StartsUi() {
-    fun bridged(does: suspend TestScope.(Bridged) -> Unit) =
-        started { app ->
-            val host = ScriptedUiHost(one)
-            app.follows(host)
-            host.comes()
-            runCurrent()
-            does(Bridged(this, app.opens(), app.ui))
-        }
+    /** The pages of the one host of this app. */
+    fun TestScope.bridges(app: StartedApp): Bridged {
+        app.follows(ScriptedUiHost(one).apply { comes() })
+        return Bridged(this, app.opens(), app.ui)
+    }
+
+    fun bridged(
+        heap: Long = LARGE_HEAP,
+        copies: CoroutineDispatcher? = null,
+        does: suspend TestScope.(Bridged) -> Unit,
+    ) = started { app ->
+        val host = ScriptedUiHost(one)
+        app.follows(host)
+        host.comes()
+        runCurrent()
+        val copying = copies ?: StandardTestDispatcher(testScheduler)
+        does(Bridged(this, app.opens(), app.ui, heap, copying))
+    }
 }

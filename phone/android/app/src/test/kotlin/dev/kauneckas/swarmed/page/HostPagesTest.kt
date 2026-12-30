@@ -1,27 +1,30 @@
 package dev.kauneckas.swarmed.page
 
+import dev.kauneckas.swarmed.MadeUpWatch
+import dev.kauneckas.swarmed.Network
 import dev.kauneckas.swarmed.hosts.HostColour
 import dev.kauneckas.swarmed.hosts.HostId
 import dev.kauneckas.swarmed.hosts.KnownHost
 import dev.kauneckas.swarmed.hosts.Shown
 import dev.kauneckas.swarmed.hosts.Stands
+import dev.kauneckas.swarmed.madeUpBridge
 import dev.kauneckas.swarmed.pairing.ScriptedHosts
 import dev.kauneckas.swarmed.rust.Asked
-import dev.kauneckas.swarmed.rust.Broke
 import dev.kauneckas.swarmed.rust.ReachFailed
 import dev.kauneckas.swarmed.rust.Request
 import dev.kauneckas.swarmed.rust.Side
 import dev.kauneckas.swarmed.rust.Standing
 import dev.kauneckas.swarmed.rust.Unreached
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -33,6 +36,10 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 
 /** Whose page the app shows, and from when to when. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -47,91 +54,154 @@ class HostPagesTest {
     private val hosts = ScriptedHosts()
     private val link = MutableStateFlow<Standing?>(null)
     private val asks = ScriptedLink()
+    private val web = ScriptedWeb()
+
+    private val offline = Network.None
+    private val silent = Standing.Reaching(ReachFailed.NotReached(Unreached.NoAnswer))
 
     @Test
-    fun `it is to be seen from the first link on, for as long as the phone tries`() {
-        val lost =
-            listOf(
-                null,
-                Standing.Stopped,
-                Standing.Reaching(null),
-                Standing.Reaching(ReachFailed.NotReached(Unreached.Phone)),
-                Standing.Reaching(ReachFailed.NotPaired),
-            )
-        for (standing in lost) {
-            assertFalse("$standing", standing.showsPage(before = false))
-            assertTrue("$standing", standing.showsPage(before = true))
-        }
-        val ended =
-            listOf(
-                Standing.Over(ReachFailed.NotPaired),
-                Standing.Over(ReachFailed.TryAgain),
-                Standing.Over(ReachFailed.VersionsDoNotFit(Side.App, "0.9.1")),
-                Standing.Over(ReachFailed.VersionsDoNotFit(Side.Host, "0.9.1")),
-                Broke("link.rs"),
-            )
-        for (before in listOf(false, true)) {
-            for (standing in ended) assertFalse("$standing", standing.showsPage(before))
-            assertTrue(UP.showsPage(before))
-        }
-    }
-
-    @Test
-    fun `the page of a host comes with the link, and stays when that is lost`() =
-        with { pages ->
+    fun `without a kept page the app's own screen is there until the link is up`() =
+        with { app ->
             shows("Studio", 1)
-            assertNull(pages.shown.value)
+            assertEquals(Seen(OWN, isLoaded = false), app.sees())
+            now(silent)
+            passes(1.minutes)
+            assertEquals(Seen(OWN, isLoaded = false), app.sees())
             now(UP)
-            val page = checkNotNull(pages.shown.value)
-            now(Standing.Reaching(ReachFailed.NotReached(Unreached.Phone)))
-            assertSame(page, pages.shown.value)
-            now(UP)
-            assertSame(page, pages.shown.value)
-            now(Standing.Over(ReachFailed.NotPaired))
-            assertNull(pages.shown.value)
+            assertEquals(Seen(PAGE), app.sees())
+            now(silent)
+            assertEquals("for good", Seen(PAGE), app.sees())
+        }
+
+    @Test
+    fun `a kept page is there at once, and after ten seconds without a link the app says why`() =
+        withKeptPage { app ->
+            assertEquals(Seen(PAGE), app.sees())
+            now(silent)
+            passes(9.seconds)
+            assertEquals(Seen(PAGE), app.sees())
+            assertFalse(app.page.sight.value.saysWhy)
+            passes(2.seconds)
+            assertEquals(Seen(OWN), app.sees())
+            assertTrue(app.page.sight.value.saysWhy)
+            passes(1.hours)
             now(Standing.Reaching(null))
-            assertNull(pages.shown.value)
+            assertEquals(Seen(OWN), app.sees())
+            now(UP)
+            assertEquals(Seen(PAGE), app.sees())
+            passes(1.hours)
+            now(silent)
+            assertEquals(Seen(PAGE), app.sees())
+        }
+
+    @Test
+    fun `the time that the user is not in the app does not count`() =
+        withKeptPage { app ->
+            repeat(3) {
+                passes(3.seconds)
+                app.watch.inFront.value = false
+                passes(1.hours)
+                app.watch.inFront.value = true
+                assertEquals(Seen(PAGE), app.sees())
+            }
+            passes(3.seconds)
+            assertEquals(Seen(OWN), app.sees())
+        }
+
+    @Test
+    fun `offline the app's own screen is there at once, also with a kept page`() =
+        withKeptPage(offline) { app ->
+            assertEquals(Seen(OWN), app.sees())
+            app.watch.network.value = Network.There(2)
+            now(silent)
+            assertEquals("the page would come and may go again", Seen(OWN), app.sees())
+            now(UP)
+            app.watch.network.value = offline
+            assertEquals(Seen(PAGE), app.sees())
+        }
+
+    @Test
+    fun `the page is closed once the phone is not paired any more, and waits after other ends`() =
+        with { app ->
+            shows("Studio", 1)
+            now(UP)
+            now(Standing.Over(ReachFailed.VersionsDoNotFit(Side.App, "0.9.1", listOf(3u, 2u))))
+            assertEquals(Seen(OWN), app.sees())
+            now(UP)
+            assertEquals(Seen(PAGE), app.sees())
+            now(Standing.Over(ReachFailed.NotPaired))
+            assertEquals(Seen(OWN, isLoaded = false), app.sees())
+            hosts.shows(Shown.OnHost(ScriptedHosts.host("Studio", Stands.NotPaired), link))
+            runCurrent()
+            assertNull(app.pages.alive.value.shown)
+        }
+
+    @Test
+    fun `the user goes to the app's own screen and back, whatever becomes of the link`() =
+        with { app ->
+            shows("Studio", 1)
+            app.asksForOwn()
+            assertEquals("no page asks before it is seen", Seen(OWN, false), app.sees())
+            now(UP)
+            val page = app.page
+            app.asksForOwn()
+            assertEquals(Seen(OWN, leadsBack = true), app.sees())
+            now(silent)
+            now(UP)
+            shows("Office", 1)
+            assertEquals(Seen(OWN, leadsBack = true), app.sees())
+            app.pages.ownScreen.closes()
+            assertEquals(Seen(PAGE), app.sees())
+            assertSame(page, app.page)
+        }
+
+    @Test
+    fun `whoever pairs anew is done with the app's own screen`() =
+        with { app ->
+            shows("Studio", 1)
+            now(UP)
+            app.asksForOwn()
+            assertEquals(Seen(OWN, leadsBack = true), app.sees())
+            shows("Studio", 1, pairing = 2)
+            assertEquals(Seen(PAGE), app.sees())
         }
 
     @Test
     fun `a host that is called otherwise has the same page, and hears it`() =
-        with { pages ->
+        with { app ->
             shows("Studio", 1)
             now(UP)
-            val page = checkNotNull(pages.shown.value)
+            val page = app.page
             shows("Office", 1)
-            assertSame(page, pages.shown.value)
+            assertSame(page, app.page)
             assertEquals("Office", page.host.value.host.name)
         }
 
     @Test
     fun `another host has a page of its own, which waits for its own link`() =
-        with { pages ->
+        with { app ->
             shows("Studio", 1)
             now(UP)
-            val page = pages.shown.value
+            val page = app.page
             link.value = null
             shows("Office", 2)
-            assertNull(pages.shown.value)
+            assertEquals(Seen(OWN, isLoaded = false), app.sees())
             now(UP)
-            assertNotNull(pages.shown.value)
-            assertNotSame(page, pages.shown.value)
+            assertEquals(Seen(PAGE), app.sees())
+            assertNotSame(page, app.page)
             hosts.shown.value = Shown.Nobody
             runCurrent()
-            assertNull(pages.shown.value)
+            assertNull(app.pages.alive.value.shown)
         }
 
     @Test
     fun `its files are fetched over the link that there is`() =
-        with { pages ->
-            asks.answers = { request ->
-                Asked.Answered(one.answers((request.what as Request.What.File).path))
-            }
-            shows("Studio", 1)
-            now(one.up)
-            val page = checkNotNull(pages.shown.value)
-            assertEquals(Latest.Whole, page.ui.latest.value)
-            page.ui.open()?.assertAllOf(one)
+        with { app ->
+            fetches()
+            assertEquals(Latest.Whole, app.page.ui.latest.value)
+            app.page.ui
+                .open()
+                ?.assertAllOf(one)
         }
 
     @Test
@@ -141,17 +211,99 @@ class HostPagesTest {
             listOf(stays, HostId(ByteArray(32) { 2 })).map {
                 File(temporary.root, PageFiles.nameOf(it)).apply { mkdirs() }
             }
-        hosts.all += stays
+        hosts.inUse = null
+        with { _ -> assertEquals("nobody knows", listOf(true, true), folders.map { it.exists() }) }
+        hosts.inUse = setOf(PageFiles.nameOf(stays))
         with { _ -> assertEquals(listOf(true, false), folders.map { it.exists() }) }
+    }
+
+    @Test
+    fun `what was typed long ago goes at the start, whichever host it is for`() {
+        val day = 24L * 60 * 60 * 1_000
+        val folder = File(temporary.root, PageFiles.nameOf(HostId(ByteArray(32) { 1 })))
+        hosts.inUse = setOf(folder.name)
+        val (stays, goes) =
+            listOf(89, 91).map { days ->
+                folder.mkdirs()
+                File(folder, "drafts-$days").apply {
+                    writeText("a")
+                    setLastModified(System.currentTimeMillis() - days * day)
+                }
+            }
+        with { _ -> assertEquals(listOf(true, false), listOf(stays, goes).map { it.exists() }) }
+    }
+
+    @Test
+    fun `a press on Try again on the page tries as the app's own button does, one at a time`() =
+        with { app ->
+            fetches()
+            val loads = app.page.loads()
+            val presses = {
+                loads.hears("""{"type":"try"}""", "its way") {}
+                runCurrent()
+                hosts.log.size
+            }
+            hosts.triedAgain = CompletableDeferred()
+            app.page.isSeen = true
+            loads.root()
+            loads.hears(ScriptedView.HELLO, "its way") {}
+            now(silent)
+            assertEquals(1, presses())
+            passes(1.minutes)
+            assertEquals("the first goes on", 1, presses())
+            hosts.triedAgain.complete(Unit)
+            passes(0.5.seconds)
+            assertEquals("each takes a moment", 1, presses())
+            passes(1.seconds)
+            assertEquals(2, presses())
+            assertEquals(listOf("try again", "try again"), hosts.log)
+
+            passes(2.seconds)
+            app.page.isSeen = false
+            assertEquals("nobody sees it", 2, presses())
+        }
+
+    @Test
+    fun `the profiles of forgotten hosts go at the start before any page, then their names`() {
+        web.profiles += mapOf("old" to "a draft", "older" to "")
+        hosts.left += listOf("old", "older", "gone since")
+        shownBefore("Studio")
+        with { app ->
+            assertEquals(emptyMap<String, String>(), web.profiles)
+            assertEquals(emptySet<String>(), hosts.left)
+            now(UP)
+            assertEquals(Seen(PAGE), app.sees())
+        }
+    }
+
+    @Test
+    fun `WebView is not loaded for profiles where there is none to delete`() {
+        with { _ -> assertFalse(web.isAskedToDelete) }
+    }
+
+    private fun shownBefore(name: String) {
+        hosts.shown.value =
+            Shown.OnHost(
+                KnownHost(HostId(ByteArray(32)), name, HostColour.Blue, Stands.Paired),
+                link,
+                asks,
+            )
     }
 
     private fun TestScope.shows(
         name: String,
         id: Byte,
+        pairing: Long = 1,
     ) {
         val host =
-            KnownHost(HostId(ByteArray(32) { id }), name, HostColour.Blue, Stands.Paired)
-        hosts.shown.value = Shown.OnHost(host, link, asks)
+            KnownHost(
+                id = HostId(ByteArray(32) { id }),
+                name = name,
+                colour = HostColour.Blue,
+                stands = Stands.Paired,
+                pairing = pairing,
+            )
+        hosts.shows(Shown.OnHost(host, link, asks))
         runCurrent()
     }
 
@@ -160,12 +312,75 @@ class HostPagesTest {
         runCurrent()
     }
 
-    private fun with(does: suspend TestScope.(HostPages) -> Unit) =
-        runTest {
-            val dispatcher = StandardTestDispatcher(testScheduler)
-            val files = PageFiles(temporary.root, dispatcher)
-            val pages = HostPages(hosts, files, Bridge("0.1.0", dispatcher), backgroundScope)
-            runCurrent()
-            does(pages)
+    private fun TestScope.passes(time: Duration) {
+        advanceTimeBy(time)
+        runCurrent()
+    }
+
+    /** What the user is to see, and what of the page there is behind it. */
+    private data class Seen(
+        val what: String,
+        val isLoaded: Boolean = true,
+        val leadsBack: Boolean = false,
+    )
+
+    private class App(
+        private val test: TestScope,
+        val pages: HostPages,
+        val watch: MadeUpWatch,
+    ) {
+        val page get() = checkNotNull(pages.alive.value.shown)
+
+        /** The user asks for the app's own screen on the page, if it is the page that they see. */
+        fun asksForOwn() {
+            page.isSeen = page.sight.value.isPage
+            page.leave()
+            page.isSeen = false
         }
+
+        fun sees(): Seen {
+            test.runCurrent()
+            val sight = page.sight.value
+            return Seen(if (sight.isPage) PAGE else OWN, sight.isLoaded, sight.leadsBack)
+        }
+    }
+
+    private fun with(
+        network: Network = Network.There(1),
+        does: suspend TestScope.(App) -> Unit,
+    ) = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val files = MadeUpFiles().inside(temporary.root, dispatcher)
+        val watch = MadeUpWatch(backgroundScope)
+        watch.network.value = network
+        val bridge = madeUpBridge(dispatcher, watch.network)
+        val pages = HostPages(hosts, files, web, bridge, watch.watch, backgroundScope)
+        runCurrent()
+        does(App(this, pages, watch))
+    }
+
+    /** The host is there, and the phone keeps all of its page. */
+    private fun TestScope.fetches() {
+        asks.answers = { request ->
+            Asked.Answered(one.answers((request.what as Request.What.File).path))
+        }
+        shows("Studio", 1)
+        now(one.up)
+    }
+
+    /** The next start of an app that has kept the page of its host, before any try has ended. */
+    private fun withKeptPage(
+        network: Network = Network.There(1),
+        does: suspend TestScope.(App) -> Unit,
+    ) {
+        hosts.inUse = setOf(PageFiles.nameOf(HostId(ByteArray(32) { 1 })))
+        with { fetches() }
+        link.value = Standing.Reaching(null)
+        with(network, does)
+    }
+
+    private companion object {
+        const val PAGE = "the page"
+        const val OWN = "the app's own screen"
+    }
 }

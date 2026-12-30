@@ -10,7 +10,8 @@ package dev.kauneckas.swarmed.rust
  *   what they give has no case that could be [Broke]. Nothing in them is known to break. It names
  *   the call, and never what Rust said.
  * - **What gives nothing back goes on as if it had been done,** also when it broke: [Phone.close],
- *   [Kept.tryNow], [Kept.end] and [Pairing.end]. Where it broke stands in the app's log.
+ *   [Kept.tryNow], [Kept.rest], [Kept.end], [Pairing.tryNow] and [Pairing.end]. Where it broke stands
+ *   in the app's log.
  * - **Cancelling a call ends its work in Rust too.** The host may have done by then what was asked.
  * - **No content in any text.** `toString` of what holds a key, an address or the user's words
  *   shows none of it, so that no log can.
@@ -18,6 +19,12 @@ package dev.kauneckas.swarmed.rust
 interface Rust {
     /** The version of Swarmed that the Rust side was built from. */
     val version: String
+
+    /**
+     * How a host that [speaks] these protocol numbers fits this version of the app. The app keeps the
+     * numbers and never this, which is another one after an update of the app.
+     */
+    fun fit(speaks: List<UInt>): Fit
 
     /** A new key, from the system's random numbers. Never [KeyRead.NotOne]. */
     fun newKey(): KeyRead
@@ -117,4 +124,6 @@ data class Broke(
     AskFailed,
     CameOf,
     Standing,
-    RelaysTold
+    RelaysTold,
+    Unpaired,
+    Fit

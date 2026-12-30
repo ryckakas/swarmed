@@ -5,6 +5,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -32,12 +33,16 @@ import kotlin.time.Duration.Companion.seconds
  *   file as it arrives.
  * - **A version stays as long as a page uses it.** Beside those there are only the newest whole one
  *   and the one that is being fetched.
- * - **The user's [look] lies beside the versions,** for whichever of them the next page is of.
+ * - **The user's [look] and [drafts] lie beside the versions,** for whichever of them the next page is
+ *   of.
  */
 class HostUi internal constructor(
     /** Where the versions are. */
     folder: File,
     private val disk: CoroutineDispatcher,
+    kept: DraftsFile,
+    /** The time, in milliseconds since 1970. */
+    clock: () -> Long,
 ) {
     /** Something says that another try is worth it. */
     private val wakes = Channel<Unit>(Channel.CONFLATED)
@@ -46,10 +51,14 @@ class HostUi internal constructor(
 
     /** What the pages of this host are drawn in before they have heard of it. */
     internal val look = KeptLook(File(folder, "look"), scope)
+
+    /** What was typed on them and not sent. */
+    internal val drafts = KeptDrafts(DraftsDisk(kept, scope), scope, clock)
     private val loaded =
         scope.launch {
             // First, since a page may open as soon as there are versions.
             look.load()
+            drafts.load()
             versions.load()
         }
 
@@ -97,11 +106,15 @@ class HostUi internal constructor(
     }
 
     /**
-     * The app has this host no more. To be called before its folder is deleted, by whoever does that:
-     * a page that is still there may say something yet, which would else lie in the folder of the same
-     * host paired anew. It may wait for the disk.
+     * The app has this host no more, and its folder is about to be deleted. Nothing in here may touch
+     * that any more: the same host may be paired anew, with a UI of its own there. A page that is still
+     * open may say something yet, such as its [look] or what is typed there. It may wait for the disk.
      */
-    fun letGo() = look.letGo()
+    internal fun letGo() {
+        scope.cancel()
+        look.letGo()
+        drafts.letGo()
+    }
 
     private fun unlinked() {
         versions.unnamed()
@@ -156,6 +169,7 @@ class HostUi internal constructor(
             Came.All -> Latest.NotKept.takeUnless { versions.becomesNewest(version) }
             Came.Lost -> null
             Came.Unsettled -> Latest.Unsettled.takeIf { ++unsettled == TRIES }
+            Came.TooLarge -> Latest.CannotShow.takeIf { ++unsettled == TRIES }
             Came.NoPage -> Latest.CannotShow
             Came.NotKept -> Latest.NotKept
         }

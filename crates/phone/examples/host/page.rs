@@ -3,8 +3,8 @@
 //!
 //! **What a phone sends is only ever looked up,** in what was read as this started. A path at the
 //! door for files is a name among the UI's files. A command is a name among the made-up answers, or
-//! one of the few that [`Page::does`] itself, all of which change something in memory and nothing
-//! else. So nothing that a phone can ask for leads to the disk, or to a program.
+//! one of the few that [`Page::does`] itself, all of which change something in memory at most. So
+//! nothing that a phone can ask for leads to the disk, or to a program.
 
 use std::collections::BTreeSet;
 use std::ffi::OsString;
@@ -22,18 +22,21 @@ use swarmed_protocol::{
 use tokio::sync::broadcast::{Receiver, error::RecvError};
 use tokio::sync::{oneshot, watch};
 use tokio::task::JoinSet;
-use tokio::time::interval;
+use tokio::time::{interval, sleep};
 
 use crate::life::{Life, seconds};
 use crate::made_up::MadeUp;
+use crate::moods::Mood;
+use crate::pictures;
 use crate::presses::{self, Presses};
 use crate::reply::{Reply, head_of_events};
 use crate::talk::Talk;
-use crate::ui::Ui;
+use crate::ui::{Ui, name_of};
+use crate::way_out::WayOut;
 use crate::{Key, VERSION, Went, say};
 
-const USAGE: &str = "it takes no argument, or --ui FOLDER --calls FOLDER, and then --next-ui FOLDER \
-                     too";
+pub(crate) const USAGE: &str = "it takes no argument, or --name NAME, or --ui FOLDER --calls \
+                                FOLDER, and then --next-ui FOLDER too";
 
 /// The headers that a request is refused for, as they would say who asks.
 const NEVER_COUNT: [&str; 3] = ["origin", "cookie", "authorization"];
@@ -43,14 +46,24 @@ const MOST_BODY: usize = 8 * 1024 * 1024;
 
 const PING_EVERY: Duration = Duration::from_secs(15);
 
-/// The commands that are answered from what goes on, and not from a file.
-const LIVE: [&str; 6] = [
+/// How long the answer to a press takes once the stand-in is slow: long enough to put the app away
+/// and have Android end it.
+const SLOW: Duration = Duration::from_secs(20);
+
+/// How long it then takes to say what came of a press: long enough to read what the page says
+/// meanwhile.
+const FINDS_OUT: Duration = Duration::from_secs(6);
+
+/// The commands that are answered from what goes on or is sent, and not from a file.
+const LIVE: [&str; 8] = [
     "overview",
     "session_events",
     "session_allow",
     "session_deny",
     "session_send",
     "session_enqueue",
+    "session_images_keep",
+    "task_start",
 ];
 
 /// The commands that a real host runs one after another (`crates/serve/src/table.rs`), so that the
@@ -108,6 +121,9 @@ pub(crate) struct Visit {
     /// The UI that the phone was told of as it came, which stays the same for all of the link.
     ui: Arc<Ui>,
     links: watch::Receiver<Links>,
+    /// How the stand-in is for as long as this link lasts.
+    mood: Mood,
+    way_out: WayOut,
     /// Dropped to end the events that the phone follows, of which a link has one stream.
     follows: Mutex<Option<oneshot::Sender<()>>>,
 }
@@ -116,6 +132,8 @@ pub(crate) struct Visit {
 enum Given {
     Whole(Reply),
     Events,
+    /// The phone goes off the list.
+    Off,
 }
 
 impl Page {
@@ -232,8 +250,8 @@ impl Page {
         self.life.goes_on().await;
     }
 
-    /// Begins a link of `phone`.
-    pub(crate) fn visited_by(self: &Arc<Self>, phone: Key) -> Visit {
+    /// Begins a link of `phone`, which can leave by `way_out`, while the stand-in is in this `mood`.
+    pub(crate) fn visited_by(self: &Arc<Self>, phone: Key, way_out: WayOut, mood: Mood) -> Visit {
         let mut links = self.links.subscribe();
         // Seen at the same moment as the UI is, so that no update in between is missed.
         let ui = links.borrow_and_update().ui;
@@ -242,6 +260,8 @@ impl Page {
             phone,
             ui: Arc::clone(&self.uis[ui]),
             links,
+            mood,
+            way_out,
             follows: Mutex::default(),
         }
     }
@@ -265,6 +285,11 @@ impl Page {
             "session_send" => self.life.hears(id, text("text")).map(|()| Value::Null),
             // With what waits after it: nothing, since the message is in the conversation at once.
             "session_enqueue" => self.life.hears(id, text("text")).map(|()| json!([])),
+            "session_images_keep" => self.measures(id, asked),
+            "task_start" => {
+                let prompt = asked["start"]["prompt"].as_str().unwrap_or_default();
+                self.life.starts(text("project"), text("name"), prompt)
+            }
             _ => {
                 let made_up = self.made_up.answer(command, asked);
                 made_up.unwrap_or_else(|| Err("Nothing is made up for this.".to_owned()))
@@ -274,6 +299,17 @@ impl Page {
             |refused| Reply::refused(422, &refused, None),
             |answer| Reply::json(200, &answer),
         )
+    }
+
+    /// Says how large the pictures are for a message to the session `id`, and gives where they would
+    /// be if they were kept.
+    fn measures(&self, id: i64, asked: &Value) -> Result<Value, String> {
+        let sizes = pictures::sizes(asked)?;
+        self.life.history(id, true)?;
+        if !sizes.is_empty() {
+            say(&pictures::said(&sizes));
+        }
+        Ok(json!(pictures::paths(id, sizes.len())))
     }
 }
 
@@ -315,6 +351,10 @@ impl Visit {
                 self.tells(talk).await;
                 Ok(())
             }
+            Ok(Given::Off) => {
+                self.way_out.clone().lets_out(talk);
+                Ok(())
+            }
         }
     }
 
@@ -326,11 +366,14 @@ impl Visit {
         }
         match (head.door, head.method) {
             (Door::File, Method::Get) => {
-                let file = self.ui.file(&head.path);
-                file.map(Given::Whole).ok_or_else(Reply::nothing_here)
+                let file = self.ui.file(&head.path).ok_or_else(Reply::nothing_here)?;
+                let is_huge =
+                    self.mood == Mood::Huge && self.ui.first_script() == Some(name_of(&head.path));
+                Ok(Given::Whole(file.huge_if(is_huge)))
             }
             (Door::File | Door::View, Method::Post | Method::Unknown) => Err(other_way("GET")),
             (Door::Call, _) => self.called(head, talk).await,
+            (Door::Leave, _) => self.way_out.takes(&head).map(|()| Given::Off),
             // No agent of this has a document to show.
             (Door::View | Door::Unknown, _) => Err(Reply::nothing_here()),
         }
@@ -340,11 +383,13 @@ impl Visit {
         let command = head.path.strip_prefix("/api/call/");
         let reply = match (head.method, head.path.as_str(), command) {
             (Method::Post, _, Some(command)) => {
-                self.runs(command, (head.length, head.press), talk).await?
+                let reply = self.runs(command, (head.length, head.press), talk).await?;
+                // Not the listing, by which a phone looks whether its link still works.
+                reply.huge_if(self.mood == Mood::Huge)
             }
             (Method::Get, "/api", _) => self.listing(),
             (Method::Get, "/api/events", _) => return Ok(Given::Events),
-            (Method::Post, PRESS_PATH, _) => self.came_of(head.press)?,
+            (Method::Post, PRESS_PATH, _) => self.came_of(head.press).await?,
             (Method::Unknown, ..) => return Err(other_way("GET and POST")),
             _ => return Err(Reply::nothing_here()),
         };
@@ -365,9 +410,12 @@ impl Visit {
         Reply::json(200, &listing)
     }
 
-    fn came_of(&self, press: Option<Press>) -> Result<Reply, Reply> {
+    async fn came_of(&self, press: Option<Press>) -> Result<Reply, Reply> {
         let press = press.filter(Press::key_fits);
         let press = press.ok_or_else(presses::unreadable)?;
+        if self.mood == Mood::Slow {
+            sleep(FINDS_OUT).await;
+        }
         let came = self.page.presses.came_of(self.phone, &press);
         Ok(Reply::json(200, &json!(came)))
     }
@@ -401,6 +449,10 @@ impl Visit {
         let pressed = self.page.presses.once(self.phone, &press, what, does);
         if let Some(done) = pressed.done {
             say(&done.said(command));
+        }
+        if self.mood == Mood::Slow {
+            // It can be asked after by now, and is found done.
+            sleep(SLOW).await;
         }
         Ok(pressed.reply)
     }

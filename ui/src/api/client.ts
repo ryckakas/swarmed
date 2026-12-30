@@ -157,18 +157,21 @@ export const ON_THE_MAC = "This is done only on the Mac itself.";
 
 /**
  * Why the Mac cannot be reached: this device itself has no network, or the Mac says nothing. The
- * phone app will know more of them (`Transport.cause`); one a screen does not know reads as the
- * second.
+ * phone app knows three more (`Transport.cause`): it reaches none of the relays that lead to the
+ * Mac, so that nothing is known of the Mac itself, they no longer take an app as old as this one,
+ * or it has stopped trying, for a while after a mistake of its own or for good.
  */
-export type LinkCause = "offline" | "silent";
+export type LinkCause = "offline" | "no-relay" | "app-too-old" | "stopped" | "silent";
+
+/** What a link that is down is: down for a cause, or only being made, with none known so far. */
+export type LinkDown = LinkCause | "connecting";
 
 /**
  * How the link to the Mac stands: up, or down since the Mac last gave a sign of life, `since` in
  * milliseconds since 1970, and whether it is being tried right now or waits for its next try.
  */
 export type LinkStanding =
-    | { up: true }
-    | { up: false; kind: LinkCause; since: number; trying: boolean };
+    { up: true } | { up: false; kind: LinkDown; since: number; trying: boolean };
 
 /** A link that is up, as the app's own windows always have. */
 export const LINK_UP: LinkStanding = { up: true };
@@ -218,6 +221,15 @@ export class AnswerGone extends Error {
     override toString(): string {
         return this.message;
     }
+}
+
+/** The name a press went out by, with which another page can ask what came of it. */
+export interface NamedPress {
+    command: string;
+    /** No other press has it. */
+    key: string;
+    /** The run of the Mac's Swarmed it was meant for. */
+    run: string;
 }
 
 /**
@@ -282,6 +294,17 @@ export interface RemoteLink {
      */
     whenSought(call: Promise<unknown>, told: () => void): void;
     /**
+     * Calls `told` with the name `call` goes out by, right before it does: at once where it has, and
+     * never for one that goes out without a name, or not at all. `call` as for `whenSought`.
+     */
+    whenNamed(call: Promise<unknown>, told: (press: NamedPress) => void): void;
+    /**
+     * Asks what came of `press`, which a page before this one made, as soon as there is a link. It
+     * settles as that call would have there, and rejects with an `AnswerLost` where the Mac cannot
+     * say it. Not for one of a day ago: the Mac forgets a press then, and says that it was not done.
+     */
+    askAfter(press: NamedPress): Promise<unknown>;
+    /**
      * The phone app this page is shown in, which reaches the host for it (`bridge.ts`); absent in a
      * browser. Such a page is paired by itself: the app holds the pairing, and nothing here asks for
      * one.
@@ -291,9 +314,9 @@ export interface RemoteLink {
 
 /**
  * What the phone app can bring to a page beyond the link to the host, by the name it says it with.
- * One more has its words for `newer` too (`bridge.ts`).
+ * One more that a user would miss has its words for `newer` too (`bridge.ts`).
  */
-export type AppOffer = "views" | "photos" | "look";
+export type AppOffer = "views" | "photos" | "look" | "own-screen" | "drafts";
 
 /** The colours a user can tell a host by in the phone app, by the words the app keeps them by. */
 export type HostColour = "blue" | "green" | "violet" | "berry" | "grey";
@@ -312,6 +335,16 @@ export interface AppLook {
     background: string | null;
 }
 
+/** The hours that the phone writes its times in, as the user set it there. */
+export type AppClock = 12 | 24;
+
+/** A text not sent yet, as a page handed it to the app to keep (`keptDrafts.ts`). */
+export interface AppDraft {
+    /** Where it stood, and its text: both written by a page and read by one alone. */
+    place: string;
+    text: string;
+}
+
 /** The phone app around a page, past what it carries to and from the host. */
 export interface PhoneApp {
     /** Whether the app has said its first word, which it does a moment after the page began. */
@@ -323,10 +356,27 @@ export interface PhoneApp {
      * where that named none.
      */
     host(): AppHost | null;
+    /**
+     * The hours that the phone writes its times in, as they were set when the page began: a change
+     * since holds from the page's next load on. `null` before the app's first word, and where that
+     * did not say it: then the times are the language's (`clock.ts`).
+     */
+    clock(): AppClock | null;
     /** The look the app has kept of this host; `null` before its first word, and where it has none. */
     look(): AppLook | null;
     /** Has the app keep `look` for the next page, if it can keep one and has another. */
     keepLook(look: AppLook): void;
+    /** What the app had kept of unsent text as it said its first word; none before that. */
+    drafts(): readonly AppDraft[];
+    /**
+     * Tells the app that this page took those over and hands over each change from now on. Once,
+     * before any `keepDraft`. Nothing where the app does not offer `drafts`, as `keepDraft`.
+     */
+    takeDrafts(): void;
+    /** Has the app keep `text` as all there is at `place`, or nothing there for `null`. */
+    keepDraft(place: string, text: string | null): void;
+    /** Calls `listener` right before each press goes to the app, which holds it for what is said there. */
+    onPress(listener: () => void): Unsubscribe;
     /**
      * Calls `listener` once the app has said its first word, by which `offers`, `host` and `look` answer.
      * Never where it has already: look at them after this.
@@ -340,6 +390,11 @@ export interface PhoneApp {
     layers(open: number): void;
     /** Calls `listener` for each Back the app hands over, which closes the layer on top. */
     onBack(listener: () => void): Unsubscribe;
+    /**
+     * Has the app show its own screen over the page, from where a Back leads here again. Nothing
+     * where the app does not offer `own-screen`.
+     */
+    showOwnScreen(): void;
 }
 
 /** Everything the UI asks of the app. The Tauri shell implements it; so does the mock. */

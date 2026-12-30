@@ -3,6 +3,7 @@ package dev.kauneckas.swarmed.pairing
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import dev.kauneckas.swarmed.Watch
 import dev.kauneckas.swarmed.hosts.HOST_NAME_LENGTH
 import dev.kauneckas.swarmed.hosts.Hosts
 import dev.kauneckas.swarmed.hosts.Ready
@@ -17,10 +18,11 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -42,8 +44,11 @@ class Pairer internal constructor(
     private val rust: Rust,
     private val hosts: Hosts,
     private val scanner: CodeScanner,
-    /** Whether the user has the app before them. */
-    private val inFront: Flow<Boolean>,
+    /**
+     * Says when the phone is to call at once. A pairing never rests, unlike a link: the user may be
+     * in another app to compare the number, and its time runs on.
+     */
+    private val watch: Watch,
     /** What the phone calls itself until the user changes it, or if they leave nothing of it. */
     private val model: String,
     private val scope: CoroutineScope,
@@ -76,6 +81,15 @@ class Pairer internal constructor(
     private var asking: Asking? = null
     private val one = Mutex()
 
+    init {
+        scope.launch {
+            watch.wanted
+                .distinctUntilChangedBy { it.times }
+                .drop(1)
+                .collect { asking?.tryNow() }
+        }
+    }
+
     fun namePhone(name: String) {
         phoneName = name.take(HOST_NAME_LENGTH)
     }
@@ -91,7 +105,7 @@ class Pairer internal constructor(
         if (opens.value) return
         begin(first = { opens.value = true }) {
             val scanned =
-                scanner.scanOnceThere(inFront) {
+                scanner.scanOnceThere(watch.inFront) {
                     opens.value = false
                     stands.value = Step.WaitingForScanner
                 }
@@ -134,10 +148,19 @@ class Pairer internal constructor(
             }
         }
 
-    /** Goes on with the same code, after an ending that allows it. */
-    fun tryAgain() {
-        val again = (stands.value as? Step.Over)?.again ?: return
-        begin(first = { stands.value = Step.Calling }, does = again)
+    /**
+     * Goes on with the same code, after an ending that allows it.
+     *
+     * [withNewKey] is the user's yes to the question whether to make a new key, and does nothing unless
+     * that is open. It counts for this one press: Stop leads back to the ending and not to the question,
+     * and whatever ends this try asks anew.
+     */
+    fun tryAgain(withNewKey: Boolean = false) {
+        val over = stands.value as? Step.Over ?: return
+        val does = if (withNewKey) over.withNewKey.takeIf { over.isAsking } else over.again
+        if (does == null) return
+        over.isAsking = false
+        begin(first = { stands.value = Step.Calling }, does = does)
     }
 
     /**
@@ -163,9 +186,13 @@ class Pairer internal constructor(
         opens.value = false
         none.value = false
         stands.value =
-            when (stands.value) {
+            when (val here = stands.value) {
                 is Step.Calling, is Step.Number, is Step.WaitingForScanner -> before
-                is Step.Start, is Step.Over, is Step.Naming, null -> null
+
+                // From the question to the ending that led to it, and from an ending away.
+                is Step.Over -> here.takeIf { it.isAsking }?.also { it.isAsking = false }
+
+                is Step.Start, is Step.Naming, null -> null
             }
     }
 
@@ -189,18 +216,26 @@ class Pairer internal constructor(
             is CodeRead.Newer -> over(Ending.BadCode.Newer)
             is CodeRead.ForBrowser -> over(Ending.BadCode.ForBrowser)
             is CodeRead.NotOne -> over(Ending.BadCode.NotOne)
-            is Broke -> over(Ending.NotPaired(read, afterNumber = false)) { read(text) }
+            is Broke -> over(Ending.NotPaired(read, afterNumber = false), again = { read(text) })
         }
     }
 
-    private suspend fun pair(code: Code) {
+    private suspend fun pair(
+        code: Code,
+        mayLoseOthers: Boolean = false,
+    ) {
         stands.value = Step.Calling
+        // Without the yes to a new key, also after a try that had it: that was for one press.
         val again = suspend { pair(code) }
         one.withLock {
             // Not to be broken off: an attempt that got lost here would never be ended.
-            when (val ready = withContext(NonCancellable) { hosts.ready(code) }) {
+            when (val ready = withContext(NonCancellable) { hosts.ready(code, mayLoseOthers) }) {
                 is Ready.KeyNotKept -> {
                     over(Ending.KeyNotKept, again)
+                }
+
+                is Ready.KeyNotFound -> {
+                    over(Ending.KeyNotFound, again) { pair(code, mayLoseOthers = true) }
                 }
 
                 is Ready.Bug -> {
@@ -224,8 +259,9 @@ class Pairer internal constructor(
     private suspend fun over(
         ending: Ending,
         again: (suspend () -> Unit)? = null,
+        withNewKey: (suspend () -> Unit)? = null,
     ) {
         currentCoroutineContext().ensureActive()
-        stands.value = Step.Over(ending, again)
+        stands.value = Step.Over(ending, again, withNewKey)
     }
 }

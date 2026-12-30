@@ -31,7 +31,9 @@ import kotlin.time.TimeSource
  * - **The app's own screen stays over it until the page says that its screens are drawn,** and says
  *   why if it does not. So nobody ever looks at an empty page, and the page comes once.
  * - **A new WebView has a new page in it,** without what was typed into the last one. So there is one
- *   only when the last can show nothing more.
+ *   only when the last is of no use any more.
+ * - **While another host is shown it keeps the WebView that it has,** and gets no new one: whatever
+ *   ended that is of no concern before its host is shown again.
  */
 internal class PageOnScreen(
     private val page: HostPage,
@@ -50,6 +52,7 @@ internal class PageOnScreen(
     private val views = MutableStateFlow<InView?>(null)
     private val again = Channel<Unit>(Channel.CONFLATED)
     private val ends = Ends(time)
+    private var place = Place.Behind
 
     val stands: StateFlow<PageStands> = how.asStateFlow()
 
@@ -65,18 +68,32 @@ internal class PageOnScreen(
         again.trySend(Unit)
     }
 
+    /** Has the page be at this [place] on the screen from now on, in whichever WebView it is. */
+    fun isAt(place: Place) {
+        this.place = place
+        page.isSeen = place == Place.Seen
+        views.value?.view?.isAt(place)
+    }
+
     /** Shows the page on [screen], an activity, until this is cancelled. */
     suspend fun run(screen: Context) {
         while (true) {
             how.value = PageStands.Comes
             val why = whyNot() ?: show(screen)
-            if ((why ?: how.value) in UNSEEN) page.ui.look.forget()
+            if ((why ?: how.value) in UNSEEN) goesWithoutWhatWasLeft()
             if (why != null) {
                 how.value = why
                 pressed()
                 ends.forget()
             }
         }
+    }
+
+    /** What the last page was given may be what kept it from being seen, so the next one gets nothing. */
+    private suspend fun goesWithoutWhatWasLeft() {
+        page.ui.look.forget()
+        // It is the user's, who has it nowhere else: so it only is not given.
+        page.ui.drafts.withholds()
     }
 
     /** Waits for [tryAgain]. What was pressed before is no answer to what [stands] says now. */
@@ -100,17 +117,24 @@ internal class PageOnScreen(
             if (!opens) how.value = latest.whyNot() ?: PageStands.Comes
             opens
         }
-        // In the background Android may end each renderer as soon as it is there.
-        inFront.first { it }
-        val loads = page.loads()
-        val now = InView(loads, web.open(screen, page.id, loads))
-        views.value = now
-        try {
-            return last(now)
-        } finally {
-            views.value = null
-            loads.close()
-            now.view.close()
+        do {
+            // In the background Android may end each renderer as soon as it is there.
+            combine(inFront, page.waits) { inFront, waits -> inFront && !waits }.first { it }
+            // That is heard a moment after it was so, and another host may be shown by then.
+        } while (page.waits.value)
+        return page.inView {
+            val loads = page.loads()
+            val now = InView(loads, web.open(screen, page.profile, loads))
+            views.value = now
+            now.view.isAt(place)
+            try {
+                last(now)
+            } finally {
+                views.value = null
+                loads.close()
+                if (page.isForgotten) now.view.endsRenderer()
+                now.view.close()
+            }
         }
     }
 
@@ -155,9 +179,12 @@ internal class PageOnScreen(
             }
         }
 
-        /** Another WebView comes, unless this happened a few times in a row: then it is [often]. */
+        /**
+         * Another WebView comes, unless this happened a few times in a row: then it is [often]. That
+         * Android ends one that waits is as it should be, and says nothing of the page.
+         */
         private fun endsWith(often: PageStands.Not) {
-            end.complete(often.takeIf { ends.another() })
+            end.complete(often.takeIf { !page.waits.value && ends.another() })
         }
 
         private suspend fun draws() =
@@ -172,18 +199,23 @@ internal class PageOnScreen(
 
         /**
          * A page that has all that it needs has a while to draw something. While its files are still
-         * on their way it has as long as they take: the app's own screen says that they come.
+         * on their way it has as long as they take: the app's own screen says that they come. One that
+         * waits may take for ever.
          */
-        private suspend fun isLate() =
+        private suspend fun isLate() {
+            val isWhole =
+                combine(page.ui.latest, page.waits) { latest, waits ->
+                    latest != Latest.Coming && !waits
+                }
             combine(
                 now.loads.begun,
                 now.view.drew,
                 page.ui.opens,
-                page.ui.latest,
+                isWhole,
                 inFront,
-            ) { begun, drew, opens, latest, inFront ->
-                val waits = drew == 0 || begun > drew
-                begun.takeIf { waits && opens && latest != Latest.Coming && inFront }
+            ) { begun, drew, opens, isWhole, inFront ->
+                val isEmpty = drew == 0 || begun > drew
+                begun.takeIf { isEmpty && opens && isWhole && inFront }
             }.distinctUntilChanged().collectLatest { load ->
                 late.value = false
                 if (load != null) {
@@ -191,6 +223,7 @@ internal class PageOnScreen(
                     late.value = true
                 }
             }
+        }
 
         /** With no number in common only another page helps, which the app has to load by itself. */
         private suspend fun understands() =
@@ -213,7 +246,7 @@ internal class PageOnScreen(
         /** How long a page may take to draw something once all of it is on the phone. */
         val LONGEST = 15.seconds
 
-        /** Where the look that a page was given may be what keeps it from being seen. */
+        /** Where what a page was given may be what keeps it from being seen. */
         private val UNSEEN = setOf(PageStands.Not.DrawsNothing, PageStands.Not.KeepsEnding)
     }
 }

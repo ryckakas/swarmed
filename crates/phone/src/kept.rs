@@ -3,6 +3,18 @@
 //! - **It reaches again by itself,** after a second, then after twice as long each time, up to half
 //!   a minute. A link that lasted longer than the pause before it starts that over. Only the host's
 //!   "not paired" and versions that do not fit end it, or the app itself.
+//! - **What the app wants tried begins with a new endpoint** ([`Kept::try_now`]), and the pauses
+//!   start over. An endpoint that lost its relay dials it again only after a wait of its own, which
+//!   grows to about half a minute, and nothing makes it dial sooner on a network it takes for the
+//!   same. So a phone that was in a pocket for a minute would look for its host for as long again,
+//!   where a new endpoint is through in about a second. The old one is gone before the new one dials
+//!   (`Caller::begins_anew`). A try that goes on over an old endpoint is broken off for it. One that
+//!   itself began with a new endpoint a moment ago is left alone (`wanted.rs`), and if it fails the
+//!   next follows at once.
+//! - **What is asked is no such wish,** the events least of all: the host's page asks for them by
+//!   itself, again and again and at each change of how the link stands. With each a wish, no pause
+//!   would grow, and a host that is gone, or lets the phone in only to close, would be called
+//!   without end, each time over a new endpoint.
 //! - **A host that says it is going is tried again at once,** and the pauses start over: another
 //!   Swarmed on its data may take over. That one can answer only once the first has gone, which may
 //!   take some seconds, so a try that fails then waits as after any other. A link that lasted no
@@ -10,8 +22,15 @@
 //!   and over, would otherwise be called without end.
 //! - **A link can look open long after it died:** about 30 seconds, and longer when the system had
 //!   put the app to sleep, since its clock stood still then. So an app that comes back to the front,
-//!   or whose network changed, says so ([`Kept::try_now`]). A link that then does not answer at once
-//!   is given up.
+//!   or whose network changed, says so ([`Kept::try_now`]). A link that then does not answer within
+//!   two seconds is given up. One that does stays, as most do when the phone goes from one network
+//!   to another. It is looked at in the same way once something that was asked over it has waited
+//!   five seconds for its answer, so that a host that is gone shows soon after a press.
+//! - **An app that leaves the front has it rest** ([`Kept::rest`]): the link ends with a goodbye, the
+//!   endpoint goes, and nothing is tried, since the system cuts the app off from the network a
+//!   moment later anyway. Only [`Kept::try_now`] wakes it. What waits for a link goes on waiting,
+//!   and its time stands still meanwhile, so that a press whose answer was lost is asked after once
+//!   the user is back.
 //! - **Nothing is sent late, and nothing twice, that does anything.** While there is no link, what
 //!   only reads waits for one. Anything else is [`AskError::NotSent`] at once, so that the user
 //!   decides whether it is still wanted. Only what reads is asked again when a link was lost under
@@ -29,24 +48,25 @@
 use std::convert::Infallible;
 use std::fmt;
 use std::future::pending;
-use std::pin::pin;
 use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
 use swarmed_protocol::{CameOf, HostWord, Press, Welcome};
-use tokio::sync::{Notify, watch};
+use tokio::sync::watch;
 use tokio::task::AbortHandle;
 use tokio::time::{Instant, sleep, timeout};
 
 use crate::answer::Answer;
 use crate::asking::AskError;
 use crate::call::Caller;
+use crate::earlier::Earlier;
 use crate::events::Events;
 use crate::host::Host;
 use crate::link::{Ended, Link};
 use crate::phone::{Phone, ReachError};
 use crate::request::Request;
+use crate::wanted::Wanted;
 use crate::way::{self, Way};
 use crate::words::Words;
 
@@ -105,8 +125,19 @@ struct Keeping {
     /// What the app asked for as this began: once it asks for anything else, this ends.
     turn: u64,
     state: watch::Sender<State>,
-    /// That a try is wanted now: the app says so, or the last link gave a reason to.
-    wanted: Notify,
+    /// That a try is wanted now: the app says so, or the last link was found to be dead.
+    wanted: Wanted,
+    /// Whether the app has it rest.
+    rests: watch::Sender<bool>,
+}
+
+/// A try after which there is to be another.
+#[derive(Default)]
+struct Tried {
+    /// How long the link was up, if there was one.
+    lasted: Duration,
+    /// Whether the host ended it with the word that it is going.
+    going: bool,
 }
 
 /// What the task that keeps the link holds.
@@ -140,7 +171,8 @@ impl Phone {
             host: watch::Sender::new(host.clone()),
             turn: self.caller.next_turn(),
             state: watch::Sender::new(State::Reaching(None)),
-            wanted: Notify::new(),
+            wanted: Wanted::default(),
+            rests: watch::Sender::new(false),
         });
         let keeps = Keeps(Arc::clone(&keeping));
         let task = tokio::spawn(async move { keeps.0.keep().await });
@@ -193,9 +225,23 @@ impl Kept {
     }
 
     /// Has the phone look at its link now, for when the app comes back to the front or the network
-    /// changed: one that is down is tried at once, and one that is up has to answer.
+    /// changed: one that is down is tried at once, and one that is up has to answer. It ends a
+    /// [`Kept::rest`] too, and nothing else does.
+    ///
+    /// It may be called as often as there is a reason to: what began a moment ago is left alone.
     pub fn try_now(&self) {
-        self.keeping.wanted.notify_one();
+        // In this order: whoever wakes finds the wish that woke it.
+        self.keeping.wanted.now();
+        self.keeping.rests.send_replace(false);
+    }
+
+    /// Ends the link and tries nothing, until [`Kept::try_now`]: for when the app leaves the front.
+    ///
+    /// It stands as [`Standing::Reaching`] without a reason then. What waits for a link goes on
+    /// waiting, and the time it rests does not count for that. The host hears a goodbye, if the
+    /// network still lets one out within two seconds.
+    pub fn rest(&self) {
+        self.keeping.rests.send_replace(true);
     }
 
     /// Asks the host for something, as [`Link::ask`] does.
@@ -204,6 +250,8 @@ impl Kept {
     /// under it. Anything else is [`AskError::NotSent`] at once without a link. If it got no answer
     /// and names a press, this finds out what came of that, for up to a minute: the answer is then
     /// the press's own, [`AskError::NotDone`] or [`AskError::AnswerGone`], each of which is certain.
+    ///
+    /// Neither time runs while the link rests ([`Kept::rest`]).
     pub async fn ask(&self, request: &Request) -> Result<Answer, AskError> {
         let on = |link: Arc<Link>| async move { link.ask(request).await };
         if request.only_reads() {
@@ -213,15 +261,17 @@ impl Kept {
         match (link.ask(request).await, request.press()) {
             (Err(AskError::NoAnswer), Some(press)) => {
                 drop(link);
-                let found = timeout(self.limits().found_out, self.find_out(press)).await;
-                found.unwrap_or(Err(AskError::NoAnswer))
+                // On the heap, since it is seldom needed: every request would hold the room for it.
+                let answer = Box::pin(self.finds_out(press)).await?;
+                let fits = answer.body.len() <= request.most(self.limits().body);
+                fits.then_some(answer).ok_or(AskError::TooLarge)
             }
             (answer, _) => answer,
         }
     }
 
     /// Listens to what happens on the host, as [`Link::events`] does, once there is a link. It
-    /// waits for one up to half a minute.
+    /// waits for one up to half a minute, and is no wish for a try: only [`Kept::try_now`] is.
     pub async fn events(&self) -> Result<Events, AskError> {
         let link = self.keeping.link(self.limits().link).await?;
         link.events().await
@@ -262,6 +312,13 @@ impl Kept {
         drop(link);
         let next = self.keeping.link(self.limits().link).await?;
         ask(next).await
+    }
+
+    /// The answer `press` got, if that can be found out in time.
+    async fn finds_out(&self, press: &Press) -> Result<Answer, AskError> {
+        let finds_out = self.find_out(press);
+        let found = self.keeping.in_time(self.limits().found_out, finds_out);
+        found.await.unwrap_or(Err(AskError::NoAnswer))
     }
 
     /// The answer `press` got, asked for on one link after the other until a host says.
@@ -386,29 +443,118 @@ impl Keeping {
     /// The link that is up, waited for up to `limit`.
     async fn link(&self, limit: Duration) -> Result<Arc<Link>, AskError> {
         let mut state = self.state.subscribe();
-        let settled = timeout(limit, state.wait_for(|state| !state.may_change())).await;
-        match settled {
-            Ok(Ok(state)) => state.link(),
+        let settles = state.wait_for(|state| !state.may_change());
+        match self.in_time(limit, settles).await {
+            Some(Ok(state)) => state.link(),
             _ => Err(AskError::NotSent),
         }
     }
 
-    /// Reaches the host again and again, until it is over.
-    async fn keep(&self) {
-        let mut pause = self.caller.limits.pause;
-        while self.tries(&mut pause).await {}
+    /// What `waited` comes to, unless it takes longer than `limit`, not counting the time that this
+    /// rests.
+    async fn in_time<T>(&self, limit: Duration, waited: impl Future<Output = T>) -> Option<T> {
+        tokio::select! {
+            biased;
+            came = waited => Some(came),
+            () = self.is_awake_for(limit) => None,
+        }
     }
 
-    /// Reaches the host once, stays with the link, and waits for as long as `pause` before the next
-    /// try. False once there is to be none.
-    async fn tries(&self, pause: &mut Duration) -> bool {
-        let reached = self.reached().await;
-        let since = Instant::now();
-        let state = match reached {
-            Some(Ok(link)) => self.stays(link).await,
-            Some(Err(error)) => after(error),
-            None => State::Stopped,
+    /// Waits until this did not rest for as long as `limit` in all.
+    async fn is_awake_for(&self, limit: Duration) {
+        let mut left = limit;
+        while !left.is_zero() {
+            self.comes_to_rest(false).await;
+            let since = Instant::now();
+            let _rests = timeout(left, self.comes_to_rest(true)).await;
+            left = left.saturating_sub(since.elapsed());
+        }
+    }
+
+    /// Reaches the host again and again, until it is over, and rests in between.
+    async fn keep(&self) {
+        while self.tries_until_rest().await && self.rests().await {}
+    }
+
+    /// Reaches the host again and again. False once it is over, and not only to rest.
+    async fn tries_until_rest(&self) -> bool {
+        tokio::select! {
+            () = self.tries_on() => false,
+            () = self.comes_to_rest(true) => true,
+        }
+    }
+
+    /// Lets go of all that is open, and waits until the app wants it back. False if the app asks the
+    /// phone for something else, which ends this: whatever waits here would otherwise never hear.
+    async fn rests(&self) -> bool {
+        self.says_goodbye().await;
+        // What is not this one's to let go of is seen below.
+        let _still_ours = self.caller.begins_anew(self.turn).await;
+        tokio::select! {
+            biased;
+            () = self.caller.is_past(self.turn) => {
+                self.tell(State::Stopped);
+                false
+            }
+            () = self.comes_to_rest(false) => true,
+        }
+    }
+
+    /// Waits until the app has this rest, or no longer.
+    async fn comes_to_rest(&self, rests: bool) {
+        let mut told = self.rests.subscribe();
+        // It fails only with what sends it gone, which this holds.
+        let _told = told.wait_for(|now| *now == rests).await;
+    }
+
+    /// Ends the link, and gives the word of it time to go out: iroh does not say when it has. An app
+    /// that is back already waits for none of that.
+    async fn says_goodbye(&self) {
+        let earlier = self.caller.held(self.turn).await;
+        let open = earlier.and_then(|mut earlier| earlier.take());
+        let open = open.filter(Earlier::is_open);
+        self.tell(State::Reaching(None));
+        if let Some(mut open) = open {
+            let farewell = self.caller.limits.farewell;
+            open.end(farewell).await;
+            let _back = timeout(farewell, self.comes_to_rest(false)).await;
+        }
+    }
+
+    /// Reaches the host again and again, until it is over.
+    async fn tries_on(&self) {
+        let mut pause = self.caller.limits.pause;
+        while let Some(tried) = self.tries().await {
+            pause = self.waits_after(&tried, pause).await;
+        }
+    }
+
+    /// Waits before the next try as long as is right after `tried`, which is `pause` unless a link
+    /// came of it that lasted. Gives the pause after that one.
+    async fn waits_after(&self, tried: &Tried, pause: Duration) -> Duration {
+        let first = self.caller.limits.pause;
+        if tried.going && tried.lasted > first {
+            return first;
+        }
+        let pause = if tried.lasted > pause { first } else { pause };
+        self.waits(pause).await
+    }
+
+    /// Reaches the host once, and stays with the link. None once there is to be no other try.
+    async fn tries(&self) -> Option<Tried> {
+        let young = self.caller.young().await;
+        let Some(reached) = self.wanted.unless(young, self.reaches()).await else {
+            // It stands as before, and the wish that broke this off is still there.
+            return Some(Tried::default());
         };
+        let since = Instant::now();
+        let ended = match reached {
+            Some(Ok(link)) => Ok(self.stays(link).await),
+            Some(Err(error)) => Err(after(error)),
+            None => Err(State::Stopped),
+        };
+        let going = matches!(ended, Ok(Ended::Going));
+        let state = ended.map_or_else(|state| state, left_by);
         // The app asked for something else meanwhile, which may be what ended the link.
         let state = if self.caller.turn() == self.turn {
             state
@@ -417,22 +563,21 @@ impl Keeping {
         };
         let goes_on = matches!(state, State::Reaching(_));
         self.tell(state);
-        if goes_on && since.elapsed() > *pause {
-            *pause = self.caller.limits.pause;
-        }
-        if goes_on {
-            *pause = self.waits(*pause).await;
-        }
-        goes_on
+        goes_on.then(|| Tried {
+            lasted: since.elapsed(),
+            going,
+        })
     }
 
-    /// Waits for `pause`, or until the app wants a try, and gives the pause after that one.
+    /// Waits for `pause`, or until the app wants a try, which then begins with a new endpoint. Gives
+    /// the pause after that one.
     async fn waits(&self, pause: Duration) -> Duration {
         let limits = &self.caller.limits;
-        if timeout(pause, self.wanted.notified()).await.is_err() {
+        if timeout(pause, self.wanted.comes()).await.is_err() {
             return limits.longest_pause.min(pause * 2);
         }
-        self.caller.network_changed().await;
+        // Where the app has asked for something else, the next try finds that out.
+        let _still_ours = self.caller.begins_anew(self.turn).await;
         limits.pause
     }
 
@@ -441,34 +586,15 @@ impl Keeping {
         self.state.send_if_modified(|now| now.becomes(state));
     }
 
-    /// What came of reaching the host, or none once the app has asked for something else. If the
-    /// app wants a try meanwhile, this one goes on, over the network there is now, and the next
-    /// follows it at once.
-    async fn reached(&self) -> Option<Result<Link, ReachError>> {
-        let mut reaching = pin!(self.reaches());
-        tokio::select! {
-            reached = &mut reaching => return reached,
-            () = self.wanted.notified() => self.caller.network_changed().await,
-        }
-        let reached = reaching.await;
-        if matches!(reached, Some(Err(_))) {
-            self.wanted.notify_one();
-        }
-        reached
-    }
-
+    /// What came of reaching the host, or none once the app has asked for something else.
     async fn reaches(&self) -> Option<Result<Link, ReachError>> {
-        let mut earlier = self.caller.earlier.lock().await;
-        if self.caller.turn() != self.turn {
-            return None;
-        }
+        let mut earlier = self.caller.held(self.turn).await?;
         let host = self.host.borrow().clone();
-        Some(self.caller.reach(&mut earlier, &host).await)
+        Some(self.caller.reach(self.turn, &mut earlier, &host).await)
     }
 
-    /// Stays with `link` until it has ended, and gives how it stands then.
-    async fn stays(&self, mut link: Link) -> State {
-        let since = Instant::now();
+    /// Stays with `link` until it has ended, and says why it did.
+    async fn stays(&self, mut link: Link) -> Ended {
         let words = link.words();
         let link = Arc::new(link);
         tokio::select! {
@@ -476,14 +602,7 @@ impl Keeping {
             never = self.follows(&link) => match never {},
             never = self.hears(words) => match never {},
         }
-        let ended = link.ended().await;
-        if ended == Ended::Going && since.elapsed() > self.caller.limits.pause {
-            self.wanted.notify_one();
-        }
-        match ended {
-            Ended::NotPaired => State::Over(ReachError::NotPaired),
-            Ended::Going | Ended::ByHost | Ended::ByPhone | Ended::Lost => State::Reaching(None),
-        }
+        link.ended().await
     }
 
     /// Hears what the host says over its link.
@@ -529,13 +648,26 @@ impl Keeping {
         pending().await
     }
 
-    /// Looks at `link` each time the app wants it, until it has ended.
+    /// Looks at `link` each time the app wants it or something waits long for its answer, until it
+    /// has ended.
     async fn looks_when_wanted(&self, link: &Link) {
-        while link.has_ended().is_none() {
-            tokio::select! {
-                _ended = link.ended() => {}
-                () = self.wanted.notified() => self.looks_at(link).await,
-            }
+        let grown = Instant::now() + self.caller.limits.young;
+        while self.is_in_doubt(link, grown).await {
+            self.looks_at(link).await;
+        }
+    }
+
+    /// Waits for a reason to look at `link`, for which the app's wish is one once it is `grown`.
+    /// False once it has ended.
+    async fn is_in_doubt(&self, link: &Link, grown: Instant) -> bool {
+        if link.has_ended().is_some() {
+            return false;
+        }
+        let mut heard = false;
+        tokio::select! {
+            _ended = link.ended() => false,
+            () = self.wanted.comes_once(grown, &mut heard) => true,
+            () = link.in_doubt.notified() => true,
         }
     }
 
@@ -549,8 +681,16 @@ impl Keeping {
             Err(_) | Ok(Err(AskError::NoAnswer | AskError::NotSent))
         ) {
             link.end();
-            self.wanted.notify_one();
+            self.wanted.now();
         }
+    }
+}
+
+/// How it stands once a link has `ended`.
+const fn left_by(ended: Ended) -> State {
+    match ended {
+        Ended::NotPaired => State::Over(ReachError::NotPaired),
+        Ended::Going | Ended::ByHost | Ended::ByPhone | Ended::Lost => State::Reaching(None),
     }
 }
 
@@ -567,7 +707,7 @@ mod tests {
     use std::sync::Arc;
     use std::time::Duration;
 
-    use tokio::sync::{Notify, watch};
+    use tokio::sync::watch;
     use tokio::time::timeout;
 
     use super::{Keeping, Keeps, Kept, Standing, State};
@@ -578,6 +718,7 @@ mod tests {
     use crate::names::LooksUp;
     use crate::phone::Phone;
     use crate::request::Request;
+    use crate::wanted::Wanted;
 
     /// Longer than anything here takes, and shorter than a request waits for a link.
     const PATIENCE: Duration = Duration::from_secs(20);
@@ -595,7 +736,8 @@ mod tests {
             caller: Arc::new(caller),
             turn: 0,
             state: watch::Sender::new(State::Reaching(None)),
-            wanted: Notify::new(),
+            wanted: Wanted::default(),
+            rests: watch::Sender::new(false),
         }
     }
 
@@ -613,7 +755,7 @@ mod tests {
         assert_eq!(keeping.waits(of(4)).await, of(5));
         assert_eq!(keeping.waits(of(5)).await, of(5));
 
-        keeping.wanted.notify_one();
+        keeping.wanted.now();
         assert_eq!(keeping.waits(Duration::from_secs(3600)).await, of(1));
     }
 
@@ -629,7 +771,7 @@ mod tests {
     }
 
     async fn breaks(keeps: Keeps) {
-        keeps.0.wanted.notified().await;
+        keeps.0.wanted.comes().await;
         panic!("a mistake in here");
     }
 

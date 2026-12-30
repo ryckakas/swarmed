@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- All that TakenPhotosProvider can lead to: the folder of TakenPhotos. -->
+<paths>
+    <cache-path
+        name="camera"
+        path="camera" />
+</paths>

@@ -14,9 +14,21 @@ The front end is React and TypeScript, in `ui/`. These are the rules a change to
 - **One place each:** a shortcut in the `ui/src/hotkeys.ts` table, never a key handler of its
   own; every dialog is `Dialog` (`Dialog.tsx`, the one `<dialog>`, as `dialogs.test.ts` checks),
   never a frame or class of its own.
+- **A settings' tab holds one group of settings, or parts:** what belongs apart stands in a part of
+  its own (`settingsParts` in `settingsMenu.ts`, drawn by `components/SettingsParts.tsx`), a tab
+  across the panel's top, not further down under a heading. A heading inside a part names a table or
+  list that belongs with the rest, as Role defaults does under Roles. Every entry of "Find a setting"
+  names its part, so that a hit opens it. A part once shown stays drawn, out of sight, so a look at
+  another ends nothing in it, neither what is half typed nor what runs. One that has to start anew
+  each time says so (`anew`).
 - **References under a message follow one pattern** (`mentions.ts`, `githubMentions.ts`,
   `attach.rs`): a menu opened by a sign, a token in the text, a fixed list under the words that
   front ends read back. A new kind reuses it. Sending asks the network nothing.
+- **`ui/src/clock.ts` is the one place that writes a time of day** (`timeOfDay`), as the reader's
+  language does, and in the phone app by the phone's setting of 12 or 24 hours. `clock.test.ts` finds
+  a file that does it by itself, the sample data and the game left out. Two are in 24 hours for
+  everybody: a schedule's times, as the core writes them (`clockOf` in `schedules.ts`), and the lines
+  of the browser's console (`lineTime` in `browser.ts`).
 - **No built-in button for one person's workflow**: that is what an action is for
   (`actions.rs`).
 - **The game is walled off** (`ui/src/game/`): it imports nothing of the app, and the app reaches
@@ -110,7 +122,8 @@ any width.
   itself: whether the device has a network and the page is in view is asked in `browserTransport`
   (`api/http.ts`) alone, and the phone app brings a `Transport` of its own. A new cause is one more
   `LinkCause` with its words in `awaySaid` (`phone/linkSaid.ts`); one without words reads as the Mac
-  not answering.
+  not answering. The words say no more than is known: a link that is only being made says that, and
+  not that the Mac does not answer.
 - **What needs the Mac is off while that is away**, by `NeedsHost` (`components/NeedsHost.tsx`).
   `Request` and `Sheet` have it round what they hold, so a new kind of request or a new sheet has
   to do nothing; a sheet that needs no Mac says `local`. A button anywhere else goes into one, or
@@ -317,6 +330,18 @@ any width.
 - **Unsent text and per-session UI state are in the store** (`ui/src/store.ts`): drafts, recall,
   scroll spots and the like, in memory only. Never in a component, which goes when another
   session opens, and never on disk. A new kind goes with its session in `forgotten` and `closed`.
+- **The one exception is what the phone app keeps**, as Android ends apps in the background whenever
+  it likes: messages, New's words and comments on lines are handed to it over the bridge
+  (`keepDrafts.ts`), and it keeps them encrypted on the phone, for that host alone. The page itself
+  still stores nothing, in no store of the browser, and in a browser nothing is handed to anybody.
+  - **A new kind of unsent text is lost with the app** until it has a form in `keptDrafts.ts` and a
+    source in `keptSources.ts`. Its form is of format 1, to which fields are only ever added: a page
+    of another version reads it, newer or older. What may be a secret and nobody typed there, as the
+    line of a file that git ignores, is left out of it.
+  - **What may have been sent is marked before it goes out.** A press leaves the phone only after
+    what the page said before it is on its disk, so a new way to send kept text notes it in
+    `onTheirWay.ts` as it leaves its box, and with its press by `whenNamed`. The next page asks the
+    host what came of that press (`askAfter`), and never sends it by itself.
 - **What is to outlive a new reading of a conversation goes by its row's number** (`rowNumbers.ts`),
   never by an item's key, which is a place in the list the window holds now: after a lost link the
   list is read again, without the events that are never stored.
@@ -335,7 +360,8 @@ any width.
 - **A new kind of unsent text counts in `unsentPlaces`** (`ui/src/unsent.ts`) and goes in
   `withoutUnsent` (`store.ts`). A page in a paired browser loads itself again once the Mac serves
   a newer UI (`newerUi.ts`), and what does not count is lost then; what counts and is never
-  dropped keeps the page waiting for good.
+  dropped keeps the page waiting for good. In the phone app it waits only for what is not kept, and
+  for what is on the screen (`unsentWaits.ts`), which the line that says so goes by as well.
 - **Whatever sends into a session queues while its agent is busy** (`sendOrQueue` in
   `ui/src/actions.ts`): sent straight in, it would take away a request the agent waits on. What
   appears by itself takes the keyboard only while nothing has it (`focus.ts`).
@@ -357,9 +383,13 @@ it. The README's screenshot and GIF are of this sample data, never of anyone's r
 
 The phone screens are at `?remote` in a window at most 640 px wide; look at them at 412 px, as a
 touch screen, in the browser's device toolbar. `?remote&link=offline` and `?remote&link=silent` show
-them without the Mac, and the words in `ui/src/api/mockLink.ts` lose the link for a while.
+them without the Mac, with `&app` also `connecting`, `no-relay`, `app-too-old` and `stopped`, and the
+words in `ui/src/api/mockLink.ts` lose the link for a while.
 `?remote&app` shows them inside the phone app, and `?remote&app=slow` holds the listing back a few
-seconds; with `&look` they start in a look that the app kept, until the host says the sample's own.
+seconds; with `&look` they start in a look that the app kept, until the host says the sample's own,
+with `&drafts` text is back that was typed before and not sent, some of it maybe sent, and with
+`&clock=12` or `&clock=24` the phone is set to write its times so.
+`keptDrafts()` in the console is what the app has of what is typed.
 `pressBack()` in the console is the phone's Back there (`ui/src/api/mockApp.ts`). What gives way to
 the on-screen keyboard shows as the page is made lower with a field focused: from 770 to 477 px at
 412 wide, and from 279 to 51 at 914, as in Chrome on a phone. The keyboard itself and the phone's

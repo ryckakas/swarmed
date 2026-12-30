@@ -10,6 +10,7 @@ import { PlanRevisionNotice } from "../components/PlanRevisionNotice";
 import { LOST_SAID } from "../components/Request";
 import { type MessageBox as Box, useMessageBox } from "../components/useMessageBox";
 import { withImages } from "../images";
+import { useKeptNotes } from "../keptNotes";
 import { isGot, type Known, knownOf, useLostMessages } from "../lostMessages";
 import { useOffered } from "../phoneApp";
 import { useStore } from "../store";
@@ -67,6 +68,7 @@ export function MessageBox({ session, asked }: Props) {
     const lost = useLostMessages((all) => knownOf(all[session.id]));
     const notes = useLostMessages((all) => (isGot(all[session.id]) ? GOT_NOTES : LOST_NOTES));
     const looking = lost === "sought" || lost === "asked";
+    const kept = useKeptNotes({ kind: "message", sessionId: session.id }, draft);
     const photos = useOffered("photos");
     const whyOff =
         asked || looking ? null : (
@@ -108,6 +110,11 @@ export function MessageBox({ session, asked }: Props) {
                             <span className="phone-box-note-more"> What you wrote stays here.</span>
                         </p>
                     )}
+                    {kept.map((note) => (
+                        <p key={note} className="phone-box-note" role="status">
+                            {note}
+                        </p>
+                    ))}
                     <FileChips
                         files={files}
                         onRemove={(file) =>

@@ -793,12 +793,7 @@ export interface MechanicalGroup {
 
 /** What kind of change needs no decision. */
 export type MechanicalKind =
-    | "rename"
-    | "formatting"
-    | "generated"
-    | "lockfile"
-    | "snapshot"
-    | "other";
+    "rename" | "formatting" | "generated" | "lockfile" | "snapshot" | "other";
 
 /**
  * A stack whose command runs is "starting" until something answers at its address: it may
@@ -2163,7 +2158,23 @@ export interface PairedDevice {
     last_seen_at: number | null;
     /** Which way a phone app is connected now; left out while it is not, and for a browser. */
     connected?: "direct" | "relay";
+    /** What a phone app said of itself as it last connected; left out before that, and for a browser. */
+    app?: PhoneAppSaid;
 }
+
+/** What a phone app said of itself (`phone_app.rs`). */
+export interface PhoneAppSaid {
+    /** Its version, such as `0.4.41`; empty if it named none. */
+    version: string;
+    /** Left out while neither has to be updated. */
+    mark?: PhoneAppMark;
+}
+
+/**
+ * Which of a phone app and this Swarmed has to be updated: at once, as they cannot connect
+ * (`too_old`), or before a later update of the other (`behind`).
+ */
+export type PhoneAppMark = "app_too_old" | "app_behind" | "host_too_old" | "host_behind";
 
 /** How the phone app's way in stands (`phone_settings.rs`). */
 export interface PhoneStatus {
@@ -3254,6 +3265,8 @@ export type AgentEvent =
           decimals: number;
           limit_reached: boolean;
       }
+    /** The account has no extra usage: an amount heard before no longer holds. */
+    | { type: "no_extra_usage" }
     | {
           /** The plan's usage limits as Claude Code's `/usage` lists them, asked of it. */
           type: "usage_limits";

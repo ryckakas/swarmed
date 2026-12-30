@@ -1,5 +1,6 @@
 package dev.kauneckas.swarmed
 
+import android.text.BidiFormatter
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
@@ -8,10 +9,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import dev.kauneckas.swarmed.hosts.HostColour
 
@@ -55,4 +58,23 @@ internal fun HostColour.word(): Int =
 /** What a host is called here, or that it has no name. */
 @Composable
 internal fun shownHostName(name: String): String =
-    name.ifEmpty { stringResource(R.string.host_without_name) }
+    if (name.isEmpty()) stringResource(R.string.host_without_name) else amongWords(name)
+
+/**
+ * A [text] of somebody else's as it can stand in a sentence of the app's own.
+ *
+ * One that is written the other way round than the words it stands among gets signs around it that
+ * show nothing, so that neither changes the order of the other.
+ */
+@Composable
+internal fun amongWords(text: String): String {
+    val isRightToLeft = LocalLayoutDirection.current == LayoutDirection.Rtl
+    return BidiFormatter.getInstance(isRightToLeft).unicodeWrap(text)
+}
+
+/** The same with the word for its colour, by which two of one name are told apart when read out. */
+@Composable
+internal fun spokenHostName(
+    name: String,
+    colour: HostColour,
+): String = stringResource(R.string.host_spoken, shownHostName(name), stringResource(colour.word()))

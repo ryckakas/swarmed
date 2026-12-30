@@ -37,8 +37,8 @@ pub use lookup::{Family, Lookup, LookupError};
 pub use phone::{Pair, Pairing, Phone};
 pub use places::{BadCode, BadHost, BadKey, Code, Host, PhoneKey};
 pub use values::{
-    Answer, AskError, CameOf, CameOfError, PairError, Press, ReachError, Request, Side, Standing,
-    Unreached, Way, Welcome,
+    Answer, AskError, CameOf, CameOfError, Fit, PairError, Press, ReachError, Request, Side,
+    Standing, Unpaired, Unreached, Way, Welcome,
 };
 
 uniffi::setup_scaffolding!();
@@ -48,4 +48,11 @@ uniffi::setup_scaffolding!();
 #[must_use]
 pub fn version() -> String {
     env!("CARGO_PKG_VERSION").into()
+}
+
+/// How a host that speaks these protocol numbers fits this version of the app.
+#[uniffi::export]
+#[must_use]
+pub fn fit(speaks: &[u32]) -> Fit {
+    calls::caught(|| swarmed_phone::fit(speaks)).map_or_else(Fit::from, Fit::from)
 }

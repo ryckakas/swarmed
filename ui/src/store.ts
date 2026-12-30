@@ -202,7 +202,7 @@ import { type ScheduleAsk, whyPaused } from "./schedules";
 import { type ScrollSpot, withoutPlaces } from "./scrollSpot";
 import type { PhoneSearch } from "./searching";
 import { type Draft, joined, NO_DRAFT, putBack, withDraft } from "./sending";
-import type { SettingsTab, UsageTab } from "./settingsMenu";
+import type { SettingsTab } from "./settingsMenu";
 import { heard, readFrom, type SetupSeen } from "./setup";
 import {
     type SideChats,
@@ -381,7 +381,8 @@ interface State {
     draftProject: string | null;
     /**
      * What each session's message box holds and has not sent, by the session's id. Only in
-     * memory: it lasts as long as the window, and nothing typed and unsent is written anywhere.
+     * memory: it lasts as long as the window, and nothing typed and unsent is written anywhere,
+     * but for what the phone app keeps on the phone, encrypted (`keepDrafts.ts`).
      */
     drafts: Record<number, Draft>;
     /** Plans the user chose to discuss, tied to their exact pending requests, in memory only. */
@@ -1165,13 +1166,12 @@ interface State {
     askToRename(sessionId: number): void;
     /** Whether the settings are on screen. */
     settingsOpen: boolean;
-    /** The part of the settings that is on screen, or was last. */
+    /** The tab of the settings that is on screen, or was last. */
     settingsTab: SettingsTab;
-    /** Shows or hides the settings; opening can name the part to show. */
-    showSettings(open: boolean, tab?: SettingsTab): void;
-    /** The part of Storage and activity on screen, or shown last. */
-    usageTab: UsageTab;
-    showUsageTab(tab: UsageTab): void;
+    /** The part of each tab that is on screen, or was last; none for one still at its first. */
+    settingsParts: Partial<Record<SettingsTab, string>>;
+    /** Shows or hides the settings; opening can name the tab to show, and the part of it. */
+    showSettings(open: boolean, tab?: SettingsTab, part?: string): void;
     /**
      * The titles being typed and not saved, by session, from the first change on: a field that
      * was only opened holds nothing. In memory only, and forgotten with the session, as its draft
@@ -1419,6 +1419,8 @@ interface State {
      * (`newerUi.ts`): the page loads again by itself once nothing in it is unsent.
      */
     uiNewer: boolean;
+    /** Whether the phone's photo chooser or camera is open for this page (`phone/choosing.ts`). */
+    choosingPhotos: boolean;
     /** The installed app's version; `null` until it is read. */
     version: string | null;
     /** Where updating Swarmed stands, as the app last said. */
@@ -3714,10 +3716,13 @@ export const useStore = create<State>((set, get) => ({
     },
     settingsOpen: false,
     settingsTab: "appearance",
-    showSettings: (open, tab) =>
-        set((state) => ({ settingsOpen: open, settingsTab: tab ?? state.settingsTab })),
-    usageTab: "warnings",
-    showUsageTab: (usageTab) => set({ usageTab }),
+    settingsParts: {},
+    showSettings: (open, tab, part) =>
+        set((state) => ({
+            settingsOpen: open,
+            settingsTab: tab ?? state.settingsTab,
+            settingsParts: partsWith(state.settingsParts, tab, part),
+        })),
     titleDrafts: {},
     editTitle: (sessionId, draft) =>
         set((state) => ({ titleDrafts: withEntry(state.titleDrafts, sessionId, draft) })),
@@ -3878,6 +3883,7 @@ export const useStore = create<State>((set, get) => ({
     banner: null,
     showBanner: (banner) => set({ banner }),
     uiNewer: false,
+    choosingPhotos: false,
     version: null,
     update: { state: "unknown" },
     rewinding: null,
@@ -4738,6 +4744,15 @@ function heardOfBeside(api: Api, published: SessionEvent): boolean {
         await useStore.getState().placeBeside(api, published.session_id, event.session_id);
     })();
     return true;
+}
+
+/** The parts the settings' tabs are at, `tab` now at `part` where both are named. */
+function partsWith(
+    parts: State["settingsParts"],
+    tab: SettingsTab | undefined,
+    part: string | undefined,
+): State["settingsParts"] {
+    return tab === undefined || part === undefined ? parts : { ...parts, [tab]: part };
 }
 
 /**

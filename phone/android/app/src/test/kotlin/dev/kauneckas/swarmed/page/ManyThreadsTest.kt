@@ -64,7 +64,9 @@ class ManyThreadsTest {
     private fun onThreads(
         threads: CoroutineDispatcher = Dispatchers.IO,
         does: suspend CoroutineScope.(HostUi) -> Unit,
-    ) = runBlocking(threads) { does(PageFiles(temporary.root, threads).of(StartedApp.HOST)) }
+    ) = runBlocking(threads) {
+        does(MadeUpFiles().inside(temporary.root, threads).of(MadeUpFiles.host(StartedApp.HOST)))
+    }
 
     private suspend fun showPages(ui: HostUi) =
         coroutineScope {

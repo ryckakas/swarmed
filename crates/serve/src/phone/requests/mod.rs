@@ -4,11 +4,12 @@
 //! - **A stream for each request,** which the phone opens (`swarmed-protocol`'s `asking.rs`). It may
 //!   open streams only from here on, and its window is raised only here: until it is in it has none
 //!   and little (`endpoint.rs`).
-//! - **Three doors, each with code of its own.** The one for files (`file.rs`) is given the UI's
+//! - **Four doors, each with code of its own.** The one for files (`file.rs`) is given the UI's
 //!   files and nothing else. The one for agents' documents (`view.rs`) is given what reads the
 //!   documents of this very phone, from a core it does not hand on (`views::Own`). Neither has a
 //!   desk or a command in reach, so that no path at them, and no mistake in reading one, can have
-//!   anything done. Only the third (`call.rs`) leads to commands.
+//!   anything done. Only the third (`call.rs`) leads to commands. The fourth (`leave.rs`) takes the
+//!   phone that asks off the list of paired devices, and can do nothing else.
 //! - **Who asks is looked up for each request** ([`Asking::known`]), once all of it has come and
 //!   right before anything is done or given. Getting in is not enough: a phone that was revoked
 //!   while it still sent gets nothing done, also by another Swarmed on the data, which this one
@@ -28,6 +29,7 @@
 mod answering;
 mod call;
 mod file;
+mod leave;
 mod limits;
 mod listening;
 mod reading;
@@ -50,7 +52,7 @@ use self::reading::Reading;
 pub(super) use self::room::Room;
 use self::room::{Place, Rooms};
 use super::meeting::device;
-use super::phones::{Phone, close};
+use super::phones::{Leaving, Phone, close};
 use super::serving::Host;
 use super::way;
 use crate::caller::Caller;
@@ -75,6 +77,8 @@ enum Given {
     Whole(Reply, Option<Place>),
     /// Lines for as long as there are any.
     Events(Following),
+    /// The last answer the phone gets: it has taken itself off the list.
+    Last(Reply, Leaving),
 }
 
 /// Why a request gets no further.
@@ -160,6 +164,7 @@ impl Asking {
             Ok(Given::Events(following)) => {
                 self.listening.listens(answering, following, limits).await;
             }
+            Ok(Given::Last(reply, leaving)) => self.sees_off(answering, reply, leaving).await,
             Err(Stop::Refused(why)) => answering.gives(why.into(), limits).await,
             Err(Stop::Gone) => {}
         }
@@ -186,6 +191,7 @@ impl Asking {
                 Ok(Given::Whole(document, Some(place)))
             }
             Door::Call => call::given(self, head, request).await,
+            Door::Leave => leave::given(self, &head, request).await,
             Door::Unknown => Err(nothing_here().into()),
         }
     }

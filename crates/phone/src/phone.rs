@@ -3,6 +3,8 @@
 use std::fmt;
 use std::sync::Arc;
 
+use swarmed_protocol::Older;
+
 use crate::call::{Caller, Limits};
 use crate::host::Host;
 use crate::key::PhoneKey;
@@ -35,8 +37,10 @@ pub enum ReachError {
     VersionsDoNotFit {
         /// Which of the two has to be updated.
         older: Side,
-        /// The Swarmed version of the host.
+        /// The Swarmed version of the host, as `0.4.41`, or empty if it said none.
         host_version: String,
+        /// The protocol numbers that the host speaks, for the app to keep ([`fit`](crate::fit)).
+        host_speaks: Vec<u32>,
     },
     /// The host did not come to say anything. It may be asleep, offline, on a major version of iroh
     /// this app cannot talk to, or not take this phone. The pairing stands.
@@ -58,7 +62,14 @@ pub enum Side {
 pub enum Unreached {
     /// The phone could not open a connection of any kind.
     Phone,
-    /// No relay led to the host, or nothing answered there.
+    /// No relay was reached, or none was found for some seconds, so nothing is known of the host. The
+    /// phone may be on a network that leads nowhere or keeps relays out, or the relays are down.
+    NoRelay,
+    /// A relay does not take this app's version of iroh. That one of the two has to be updated says
+    /// nothing of the host.
+    RelayRefuses,
+    /// Nothing answered where the host should be. As long as it is not known whether a relay was
+    /// reached, it is this too.
     NoAnswer,
     /// The host is there and does not take this phone now. It may not know the phone, or have no
     /// room for a moment.
@@ -69,6 +80,16 @@ pub enum Unreached {
     Refused,
     /// The host connected, and then said nothing.
     Silent,
+}
+
+/// By the app's own numbers beside a host's.
+impl From<Older> for Side {
+    fn from(older: Older) -> Self {
+        match older {
+            Older::Ours => Self::App,
+            Older::Theirs => Self::Host,
+        }
+    }
 }
 
 impl Phone {
@@ -124,11 +145,13 @@ impl Phone {
     pub async fn reach(&self, host: &Host) -> Result<Link, ReachError> {
         self.caller.next_turn();
         let mut earlier = self.caller.earlier.lock().await;
-        self.caller.reach(&mut earlier, host).await
+        // It begins now, whatever the app has asked for while this waited.
+        let turn = self.caller.turn();
+        self.caller.reach(turn, &mut earlier, host).await
     }
 
-    /// Ends the connection and closes the endpoint. Reaching a host opens a new one, and so does a
-    /// call of [`Phone::reach`] that was waiting for another.
+    /// Ends the connection and closes the endpoint, and what goes on opens none after it. Reaching a
+    /// host opens a new one, and so does a call of [`Phone::reach`] that was waiting for another.
     pub async fn close(&self) {
         self.caller.next_turn();
         self.caller.close().await;

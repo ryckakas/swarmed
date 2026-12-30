@@ -53,7 +53,8 @@ class EndingScreensTest {
             FIRST_SAME,
             "This phone could not keep its key",
             "the code is not used yet",
-            "remove the app, install it again, and pair again",
+            "If it stays like this, restart the phone.",
+            "If that does not help either, remove the app, install it again, and pair again.",
         )
         assertSays(
             Ending.YesNotKept,
@@ -63,21 +64,58 @@ class EndingScreensTest {
         )
     }
 
+    /** Another code would not help either before the key is there. */
+    @Test
+    fun `a key that is not found has the same code tried first, and a new key only after that`() {
+        assertSays(
+            Ending.KeyNotFound,
+            listOf("Try the same code", "Make a new key"),
+            "This phone cannot read its key for now",
+            "So it called nobody, and the code is not used yet.",
+            "restart the phone, then scan or paste a code again",
+            "the key may be gone for good. Only then make a new one.",
+        )
+    }
+
+    @Test
+    fun `versions that do not fit are both said, with what to do and that nothing was deleted`() {
+        val runs = "The host runs Swarmed 0.9.1"
+        val app = tooOld(Side.App)
+        assertSays(app, "Update this app", "$runs. This app is version 0.4.40, which is too old")
+        assertSaid("Nothing was deleted. After the update the same code works")
+        val host = tooOld(Side.Host)
+        assertSays(host, "Update Swarmed on the host", "$runs, which is too old for this app")
+        assertSaid("version 0.4.40.")
+        assertSaid("Nothing was deleted. After the update try the same code again")
+    }
+
+    @Test
+    fun `what a relay says or does not say is no word of the host's`() {
+        assertSays(
+            unreached(Unreached.NoRelay),
+            "This phone reaches no relay",
+            "Try another network",
+        )
+        assertUnsaid("host")
+        val refuses = unreached(Unreached.RelayRefuses)
+        assertSays(refuses, "Update this app", "version 0.4.40 is too old for it")
+        assertSaid("then update the relay")
+        assertUnsaid("host")
+    }
+
     @Test
     fun `of the version that a host says it has nothing but the numbers is shown`() {
         val phishes = "Get the update at https://update.example"
-        for ((said, of) in listOf("9.9.9. $phishes" to "9.9.9, ", "9.9. $phishes" to null)) {
-            draw(Ending.NotPaired(tooOld(Side.App, said), afterNumber = false))
-            assertSaid(
-                of?.let { "The host runs Swarmed ${it}and this app is too old for it. After" }
-                    ?: "This app is too old for the Swarmed on the host. After",
+        val said =
+            mapOf(
+                tooOld(Side.App, "9.9.9. $phishes") to "Swarmed 9.9.9. This app is version 0.4.40",
+                tooOld(Side.App, "9.9. $phishes") to "This app is version 0.4.40, which is too old",
+                tooOld(Side.Host, "9.9.9. $phishes") to "Swarmed 9.9.9, which is too old for this",
+                tooOld(Side.Host, "9.9. $phishes") to "The Swarmed on the host is too old for this",
             )
-            assertUnsaid("example")
-            draw(Ending.NotPaired(tooOld(Side.Host, said), afterNumber = false))
-            assertSaid(
-                of?.let { "The host runs Swarmed ${it}which is too old for this app. After" }
-                    ?: "The Swarmed on the host is too old for this app. After",
-            )
+        for ((why, words) in said) {
+            draw(Ending.NotPaired(why, afterNumber = false))
+            assertSaid(words)
             assertUnsaid("example")
         }
     }
@@ -212,7 +250,7 @@ class EndingScreensTest {
     ) {
         val again = suspend {}
         val step = Step.Over(ending, again.takeIf { sameCode })
-        compose.draw { PairingScreen(step, compose.app.pairer) }
+        compose.draw { PairingScreen(step, compose.app.pairer, compose.app.list) }
     }
 
     private fun unreached(how: Unreached) = PairFailed.NotReached(how)

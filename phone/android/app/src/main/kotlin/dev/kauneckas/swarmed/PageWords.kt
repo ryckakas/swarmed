@@ -5,28 +5,21 @@ import androidx.compose.ui.res.integerResource
 import androidx.compose.ui.res.stringResource
 import dev.kauneckas.swarmed.page.Misfit
 import dev.kauneckas.swarmed.page.PageStands
+import dev.kauneckas.swarmed.rust.Side
 import dev.kauneckas.swarmed.rust.Standing
+import dev.kauneckas.swarmed.rust.Welcome
 
 /**
- * What is said of a host's page that is not to be seen, or null where only the link to the host, which
- * is [link], has something to say.
+ * Why a host's page is not there to be seen, or null where it is, or where it comes. The link to the
+ * host is [link].
  */
 @Composable
-internal fun PageStands?.words(link: Standing?): LinkWords? =
+internal fun PageStands?.missing(link: Standing?): LinkWords? =
     when (this) {
-        null, is PageStands.Seen -> null
-        is PageStands.Comes -> if (link is Standing.Up) comes(link) else null
+        null, is PageStands.Seen, is PageStands.Comes -> null
         is PageStands.Unfit -> why.words()
-        is PageStands.Not -> words()
+        is PageStands.Not -> words((link as? Standing.Up)?.welcome)
     }
-
-/** The link is up, which is still the first thing to be said. */
-@Composable
-private fun comes(link: Standing.Up): LinkWords {
-    val said = link.words()
-    val more = listOf(said.more, stringResource(R.string.page_comes)).filter { it.isNotEmpty() }
-    return LinkWords(said.state, more.joinToString(" "), works = true)
-}
 
 @Composable
 private fun Misfit.words(): LinkWords {
@@ -43,7 +36,7 @@ private fun Misfit.words(): LinkWords {
 }
 
 @Composable
-private fun PageStands.Not.words(): LinkWords =
+private fun PageStands.Not.words(host: Welcome?): LinkWords =
     when (this) {
         PageStands.Not.NotShutOff -> {
             triable(R.string.page_kept_shut, stringResource(R.string.page_kept_shut_body))
@@ -65,17 +58,18 @@ private fun PageStands.Not.words(): LinkWords =
             triable(R.string.page_keeps_ending, stringResource(R.string.page_keeps_ending_body))
         }
 
-        // An update mends these, and then the page comes by itself.
+        // One that names a page and does not hand it out whole may do so the next time.
         PageStands.Not.NoPage -> {
-            told(R.string.host_too_old_heading, R.string.page_none_body)
+            val none = stringResource(R.string.page_none_body)
+            toUpdate(Side.Host, none, if (host?.ui == null) Helps.Nothing else Helps.Trying)
         }
 
         PageStands.Not.HostTooOld -> {
-            told(R.string.host_too_old_heading, R.string.link_host_too_old_no_version)
+            toUpdate(Side.Host, versionsDoNotFit(Side.Host, host?.version.orEmpty()))
         }
 
         PageStands.Not.AppTooOld -> {
-            told(R.string.app_too_old_heading, R.string.link_app_too_old_no_version)
+            toUpdate(Side.App, versionsDoNotFit(Side.App, host?.version.orEmpty()))
         }
     }
 
@@ -83,10 +77,17 @@ private fun PageStands.Not.words(): LinkWords =
 private fun triable(
     state: Int,
     more: String,
-) = LinkWords(stringResource(state), more, helps = Helps.Trying)
+) = LinkWords(stringResource(state), listOf(more), helps = Helps.Trying)
 
+/** Mostly only an update mends it, and then the page comes by itself. */
 @Composable
-private fun told(
-    state: Int,
-    more: Int,
-) = LinkWords(stringResource(state), stringResource(more))
+private fun toUpdate(
+    side: Side,
+    why: String,
+    helps: Helps = Helps.Nothing,
+) = LinkWords(
+    state = stringResource(side.toUpdate()),
+    more = listOf(why, stringResource(side.howToUpdate())),
+    helps = helps,
+    saysUpdate = true,
+)

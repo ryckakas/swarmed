@@ -17,6 +17,7 @@ pub struct Request {
     path: String,
     body: Vec<u8>,
     press: Option<Press>,
+    most: Option<usize>,
 }
 
 impl Request {
@@ -29,6 +30,7 @@ impl Request {
             path: path.into(),
             body: Vec::new(),
             press: None,
+            most: None,
         }
     }
 
@@ -71,6 +73,15 @@ impl Request {
         self
     }
 
+    /// The same request, whose answer may have at most this many bytes, unpacked. A longer one is
+    /// [`AskError::TooLarge`](crate::AskError::TooLarge), as one is that a phone has no room for
+    /// beside the others that arrive: nothing raises that limit.
+    #[must_use]
+    pub const fn at_most(mut self, bytes: usize) -> Self {
+        self.most = Some(bytes);
+        self
+    }
+
     /// For the events, which [`Link::events`](crate::Link::events) alone asks for: their answer has
     /// no end.
     pub(crate) fn events() -> Self {
@@ -82,6 +93,12 @@ impl Request {
         Self::new(Door::Call, Method::Post, PRESS_PATH).with_press(press.clone())
     }
 
+    /// For the phone to be taken off the host's list, which [`Phone::unpair`](crate::Phone::unpair)
+    /// alone asks for. It names no phone, and the host takes nothing with it.
+    pub(crate) fn leave() -> Self {
+        Self::new(Door::Leave, Method::Post, "/")
+    }
+
     /// Whether it only reads, as every `GET` does: it may be asked again, and be late.
     pub(crate) fn only_reads(&self) -> bool {
         self.method == Method::Get
@@ -89,6 +106,11 @@ impl Request {
 
     pub(crate) const fn press(&self) -> Option<&Press> {
         self.press.as_ref()
+    }
+
+    /// How many bytes the answer may have, where a phone has room for `room`.
+    pub(crate) fn most(&self, room: usize) -> usize {
+        self.most.map_or(room, |most| most.min(room))
     }
 
     pub(crate) fn body(&self) -> &[u8] {

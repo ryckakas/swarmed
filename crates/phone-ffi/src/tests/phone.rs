@@ -3,14 +3,14 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use swarmed_protocol::{PRESS_PATH, PairingWord};
+use swarmed_protocol::{Door, PRESS_PATH, PairingWord};
 use tokio::time::timeout;
 
 use super::host::{Met, SmallHost, asked, revokes};
 use super::{Nothing, engine, key, phone, soon, until};
 use crate::{
-    AskError, BadCode, BadHost, BadKey, CameOf, Code, Host, Kept, Pair, PairError, Pairing, Phone,
-    PhoneKey, Press, ReachError, Relays, RelaysTold, Request, Standing, Standings,
+    AskError, BadCode, BadHost, BadKey, Broken, CameOf, Code, Host, Kept, Pair, PairError, Pairing,
+    Phone, PhoneKey, Press, ReachError, Relays, RelaysTold, Request, Standing, Standings, Unpaired,
 };
 
 const LISTING: Request = Request::Listing;
@@ -57,7 +57,7 @@ async fn is_stopped(kept: &Kept) {
     let standing = stands(&standings, |standing| *standing == Standing::Stopped).await;
     assert_eq!(standing, Standing::Stopped);
     assert_eq!(soon(standings.next()).await, None);
-    let asked = soon(kept.ask(LISTING, None)).await;
+    let asked = soon(kept.ask(LISTING, None, None)).await;
     assert_eq!(asked, Err(AskError::NotSent));
 }
 
@@ -161,7 +161,8 @@ async fn the_host_is_asked_and_answers_and_tells_its_events() {
         assert_eq!(asked.body, br#"{"text":"Go on."}"#);
         asked.answers(409, Some(4), "null").await;
     };
-    let (answer, ()) = soon(async { tokio::join!(kept.ask(call(), Some(press())), answers) }).await;
+    let (answer, ()) =
+        soon(async { tokio::join!(kept.ask(call(), Some(press()), None), answers) }).await;
     let answer = answer.expect("a refusal is an answer");
     assert_eq!((answer.status, answer.body.as_slice()), (409, &b"null"[..]));
     assert_eq!(answer.headers["Content-Type"], "application/json");
@@ -302,7 +303,7 @@ async fn a_question_that_is_given_up_ends_and_the_link_goes_on() {
     let first = soon(standings.next()).await;
     assert_eq!(first, Some(Standing::Reaching { why: None }));
 
-    let mut asks = Box::pin(kept.ask(LISTING, None));
+    let mut asks = Box::pin(kept.ask(LISTING, None, None));
     tokio::select! {
         biased;
         answer = &mut asks => panic!("there is no link: {answer:?}"),
@@ -311,7 +312,7 @@ async fn a_question_that_is_given_up_ends_and_the_link_goes_on() {
     drop(asks);
     until("it is given up", || engine.open_calls() == 0).await;
 
-    let sent = soon(kept.ask(call(), None)).await;
+    let sent = soon(kept.ask(call(), None, None)).await;
     assert_eq!(sent, Err(AskError::NotSent));
     assert_eq!(kept.try_now(), Ok(()));
     assert_eq!(kept.end(), Ok(()));
@@ -341,6 +342,33 @@ async fn a_phone_that_was_shut_has_ended_its_link_and_keeps_one_again() {
     is_stopped(&again).await;
     let (pairing, _met) = asks_its_user(&phone, &small).await;
     assert_eq!(pairing.number(), "4821");
+}
+
+/// What a phone hears that keeps a link to a host and unpairs from it, where the host answers so.
+async fn unpairs(status: u16, body: &str) -> Result<Unpaired, Broken> {
+    let small = SmallHost::new().await;
+    let phone = phone(&engine());
+    let host = small.found();
+    let kept = phone.keep(&host);
+    let _before = soon(small.welcomes()).await;
+    let answers = async {
+        let connection = small.welcomes().await;
+        let mut asked = asked(&connection).await;
+        assert_eq!((asked.head.door, &*asked.head.path), (Door::Leave, "/"));
+        let length = u64::try_from(body.len()).expect("a short body");
+        asked.answers(status, Some(length), body).await;
+        connection
+    };
+    let (said, _connection) = soon(async { tokio::join!(phone.unpair(&host), answers) }).await;
+    is_stopped(&kept).await;
+    said
+}
+
+#[tokio::test]
+async fn a_phone_that_unpairs_ends_its_link_and_says_whether_the_host_confirmed_it() {
+    assert_eq!(unpairs(200, "{}").await, Ok(Unpaired::OffTheList));
+    let older = unpairs(404, r#"{"error":"Nothing is here."}"#).await;
+    assert_eq!(older, Ok(Unpaired::NotConfirmed));
 }
 
 /// Kotlin may simply lose a phone and all it had, and its cleaner lets go of them in any order. The

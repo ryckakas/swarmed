@@ -5,8 +5,8 @@ import kotlinx.coroutines.flow.Flow
 /**
  * The phone, as one host knows it.
  *
- * It does one thing at a time: pairing, keeping a link or nothing. Each call of [pair], [keep] and
- * [close] ends what the one before it began.
+ * It does one thing at a time: pairing, keeping a link, unpairing or nothing. Each call of [pair],
+ * [keep], [unpair] and [close] ends what the one before it began.
  */
 interface Phone {
     /**
@@ -22,11 +22,33 @@ interface Phone {
     fun keep(host: Host): Kept
 
     /**
+     * Has [host] take this phone off its list of paired devices, and ends as [close] does. It asks
+     * once, and is over within about ten seconds.
+     *
+     * **The app forgets the host whatever comes of it:** all this says is whether the user still has
+     * to look at the list there. The host takes off the phone with this key and no other, so one that
+     * was paired anew with the same host meanwhile stays.
+     */
+    suspend fun unpair(host: Host): Unpaired
+
+    /**
      * Ends the connection and gives back what it used, and waits until the host has heard of it or a
      * moment is over. What [keep] gave before stands as [Standing.Stopped] from then on. The phone
      * can pair and keep again after.
      */
     suspend fun close()
+}
+
+/** What came of [Phone.unpair]. After [Broke] nobody knows, as with [NotConfirmed]. */
+sealed interface Unpaired {
+    /** The phone is not on the host's list of paired devices any more: the host said so. */
+    data object OffTheList : Unpaired
+
+    /**
+     * Nobody knows: the host was not reached, did not answer, cannot tell now, or is too old to be
+     * asked. The phone may still be on its list, where the user can take it off.
+     */
+    data object NotConfirmed : Unpaired
 }
 
 /**
@@ -62,13 +84,15 @@ interface Kept {
      * What only reads waits up to half a minute for a link. A call is [AskFailed.NotSent] at once
      * without one, so that nothing is done late. If a call that names a press gets no answer, this
      * asks after it for up to a minute.
+     *
+     * The answer is copied in [copiesOneByOne], and so is that of [cameOf].
      */
     suspend fun ask(request: Request): Asked
 
     /**
      * What happens on the host, from when it is collected until the link is lost. The app then
      * collects anew and has the page read everything again. It waits up to half a minute for a link
-     * to begin with.
+     * to begin with, and has the phone try no sooner for that: only [tryNow] does.
      *
      * A host has one such stream for each phone: a second one ends the first.
      */
@@ -79,9 +103,21 @@ interface Kept {
 
     /**
      * Has the phone look at its link now. The app calls it when it comes back to the front and when
-     * the network changed: a link that is down is tried at once, and one that is up has to answer.
+     * the network changed, as often as there is a reason to: a link that is down is tried at once, one
+     * that is up has to answer, and what began a moment ago is left alone. It is also what ends
+     * [rest].
      */
     fun tryNow()
+
+    /**
+     * Ends the link with a word to the host, and tries nothing until [tryNow]. The app calls it once
+     * it has left the front, where Android soon takes its network away.
+     *
+     * It stands as [Standing.Reaching] without a reason then. What is asked meanwhile, or was not
+     * answered yet, waits for the link after that, and the time it rests does not count. Only a call
+     * does not wait for one: that is [AskFailed.NotSent].
+     */
+    fun rest()
 
     /** Ends the link and keeps none up any more. */
     fun end()
@@ -141,8 +177,10 @@ enum class Way {
 
 /** What a host says of itself once it is reached. */
 data class Welcome(
-    /** The host's Swarmed version. */
+    /** The host's Swarmed version, as `0.4.41`, or empty if it said none. */
     val version: String,
+    /** The protocol numbers that it speaks, the newest first. The app keeps them for [Rust.fit]. */
+    val speaks: List<UInt>,
     /** The fingerprint of the host's UI, or null if it has none: 64 hexadecimal digits. */
     val ui: String?,
 )
@@ -158,8 +196,10 @@ sealed interface ReachFailed {
     /** One side has to be updated. The app keeps everything. */
     data class VersionsDoNotFit(
         val older: Side,
-        /** The Swarmed version of the host. */
+        /** The Swarmed version of the host, as `0.4.41`, or empty if it said none. */
         val hostVersion: String,
+        /** As [Welcome.speaks]. */
+        val hostSpeaks: List<UInt>,
     ) : ReachFailed
 
     /** The host said nothing. The app keeps everything. */
@@ -171,12 +211,49 @@ sealed interface ReachFailed {
 /** One of the two sides of a connection. */
 enum class Side { App, Host }
 
+/**
+ * How this app and a host fit together by the protocol numbers they speak. After [Broke] nobody knows,
+ * and there is nothing to be said of it.
+ */
+sealed interface Fit {
+    /** Neither has to be updated. */
+    data object Fits : Fit
+
+    /**
+     * The two work together, and stop once the other side is updated often enough: so the [older] one
+     * has to be updated in time.
+     */
+    data class Behind(
+        val older: Side,
+    ) : Fit
+
+    /** The two do not work together before the [older] one is updated. */
+    data class Apart(
+        val older: Side,
+    ) : Fit
+}
+
 /** How far the phone came towards a host that it heard no word from. */
 enum class Unreached {
     /** The phone could not open a connection of any kind. */
     Phone,
 
-    /** No relay led to the host, or nothing answered there. */
+    /**
+     * No relay was reached, or none was found for some seconds, so nothing is known of the host. This
+     * network may not lead to the internet, or keep relays out, or the relays are down.
+     */
+    NoRelay,
+
+    /**
+     * A relay does not take this app's version of iroh. The app is too old for it, or with a relay of
+     * one's own that one may be the older. It says nothing of the host.
+     */
+    RelayRefuses,
+
+    /**
+     * Nothing answered where the host should be. As long as it is not known whether a relay was
+     * reached, it is this too.
+     */
     NoAnswer,
 
     /**

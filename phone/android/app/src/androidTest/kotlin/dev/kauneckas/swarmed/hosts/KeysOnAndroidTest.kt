@@ -4,6 +4,8 @@ import android.security.keystore.KeyInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.kauneckas.swarmed.SwarmedApp
+import dev.kauneckas.swarmed.Wanted
+import dev.kauneckas.swarmed.page.allFiles
 import dev.kauneckas.swarmed.rust.Code
 import dev.kauneckas.swarmed.rust.HostRead
 import dev.kauneckas.swarmed.rust.KeyRead
@@ -12,6 +14,7 @@ import dev.kauneckas.swarmed.rust.Rust
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -21,6 +24,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -86,9 +90,9 @@ class KeysOnAndroidTest {
 
     @Test
     fun the_keystore_gives_nobody_its_key_and_asks_for_no_unlock() {
-        AndroidKeySafe().seal(ByteArray(32), nobody)
+        safe().seal(ByteArray(32), nobody.bytes())
         val store = KeyStore.getInstance(AndroidKeySafe.STORE).apply { load(null) }
-        val key = store.getKey(AndroidKeySafe.ALIAS, null) as SecretKey
+        val key = store.getKey(AndroidKeySafe.Key.Hosts.alias, null) as SecretKey
         assertNull(key.encoded)
         val factory = SecretKeyFactory.getInstance(key.algorithm, AndroidKeySafe.STORE)
         val says = factory.getKeySpec(key, KeyInfo::class.java) as KeyInfo
@@ -99,28 +103,55 @@ class KeysOnAndroidTest {
     @Test
     fun what_was_encrypted_for_one_host_opens_for_no_other_and_only_whole() {
         val secret = ByteArray(32) { it.toByte() }
-        val sealed = checkNotNull(AndroidKeySafe().seal(secret, nobody))
-        assertArrayEquals(secret, AndroidKeySafe().open(sealed, nobody))
-        assertNull(AndroidKeySafe().open(sealed, HostId(ByteArray(32))))
-        assertNull(AndroidKeySafe().open(sealed.copyOf(sealed.size - 1), nobody))
-        assertNull(AndroidKeySafe().open(ByteArray(0), nobody))
-        val twice = checkNotNull(AndroidKeySafe().seal(secret, nobody))
+        val sealed = checkNotNull(safe().seal(secret, nobody.bytes()))
+        assertArrayEquals(secret, safe().open(sealed, nobody.bytes()))
+        assertNull(safe().open(sealed, ByteArray(32)))
+        assertNull(safe().open(sealed.copyOf(sealed.size - 1), nobody.bytes()))
+        assertNull(safe().open(ByteArray(0), nobody.bytes()))
+        val twice = checkNotNull(safe().seal(secret, nobody.bytes()))
         assertFalse("no two look alike", sealed.contentEquals(twice))
     }
 
+    /**
+     * As on Android 10 and 11, which cannot say whether there is no key. The key is gone for real here,
+     * since no test can have the Keystore not answer.
+     */
+    @Test
+    fun without_a_key_none_is_made_where_that_is_not_certain_and_one_that_is_there_is_used() {
+        val hosts = File(app.noBackupFilesDir, "hosts").list().orEmpty().toList()
+        assertEquals("this deletes a key that no pairing may need", emptyList<String>(), hosts)
+        val alias = AndroidKeySafe.Key.Hosts.alias
+        val store = KeyStore.getInstance(AndroidKeySafe.STORE).apply { load(null) }
+        val safe = AndroidKeySafe(AndroidKeySafe.Key.Hosts, missingIsCertain = false)
+        val secret = ByteArray(32) { it.toByte() }
+        store.deleteEntry(alias)
+        assertSame(Sealed.KeyNotFound, safe.sealWithKept(secret, nobody.bytes()))
+        assertFalse("none was made", store.containsAlias(alias))
+
+        val first = checkNotNull(safe.seal(secret, nobody.bytes()))
+        val made = store.getCreationDate(alias)
+        val second = safe.sealWithKept(secret, nobody.bytes()) as Sealed.With
+        assertEquals("the same key", made, store.getCreationDate(alias))
+        for (sealed in listOf(first, second.bytes)) {
+            assertArrayEquals(secret, safe.open(sealed, nobody.bytes()))
+        }
+    }
+
+    private fun safe() = AndroidKeySafe(AndroidKeySafe.Key.Hosts)
+
     private fun hosts(rust: Rust): Hosts =
-        KeptHosts(folder, AndroidKeySafe(), rust, "0.1.0", System::currentTimeMillis, scope)
+        KeptHosts(
+            directory = folder,
+            phones = Phones(rust, safe(), "0.1.0"),
+            clock = System::currentTimeMillis,
+            scope = scope,
+            wanted = MutableStateFlow(Wanted(isUp = true)),
+        )
 
     /** Every file of the app's that has [secret] in it, in one form or another. */
     private fun holding(secret: ByteArray): List<File> {
         val forms = formsOf(secret).map { it.toString(Charsets.ISO_8859_1) }
-        val folders =
-            listOfNotNull(
-                app.dataDir,
-                app.createDeviceProtectedStorageContext().dataDir,
-                app.getExternalFilesDir(null)?.parentFile,
-            )
-        val files = folders.flatMap { it.walk().filter(File::isFile) }.distinct()
+        val files = app.allFiles()
         assertTrue("it looks at some", files.isNotEmpty())
         return files.filter { file ->
             val held = file.readText(Charsets.ISO_8859_1)

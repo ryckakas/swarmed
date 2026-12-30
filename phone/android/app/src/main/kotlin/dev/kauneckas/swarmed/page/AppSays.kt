@@ -19,31 +19,50 @@ internal object AppSays {
     val DOWN = message("standing") { name("up").value(false) }
 
     /** That the host was tried and does not answer. */
-    val SILENT =
-        message("standing") {
-            name("up").value(false)
-            name("cause").value("silent")
-        }
+    val SILENT = down("silent")
+
+    /** That the phone has no network. */
+    val OFFLINE = down("offline")
+
+    /** That no relay was reached, so that nothing is known of the host. */
+    val NO_RELAY = down("no-relay")
+
+    /** That the relay does not take an app this old. */
+    val APP_TOO_OLD = down("app-too-old")
+
+    /** That the app does not try, for a while after a mistake of its own or for good. */
+    val STOPPED = down("stopped")
 
     /** What a page is told of this app. */
     class ThisApp(
         val version: String,
         /** What it brings beyond the link to the host, by the names that a page asks for it by. */
-        val offers: List<String> = listOf("look"),
+        val offers: List<String> = listOf("drafts", "look", "own-screen", "photos"),
+        /**
+         * How the phone writes its times, which WebView does not go by. Without it the page writes them
+         * as its language does. It counts until the page is loaded again.
+         */
+        val clock: PhoneClock? = null,
+    )
+
+    /** What earlier pages of the same host left with the app for the next one. */
+    class Left(
+        val look: PageLook? = null,
+        val drafts: List<Draft> = emptyList(),
     )
 
     /**
-     * The answer to a page's hello: the number to go by, or none if none fits, and the look that an
-     * earlier page of the same host gave, if there is one.
+     * The answer to a page's hello: the number to go by, or none if none fits, and what earlier pages
+     * [left].
      */
     fun hello(
         picked: Long?,
         app: ThisApp,
         ui: String,
         host: KnownHost,
-        look: PageLook?,
+        left: Left,
     ): String =
-        message("hello", look?.text?.length ?: 0) {
+        message("hello", left.length()) {
             if (picked != null) name("picked").value(picked)
             name("version").value(app.version)
             name("ui").value(ui)
@@ -54,13 +73,30 @@ internal object AppSays {
             name("name").value(host.name)
             name("colour").value(host.colour.word)
             endObject()
-            if (look != null) {
-                name("look").beginObject()
-                name("text").value(look.text)
-                if (look.background != null) name("background").value(look.background)
-                endObject()
-            }
+            app.clock?.let { name("clock").value(it.hours) }
+            left.look?.let { look(it) }
+            if (left.drafts.isNotEmpty()) drafts(left.drafts)
         }
+
+    private fun Left.length() = (look?.text?.length ?: 0) + drafts.sumOf { it.text.length }
+
+    private fun JsonWriter.look(look: PageLook) {
+        name("look").beginObject()
+        name("text").value(look.text)
+        if (look.background != null) name("background").value(look.background)
+        endObject()
+    }
+
+    private fun JsonWriter.drafts(drafts: List<Draft>) {
+        name("drafts").beginArray()
+        for (draft in drafts) {
+            beginObject()
+            name("place").value(draft.place)
+            name("text").value(draft.text)
+            endObject()
+        }
+        endArray()
+    }
 
     /** The head of an answer, whose body follows in pieces. */
     fun answer(
@@ -93,6 +129,12 @@ internal object AppSays {
     /** That a new page would get a newer UI, the one with this [fingerprint]. */
     fun ui(fingerprint: String): String = message("ui") { name("fingerprint").value(fingerprint) }
 
+    private fun down(cause: String): String =
+        message("standing") {
+            name("up").value(false)
+            name("cause").value(cause)
+        }
+
     private fun message(
         type: String,
         /** About how long the longest of its fields is. */
@@ -103,6 +145,14 @@ internal object AppSays {
             name("type").value(type)
             fields()
         }
+}
+
+/** The [hours] that a phone writes its times in, as the user set it. */
+internal enum class PhoneClock(
+    val hours: Int,
+) {
+    Of12(hours = 12),
+    Of24(hours = 24),
 }
 
 /** An object in JSON with these [fields], the longest of which has about [length] letters. */

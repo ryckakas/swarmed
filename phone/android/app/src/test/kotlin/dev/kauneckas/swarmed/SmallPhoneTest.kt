@@ -14,8 +14,11 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.TextLayoutResult
 import dev.kauneckas.swarmed.hosts.Shown
+import dev.kauneckas.swarmed.list.listStates
+import dev.kauneckas.swarmed.list.someMayList
 import dev.kauneckas.swarmed.page.Misfit
 import dev.kauneckas.swarmed.page.PageStands
+import dev.kauneckas.swarmed.page.Sight
 import dev.kauneckas.swarmed.pairing.Ending
 import dev.kauneckas.swarmed.pairing.PairingScreen
 import dev.kauneckas.swarmed.pairing.ScriptedHosts
@@ -39,6 +42,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import kotlin.time.Duration.Companion.days
 
 /**
  * That every screen says what it is about before anybody scrolls, on a phone of 320 by 568 dp with
@@ -66,7 +70,7 @@ class SmallPhoneTest {
         val paired = Step.Naming(ScriptedHosts.host("Studio"))
         val number = Step.Number("4815", "Studio")
         for (step in listOf(Step.Start, Step.WaitingForScanner, Step.Calling, number, paired)) {
-            assertBegins("$step") { PairingScreen(step, compose.app.pairer) }
+            assertBegins("$step") { PairingScreen(step, compose.app.pairer, compose.app.list) }
         }
     }
 
@@ -75,35 +79,64 @@ class SmallPhoneTest {
         val again = suspend {}
         for ((ending, triesAgain) in endings) {
             val step = Step.Over(ending, again.takeIf { triesAgain })
-            assertBegins("$ending") { PairingScreen(step, compose.app.pairer) }
+            assertBegins("$ending") { PairingScreen(step, compose.app.pairer, compose.app.list) }
         }
+    }
+
+    @Test
+    fun `the question whether to make a new key`() {
+        val step = Step.Over(Ending.KeyNotFound, {}, {}).apply { isAsking = true }
+        assertBegins("a new key") { PairingScreen(step, compose.app.pairer, compose.app.list) }
     }
 
     @Test
     fun `every state of a host`() {
-        val host = ScriptedHosts.host("Studio")
         for (standing in standings) {
-            val shown = Shown.OnHost(host, MutableStateFlow(standing))
-            assertBegins("$standing") { HostScreen(shown, onTry = {}, onPair = {}) }
+            assertBegins("$standing") {
+                Drawn(standing, page = PageBehind(Sight(saysWhy = true)))
+            }
         }
-        val shown = Shown.KeyUnreadable(host)
-        assertBegins("no key") { KeyUnreadableScreen(shown, onTry = {}, onPair = {}) }
+        val shown = Shown.KeyUnreadable(ScriptedHosts.host("Studio"))
+        assertBegins("no key") { KeyUnreadableScreen(shown, someMayList, Presses({}, {}, {})) }
+    }
+
+    @Test
+    fun `every state of the network`() {
+        val sight = Sight(saysWhy = true)
+        for (network in listOf(Network.None, Network.There(1, wantsSignIn = true))) {
+            assertBegins("$network") {
+                Drawn(Standing.Reaching(null), network, PageBehind(sight))
+            }
+        }
     }
 
     @Test
     fun `every way in which a host's page does not come`() {
-        val up = Standing.Up(Welcome("0.9.1", ui = null), Way.Relay)
-        val shown = Shown.OnHost(ScriptedHosts.host("Studio"), MutableStateFlow(up))
         val misfits = listOf(Misfit.None, Misfit.Unreadable, Misfit.Old(99), Misfit.Lacks(999))
         val unfit = misfits.map(PageStands::Unfit)
         for (stands in unfit + PageStands.Not.entries + PageStands.Comes) {
-            assertBegins("$stands") { HostScreen(shown, onTry = {}, onPair = {}, stands) }
+            for (ui in listOf(null, "a".repeat(64))) {
+                val up = Standing.Up(Welcome("0.9.1", listOf(1u), ui), Way.Relay)
+                assertBegins("$stands") { Drawn(up, page = PageBehind(stands = stands)) }
+            }
         }
+    }
+
+    @Composable
+    private fun Drawn(
+        standing: Standing?,
+        network: Network = Network.There(1),
+        page: PageBehind,
+    ) {
+        val answered = MutableStateFlow<Long?>(1_000.days.inWholeMilliseconds)
+        val host = ScriptedHosts.host("Studio")
+        val shown = Shown.OnHost(host, MutableStateFlow(standing), answered = answered)
+        HostScreen(shown, network, page, someMayList, Presses({}, {}, {}))
     }
 
     @Test
     fun `the versions are the end of the words`() {
-        compose.draw { PairingScreen(Step.Start, compose.app.pairer) }
+        compose.draw { PairingScreen(Step.Start, compose.app.pairer, compose.app.list) }
         val version = compose.onNodeWithText("App 0.4.40+0123abcd")
         version.assertIsNotDisplayed().performScrollTo().assertIsDisplayed()
         val last = compose.onNodeWithText("The host shows it when it asks", substring = true)
@@ -111,11 +144,28 @@ class SmallPhoneTest {
         assertTrue(under > last.fetchSemanticsNode().positionInRoot.y)
     }
 
+    @Test
+    fun `every screen that there is because the phone knows several hosts`() {
+        for (state in listStates) {
+            compose.runOnUiThread { state.begins(compose.app) }
+            compose.waitForIdle()
+            assertInSight(state.name) { it in state.actions }
+        }
+    }
+
     private fun assertBegins(
         screen: String,
         page: @Composable () -> Unit,
     ) {
         compose.draw(page)
+        assertInSight(screen) { true }
+    }
+
+    /** With which of the buttons are [actions], and not among the words. */
+    private fun assertInSight(
+        screen: String,
+        actions: (String) -> Boolean,
+    ) {
         val heading = compose.onNode(isHeading(), useUnmergedTree = true).fetchSemanticsNode()
         val under = texts().first { it.positionInRoot.y > heading.positionInRoot.y }
         val whole = heading.linesInSight() == heading.lines().lineCount
@@ -123,7 +173,12 @@ class SmallPhoneTest {
             listOfNotNull(
                 "the whole heading".takeUnless { whole },
                 "a line under it".takeUnless { under.linesInSight() > 0 },
-            ) + compose.buttons().filterNot { it.isWhole() }.map { it.text() }
+            ) +
+                compose
+                    .buttons()
+                    .filterNot { it.isWhole() }
+                    .map { it.text() }
+                    .filter(actions)
         val name = "$screen, ${heading.text()}: out of sight"
         failed.checkSucceeds { assertEquals(name, emptyList<String>(), outOfSight) }
     }
@@ -162,7 +217,7 @@ class SmallPhoneTest {
                 .map { Ending.NotPaired(why, afterNumber = it) }
                 .map { it to it.leavesTheCode }
         } +
-            listOf(Ending.KeyNotKept to true, Ending.YesNotKept to true) +
+            listOf(Ending.KeyNotKept, Ending.KeyNotFound, Ending.YesNotKept).map { it to true } +
             Ending.BadCode.entries.map { it to false } +
             Ending.NothingPasted.entries.map { it to false } +
             listOf(
@@ -190,9 +245,13 @@ class SmallPhoneTest {
 
         val standings: List<Standing?> =
             listOf(null, Standing.Reaching(null), Standing.Stopped, Broke("link.rs:12")) +
-                Way.entries.map { Standing.Up(Welcome("0.9.1", ui = null), it) } +
+                Way.entries.map { Standing.Up(Welcome("0.9.1", listOf(1u), ui = null), it) } +
                 Unreached.entries.map { Standing.Reaching(ReachFailed.NotReached(it)) } +
-                Side.entries.map { Standing.Over(ReachFailed.VersionsDoNotFit(it, "0.9.1")) } +
+                Side.entries.map {
+                    Standing.Over(
+                        ReachFailed.VersionsDoNotFit(it, "0.9.1", listOf(9u)),
+                    )
+                } +
                 listOf(ReachFailed.NotPaired, ReachFailed.TryAgain).map { Standing.Over(it) }
     }
 }

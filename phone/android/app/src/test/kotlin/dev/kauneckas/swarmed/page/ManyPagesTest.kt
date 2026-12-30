@@ -1,8 +1,12 @@
 package dev.kauneckas.swarmed.page
 
+import dev.kauneckas.swarmed.hosts.HostId
+import dev.kauneckas.swarmed.hosts.MadeUpSafe
 import dev.kauneckas.swarmed.hosts.Shown
+import dev.kauneckas.swarmed.madeUpBridge
 import dev.kauneckas.swarmed.rust.Heard
 import dev.kauneckas.swarmed.rust.Standing
+import dev.kauneckas.swarmed.rust.copiesOneByOne
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -59,16 +63,25 @@ class ManyPagesTest {
     private val shown = MutableStateFlow(Shown.OnHost(Bridged.host("Studio"), stands, link))
 
     /** Its folder is not there, so nothing is written. */
-    private val look = KeptLook(File("nowhere/look"), CoroutineScope(Job()))
-    private val ui = PageCalls.ItsUi("a", MutableStateFlow(null), look)
+    private val nowhere = File("nowhere")
+    private val disk = CoroutineScope(Job())
+    private val look = KeptLook(File(nowhere, "look"), disk)
+    private val drafts =
+        KeptDrafts(
+            DraftsDisk(DraftsFile(nowhere, HostId(ByteArray(32)), "", MadeUpSafe()), disk),
+            disk,
+            System::currentTimeMillis,
+        )
+    private val ui = PageCalls.ItsUi("a", MutableStateFlow(null), look, drafts)
 
     @Test
     fun `pages come and go while they press, and each press is made once`() =
         onThreads { bridge ->
             val changing = launch { comesAndGoes() }
             withTimeout(60.seconds) {
+                val way = bridge.to(shown)
                 repeat(PAGES) { number ->
-                    bridge.shows(number)
+                    way.shows(number)
                     // Fewer than may wait at once, so that none is refused.
                     comesTo((number - 10) * PRESSES)
                 }
@@ -84,7 +97,7 @@ class ManyPagesTest {
     private fun onThreads(
         threads: CoroutineDispatcher = Dispatchers.Default,
         does: suspend CoroutineScope.(Bridge) -> Unit,
-    ) = runBlocking(threads) { does(Bridge("0.1.0", threads)) }
+    ) = runBlocking(threads) { does(madeUpBridge(threads, copies = copiesOneByOne)) }
 
     private suspend fun comesAndGoes() {
         while (true) {
@@ -94,9 +107,9 @@ class ManyPagesTest {
     }
 
     /** It listens, presses, and is gone at any moment. */
-    private suspend fun Bridge.shows(number: Int) {
+    private suspend fun Bridge.ToHost.shows(number: Int) {
         lateinit var calls: PageCalls
-        calls = page(shown, ui) { text -> tookOf(text)?.let(calls::hears) }
+        calls = page(ui) { text -> tookOf(text)?.let(calls::hears) }
         calls.use {
             it.hears("""{"type":"hello","speaks":[1]}""")
             it.hears(ask(1, "GET", "/api/events", ""))

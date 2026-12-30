@@ -2,14 +2,15 @@ package dev.kauneckas.swarmed.pairing
 
 import android.os.Bundle
 import android.os.Parcel
-import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.lifecycle.Lifecycle
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.kauneckas.swarmed.A_CODE
-import dev.kauneckas.swarmed.MainActivity
 import dev.kauneckas.swarmed.ScriptedApp
+import dev.kauneckas.swarmed.ShowsHosts
 import dev.kauneckas.swarmed.app
 import dev.kauneckas.swarmed.assertOn
+import dev.kauneckas.swarmed.page.DraftsDisk
+import dev.kauneckas.swarmed.page.ScriptedPage
 import dev.kauneckas.swarmed.paste
 import dev.kauneckas.swarmed.press
 import dev.kauneckas.swarmed.rust.PairFailed
@@ -18,7 +19,6 @@ import kotlinx.coroutines.CompletableDeferred
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -27,14 +27,11 @@ import org.robolectric.shadows.ShadowLog
 
 /**
  * Android writes a screen's saved state to the disk, and other programs may read a log. So neither
- * has the code, the number, or anything of the host.
+ * has the code, the number, anything of the host, or what the user typed.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = ScriptedApp::class)
-class NothingLeaksTest {
-    @get:Rule
-    val compose = createAndroidComposeRule<MainActivity>()
-
+class NothingLeaksTest : ShowsHosts() {
     @Test
     fun `no stage of a pairing saves or logs a code, a number or a relay`() {
         assertNothingSaved("Pair with a host")
@@ -45,12 +42,21 @@ class NothingLeaksTest {
         compose.press("Try the same code")
         ask().also { assertNothingSaved("Compare the number") }.answer.complete(Paired.Yes)
         assertNothingSaved("This phone is paired")
-        for (line in ShadowLog.getLogs()) {
-            assertEquals(
-                emptyList<String>(),
-                SECRETS.filter { it in "${line.msg}${line.throwable}" },
-            )
-        }
+        assertNotLogged(SECRETS)
+    }
+
+    /** Robolectric has no Keystore, so here it is kept nowhere, which is said in the log. */
+    @Test
+    fun `what is typed on a page is neither saved nor logged, also where it cannot be kept`() {
+        shows(studio)
+        draws(studio, "#ffffff")
+        page(studio).says(ScriptedPage.draft("1/message/12", "Please water the roses"))
+        val drafts = checkNotNull(compose.app.pages.alive.value.shown).ui.drafts
+        compose.waitUntil { drafts.disk.keeps.value == DraftsDisk.Keeps.No }
+        val typed = listOf("roses", "1/message/12")
+        val saved = saved()
+        assertEquals(emptyList<String>(), typed.filter { saved.holds(it) })
+        assertNotLogged(typed)
     }
 
     @Test
@@ -71,6 +77,19 @@ class NothingLeaksTest {
     private fun assertNothingSaved(heading: String) {
         compose.waitForIdle()
         compose.assertOn(heading)
+        val saved = saved()
+        assertFalse(heading, saved.isEmpty)
+        assertEquals(heading, emptyList<String>(), SECRETS.filter { saved.holds(it) })
+    }
+
+    private fun assertNotLogged(secrets: List<String>) {
+        for (line in ShadowLog.getLogs()) {
+            val said = "${line.msg}${line.throwable}"
+            assertEquals(emptyList<String>(), secrets.filter { it in said })
+        }
+    }
+
+    private fun saved(): Bundle {
         val saved = Bundle()
         // As Android does it: once the screen is out of sight.
         val scenario = compose.activityRule.scenario
@@ -81,8 +100,7 @@ class NothingLeaksTest {
                 .callActivityOnSaveInstanceState(compose.activity, saved)
         }
         scenario.moveToState(Lifecycle.State.RESUMED)
-        assertFalse(heading, saved.isEmpty)
-        assertEquals(heading, emptyList<String>(), SECRETS.filter { saved.holds(it) })
+        return saved
     }
 
     /** Whether [text] is anywhere in the bytes that Android would keep. */

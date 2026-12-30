@@ -2,11 +2,13 @@ import { type FormEvent, useEffect, useState } from "react";
 import { api } from "../api";
 import type { McpServerInput, McpServerView } from "../api/types";
 import { agentName, iconForAgent } from "../providerIcons";
+import { settingsParts } from "../settingsMenu";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
 import { capitalized } from "../wording";
 import { BuiltinMcpSection } from "./BuiltinMcpRow";
 import { ProviderMark } from "./ProviderMark";
+import { SettingsParts } from "./SettingsParts";
 
 /** A server as the form holds it while it is being written. */
 interface Draft {
@@ -54,8 +56,9 @@ function inputOf(draft: Draft): McpServerInput {
 }
 
 /**
- * MCP servers: the ones set up here and each agent's own, which are only shown. Every agent
- * Swarmed runs is given all of them that it lacks. Secrets are typed in and never shown again.
+ * MCP servers, in two parts: the ones set up here, and each agent's own, which are only shown.
+ * Every agent Swarmed runs is given all of them that it lacks. Secrets are typed in and never
+ * shown again.
  */
 export function McpSettings() {
     const words = useWords();
@@ -76,14 +79,8 @@ export function McpSettings() {
             .catch(report);
     const remove = (name: string) => api.mcpRemove(name).then(setServers).catch(report);
 
-    return (
-        <section className="settings-group" aria-label={capitalized(words.terms.mcpServers)}>
-            <h3>{capitalized(words.terms.mcpServers)}</h3>
-            <p className="settings-hint">
-                Every agent Swarmed runs is given the servers set up here and the ones the other
-                agents have that it lacks, from the next session started. Secrets of servers set up
-                here are kept in the macOS Keychain and cannot be shown again.
-            </p>
+    const ownServers = (
+        <>
             <BuiltinMcpSection />
             {own.map((server) => (
                 <OwnRow
@@ -108,14 +105,33 @@ export function McpSettings() {
                     Add a server
                 </button>
             )}
-            {AGENT_GROUPS.map((group) => (
-                <AgentServers
-                    key={group.origin}
-                    group={group}
-                    servers={servers.filter((server) => server.origin === group.origin)}
-                />
-            ))}
-        </section>
+        </>
+    );
+    return (
+        <SettingsParts tab="mcp" parts={settingsParts(words).mcp}>
+            {(part) => (
+                <section
+                    className="settings-group"
+                    aria-label={capitalized(words.terms.mcpServers)}
+                >
+                    <p className="settings-hint">
+                        Every agent Swarmed runs is given the servers set up here and the ones the
+                        other agents have that it lacks, from the next session started. Secrets of
+                        servers set up here are kept in the macOS Keychain and cannot be shown
+                        again.
+                    </p>
+                    {part === "own" && ownServers}
+                    {part === "agents" &&
+                        AGENT_GROUPS.map((group) => (
+                            <AgentServers
+                                key={group.origin}
+                                group={group}
+                                servers={servers.filter((server) => server.origin === group.origin)}
+                            />
+                        ))}
+                </section>
+            )}
+        </SettingsParts>
     );
 }
 

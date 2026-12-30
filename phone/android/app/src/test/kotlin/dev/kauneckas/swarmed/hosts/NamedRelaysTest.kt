@@ -2,6 +2,9 @@ package dev.kauneckas.swarmed.hosts
 
 import dev.kauneckas.swarmed.rust.Broke
 import dev.kauneckas.swarmed.rust.PairFailed
+import dev.kauneckas.swarmed.rust.ReachFailed
+import dev.kauneckas.swarmed.rust.Side
+import dev.kauneckas.swarmed.rust.Standing
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
@@ -47,6 +50,7 @@ class NamedRelaysTest : StartsHosts() {
             assertSame(shown, app.onHost)
             assertEquals(up, shown.link.value)
             assertSame(link, app.rust.links.single())
+            before.put("answered_at", now).putSaid(up.welcome.said(), now)
             before.put("relays", JSONArray(elsewhere))
             assertEquals(before.toString(), studio.kept()?.written())
             assertEquals(other, mac.kept()?.written())
@@ -67,6 +71,8 @@ class NamedRelaysTest : StartsHosts() {
         started { app ->
             app.pairs(studio)
             val old = app.rust.links.single()
+            old.ends()
+            runCurrent()
             old.namesElsewhere()
             app.hosts.tryAgain()
             val link = app.rust.links.single()
@@ -79,6 +85,8 @@ class NamedRelaysTest : StartsHosts() {
             link.names(third)
             runCurrent()
             assertEquals(listOf(third), studio.kept()?.relays)
+            link.ends()
+            runCurrent()
             app.hosts.tryAgain()
             assertEquals(
                 listOf(third),
@@ -88,16 +96,16 @@ class NamedRelaysTest : StartsHosts() {
             )
         }
 
+    /** A forgotten host has none, or it could be asked for again. */
     @Test
-    fun `relays that are named right before the phone is not paired any more are kept`() =
+    fun `relays that are named right before the phone is not paired any more go with the rest`() =
         started { app ->
             app.pairs(studio)
             val link = app.rust.links.single()
             link.namesElsewhere()
             link.says(revoked)
             assertEquals(Stands.NotPaired, app.onHost.host.stands)
-            assertEquals(EntryStands.Unpaired, studio.kept()?.stands)
-            assertEquals(elsewhere, studio.kept()?.relays)
+            assertTrue(checkNotNull(studio.kept()).isForgotten)
         }
 
     /** Also if the code names the relays that the old link began with: the host is back there. */
@@ -162,10 +170,10 @@ class NamedRelaysTest : StartsHosts() {
     fun `a bug in the link's relays leaves those there were, and the link`() =
         started { app ->
             app.pairs(studio)
-            val before = studio.kept()?.written()
             val link = app.rust.links.single()
             link.says(up)
             val shown = app.onHost
+            val before = studio.kept()?.written()
             link.tells(Broke("kept.rs:1"))
             assertSame(shown, app.onHost)
             assertEquals(up, shown.link.value)
@@ -173,11 +181,9 @@ class NamedRelaysTest : StartsHosts() {
             assertEquals(before, studio.kept()?.written())
         }
 
-    /** Has the disk take nothing of the host until it is [freed]. */
-    private fun MadeUpCode.blocked(): File =
-        File(folder, folder.fileOf(this) + ".new/x").apply { mkdirs() }
-
-    private fun File.freed() = checkNotNull(parentFile).deleteRecursively()
+    /** So that the next try is another link. */
+    private fun MadeUpLink.ends() =
+        says(Standing.Over(ReachFailed.VersionsDoNotFit(Side.Host, "0.1.0", listOf(0u))))
 
     @Test
     fun `relays that the disk does not take count at once, and are on it as soon as it does`() =
@@ -192,6 +198,8 @@ class NamedRelaysTest : StartsHosts() {
             assertSame(shown, app.onHost)
             assertSame(link, app.rust.links.single())
             assertSame(Saved.Not, app.hosts.describe(host.id, "Mac", HostColour.Berry))
+            link.ends()
+            runCurrent()
             app.hosts.tryAgain()
             val next = app.rust.links.single()
             assertEquals(elsewhere, next.host.relays)
@@ -201,7 +209,8 @@ class NamedRelaysTest : StartsHosts() {
             disk.freed()
             advanceTimeBy(2.minutes)
             val after = JSONObject(checkNotNull(before)).put("relays", JSONArray(elsewhere))
-            assertEquals("and nothing else is", after.toString(), studio.kept()?.written())
+            after.put("answered_at", now).putSaid(HostSaid("0.1.0", listOf(0u)), now)
+            assertEquals("and what was heard of it", after.toString(), studio.kept()?.written())
             assertSame(next, app.rust.links.single())
 
             folder.deleteRecursively()
@@ -260,11 +269,13 @@ class NamedRelaysTest : StartsHosts() {
 
     @Test
     fun `nothing is saved later of a host that is gone by then`() {
-        val entries = Entries(HostFiles(folder))
+        var held = 0
+        val entries = Entries(HostFiles(folder)) { held++ }
         val asked = Entry.of(HostId(studio.host.id)).asked(ByteArray(1), elsewhere, at = 0)
         assertTrue(entries.save(asked))
         val disk = studio.blocked()
-        assertFalse(entries.hold(asked.described("Studio", null)))
+        entries.hold(asked.described("Studio", null))
+        assertEquals("it is to be tried again", 1, held)
         assertFalse(entries.saveHeld())
         disk.freed()
         entries.endTry(asked.id)

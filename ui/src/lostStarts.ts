@@ -3,6 +3,7 @@ import type { Project, Session, TaskStarted } from "./api/types";
 import { isChats } from "./chats";
 import { READ_AGAIN } from "./linkShown";
 import { draftWithout } from "./lostMessages";
+import { startGoes } from "./onTheirWay";
 import { forgetTokens } from "./pastes";
 import { type NewPlace, type NewStarted, NO_CHOICES, placeKey, wordsAt } from "./phoneNew";
 import { type Draft, isEmpty } from "./sending";
@@ -146,6 +147,7 @@ function knownBy(error: AnswerLost | AnswerGone | NotSent): Exclude<NewStarted["
 /** Forgets the lost start at `place`, and what New says of the last: it is started anew there. */
 export function startsAnew(place: NewPlace) {
     lostAt.delete(placeKey(place));
+    startGoes(placeKey(place), null);
     useStore.getState().noteStarted(place, null);
 }
 
@@ -251,6 +253,7 @@ async function isThere(api: Api, lost: Lost, session: number | null) {
  * With it goes what was chosen for it, so that the next starts on the host's defaults again.
  */
 export function wordsLeave({ place, words }: Press): boolean {
+    startGoes(placeKey(place), null);
     const { editNewWords, chooseNew, takeLink, linkIssue, linkPull } = useStore.getState();
     const left = draftWithout(wordsAt(useStore.getState(), place), words);
     if (left === null) {

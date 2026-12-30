@@ -2,17 +2,20 @@ package dev.kauneckas.swarmed
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.os.Looper
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.toSize
@@ -26,6 +29,10 @@ import dev.kauneckas.swarmed.rust.CodeRead
 import dev.kauneckas.swarmed.rust.Loaded
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import org.robolectric.Shadows.shadowOf
+import kotlin.time.Duration
+import kotlin.time.toJavaDuration
 
 /** What the app's Rust side reads as a code, and nothing else. */
 const val A_CODE = "a made-up code"
@@ -35,6 +42,8 @@ class ScriptedApp(
     val hosts: ScriptedHosts = ScriptedHosts(),
     override val web: ScriptedWeb = ScriptedWeb(),
     val scanner: ScriptedScanner = ScriptedScanner(),
+    /** What Android says of the network while the user is in the app. */
+    val network: MutableStateFlow<Network> = MutableStateFlow(Network.There(1)),
     atOnce: CoroutineDispatcher = Dispatchers.Unconfined,
 ) : SwarmedApp(
         load = {
@@ -44,8 +53,11 @@ class ScriptedApp(
         besideTheScreen = atOnce,
         hosts = { _, _ -> hosts },
         scanner = { scanner },
+        networks = { Networks { network } },
     ) {
     val pairer get() = checkNotNull(running.value).pairer
+    val list get() = checkNotNull(running.value).list
+    val pages get() = checkNotNull(running.value).pages
 }
 
 typealias AppRule = AndroidComposeTestRule<ActivityScenarioRule<MainActivity>, MainActivity>
@@ -64,6 +76,12 @@ fun AppRule.press(button: String) {
     waitForIdle()
 }
 
+/** The same for what is read out as something else than it shows, such as a host in the list. */
+fun AppRule.pressSpoken(words: String) {
+    onNodeWithContentDescription(words).performClick()
+    waitForIdle()
+}
+
 fun AppRule.paste(text: String) {
     clipboard.setPrimaryClip(ClipData.newPlainText("", text))
     press("Paste a code")
@@ -75,6 +93,12 @@ fun AppRule.back() {
     waitForIdle()
 }
 
+/** So much time goes by for the app's own clocks, beside the one that Compose draws by. */
+fun AppRule.passes(time: Duration) {
+    shadowOf(Looper.getMainLooper()).idleFor(time.toJavaDuration())
+    waitForIdle()
+}
+
 /** What can be pressed, from the top to the bottom. */
 fun AppRule.buttons(): List<SemanticsNodeInteraction> {
     val all = onAllNodes(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Button))
@@ -82,8 +106,19 @@ fun AppRule.buttons(): List<SemanticsNodeInteraction> {
     return nodes.indices.sortedBy { nodes[it].positionInRoot.y }.map { all[it] }
 }
 
-fun SemanticsNodeInteraction.text(): String =
-    fetchSemanticsNode().config[SemanticsProperties.Text].joinToString { it.text }
+/** All that is written on the screen, each paragraph for itself. */
+fun AppRule.paragraphs(): List<String> =
+    onAllNodes(SemanticsMatcher.keyIsDefined(SemanticsProperties.Text))
+        .fetchSemanticsNodes()
+        .sortedBy { it.positionInRoot.y }
+        .flatMap { node -> node.config[SemanticsProperties.Text].map { it.text } }
+
+/** What it says, or what is read out of it where that is something else. */
+fun SemanticsNodeInteraction.text(): String {
+    val says = fetchSemanticsNode().config
+    val spoken = says.getOrNull(SemanticsProperties.ContentDescription)
+    return (spoken ?: says[SemanticsProperties.Text].map { it.text }).joinToString()
+}
 
 /** Whether nothing of it is out of sight. */
 fun SemanticsNodeInteraction.isWhole(): Boolean {

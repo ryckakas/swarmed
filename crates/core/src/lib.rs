@@ -257,7 +257,8 @@ pub use pasted::MAX_IMAGE_MB;
 pub use paths::{ChromeCaches, Paths};
 pub use peers::{Delivery, MAX_DEPTH, MAX_SPAWNED, PeerSpawn, PeerTask, Reachable, WORKER_LIMITS};
 pub use phone_app::{
-    CONNECTED_FOR, KEY_BYTES, PhoneCaller, PhoneConnection, PhoneHostKey, PhoneWay,
+    CONNECTED_FOR, KEY_BYTES, PhoneAppMark, PhoneAppSaid, PhoneCaller, PhoneConnection,
+    PhoneHostKey, PhoneWay,
 };
 pub use phone_pairing::{PhonePairing, PhonePairingStage, PhonePairingTimes, PhoneUnserved};
 pub use phone_relays::PHONE_RELAYS;
@@ -342,7 +343,7 @@ pub struct Core {
     /// The agents sessions can run on. Behind a lock, since setting one up changes them.
     agents: RwLock<Agents>,
     /// Where programs such as agents and their installers are looked for.
-    tool_dirs: Vec<PathBuf>,
+    tool_dirs: agent_setup::ToolDirs,
     live: Arc<Live>,
     /// What gives new sessions their titles, if anything does.
     namer: Option<Arc<dyn Namer>>,
@@ -447,7 +448,7 @@ impl Core {
             paths,
             store: Arc::new(Mutex::new(store)),
             agents: RwLock::new(agents),
-            tool_dirs: agent_setup::default_tool_dirs(),
+            tool_dirs: agent_setup::ToolDirs::default(),
             live: Arc::default(),
             namer: None,
             // Nothing outside this process until `open` says where keys really live.
@@ -504,7 +505,7 @@ impl Core {
 
     /// Looks for agents and their installers in `dirs` only, instead of on the `PATH`.
     pub fn set_tool_dirs(&mut self, dirs: Vec<PathBuf>) {
-        self.tool_dirs = dirs;
+        self.tool_dirs = agent_setup::ToolDirs::Chosen(dirs);
     }
 
     /// The agents as they are now. A panic while the lock was held cannot leave them half
