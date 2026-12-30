@@ -701,8 +701,8 @@ anything of it is acted on: a phone is known by its key, and by nothing a page c
 
 **The fifth door is for notices.** There a phone asks how they stand, says where it gets its own,
 ends that, or asks for a sample. All of it is about the phone that asks, by the key it has proven,
-and it has no way to a command either. No answer repeats what the phone said of itself there. The
-app asks this by itself: the page in it cannot, and a paired browser has no such way.
+and it has no way to a command either. No answer repeats what the phone said of itself there. It is
+the app's own to ask: the page in it cannot, and a paired browser has no such way.
 
 **A phone can take only itself off the list.** Which one goes is said by the key it has proven, and
 by nothing else: a request at that door that brings anything with it, such as a text or a header, is
@@ -1094,13 +1094,14 @@ this Mac sends it an encrypted message, a push, by way of Google's push service,
 an app on Android.
 
 **Off, none is sent.** That takes all of these: remote access, `remote_phone` and `remote_push` are
-on, a paired phone has asked for notices, and this Swarmed keeps house on the data directory. So far
-the app cannot ask for them. The key they are signed with is made only once a paired phone asks how
-notices stand while all three settings are on.
+on, a paired phone has asked for notices, and this Swarmed keeps house on the data directory. Tests
+hold this with each of them missing in turn. So far the app cannot ask for them. The key they are
+signed with is made only once a paired phone asks how notices stand while all three settings are on.
 
 **Where they go:** to `https://fcm.googleapis.com/` and nowhere else, whatever address a phone
-names. Swarmed follows no redirect from there, and uses no proxy that its environment names, which
-would learn when each is sent. It is Web Push, an open standard ([RFC
+names, and only once the other end has proven to be that host by a certificate that this Mac trusts.
+Swarmed follows no redirect from there, and uses no proxy, which would learn when each is sent. It
+is Web Push, an open standard ([RFC
 8030](https://www.rfc-editor.org/rfc/rfc8030), [8291](https://www.rfc-editor.org/rfc/rfc8291),
 [8292](https://www.rfc-editor.org/rfc/rfc8292)), signed with a key of this Mac's own: neither you
 nor Swarmed has an account with Google for it, and no server of Swarmed's is part of it. The
@@ -1112,8 +1113,8 @@ standard wants a contact in the signature. It is `https://example.com`, so it na
 - this Mac's IP address;
 - the public half of the signing key. It stays the same, so Google can tell which pushes come from
   the same Mac;
-- when one is sent, and whether it is urgent, as it is when a session has just asked you something
-  or stopped with an error.
+- when one is sent, and whether it is urgent. It is if it tells the phone of a request or an error
+  that is new to it, or is a sample.
 
 Google can also delay one, hold it back or drop it. **It cannot read one,** nor tell by its size how
 much waits: it is encrypted for that phone, and each is 2,151 bytes long. Nor can it make one up,
@@ -1123,17 +1124,20 @@ since that takes a secret that only the phone and this Mac have.
 its repository and its task, whether it needs you, stopped with an error or has finished, and since
 when. With it go how many more did not fit, and a number by which the phone knows the newest. So
 when you answer on the Mac, the next push takes the notice off the phone. Nothing from a
-conversation is in it, no tool's name and nothing that a tool was given, with one exception: **a
-session without a title of its own is called by the beginning of your first message.** The phone may
-show these names while it is locked, as its own settings say, and so to whoever holds it.
+conversation is in it, no tool's name and nothing that a tool was given, but for what stands in a
+name. **A session without a title of its own is called by the beginning of your first message,** and
+an agent may have chosen the title of a session or the name of a task. Each name is one line of 60
+characters at most. The phone may show them while it is locked, as its own settings say, and so to
+whoever holds it.
 
 **What is kept for it.** The signing key, in `phone-push.key` in the data directory, readable by you
 alone, as the host key beside it is. And in `swarmed.db`, with the phone: the address at Google's
 push service that is this phone's, the public key and the secret that its pushes are encrypted with,
-the kinds that are turned off on it, and what it was last told, by numbers, kinds and times and
-without a name. This goes with the phone as it leaves the list, and when notices are turned off on
-the phone. Turning `remote_push` off sends nothing more and keeps it, so that turning it on again
-needs nothing on the phone.
+the kinds that are turned off on it, the number of its last push, and what it was last told, by
+numbers, kinds and times and without a name. All of it goes with the phone as it leaves the list,
+and all but that number when notices are turned off on the phone. Once Google no longer takes the
+address, that goes too, with the key and the secret. Turning `remote_push` off sends nothing more
+and keeps it all, so that turning it on again needs nothing on the phone.
 
 **Who else could send one.** Agents can neither turn notices on nor get the key or a phone's address
 from Swarmed. Nor does Swarmed's page get them, wherever it is shown, nor a view of an agent's in
@@ -1167,9 +1171,9 @@ Anything that breaks one of the promises above is in scope, for example:
   app handed to a phone reaching another device; a phone taking another device off the list of
   paired ones; or a phone's network address being kept.
 - A notice for a locked phone being sent while they are off, to a phone after it was revoked, or to
-  anywhere but Google's push service; holding anything from a conversation but the beginning of your
-  first message where that is the session's title; or the signing key, or what a phone's pushes go
-  to and are encrypted with, reaching a log, an agent or a page.
+  anywhere but Google's push service; holding more than the names, kinds, times and numbers told
+  above; or the signing key, or what a phone's pushes go to and are encrypted with, reaching a log,
+  an agent or a page.
 - The phone app keeping a key, or text that you have not sent, where a copy of its files gives it
   away, logging either, a pairing code or an address, reading the clipboard before you press **Paste
   a code**, starting anything of Google's scanner before you press **Scan a code**, connecting to a

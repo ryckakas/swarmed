@@ -33,16 +33,18 @@ How it is built is in [Architecture](../architecture.md). These are the rules a 
   build. Nor is [a log call of iroh's](lints-and-ci.md#dependencies) in any build.
   [What runs where](../architecture.md#what-runs-where) lists them, and the clients that stay on
   `127.0.0.1`.
-- **Pushes to phones go to one host, by a client that one function makes** (`push/` in
-  `swarmed-serve`): over `https` alone, with no redirect followed and no proxy of the environment's
-  used. `clippy.toml` refuses making one anywhere else. A phone names the address, so the core alone
+- **Pushes to phones go to one host, by a client that one function makes** (`push/client.rs` in
+  `swarmed-serve`): over `https` alone, with no redirect followed and no proxy used. `clippy.toml`
+  refuses making a client with `reqwest` anywhere else. A phone names the address, so the core alone
   judges it (`phone_push/address.rs`), as the phone registers and again before each push. What the
-  client says of a failure is passed on without its text, which can hold the address. No setting,
+  client says of a failure is passed on without its text, which has the address in it. No setting,
   variable or parameter of a released Swarmed changes the host: the stand-in for Google's push
   service is in the tests alone.
 - **TLS is the system's, for all but iroh.** The updater, the trackers and the pushes use the
-  certificates macOS trusts; iroh brings rustls and Mozilla's. Both are in one `reqwest`, which
-  prefers the system's unless its `http3` is on, so `deny.toml` refuses that feature.
+  certificates macOS trusts; iroh brings rustls and Mozilla's. Both are in one `reqwest`. The client
+  for pushes names the system's, and a new client does the same. The updater and the trackers take
+  what `reqwest` prefers, which is the system's unless its `http3` is on, so `deny.toml` refuses
+  that feature.
 
 ## Projects, tasks and the disk
 

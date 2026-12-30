@@ -347,7 +347,7 @@ request that is slow or refused holds up no other. There are five doors, each wi
 | `view` | `GET /<id>` | the view or MCP app handed out to that very phone under that id, sandboxed as on the views port; `404` for anything else |
 | `call` | `GET /api`, `POST /api/call/<command>`, `POST /api/press`, `GET /api/events` | what [HTTP answers](#remote-access) at these paths, but for what is told below |
 | `leave` | `POST /` | `{}`, once the phone that asks is off the list of paired devices; then its connections end |
-| `push` | `GET /`, `POST /`, `POST /end`, `POST /try` | how notices stand for the phone that asks, with the public half of the signing key; that it is kept where the phone gets its pushes; that this is forgotten; what came of a sample |
+| `push` | `GET /`, `POST /`, `POST /end`, `POST /try` | how notices stand for the phone that asks, with the public half of the signing key while they are on; `{}`, once it is kept where the phone gets its pushes; `{}`, once that is forgotten; what came of a sample |
 
 - **Only `call` leads to a command.** The code of `file` and `view` can run none: all it can look a
   path up in is the UI's files, or the documents of that phone. So no path at them can have anything
@@ -356,8 +356,8 @@ request that is slow or refused holds up no other. There are five doors, each wi
   and a request that brings anything else, a body or a header, is refused. It leaves no trace, where a
   phone that the user revokes stays known as revoked. The app asks this by itself
   (`Phone::unpair` in `swarmed-phone`), a page in it cannot, and a browser has no such way.
-- **What a phone says at `push` is about itself,** by its key alone, and leads to no command. The
-  app asks there by itself, a page in it cannot, and a browser has no such way. The bodies are in
+- **What a phone says at `push` is about itself,** by its key alone, and leads to no command. It is
+  the app's own to ask: a page in it cannot, and a browser has no such way. The bodies are in
   [`crates/protocol/recorded`](../crates/protocol/recorded/README.md#pushes).
 - **Who asks is the phone's key,** which its connection proved, looked up in the store for each
   request: once all of it has come, and right before anything is done or given. There is no token,
@@ -371,9 +371,9 @@ request that is slow or refused holds up no other. There are five doors, each wi
   iroh (`address.rs` in `swarmed-protocol`). So far it does so for the page's alone, and shows no
   views.
 - **How much a phone may ask for at once, and for how long,** is in `phone/requests/limits.rs`. A
-  command, a file and a document each take one of its places. `GET /api`, the events and asking
-  after a press take none, so that a phone whose commands all still run can tell that its link is
-  good (`room.rs`).
+  command, a file, a document and what is asked at `push` each take one of its places. `GET /api`,
+  the events and asking after a press take none, so that a phone whose commands all still run can
+  tell that its link is good (`room.rs`).
 
 ### The page in the app
 

@@ -85,9 +85,11 @@ untrue updates it. These are the rules that keep the promises.
   or through a relay, and no more.
 - **A push to a phone app holds names, a kind and a time, and nothing that was said**
   (`phone_push/waiting.rs`), since it can show on a locked phone. The one exception is the title of
-  a session that has none of its own: the beginning of the user's first message. No later field may
-  bring words of a conversation, a tool's name or what a tool was given. A test puts marked words in
-  all of those places and looks for them in every push.
+  a session that has none of its own: the beginning of the user's first message. A title or a task's
+  name may be an agent's choice, so each is cut to one short line, and is text and nothing else. No
+  later field may bring words of a conversation, a tool's name or what a tool was given. Two tests
+  put marked words in all of those places and look for them in every push: `phone_push/said.rs` in
+  the core's, and `push_told.rs` in `swarmed-serve`'s.
 - **The yes to a phone app is the user's** (`phone_pairing.rs` in the core and in the command,
   `phone_settings.rs` for the window): no tool of an agent's gives it, `configure` does not propose
   it, no paired device can give it, and the command that asks for it is refused in an agent's shell.

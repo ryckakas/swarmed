@@ -2627,8 +2627,8 @@ and what Google learns, is in [SECURITY.md](../SECURITY.md#notices-on-a-locked-p
 - **While this Mac sleeps it sends nothing.** [Keep it awake](#keeping-this-mac-awake) to hear of
   what waits while you are out.
 - **One that does not get through is tried again,** after ten seconds, and then after ever longer,
-  up to ten minutes. Swarmed uses no proxy for this: on a network that lets only a proxy out, none
-  arrives.
+  up to ten minutes, or later if Google asks for that. Swarmed uses no proxy for this: on a network
+  that lets only a proxy out, none arrives.
 
 **What is not sent:**
 
@@ -2636,14 +2636,14 @@ and what Google learns, is in [SECURITY.md](../SECURITY.md#notices-on-a-locked-p
   [Notifications](#notifications), and what comes from a muted repository or a snoozed session;
 - what an architect decides for you, and a finished session that works for another one;
 - a kind that is turned off on the phone;
-- anything while the app is connected. What still waits after you leave it is sent then, without a
-  sound if you have just seen it there.
+- anything while the app is connected. What still waits as you leave it is sent then, without a
+  sound, since you have seen it there. If the connection was lost instead, it makes one.
 
 **The list of devices says how they stand,** in Settings and with `swarmed device list`: "Notices
 on", or **"Notices stopped: open the app on this phone once"**. They stop when Google no longer
-takes the address that the phone gave, for example after the app was installed anew. In Settings the
-phone's line says "Notices stopped", and the sentence stands below the list. While the switch is
-off, neither says anything.
+takes the address that the phone gave. Once the app has given another, the phone is told again what
+still waits. In Settings the phone's line says "Notices stopped", and the sentence stands below the
+list. While the switch is off, neither says anything.
 
 **Turned off, it sends nothing more.** What is on a phone's screen stays there. The phones stay as
 they are, so that turning it on again needs nothing on them.
@@ -2653,9 +2653,10 @@ counts only while remote access and the phone app are on. Agents cannot turn it 
 refuses it, and does not propose it either.
 
 The key that notices are signed with is in `phone-push.key` in the [data
-directory](#where-things-are), readable by you alone. While the file is damaged, none is sent.
-Delete it, and Swarmed makes another. The notices of each phone then stop until you open its app
-once.
+directory](#where-things-are), readable by you alone. If you delete it, Swarmed makes another, and
+the notices of each phone stop until you open its app once. If the file is damaged, none is sent
+either, and the list says "Notices stopped" though opening the app does not help. Delete the file
+then, and open the app on each phone after that.
 
 ### Keeping this Mac awake
 

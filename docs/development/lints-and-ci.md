@@ -56,9 +56,10 @@ ktlint, which formats, `config/detekt.yml` for detekt, which holds the complexit
 - **Some crates and calls are refused for what they do**, with the reason beside each. `deny.toml`
   bans `portmapper`, the crates that would print what iroh logs (`tracing-subscriber`, but for
   iroh's own relay in the tests, and the usual loggers), and `reqwest`'s `http3`. `clippy.toml`
-  refuses opening an iroh endpoint outside the one function each crate has for it, and early data.
-  One that fails there means another way to do it, not an exception. Only tests have some, to be a
-  caller that does what Swarmed never does.
+  refuses opening an iroh endpoint outside the one function each crate has for it, early data, and
+  making an HTTP client with `reqwest` anywhere but [where pushes are
+  sent](core.md#where-things-go). One that fails there means another way to do it, not an exception.
+  Only tests have some, to be a caller that does what Swarmed never does.
 - **No build has a log call of iroh's in it.** A feature of `log` and `tracing` leaves them out, and
   the ban on loggers is a second guard. Each crate that opens an iroh endpoint names both crates
   itself, since a feature counts only in a build that has the crate asking for it, and does not
