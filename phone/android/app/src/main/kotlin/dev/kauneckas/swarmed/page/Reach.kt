@@ -39,8 +39,8 @@ internal data class Reach(
  * hosts write it (`crates/core/src/views/policy.rs`). **Whatever else is in it, there is none.**
  *
  * It takes no host at its word that it left out what no app may have. So it refuses by itself all that
- * `origin_of` in `crates/core/src/apps.rs` refuses: an IP address, a name without a dot, `localhost` and
- * all below it, any scheme but `https:`. One table of cases holds both to that,
+ * `origin_of` in `crates/core/src/apps.rs` refuses: an IP address, a name without a dot, all below
+ * `localhost` and `invalid`, any scheme but `https:`. One table of cases holds both to that,
  * `crates/protocol/cases/origins.json`.
  *
  * What a name leads to is not looked up here. A public one can lead to a machine on the network that
@@ -78,11 +78,12 @@ private fun isName(
 
 /**
  * Whether this name ends in what can be a top-level domain. Each of those begins with a letter, so what
- * ends in a part that begins with a digit is an IP address, also one that is written with `0x`. And all
- * names below `localhost` are this device.
+ * ends in a part that begins with a digit is an IP address, also one that is written with `0x`. All
+ * names below `localhost` are this device. And no server has one below `invalid`, where [PAGE_ADDRESS]
+ * and [VIEWS_ADDRESS] are: a frame that could reach those would get the page's files.
  */
 private fun String.hasDomain(): Boolean =
-    substringAfterLast('.').let { it.first() in 'a'..'z' && it != "localhost" }
+    substringAfterLast('.').let { it.first() in 'a'..'z' && it != "localhost" && it != "invalid" }
 
 /** What stands between [start] and [end], or null if this does not begin and end so. */
 private fun String.within(

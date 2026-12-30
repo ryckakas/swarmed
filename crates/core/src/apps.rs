@@ -208,9 +208,9 @@ fn origins(
 }
 
 /// `entry` as an origin a policy can name, if it is one: a scheme of `schemes`, a host of
-/// letters, digits, dashes and dots (or `*.` and such a host) that is no IP address and no name of
-/// this device and has at most [`MAX_HOST_CHARS`], an optional port, and nothing after it but a
-/// slash. Written in lower case.
+/// letters, digits, dashes and dots (or `*.` and such a host) that is no IP address, no name of
+/// this device and none that nobody can have, and has at most [`MAX_HOST_CHARS`], an optional port,
+/// and nothing after it but a slash. Written in lower case.
 ///
 /// What a name leads to is not looked up. A public one can lead to a machine on the user's own
 /// network.
@@ -241,9 +241,11 @@ fn origin_of(entry: &str, schemes: &[&str]) -> Option<String> {
     };
     // Every top-level domain begins with a letter. A last part that begins with a digit makes the
     // host an IP address, also written with `0x`, which would name a machine on the user's own
-    // network as readily as one on the web. All names below `localhost` are this device.
+    // network as readily as one on the web. All names below `localhost` are this device. No server
+    // has one below `invalid`, and in the phone app its own page and the views have theirs there.
     let named = bare.rsplit('.').next().is_some_and(|last| {
-        last.starts_with(|first: char| first.is_ascii_alphabetic()) && last != "localhost"
+        last.starts_with(|first: char| first.is_ascii_alphabetic())
+            && !matches!(last, "localhost" | "invalid")
     });
     let host_ok = host.len() <= MAX_HOST_CHARS
         && named
