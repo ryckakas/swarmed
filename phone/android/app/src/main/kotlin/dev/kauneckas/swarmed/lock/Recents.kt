@@ -6,21 +6,26 @@ import android.view.WindowManager.LayoutParams.FLAG_SECURE
 import androidx.annotation.ChecksSdkIntAtLeast
 
 /**
- * Whether the list of recent apps shows what this activity had on it, as whoever holds the phone can
- * see that without a proof.
+ * Has Android give nobody what is in this activity's own window, by its two ways and for two reasons:
  *
- * Before Android 13 there is only a flag that also keeps the user from taking a screenshot. Set as the
- * app leaves, it could come too late for the picture. So it is there for as long as that [isHidden].
+ * - **While the app [isClosed]** Android would still give the phone's assistant what each view has in it,
+ *   whether or not that is drawn, and a host's page is one. It does not for a window that is secure.
+ * - **While the recent apps are to have no picture** ([hidesPicture]), as whoever holds the phone sees
+ *   those without a proof. Before Android 13 only a secure window does that, of which the user can take no
+ *   screenshot either. Made so as the app leaves, it could come too late for the picture. So it is
+ *   for as long as the lock is on.
+ *
+ * One flag has both reasons before Android 13. So it is only ever set here, by both.
  */
-internal fun Activity.hidesInRecents(
-    isHidden: Boolean,
+internal fun Activity.keepsToItself(
+    isClosed: Boolean,
+    hidesPicture: Boolean,
     android: Int = Build.VERSION.SDK_INT,
 ) {
-    when {
-        hidesThePictureAlone(android) -> setRecentsScreenshotEnabled(!isHidden)
-        isHidden -> window.addFlags(FLAG_SECURE)
-        else -> window.clearFlags(FLAG_SECURE)
-    }
+    val hasOwnWay = hidesThePictureAlone(android)
+    if (hasOwnWay) setRecentsScreenshotEnabled(!hidesPicture)
+    val isSecure = isClosed || (hidesPicture && !hasOwnWay)
+    window.setFlags(if (isSecure) FLAG_SECURE else 0, FLAG_SECURE)
 }
 
 /** Whether this [android] can hide the picture and still let the user take screenshots. */

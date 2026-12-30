@@ -13,7 +13,9 @@ import kotlin.time.Duration.Companion.milliseconds
  *
  * **The lock is off until a test turns it on,** as most of them are about what comes behind it.
  */
-class LockedPhone {
+class LockedPhone(
+    private val isOn: Boolean = false,
+) {
     internal var key = KeySays.NotProven
     internal var hasScreenLock: Boolean? = true
 
@@ -26,7 +28,7 @@ class LockedPhone {
     internal fun lock(app: Application): AppLock {
         val scope = CoroutineScope(Dispatchers.Main.immediate)
         return AppLock(
-            switch = LockSwitch(switch(app).apply { turns(isOn = false) }, beside, scope),
+            switch = LockSwitch(switch(app).apply { turns(isOn) }, beside, scope),
             key = { key.also { looksAtKey++ } },
             screenLock = { hasScreenLock },
             clock = { SystemClock.elapsedRealtime().milliseconds },

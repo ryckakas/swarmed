@@ -11,6 +11,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import dev.kauneckas.swarmed.hosts.Shown
 import dev.kauneckas.swarmed.list.ListScreens
+import dev.kauneckas.swarmed.lock.LockOnScreen
+import dev.kauneckas.swarmed.lock.LockScreen
+import dev.kauneckas.swarmed.lock.LockStands
 import dev.kauneckas.swarmed.page.HostPage
 import dev.kauneckas.swarmed.page.HostPages
 import dev.kauneckas.swarmed.page.PageOnScreen
@@ -28,22 +31,29 @@ import dev.kauneckas.swarmed.rust.Loaded
  * page of the host before it, if there is one ([HostPages]).
  * [Sight][dev.kauneckas.swarmed.page.Sight] says whose turn it is, and nobody sees the page while they
  * pair the phone.
+ *
+ * While the app is locked there is no screen of its own: nothing that Back or TalkBack could reach. The
+ * pages stay where they are, and [lock] has nobody see them.
  */
 @Composable
-internal fun Screens(app: SwarmedApp) {
+internal fun Screens(
+    app: SwarmedApp,
+    lock: LockOnScreen,
+) {
     val rust by app.rust.collectAsState()
     val running by app.running.collectAsState()
     val ready = running
     val pages = ready?.let { rememberPages(app, it.pages) } ?: PagesHere()
     val behind = pages.shown?.behind() ?: PageBehind()
     val isPairing = ready?.let { isPairing(it.pairer) } ?: false
-    val isSeen = behind.stands == PageStands.Seen && behind.sight.isPage && !isPairing
+    val isPage = behind.stands == PageStands.Seen && behind.sight.isPage && !isPairing
+    val isSeen = isPage && lock.isOpen
     val around = colourAround(pages.shown?.view, isSeen)
     Box {
         Pages(pages, isSeen, around) {
             if (ready != null) AbovePage(ready, pages.shown?.page, around, isSeen)
         }
-        if (!isSeen) {
+        if (!isPage && lock.isOpen) {
             Frame(app.version, rust) {
                 when {
                     ready != null -> RunningScreen(app, ready, behind)
@@ -51,6 +61,24 @@ internal fun Screens(app: SwarmedApp) {
                     else -> OpeningScreen()
                 }
             }
+        }
+    }
+    lock.GoesOnceTheyAreDrawn()
+}
+
+/** What there is to see while the app is locked, and [stands] as this says. It names no host. */
+@Composable
+internal fun LockedScreen(
+    app: SwarmedApp,
+    stands: LockStands,
+) {
+    val rust by app.rust.collectAsState()
+    Frame(app.version, rust) {
+        when (stands) {
+            is LockStands.Asking -> LockScreen(stands.says, app.lock::unlock)
+
+            // It is known in a moment whether the app has to ask, and looks as if it began.
+            is LockStands.Looking, is LockStands.Open -> OpeningScreen()
         }
     }
 }
@@ -75,7 +103,7 @@ private fun rememberPages(
     val alive by pages.alive.collectAsState()
     val all =
         alive.all.map {
-            key(it) { remember { PageHere(it, PageOnScreen(it, app.web, app.inFront)) } }
+            key(it) { remember { PageHere(it, PageOnScreen(it, app.web, app.lock.inUse)) } }
         }
     return PagesHere(all, all.find { it.page === alive.shown })
 }

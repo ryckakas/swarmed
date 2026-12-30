@@ -38,7 +38,7 @@ import kotlin.time.TimeSource
 internal class PageOnScreen(
     private val page: HostPage,
     private val web: Web,
-    /** Whether the user has the app before them. */
+    /** Whether the user has the app before them, and it is open. */
     private val inFront: Flow<Boolean>,
     time: TimeSource = TimeSource.Monotonic,
 ) {

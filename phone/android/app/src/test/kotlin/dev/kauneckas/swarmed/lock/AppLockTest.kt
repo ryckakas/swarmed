@@ -191,6 +191,49 @@ class AppLockTest {
             assertEquals(Asking(), stands)
         }
 
+    // In use.
+
+    @Test
+    fun `it is in use only in front and open, and nobody ever hears that it is while it is not`() =
+        locked {
+            opens()
+            isAway(COUNTS_FOR)
+            comes()
+            isAway(tooLong)
+            comes()
+            assertFalse("it asks", lock.inUse.value)
+            answers(Answer.Closed)
+            lock.unlock()
+            answers(Answer.Proven)
+            leaves()
+            val all = listOf(false, true, false, true, false, true, false)
+            assertEquals(all, uses.map { (isInUse, _) -> isInUse })
+            assertTrue("$uses", uses.all { (isInUse, stands) -> !isInUse || stands == Open })
+        }
+
+    @Test
+    fun `it is in use as long as one of two screens is there`() =
+        locked {
+            opens()
+            lock.comes()
+            lock.leaves()
+            assertTrue(lock.inUse.value)
+            assertEquals("nobody hears of the second", 2, uses.size)
+            lock.leaves()
+            assertFalse(lock.inUse.value)
+        }
+
+    @Test
+    fun `a proof that comes while the app is behind has it in use only as it comes`() =
+        locked {
+            comes()
+            leaves()
+            answers(Answer.Proven)
+            assertFalse(lock.inUse.value)
+            lock.comes()
+            assertTrue(lock.inUse.value)
+        }
+
     // The look, which can take long.
 
     @Test

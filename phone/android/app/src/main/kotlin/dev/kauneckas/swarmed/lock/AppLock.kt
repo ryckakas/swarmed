@@ -37,7 +37,7 @@ internal sealed interface LockStands {
  *
  * - **It holds only for the app in front.** How it stands is decided anew in [comes], and is right as
  *   that returns: the first picture goes by it. Until the next [comes] it stays as it was, so nothing
- *   may go by [stands] while the app is behind.
+ *   may go by [stands] while the app is behind. Whatever does more than draw goes by [inUse].
  * - **What it has to ask the disk and Android it asks beside the main thread,** and closes the app until
  *   it knows. After [LONGEST_LOOK] it asks the user instead. What comes later changes nothing.
  * - **"Last open" is one time:** when the app left the front while it was open, or when there was a proof
@@ -84,6 +84,7 @@ class AppLock internal constructor(
     }
 
     private val now = MutableStateFlow<LockStands>(LockStands.Looking)
+    private val used = MutableStateFlow(false)
     private val dialog = OneDialog()
     private var visit = Visit()
 
@@ -96,6 +97,19 @@ class AppLock internal constructor(
     private var leftAsking = false
 
     internal val stands: StateFlow<LockStands> = now.asStateFlow()
+
+    /**
+     * Whether the user has the app before them, and it is open. Only then does it load a page, call a
+     * host or have the camera open.
+     *
+     * It is one flow, set within the call that changes either. Two that somebody puts together would say
+     * for a moment, as the user is back after a long time, that the app is in front and open still.
+     *
+     * **Whoever wants to open something for the user waits for it,** with `inUse.first { it }`, and has
+     * in memory until then what that is. There is nothing else to ask the lock. What the app does
+     * without a screen shows nothing to anybody, and never asks it.
+     */
+    val inUse: StateFlow<Boolean> = used.asStateFlow()
 
     private val leftJustNow get() = leftAt?.let { clock() - it }.stillCounts()
 
@@ -123,6 +137,7 @@ class AppLock internal constructor(
     fun leaves() {
         screens--
         if (screens > 0) return
+        used.value = false
         look?.cancel()
         asks = null
         leftAt = clock()
@@ -178,6 +193,7 @@ class AppLock internal constructor(
                 visit.isOpen = true
                 now.value = LockStands.Open
                 if (dialog.isFor == AsksFor.Unlocking) dialog.ends()
+                used.value = true
             }
 
             Decision.Looks -> {

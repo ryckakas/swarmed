@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -109,6 +110,9 @@ class Pairer internal constructor(
                     opens.value = false
                     stands.value = Step.WaitingForScanner
                 }
+            // The app may be locked behind the camera by now. It calls no host before it is open again,
+            // and has the code in here alone until then.
+            if (scanned is Scanned.Text) watch.inFront.first { it }
             opens.value = false
             when (scanned) {
                 is Scanned.Text -> {

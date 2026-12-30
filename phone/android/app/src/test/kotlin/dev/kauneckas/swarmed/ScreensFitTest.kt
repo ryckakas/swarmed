@@ -154,6 +154,8 @@ class ScreensFitTest {
 
     private fun assertListFits() {
         compose.activityRule.scenario.recreate()
+        // On, it has the longest words.
+        compose.runOnUiThread { compose.app.lock.turnOn() }
         for (state in listStates) {
             compose.runOnUiThread { state.begins(compose.app) }
             compose.waitForIdle()

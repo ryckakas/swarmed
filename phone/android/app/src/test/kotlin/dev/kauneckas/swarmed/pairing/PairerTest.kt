@@ -82,6 +82,38 @@ class PairerTest {
         assertEquals(expected, hosts.log)
     }
 
+    /** The camera is another app, and behind it this one can be locked by the time that it has a code. */
+    @Test
+    fun `a code that comes while the app is not in use waits, and calls nobody before`() {
+        val read = mutableListOf<String>()
+        val reads = rust.reads
+        rust.reads = { reads(it.also(read::add)) }
+        pairer.scan()
+        inFront.value = false
+        scanner.says(Scanned.Text(SECRET))
+        time.advanceTimeBy(10.minutes)
+        assertEquals(emptyList<String>(), read + hosts.log)
+        assertTrue("as if the camera was open still", pairer.opening.value)
+        assertNull(pairer.step.value)
+
+        inFront.value = true
+        assertSame(Step.Calling, pairer.step.value)
+        assertFalse(pairer.opening.value)
+        assertEquals(listOf("ready", "pair as Pixel 9"), hosts.log)
+    }
+
+    @Test
+    fun `a cancel before the app is in use again drops the code`() {
+        pairer.scan()
+        inFront.value = false
+        scanner.says(Scanned.Text(SECRET))
+        pairer.back()
+        assertFalse(pairer.opening.value)
+        inFront.value = true
+        assertNull(pairer.step.value)
+        assertEquals(emptyList<String>(), hosts.log)
+    }
+
     @Test
     fun `it calls at once whenever that may help, and never rests`() {
         paste()

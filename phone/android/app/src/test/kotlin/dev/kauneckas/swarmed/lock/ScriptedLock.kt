@@ -3,6 +3,7 @@ package dev.kauneckas.swarmed.lock
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Runnable
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
@@ -91,6 +92,13 @@ internal class ScriptedLock(
             beside = beside,
             scope = scope,
         )
+
+    /** Each time that it was in use, or was not any more, with how it stood at that moment. */
+    val uses = mutableListOf<Pair<Boolean, LockStands>>()
+
+    init {
+        scope.launch { lock.inUse.collect { uses += it to stands } }
+    }
 
     val stands get() = lock.stands.value
     val dialogs get() = asks.dialogs

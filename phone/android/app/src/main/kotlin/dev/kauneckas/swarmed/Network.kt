@@ -134,13 +134,14 @@ data class Wanted(
  *   seconds after that. A link that is ended before says goodbye to its host, and one that is not
  *   lies there dead, with the wait for its next try growing. So each rests [SOON] after the user left,
  *   and nothing here runs until they are back: no callback of Android's either.
+ * - **Never while the app is locked,** as if they were not back yet.
  * - **Never without a network.** Then there is nothing to try, and Android says when there is one.
  * - **At once when something changed that may help:** the user came, a network came, another took its
  *   place, somebody signed in there, or Android lets the app on it again. What it says first after it
  *   was asked is how things are, and no change.
  */
 class Watch(
-    /** Whether the user has the app before them. */
+    /** Whether the user has the app before them, and it is open. */
     val inFront: Flow<Boolean>,
     private val networks: Networks,
     scope: CoroutineScope,

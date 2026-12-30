@@ -27,12 +27,9 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
 
@@ -66,7 +63,6 @@ open class SwarmedApp(
 ) : Application() {
     private val loaded = MutableStateFlow<Loaded?>(null)
     private val runs = MutableStateFlow<Running?>(null)
-    private val screens = MutableStateFlow(0)
 
     /** The Rust side, or null as long as it loads. */
     val rust: StateFlow<Loaded?> = loaded.asStateFlow()
@@ -80,11 +76,8 @@ open class SwarmedApp(
     /** Whether whoever holds the phone may see and use the app. */
     val lock: AppLock by lazy { locks(this) }
 
-    /** Whether the user has the app before them. */
-    val inFront: Flow<Boolean> = screens.map { it > 0 }
-
     /** The network, and when the app looks after its links. */
-    internal val watch: Watch by lazy { Watch(inFront, networks(this), onTheScreen()) }
+    internal val watch: Watch by lazy { Watch(lock.inUse, networks(this), onTheScreen()) }
 
     /** The version of the app, as Android has it. */
     val version: String by lazy {
@@ -105,11 +98,14 @@ open class SwarmedApp(
         }
     }
 
-    /** Told by each screen as it comes before the user, and with -1 as it goes. */
-    fun screensInFront(more: Int) {
-        if (more > 0) TakenPhotos(this).overGo()
-        screens.update { it + more }
+    /** Told by each screen as it comes before the user, before anything of it goes by the [lock]. */
+    fun comes() {
+        TakenPhotos(this).overGo()
+        lock.comes()
     }
+
+    /** Told by each screen as it goes. */
+    fun leaves() = lock.leaves()
 
     private fun run(rust: Rust): Running {
         val kept = hosts(this, rust)

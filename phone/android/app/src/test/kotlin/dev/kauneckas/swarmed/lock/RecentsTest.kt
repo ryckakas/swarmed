@@ -9,7 +9,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** By which of Android's two ways the recent apps show no picture, and that both are taken back. */
+/** By which of Android's two ways nobody else gets what is on the screen, and that both are taken back. */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = android.app.Application::class)
 class RecentsTest {
@@ -26,25 +26,36 @@ class RecentsTest {
 
     private fun screen() = Robolectric.buildActivity(Screen::class.java).create().get()
 
+    /** Open and closed, with a picture and without, in an order that takes back each by itself. */
+    private val all =
+        listOf(
+            true to true,
+            false to true,
+            true to true,
+            true to false,
+            false to false,
+            true to false,
+        )
+
     @Test
-    fun `from Android 13 on the picture alone is hidden, and screenshots go on`() {
+    fun `from Android 13 on the picture alone is hidden, and only a closed window is secure`() {
         for (android in 33..36) {
             val screen = screen()
-            for (isHidden in listOf(true, false, true)) {
-                screen.hidesInRecents(isHidden, android)
-                assertEquals("Android $android", !isHidden, screen.shows.last())
-                assertEquals("Android $android", false, screen.isSecure)
+            for ((isClosed, hidesPicture) in all) {
+                screen.keepsToItself(isClosed, hidesPicture, android)
+                assertEquals("Android $android", !hidesPicture, screen.shows.last())
+                assertEquals("Android $android", isClosed, screen.isSecure)
             }
         }
     }
 
     @Test
-    fun `before that the window is secure for as long as it is hidden`() {
+    fun `before that the window is secure for both, and neither takes it from the other`() {
         for (android in 29..32) {
             val screen = screen()
-            for (isHidden in listOf(true, true, false, true)) {
-                screen.hidesInRecents(isHidden, android)
-                assertEquals("Android $android", isHidden, screen.isSecure)
+            for ((isClosed, hidesPicture) in all) {
+                screen.keepsToItself(isClosed, hidesPicture, android)
+                assertEquals("Android $android", isClosed || hidesPicture, screen.isSecure)
             }
             assertEquals("Android $android", emptyList<Boolean>(), screen.shows)
         }
