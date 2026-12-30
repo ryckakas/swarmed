@@ -104,7 +104,9 @@ esac
     }
 
     /// Codex's adapter 2.7.0, installed by a Homebrew that has 2.8.0 while the file `outdated` is
-    /// there, which is its answer. It upgrades once the file `hold` is gone.
+    /// there, which is its answer. It upgrades once the file `hold` is gone, and logs that as
+    /// `alone` where it is not to update itself first. Of the other commands it does not say so:
+    /// Swarmed leaves that as it is set outside, which on a machine of GitHub's it is.
     fn with_codex(self) -> Self {
         std::fs::create_dir_all(self.at("brew/Cellar/codex-acp/2.7.0/bin")).expect("test setup");
         let agent = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/fake_acp_agent.py");
@@ -120,7 +122,9 @@ FAKE_ACP_CURSOR=1 exec python3 'AGENT'
         self.link("brew/bin/codex-acp", program);
         let brew = r#"#!/bin/sh
 root='ROOT'
-echo "brew $*${HOMEBREW_NO_AUTO_UPDATE:+ alone}" >>"$root/log"
+alone=''
+[ "$1" = upgrade ] && alone="${HOMEBREW_NO_AUTO_UPDATE:+ alone}"
+echo "brew $*$alone" >>"$root/log"
 cellar="$root/brew/Cellar/codex-acp"
 case "$1" in
 outdated)
@@ -153,11 +157,13 @@ esac
         self.write("models", &options.join(","));
     }
 
-    /// A core that finds this machine's programs and no others.
+    /// A core that finds this machine's programs and no others, and none of the variables that turn
+    /// their updates off where the tests run.
     fn opened(&self) -> Core {
         let backend = Arc::new(FakeBackend::default());
         let mut core = Core::with_backend(self.fx.paths.clone(), backend).expect("opens");
         core.set_tool_dirs(vec![self.at("home/.local/bin"), self.at("brew/bin")]);
+        core.set_updates_variables(|_| None);
         core
     }
 

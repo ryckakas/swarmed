@@ -427,6 +427,12 @@ impl Store {
 }
 
 impl Core {
+    /// Reads the variables that turn an agent's own updates off from `own`, instead of from the
+    /// environment Swarmed was started with.
+    pub fn set_updates_variables(&mut self, own: fn(&str) -> Option<String>) {
+        self.upkeep.own = own;
+    }
+
     /// How `agent` is kept up to date, by `config`, `agents.toml` as a table.
     pub(crate) fn upkeep_of(&self, agent: &Known, config: &Table) -> AgentUpkeep {
         let (method, held) = self.updated_how(agent, config);
@@ -692,7 +698,7 @@ esac
     /// whatever is set where the tests run.
     fn finding(mut core: Core, dir: &Path) -> Core {
         core.set_tool_dirs(vec![dir.join("bin")]);
-        core.upkeep.own = |_| None;
+        core.set_updates_variables(|_| None);
         core
     }
 

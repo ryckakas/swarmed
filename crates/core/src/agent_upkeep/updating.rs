@@ -301,6 +301,13 @@ impl Brew {
         let args: Vec<String> = args.map(String::from).collect();
         argv_for_shell(&self.program, &args)
     }
+
+    /// `brew upgrade`, which is not to update Homebrew itself first, whatever is set outside.
+    fn upgrade(&self) -> (String, Vec<(String, String)>) {
+        let (command, mut env) = self.command("upgrade", &[]);
+        env.push(("HOMEBREW_NO_AUTO_UPDATE".to_string(), "1".to_string()));
+        (command, env)
+    }
 }
 
 impl Core {
@@ -453,8 +460,7 @@ impl Core {
         brew: &Brew,
         held: &mut AgentHeld,
     ) -> std::result::Result<(), Unfinished> {
-        let (upgrade, mut env) = brew.command("upgrade", &[]);
-        env.push(("HOMEBREW_NO_AUTO_UPDATE".to_string(), "1".to_string()));
+        let (upgrade, env) = brew.upgrade();
         let folder = std::env::temp_dir();
         let swap = Outliving::start("update", &upgrade, &folder, &env, held.lent()?)?;
         let printed = Printed::default();
@@ -626,6 +632,27 @@ mod tests {
         };
         let in_path = !matches!(installed.by, By::Itself(_, Version::Asked));
         Some((by, installed.version.filter(|_| in_path)))
+    }
+
+    /// Told by what it is given, and not by what Homebrew then has, which may be set outside too.
+    #[test]
+    fn homebrew_is_kept_from_updating_itself_only_as_it_puts_a_version_in_place() {
+        let real = Path::new("/opt/homebrew/Cellar/codex-acp/2.7.0/bin/codex-acp");
+        let found = |way| Installed::by(way, real);
+        let codex = known("codex").expect("known");
+        let installed = codex.updates.iter().find_map(found).expect("Homebrew's");
+        let By::Homebrew(package) = installed.by else {
+            panic!("Homebrew updates what is in its Cellar");
+        };
+        let brew = Brew {
+            program: installed.prefix.join("bin/brew"),
+            package: *package,
+        };
+        let not_first = ("HOMEBREW_NO_AUTO_UPDATE".to_string(), "1".to_string());
+        assert!(brew.upgrade().1.contains(&not_first));
+        for verb in ["outdated", "fetch"] {
+            assert!(!brew.command(verb, &[]).1.contains(&not_first), "{verb}");
+        }
     }
 
     #[test]
