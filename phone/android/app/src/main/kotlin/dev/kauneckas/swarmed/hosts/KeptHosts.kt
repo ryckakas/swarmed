@@ -30,7 +30,9 @@ import java.util.UUID
  * - **A key is on the disk before a code is used.** So whatever becomes of the app while the host's
  *   user is asked, the next code of that host finds out whether they said yes.
  * - **No failed pairing loses a host.** Until a yes, a try leaves all that is kept of the host as it
- *   is, and has its key beside the old one if that cannot be read.
+ *   is, and has its key beside the old one if that cannot be read. The one exception is on Android 10
+ *   and 11, where no other host has a key: if the one in the Keystore is not found, a try makes another
+ *   at once, and the old one is gone by that if it was there after all.
  * - **Nor does it cost the others their keys.** One key in the Keystore encrypts those of all hosts. On
  *   Android 10 and 11 it may be there though it is not found, and to make another deletes it. So one is
  *   made there only where no other host can lose its own by it, or once the user said yes to that.
