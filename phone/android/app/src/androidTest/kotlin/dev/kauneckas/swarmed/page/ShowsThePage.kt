@@ -3,6 +3,7 @@ package dev.kauneckas.swarmed.page
 import android.os.SystemClock
 import android.text.format.DateFormat
 import android.view.InputDevice
+import android.view.KeyEvent
 import android.view.MotionEvent
 import android.webkit.WebView
 import androidx.activity.compose.setContent
@@ -327,10 +328,14 @@ open class ShowsThePage(
     protected fun untilSeen() =
         until("the page is seen") { onScreen.stands.value == PageStands.Seen }
 
-    /** Whether Back is the page's, as the app has it from the page. */
-    protected fun takesBack(): Boolean {
-        val calls = checkNotNull(loads.speaking.value)
-        return calls.takesBack.value
+    /** Presses Back, once Android has heard from the app whether that is the page's. */
+    protected fun back(isPages: Boolean) {
+        until("Back is the page's: $isPages") {
+            var asks: Boolean? = null
+            rule.scenario.onActivity { asks = it.onBackPressedDispatcher.hasEnabledCallbacks() }
+            asks == isPages
+        }
+        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
     }
 
     /**

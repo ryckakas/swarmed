@@ -1,7 +1,6 @@
 package dev.kauneckas.swarmed.page
 
 import android.util.Log
-import android.view.KeyEvent
 import android.webkit.WebView
 import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -81,16 +80,6 @@ class PageLifeTest : ShowsThePage() {
     /** From the first page of its history to the one it is at. */
     private fun steps(web: WebView): IntRange =
         onMain { web.copyBackForwardList().let { 0..it.currentIndex } }
-
-    /** Presses Back, once Android has heard from the app whether that is the page's. */
-    private fun back(isPages: Boolean) {
-        until("Back is the page's: $isPages") {
-            var asks: Boolean? = null
-            rule.scenario.onActivity { asks = it.onBackPressedDispatcher.hasEnabledCallbacks() }
-            asks == isPages
-        }
-        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
-    }
 
     @Test
     fun nothing_of_a_conversation_is_left_on_the_disk_or_in_the_log() {

@@ -1,6 +1,5 @@
 package dev.kauneckas.swarmed.page
 
-import android.view.KeyEvent
 import android.webkit.WebView
 import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -170,17 +169,11 @@ class ViewsOnAndroidTest : ShowsThePage() {
         val goes = "(location.hash = 'a', history.pushState('further', ''), history.length)"
         assertTrue("it has a history", web.saysIn("view", goes).toInt() > 1)
         web.says("openLayers(1)")
-        until("Back is the page's") { takesBack() }
-        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        back(isPages = true)
         web.until("layers === 0")
         assertEquals("further", web.saysIn("view", "history.state"))
 
-        until("Back is the app's") {
-            var isPages = true
-            rule.scenario.onActivity { isPages = it.onBackPressedDispatcher.hasEnabledCallbacks() }
-            !isPages
-        }
-        instrumentation.sendKeyDownUpSync(KeyEvent.KEYCODE_BACK)
+        back(isPages = false)
         until("the app is left") { rule.scenario.state != Lifecycle.State.RESUMED }
     }
 

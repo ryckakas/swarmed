@@ -240,17 +240,15 @@ class WaysOutOfViewsTest : ShowsThePage() {
         onMain { bare.loadUrl("$PAGE_ADDRESS/") }
         bare.until(isWhole("addView"))
         val tries = Tries(bare)
-        var longest = 0L
-        tries.all(listOf("view"), sandbox = null, leavesOut = emptySet()) { names ->
-            val began = System.nanoTime()
-            // One that never comes is told by its name below, with all the others.
-            runCatching { until("$names lead out") { tries.shut().none(names::contains) } }
-            longest = maxOf(longest, System.nanoTime() - began)
-        }
+        val began = System.nanoTime()
+        tries.all(listOf("view"), sandbox = null, leavesOut = emptySet())
+        // One that never comes is told by its name below, with all the others.
+        runCatching { until("all of them lead out") { tries.shut().isEmpty() } }
+        val took = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - began)
         assertEquals("ways that lead nowhere anyway", emptySet<String>(), tries.shut())
         tries.close()
         onMain { bare.destroy() }
-        return TimeUnit.NANOSECONDS.toMillis(longest)
+        return took
     }
 
     /** That every way is shut in the page that is shown, in which each has twice what it [took]. */
@@ -265,9 +263,8 @@ class WaysOutOfViewsTest : ShowsThePage() {
             host.views["app"] = TestView.app()
             val tries = Tries(web)
             web.says("globalThis.isTheSame = true")
-            tries.all(listOf("view", "app") + also, sandbox, leavesOut) {
-                Thread.sleep(2 * took + LEAST)
-            }
+            tries.all(listOf("view", "app") + also, sandbox, leavesOut)
+            Thread.sleep(maxOf(2 * took, LEAST))
             val out = tries.names - tries.shut()
             assertEquals("ways that lead out, sandbox $sandbox", emptySet<String>(), out)
             assertEquals("$PAGE_ADDRESS/", web.says("location.href"))
@@ -286,56 +283,50 @@ class WaysOutOfViewsTest : ShowsThePage() {
         fun shut(): Set<String> = listeners.filterValues { !it.heard }.keys
 
         /**
-         * Tries all of them but [leavesOut] in each document of [ids], and in a frame within it. After
-         * those that are tried together, [wait] holds up the next, which take the place of the frame
-         * that they were tried in: WebView asks for only so much at a time, and one that never had its
-         * turn would count as one that is shut.
+         * Tries all of them but [leavesOut] in each document of [ids], and in a frame within it. Each
+         * place has a frame of its own that stays: what WebView has wait ends with its frame, and one
+         * that never had its turn would count as one that is shut.
          */
         fun all(
             ids: List<String>,
             sandbox: String?,
             leavesOut: Set<String>,
-            wait: (List<String>) -> Unit,
         ) {
             for (id in ids) {
-                web.addView(id, sandbox)
-                val known = JSONArray(web.saysIn(id, "JSON.stringify(Object.keys(staying))"))
+                val (alone, around) = "$id-alone" to "$id-around"
+                web.addView(id, sandbox, name = alone)
+                val known = JSONArray(web.saysIn(alone, "JSON.stringify(Object.keys(staying))"))
                 val ways = List(known.length(), known::getString) - leavesOut
-                wait(tryFrom(id, ways))
-                web.addView(id, sandbox)
-                wait(tryFrom(web.addWithin(id, sandbox), ways))
-            }
-            // These take their frame elsewhere, so each has one of its own.
-            val left =
-                ids.flatMap { id ->
-                    LEAVING.flatMap { way ->
-                        web.addView(id, sandbox, name = "$id-$way")
-                        tryFrom("$id-$way", listOf(way))
-                    }
+                tryFrom(alone, ways)
+                web.addView(id, sandbox, name = around)
+                tryFrom(web.addWithin(around, sandbox), ways)
+                // These take their frame elsewhere.
+                for (way in LEAVING) {
+                    web.addView(id, sandbox, name = "$id-$way")
+                    tryFrom("$id-$way", listOf(way))
                 }
-            wait(left)
+            }
         }
 
-        /** Tries [ways] in the frame at [path], and gives what each is called among the listeners. */
+        /** Tries [ways] in the frame at [path]. */
         private fun tryFrom(
             path: String,
             ways: List<String>,
-        ): List<String> {
+        ) {
             val to = JSONObject()
-            val called = ways.associateWith { "$it from $path" }
-            for ((way, name) in called) {
-                val listener = Listener().also { listeners[name] = it }
+            for (way in ways) {
+                val listener = Listener().also { listeners["$way from $path"] = it }
                 to.put(way, JSONObject().put("at", listener.at).put("udp", listener.udp))
             }
             web.asksIn(path, "tryWays($to)")
-            return called.values.toList()
         }
 
         override fun close() = listeners.values.forEach(Listener::close)
     }
 
     private companion object {
-        const val LEAST = 1_000L
+        /** WebView has a web socket wait for up to five seconds once many have failed. */
+        const val LEAST = 6_000L
         const val LAST = 2_000L
         const val FAILED = "TypeError"
         val PEERS = setOf("peer", "peerOfAnEmptyFrame")
