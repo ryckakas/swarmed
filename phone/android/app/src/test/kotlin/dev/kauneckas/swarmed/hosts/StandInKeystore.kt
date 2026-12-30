@@ -23,9 +23,18 @@ import javax.crypto.spec.SecretKeySpec
 /**
  * Stands in for the Android Keystore, which the computer that runs the tests has not. It does what
  * Android 10 and 11 do by their source: a look for a key that does not reach the Keystore says that there
- * is none, and to make a key deletes the one of the same name first.
+ * is none, and to make a key deletes the one of the same name first. Without the Keystore's service each
+ * question ends with a [NullPointerException] there, and on Android 12 too.
  */
 internal class StandInKeystore {
+    /** What can become of a question to it. */
+    enum class Away {
+        /** A look for a key finds none. */
+        NotReached,
+
+        NoService,
+    }
+
     /** What there is, by its name. */
     val keys = mutableMapOf<String, SecretKey>()
 
@@ -33,25 +42,54 @@ internal class StandInKeystore {
     var made = 0
         private set
 
-    /** How many of the next looks for a key do not reach it. */
-    var notReached = 0
+    /** The questions that it does not answer as it should, counted from when it [goes], and why. */
+    private var isAwayAt = IntRange.EMPTY
+    private var away = Away.NotReached
+    private var asked = 0
+
+    /** Is away for so many [times], [after] it has answered some questions as it should. */
+    fun goes(
+        how: Away,
+        after: Int = 0,
+        times: Int = ALWAYS,
+    ) {
+        away = how
+        isAwayAt = after..<after + times
+        asked = 0
+    }
+
+    fun isBack() = goes(Away.NotReached, times = 0)
+
+    /** Asks it something, and says whether that reached it. */
+    private fun isReached(): Boolean {
+        val isAway = asked++ in isAwayAt
+        if (isAway && away == Away.NoService) throw NullPointerException()
+        return !isAway
+    }
 
     /** From now on the key of this [name] encrypts nothing, though it is found. */
     fun breaks(name: String) {
         keys[name] = SecretKeySpec(ByteArray(1), "AES")
     }
 
-    private fun find(name: String): SecretKey? {
-        if (notReached == 0) return keys[name]
-        notReached--
-        return null
-    }
+    private fun find(name: String): SecretKey? = if (isReached()) keys[name] else null
 
     private fun make(name: String): SecretKey {
+        isReached()
         keys -= name
         made++
         val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
-        return key.also { keys[name] = it }
+        return Kept(key).also { keys[name] = it }
+    }
+
+    /** To use it asks the Keystore too. */
+    private inner class Kept(
+        private val key: SecretKey,
+    ) : SecretKey by key {
+        override fun getEncoded(): ByteArray {
+            isReached()
+            return key.encoded
+        }
     }
 
     /** Has the app find this one by the name of Android's own as long as [does] takes. */
@@ -157,8 +195,11 @@ internal class StandInKeystore {
         ) = error(NOT_HERE)
     }
 
-    private companion object {
-        const val NOT_HERE = "the app asks the Keystore for none of this"
+    companion object {
+        /** More often than any test asks. */
+        const val ALWAYS = 1_000
+
+        private const val NOT_HERE = "the app asks the Keystore for none of this"
     }
 }
 

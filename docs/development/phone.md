@@ -381,7 +381,8 @@ in the comments there. The rules:
   whether another may take its place once it does not work. That of the hosts' keys is never
   replaced, since every pairing would be lost with it. That of unsent text is, once in a start, and
   since Android 13 only where Android says that it is the key (`isOfTheKey`). What is loaded by then
-  is written again with the new one.
+  is written again with the new one. That the Keystore's service is not there says nothing of any key,
+  on no version, and does not end the app: whatever asks the Keystore does it in `fromKeystore`.
 - **No key, code, address or word of the user's is in a log, a `toString` or an error.** So what
   holds one is no `data class`, whose `toString` shows all it has.
 - **The library that ships names no folder of the computer that built it.** rustc writes the paths

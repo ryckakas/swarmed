@@ -876,9 +876,10 @@ app gives it to the next page of the same Mac alone.
   text that is kept for your other hosts can be lost with the old one, and the app says so as it
   shows them. On Android 13 and newer it does that only where Android says that the key is what
   failed. A few rare failures of the phone's security chip count as that too though they may pass,
-  such as too little memory in it. Before Android 13, Android does not say what failed, so there any
-  short failure can cost that text. Where the key stays, the app says that it cannot keep what you
-  type for now. The pairings are never touched by any of this.
+  such as too little memory in it. Before Android 13, Android does not say what failed, so there a
+  short failure can cost that text. Only where the Keystore is not there at all for a moment does the
+  app know that it is not the key, and leaves it alone. Where the key stays, the app says that it
+  cannot keep what you type for now. The pairings are never touched by any of this.
 - **It is never in the app's log,** nor is where you typed it or how long it is.
 
 **Of your conversations the app writes nothing else to the phone,** neither to its disk nor to its

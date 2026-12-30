@@ -102,10 +102,13 @@ class AndroidKeySafe(
         if (sealed.size <= IV_BYTES) return null
         return orNull {
             val key = kept() ?: return@orNull null
-            val cipher = Cipher.getInstance(CIPHER)
-            cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, sealed, 0, IV_BYTES))
-            cipher.updateAAD(boundTo)
-            cipher.doFinal(sealed, IV_BYTES, sealed.size - IV_BYTES)
+            val iv = GCMParameterSpec(TAG_BITS, sealed, 0, IV_BYTES)
+            fromKeystore {
+                val cipher = Cipher.getInstance(CIPHER)
+                cipher.init(Cipher.DECRYPT_MODE, key, iv)
+                cipher.updateAAD(boundTo)
+                cipher.doFinal(sealed, IV_BYTES, sealed.size - IV_BYTES)
+            }
         }
     }
 
@@ -123,18 +126,20 @@ class AndroidKeySafe(
         key: SecretKey,
         secret: ByteArray,
         boundTo: ByteArray,
-    ): ByteArray {
-        val cipher = Cipher.getInstance(CIPHER)
-        cipher.init(Cipher.ENCRYPT_MODE, key)
-        cipher.updateAAD(boundTo)
-        return cipher.iv + cipher.doFinal(secret)
-    }
+    ): ByteArray =
+        fromKeystore {
+            val cipher = Cipher.getInstance(CIPHER)
+            cipher.init(Cipher.ENCRYPT_MODE, key)
+            cipher.updateAAD(boundTo)
+            cipher.iv + cipher.doFinal(secret)
+        }
 
     /** Null where it is not found: see [missingIsCertain]. */
-    private fun kept(): SecretKey? {
-        val store = KeyStore.getInstance(STORE).apply { load(null) }
-        return store.getKey(key.alias, null) as SecretKey?
-    }
+    private fun kept(): SecretKey? =
+        fromKeystore {
+            val store = KeyStore.getInstance(STORE).apply { load(null) }
+            store.getKey(key.alias, null) as SecretKey?
+        }
 
     /**
      * It takes the place of one that is there. Before Android 12 that one is deleted first, so it is gone
@@ -149,13 +154,15 @@ class AndroidKeySafe(
                 .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
                 .setKeySize(KEY_BITS)
                 .build()
-        val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, STORE)
-        generator.init(spec)
-        try {
-            return generator.generateKey()
-        } finally {
-            // Only now, so that nothing encrypted with the old one passes for that of the new one.
-            made.incrementAndGet()
+        return fromKeystore {
+            val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, STORE)
+            generator.init(spec)
+            try {
+                generator.generateKey()
+            } finally {
+                // Only now, so that nothing encrypted with the old one passes for that of the new one.
+                made.incrementAndGet()
+            }
         }
     }
 
@@ -193,19 +200,46 @@ class AndroidKeySafe(
     }
 }
 
+/** The Keystore's service is not there. Nobody can say then whether there is a key, or how it is. */
+internal class NoKeystore(
+    why: NullPointerException,
+) : GeneralSecurityException("the service is not there", why)
+
+/**
+ * What one question to the Keystore gives. On Android 10, 11 and 12 its service may not be there, as while
+ * it starts anew. Android's own code keeps a null in its place then, and each use of that ends with a
+ * [NullPointerException], which would end the app. That is known from Android's source alone. It is caught
+ * right here and nowhere else, so that one from a mistake in the app's own code is not taken for it.
+ */
+private fun <T> fromKeystore(asks: () -> T): T =
+    try {
+        asks()
+    } catch (expected: NullPointerException) {
+        throw NoKeystore(expected)
+    }
+
 /**
  * Whether Android says that it is the key that does not work. Whatever else fails, another key would do
  * no better, and what the old one has encrypted would be lost for nothing.
  *
- * - **Before Android 13** it does not say what it was, so each failure counts as the key's.
+ * - **That there is no Keystore** is never the key's, on any version ([NoKeystore]). The next question may
+ *   reach it again, and another key would take the place of one that works.
+ * - **Before Android 13** it does not say what else it was, so each other failure counts as the key's.
  * - **Since then** its own [KeyStoreException][android.security.KeyStoreException] says whether it was the
  *   system, or only for now. A few that it lists beside those of the key are not the key's either, such
  *   as too little memory in the phone's security chip: an app cannot tell them apart.
  * - **Without that one** it is the key's only where Android calls the key useless. That the phone is
  *   locked, or that the Keystore is busy or not there, comes without it too.
  */
-internal fun Exception.isOfTheKey(): Boolean {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
+internal fun Exception.isOfTheKey(): Boolean =
+    when {
+        this is NoKeystore -> false
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU -> true
+        else -> isSaidToBeOfTheKey()
+    }
+
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private fun Exception.isSaidToBeOfTheKey(): Boolean {
     val all = generateSequence<Throwable>(this) { it.cause }.toList()
     val said = all.filterIsInstance<android.security.KeyStoreException>()
     return when {
