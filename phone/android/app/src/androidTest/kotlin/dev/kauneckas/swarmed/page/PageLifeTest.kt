@@ -11,6 +11,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
+import java.util.concurrent.TimeUnit
 
 /** What becomes of a page that ends, or that the user leaves, and what is left of it. */
 @RunWith(AndroidJUnit4::class)
@@ -26,6 +27,31 @@ class PageLifeTest : ShowsThePage() {
         web.says("show('again')")
         web.until("answer !== null")
         assertEquals(listOf("again"), host.commands)
+    }
+
+    @Test
+    fun a_page_that_a_view_has_hang_is_back_without_the_view_and_with_what_was_typed() {
+        showPage()
+        val typed = mark()
+        web.says("say({ type: 'drafts' })")
+        web.says("say({ type: 'draft', place: 'message/1', text: '$typed' })")
+        until("it is on the disk") { onDisk().orEmpty().containsValue(typed) }
+        host.views["view"] = TestView.view()
+        web.addView("view")
+        val before = web
+        web.asksIn("view", "(() => { for (;;) {} })()")
+        val began = System.nanoTime()
+        touch()
+        until("there is another WebView") { onMain { runCatching { web }.getOrNull() } != before }
+        untilSeen()
+        val took = TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - began)
+        tell("The page that hung was back after $took seconds")
+
+        assertEquals(typed, web.says("told[0].drafts[0].text"))
+        web.says("show('again')")
+        web.until("answer !== null")
+        assertEquals(listOf("again"), host.commands)
+        assertEquals("the view does not come by itself", listOf("view"), host.viewed)
     }
 
     @Test

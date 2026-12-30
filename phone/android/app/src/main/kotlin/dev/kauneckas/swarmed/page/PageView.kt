@@ -46,6 +46,7 @@ import kotlin.math.roundToInt
  * - **What an MCP app asks for says little of the phone,** and not that it has this app
  *   ([saysNoMoreThan] and [namesNoApp]).
  * - **It rests while its host is not the one that is shown** ([isAt]).
+ * - **It does not hang for good** because of what is in one of its frames ([Hangs]).
  *
  * The steps below are in the order in which they were tried together. What is set once for the whole
  * app comes before all of them: [AndroidWeb.shutOff].
@@ -86,6 +87,7 @@ internal class PageView(
         val links = LinksOut(screen) { place == Place.Seen }
         web.webViewClient = PageClient(loads, links, photos, way) { over.value = true }
         web.webChromeClient = RefusesAll(photos, loads::photosFor)
+        web.hears(Hangs(loads::hasDocuments) { web.endsRenderer() })
         val debuggable = screen.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
         WebView.setWebContentsDebuggingEnabled(debuggable)
         web.loadUrl("$PAGE_ADDRESS/")
@@ -139,13 +141,7 @@ internal class PageView(
      * the page said is still in its memory. The app hears of this end no more, as [close] is next.
      */
     override fun endsRenderer() {
-        if (closed) return
-        if (
-            WebViewFeature.isFeatureSupported(WebViewFeature.GET_WEB_VIEW_RENDERER) &&
-            WebViewFeature.isFeatureSupported(WebViewFeature.WEB_VIEW_RENDERER_TERMINATE)
-        ) {
-            WebViewCompat.getWebViewRenderProcess(web)?.terminate()
-        }
+        if (!closed) web.endsRenderer()
     }
 
     override fun close() {
@@ -281,6 +277,15 @@ internal fun saysNoMoreThan(userAgent: String): String =
         .replace(Regex("""\(Linux; [^)]*\)"""), "(Linux; Android 10; K)")
         .replace(Regex("""Version/\S+ """), "")
         .replace(Regex("""Chrome/(\d+)\S*"""), "Chrome/$1.0.0.0")
+
+private fun WebView.endsRenderer() {
+    if (
+        WebViewFeature.isFeatureSupported(WebViewFeature.GET_WEB_VIEW_RENDERER) &&
+        WebViewFeature.isFeatureSupported(WebViewFeature.WEB_VIEW_RENDERER_TERMINATE)
+    ) {
+        WebViewCompat.getWebViewRenderProcess(this)?.terminate()
+    }
+}
 
 /** What the WebView may do by itself, which is as little as the page can do with. */
 @SuppressLint("SetJavaScriptEnabled") // The page is a program.

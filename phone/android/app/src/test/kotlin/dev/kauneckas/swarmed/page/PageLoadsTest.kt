@@ -251,6 +251,18 @@ class PageLoadsTest : StartsPages() {
             assertEquals(listOf(PHOTOS), web.loads.photosFor(web.announced("second")))
         }
 
+    @Test
+    fun `a page has a document in it from the first one until it is loaded anew`() =
+        loading { web, _ ->
+            assertFalse(web.loads.hasDocuments)
+            web.root()
+            assertFalse(web.loads.hasDocuments)
+            assertNotNull(web.loads.view("/1122"))
+            assertTrue(web.loads.hasDocuments)
+            web.root()
+            assertFalse(web.loads.hasDocuments)
+        }
+
     /** What the field takes that the page opens now, with the word that it is given for it. */
     private fun Loading.announced(way: String): List<String> {
         says("""{"type":"choosing"}""", way)

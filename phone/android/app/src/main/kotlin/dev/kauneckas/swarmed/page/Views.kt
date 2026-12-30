@@ -37,6 +37,11 @@ class Views internal constructor(
     private val room: Room,
 ) : AutoCloseable {
     private val closed = MutableStateFlow(false)
+
+    /** Whether any document came of all that were asked for. */
+    @Volatile
+    var isUsed = false
+        private set
     private val lent = mutableSetOf<Document>()
     private val isOver =
         combine(host, closed) { shown, closed -> closed || shown.asks === NoLink }.filter { it }
@@ -86,6 +91,7 @@ class Views internal constructor(
                 synchronized(lent) { lent -= it }
             }
         val isLent = synchronized(lent) { !closed.value && lent.add(document) }
+        if (isLent) isUsed = true
         return document.takeIf { isLent }
     }
 

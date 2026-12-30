@@ -36,7 +36,7 @@ class PageLoads(
     @Volatile
     private var frames: Views? = null
 
-    /** Whether there ever was a document in one of its frames. */
+    /** Whether any load has had one in one of its frames. */
     @Volatile
     private var hadDocuments = false
     private var spoke: Spoke? = null
@@ -50,6 +50,9 @@ class PageLoads(
 
     /** Whether the page was to be loaded and there was nothing to load it from. It shows nothing. */
     val missed: StateFlow<Boolean> = none.asStateFlow()
+
+    /** Whether the page that was loaded last has had a document in one of its frames. */
+    internal val hasDocuments: Boolean get() = frames?.isUsed == true
 
     /** What stands behind the page that spoke last, or null as long as none has. */
     val speaking: StateFlow<PageCalls?> = behind.asStateFlow()
