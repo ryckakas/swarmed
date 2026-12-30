@@ -40,6 +40,74 @@ the same, so that it can refuse it.
 `crates/protocol/tests/recorded.rs` reads every file as it is, and again with unknown fields and
 kinds added. The tests of the UI and of the app read the same files.
 
+## Pushes
+
+`1/push/` holds what a host and a phone say so that the phone shows what waits on the host while it
+is not connected. Rust writes and reads all of it, and `recorded.rs` reads this folder too.
+
+**`host-push-…` are the pushes themselves.** They cross no connection between the two: each goes
+encrypted through Google's push service, which cannot read it. What is encrypted is always 2,048
+bytes long: the JSON, and spaces behind it until it is that long. The files leave the spaces out.
+
+- **`waits` is all that waits on the host,** in place of all that it said before. So a notice whose
+  session is not in the newest one goes, and `host-push-nothing-waits.json` takes every notice away.
+- **The newest is the one with the highest `number`.** One with a lower number, or with the same,
+  came late, and the app passes it over. The numbers go up without being counted: that some are
+  missing says nothing.
+- **`more` is how many wait that did not fit,** the last of the list. It is left out if there are
+  none. How many fit depends on how long the names are.
+- **An entry has names, a `kind` and a time.** No word of an agent's is in a push, nor a tool's name
+  or what it was given, and no later field may bring that. The one thing in it that the user may
+  have said is the title: a session without another is called by the beginning of its first message.
+  The kinds are `needs_you`, `failed` and `finished`. A chat has no `repository`, and its `task` is
+  the chat's own name. `since` is in seconds since 1970.
+- **The names are somebody else's words,** which an agent may have chosen. Each is one line of 60
+  characters at most, may be empty, and is shown as text and nothing else.
+- **`quiet` says that the user has seen this one in the app already,** so the phone shows it without
+  a sound. It is left out otherwise. The host does not mark what it only sent before: the app knows
+  what it showed. That is the same session with the same `kind` and `since`. For `failed` the time
+  does not count, since it also moves when the user looks at the session on the host.
+- **`protocol` is the number the push is written for,** the one that the phone picked when it was
+  last connected.
+
+What a push says is read in one of four ways:
+
+- **The list,** without the entries that cannot be read or have a kind that this app does not know.
+- **`host-push-sample.json`,** the sample that the user asked for on the phone. It has no number.
+- **A push of a kind that this app does not know does nothing.** Hence a rule for whoever adds one:
+  **every later kind of push has to be one that an app which does not know it can pass over without
+  harm.** What such an app has to be told is no new kind of push but a break.
+- **Unreadable** is a push that says that something waits, or may say so, and not what. It has no
+  entry that can be read though there are some or `more` counts some, it is for a protocol number
+  that this app does not speak, or it is no push at all. The app then says that something waits on
+  that host.
+
+**The rest is said over the phone's own connection,** at the door `push`. It is for the phone whose
+key the connection proved, and names no other.
+
+- **`phone-request-standing.json` asks how notices stand,** and `host-standing-…` are what a host
+  answers. Its `key` is what the phone's push service is given, so that it takes pushes from this
+  host alone. While notices are off on the host there is none.
+- **`phone-registration.json` is a body** of `phone-request-register.json`, and so is the one with a
+  kind off. Each takes the place of the one before, so the phone may send it at any time. `off` has
+  the kinds that the user turned off on the phone, and one that the host does not know is no error.
+  The key and the secret are the two that a phone makes for RFC 8291, a point on P-256 written whole
+  (65 bytes) and 16 random bytes, as text in base64url without padding.
+- **`phone-request-end.json`** has the host forget that. It is no error if there was nothing.
+- **`phone-request-try.json` asks for a sample,** and `host-tried-…` say what came of it: the push
+  service took it (`sent`), it does not know the phone's address any more, so that the phone has to
+  register again (`gone`), or it was not reached or did not take it now (`not_reached`). An outcome
+  that the app does not know says that nobody knows.
+
+A registration and its end are answered with 200 and `{}`. **404 says that the host does not know
+what was asked for,** as a host from before this door answers, and nothing else is refused with it:
+400 is for an address or a key that the host does not take, 409 for notices that are off on the host
+or a sample without a registration, 429 for a sample too soon after the last, and 405 for another
+method.
+
+The address, the phone's key and its secret are secrets: with the three of them anybody could show
+notices on that phone. No answer, log or error has them in it.
+
 ## The phone app's bridge
 
 `1/bridge/` holds what goes back and forth within the phone app: between the page, which is the

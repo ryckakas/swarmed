@@ -1,0 +1,8 @@
+{
+  "address": "https://fcm.googleapis.com/fcm/send/made-up-address-of-no-phone",
+  "key": "BFVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVVZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmZmY",
+  "secret": "d3d3d3d3d3d3d3d3d3d3dw",
+  "off": [
+    "finished"
+  ]
+}

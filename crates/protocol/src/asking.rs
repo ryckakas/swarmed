@@ -61,6 +61,12 @@ pub enum Door {
     /// request could name a phone: which one it is, its key has proven. A host from before this door
     /// was there refuses it as one it does not know.
     Leave,
+    /// Notices for the phone that asks, while it is not connected (`push.rs`): how they stand by
+    /// [`Method::Get`] at `/`, and by [`Method::Post`] where they go from now on, at `/`, that there
+    /// are to be none, at [`PUSH_END_PATH`](crate::PUSH_END_PATH), and a sample, at
+    /// [`PUSH_TRY_PATH`](crate::PUSH_TRY_PATH). A host from before this door was there refuses it as
+    /// one it does not know.
+    Push,
     /// One this version does not know, which it refuses.
     #[serde(other)]
     Unknown,

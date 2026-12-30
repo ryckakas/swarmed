@@ -39,6 +39,9 @@
 //! - **A press is done once** ([`Press`]): it has a name, by which the app can ask what came of it.
 //!   Browsers name theirs the same way over HTTP, so `crates/serve` takes both by these types.
 //!   `press.rs` has the rules.
+//! - **A phone that is not connected is told what waits by a push** ([`Push`]), which Google's push
+//!   service hands to it and cannot read. Where one goes to, the phone says over its connection
+//!   ([`Door::Push`]). `push.rs` has what the two say.
 //! - **The connection's end says why too** ([`CloseCode`]): a hello can be lost as the connection
 //!   closes behind it, and a host may cut off a phone it welcomed. A host that quits says so by
 //!   this alone.
@@ -61,6 +64,7 @@ pub mod frame;
 mod numbers;
 mod pairing;
 mod press;
+mod push;
 mod shown;
 mod word;
 
@@ -75,6 +79,10 @@ pub use numbers::{Fit, Older, SPOKEN, fit, noted, older, picked};
 pub use pairing::{Claim, PairingWord};
 pub use press::{
     CameOf, NotStarted, PRESS_HEADER, PRESS_KEY_LENGTH, PRESS_PATH, Press, RUN_HEADER, Refused,
+};
+pub use push::{
+    HiddenBytes, PUSH_END_PATH, PUSH_LENGTH, PUSH_TRY_PATH, Push, PushAddress, PushKey,
+    PushRegistration, PushSecret, PushStanding, PushTried, Waiting, WaitingKind, Waits,
 };
 pub use shown::{NAME_LENGTH, shown_name};
 pub use word::{HostWord, MOST_RELAYS, RELAY_LENGTH};
