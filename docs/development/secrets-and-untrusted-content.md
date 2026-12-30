@@ -120,9 +120,9 @@ untrue updates it. These are the rules that keep the promises.
   (`views/policy.rs`): its text as `Content-Security-Policy`, to a page elsewhere with `sandbox
   allow-scripts` and the `frame-ancestors` of the one page that may frame it, and its
   `connections()` as `Connection-Allowlist`. Every other answer there gets `()`. Never send the
-  second empty, which counts as none, and never write one by hand. One door does not send the
-  second yet, the phone app's (`phone/requests/view.rs`): it has to before the phone app brings
-  views.
+  second empty, which counts as none, and never write one by hand. The phone's door
+  (`phone/requests/view.rs`) does the same, and what it refuses comes with `()` as well: the phone
+  app hands a frame what it got there.
 - **Not every browser heeds the second, so no page elsewhere shows a view or an app before it knows
   its rule** (`views/rule.rs`, `viewRule.ts`). The core decides it, from what the check said that
   came by the same door; a new door gives out the check as it does a view. Never go by a browser's
@@ -133,6 +133,10 @@ untrue updates it. These are the rules that keep the promises.
   themselves only where the page says that both are off. The server never calls the window's side of
   it (`view_rule_in_window`), so that no page elsewhere is taken for the window. Nor may the window
   go to a document that the app does not serve (`navigation.rs`).
+- **Somebody else's HTML is in the page of the phone app too, and Android asks the app, not the page,
+  for what a frame wants.** WebView does not say which frame it is that asks for files. So the page
+  announces each field for photos (`choosing` in `bridge.ts`), and the app opens none that was not
+  announced. Whatever else a frame could have Android ask for goes the same way, or is refused.
 - **What a view or an app asks the user stands in one bar** (`AskedBar.tsx`), which stays as it is
   until it is answered and takes no press in its first moment, nor just after it was moved. While it
   is in sight, a conversation that follows what is written pauses for it (`useScrollSpot.ts`). An

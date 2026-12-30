@@ -247,12 +247,17 @@ any width.
   but its pixels leaves the phone, and one that cannot be drawn is refused.
 - **What opens a chooser of the browser's does so straight from the press**, or the browser opens
   none, and what listens to it is the page's, not a component's (`choosePhotos`): the user can be in
-  the camera for minutes, and what was on screen may be gone by then.
+  the camera for minutes, and what was on screen may be gone by then. The phone app is told first
+  (`announceChoice`), as it opens none that the page did not announce: a view in the page could ask
+  for files too. A new field for files goes the same way.
 - **A frame is never moved, only styled** (`components/fullView.ts`): one that changes its place in
   the page, or among its siblings, loads its document again, and what the user did in it is lost. A
   view or an app fills the screen from its own row of the conversation. So nothing between
   `.phone-conversation-under` and a view may hold what is `fixed` inside it, or cut what it paints:
   no `transform`, `filter` or `contain` there.
+- **A view or an app that did not come says so in the room it had** (`components/LoadAgain.tsx`), and
+  comes again with a press, or by itself as the link is back, never by a timer: what fails with the
+  link up may fail for good. Each try hands its document over anew, so that it has an id of its own.
 - **Only the user's press has a view or an app fill the screen**, never what its page sends, and the
   head over it (`phone/ViewHead.tsx`) is in sight at every height, so that no page passes for the
   app.
@@ -268,7 +273,8 @@ any width.
   [needs a newer one](phone.md#the-hosts-page).
 - **The phone app is known by `api.remote.app` alone** (`inPhoneApp` in `phoneApp.ts`), never by the
   address, the width or the browser's name. What they say there names no browser, no pairing and no
-  full window.
+  full window. The one exception is **Open in browser** on a view, which is the Mac's to do and off
+  there, as in any page elsewhere.
 - **What needs more of the app than the link to the host is asked for by name** (`useOffered`, an
   `AppOffer`), as the app and the host are updated apart from each other. What it does not offer is
   left out, and its place says where it is to be had; a control that is only one of several ways
@@ -388,7 +394,9 @@ words in `ui/src/api/mockLink.ts` lose the link for a while.
 `?remote&app` shows them inside the phone app, and `?remote&app=slow` holds the listing back a few
 seconds; with `&look` they start in a look that the app kept, until the host says the sample's own,
 with `&drafts` text is back that was typed before and not sent, some of it maybe sent, and with
-`&clock=12` or `&clock=24` the phone is set to write its times so.
+`&clock=12` or `&clock=24` the phone is set to write its times so. `&views=lost` has the first
+document of each view and app not come, `&views=press` has a WebView that keeps none in, and
+`?remote&app=old` is a phone app from before it showed any.
 `keptDrafts()` in the console is what the app has of what is typed.
 `pressBack()` in the console is the phone's Back there (`ui/src/api/mockApp.ts`). What gives way to
 the on-screen keyboard shows as the page is made lower with a field focused: from 770 to 477 px at

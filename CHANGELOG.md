@@ -15,6 +15,21 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+### Changed
+
+- **A view that did not load says so on a page elsewhere.** Where the link to the Mac was lost just
+  as an agent's view or an MCP server's app was to load, its place stayed empty until you loaded the
+  page again. It now says that it did not load, has **Load again**, and loads by itself once the Mac
+  answers. A slow link is also no longer taken for a browser that cannot keep views off the network.
+- **An MCP server's app is told that it is on a phone.** On the phone screens it hears that it runs
+  on a mobile device, and whether that is used by touch, so that it can lay itself out for a finger.
+
+### Fixed
+
+- **A link to a place in the same view works in a paired browser.** A press on a link such as a table
+  of contents has asked whether to open the view's own address, which led nowhere. It now goes to
+  that place, as it does in the window.
+
 ## [0.4.41] - 2026-12-30
 
 ### Added
