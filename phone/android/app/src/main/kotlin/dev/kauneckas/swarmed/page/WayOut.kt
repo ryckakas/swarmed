@@ -4,14 +4,19 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.Executor
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 /**
  * The way that the MCP apps in one WebView have out of the phone, straight to the origins that their
  * servers declared and to no other. The user has read there which those are, and has had each one shown.
  *
- * - **It is open only for a page that is shown.** It shuts as the page loads itself again, as its
- *   WebView is closed, and as long as another host is shown.
+ * - **It is open as long as the page's host is the one that the app shows.** So it is too while the user
+ *   has another app before them, or a screen of this one's own over the page ([Place.Behind]): what an
+ *   app in the page asks for just then would fail, and nothing would have it ask again. It shuts as
+ *   another host is shown, as the page loads itself again, and as its WebView is closed.
+ * - **An app that was refused leaves nothing open,** and takes nothing from another one that declared
+ *   the same. So each is counted by itself until it is shown ([Ask]).
  * - **Two locks open together, and shut together:** the [OnlyProxy] of all WebViews, and this one's own
  *   ([lets]), without which it asks the network for nothing by itself. What it does ask for,
  *   [PageClient] still refuses, unless it [leadsTo] there.
@@ -27,11 +32,21 @@ import kotlin.time.Duration.Companion.seconds
 internal class WayOut(
     private val proxy: OnlyProxy,
     private val main: Executor,
+    /** How long an app waits for its way. It takes a moment: after this long something is wrong. */
+    private val longest: Duration = 10.seconds,
     /** Has the WebView ask the network by itself, or not. */
     private val lets: (Boolean) -> Unit,
 ) {
-    /** What the apps in the page may reach, in the [load] that began last. */
+    /** One app that waits for the way to what it [reaches]. Whoever answers first has the last word. */
+    private class Ask(
+        val reaches: Set<Reach>,
+    ) {
+        val isOpen = CompletableDeferred<Boolean>()
+    }
+
+    /** What the apps that are shown in the page may reach, in the [load] that began last. */
     private var declared = emptySet<Reach>()
+    private val waiting = mutableSetOf<Ask>()
     private var load = 0
     private var isShown = true
     private var isClosed = false
@@ -51,16 +66,42 @@ internal class WayOut(
         load: Int,
     ): Boolean {
         if (reaches.isEmpty()) return true
-        val done = CompletableDeferred<Boolean>()
-        main.execute {
-            if (isClosed || !isShown || load != this.load) {
-                done.complete(false)
-            } else {
-                declared += reaches
-                sets(done::complete)
+        val ask = Ask(reaches)
+        main.execute { takes(ask, load) }
+        val isOpen =
+            runBlocking {
+                // Who gives up says so, unless the answer came just then: the main thread may come to
+                // this only much later.
+                withTimeoutOrNull(longest) { ask.isOpen.await() } ?: ask.isOpen.run {
+                    complete(false)
+                    await()
+                }
             }
+        if (!isOpen) main.execute { if (waiting.remove(ask)) sets() }
+        return isOpen
+    }
+
+    private fun takes(
+        ask: Ask,
+        load: Int,
+    ) {
+        val isRefused = isClosed || !isShown || load != this.load
+        if (isRefused) ask.isOpen.complete(false)
+        // It may also have given up before its turn came.
+        if (ask.isOpen.isCompleted) return
+        waiting += ask
+        sets { isSet -> answers(ask, isSet) }
+    }
+
+    private fun answers(
+        ask: Ask,
+        isSet: Boolean,
+    ) {
+        val isOpen = isSet && ask in waiting && open.containsAll(ask.reaches)
+        if (ask.isOpen.complete(isOpen) && isOpen) {
+            waiting -= ask
+            declared += ask.reaches
         }
-        return runBlocking { withTimeoutOrNull(LONGEST) { done.await() } } == true
     }
 
     /** The page is loaded for the [number]th time. For any thread, before that page has anything. */
@@ -68,6 +109,7 @@ internal class WayOut(
         main.execute {
             load = number
             declared = emptySet()
+            waiting.clear()
             sets()
         }
 
@@ -84,9 +126,12 @@ internal class WayOut(
     }
 
     /** What is to be open as things stand. */
-    private fun wanted() = if (isShown && !isClosed) declared else emptySet()
+    private fun wanted(): Set<Reach> {
+        if (!isShown || isClosed) return emptySet()
+        return declared + waiting.filter { !it.isOpen.isCompleted }.flatMap { it.reaches }
+    }
 
-    /** Has that be so. [done] hears whether all of it is open. */
+    /** Has that be so. [done] hears whether it was set. */
     private fun sets(done: (Boolean) -> Unit = {}) {
         val wanted = wanted()
         // What shuts is shut here at once, and by the proxy a moment later.
@@ -99,13 +144,8 @@ internal class WayOut(
                 open = open + stays
                 lets(true)
             }
-            done(isSet && stays == wanted)
+            done(isSet)
         }
-    }
-
-    private companion object {
-        /** It takes a moment. After this long something is wrong. */
-        val LONGEST = 10.seconds
     }
 }
 
@@ -115,6 +155,10 @@ internal class WayOut(
  * **It is not there,** so that nothing gets out this way, but for the origins that a [WayOut] has open:
  * those are asked straight. This holds what [PageClient] is never asked about, such as a web socket or
  * a connection that a page has WebView make ahead of time. It is for Android's main thread.
+ *
+ * **It is left as it is only where WebView has said that it goes by the very same,** and has nothing
+ * else before it. What it did not do, or has not answered, is set again by whatever comes next. Else a
+ * way that could not be shut would stay open, and an app would be shown whose way was never opened.
  */
 internal class OnlyProxy(
     /** Has these rules name what is asked straight, and says later whether that is so. */
@@ -122,27 +166,38 @@ internal class OnlyProxy(
 ) {
     private val open = mutableMapOf<WayOut, Set<Reach>>()
 
+    /** What WebView said last that it goes by, or null if it did not do what it was last told. */
+    private var goesBy: Set<String>? = null
+
+    /** How many times it was set that WebView has not answered yet. */
+    private var underWay = 0
+
     /** Has these [reaches] be open for [way], and nothing else that was open for it before. */
     fun opens(
         way: WayOut,
         reaches: Set<Reach>,
         done: (Boolean) -> Unit,
     ) {
-        val before = if (reaches.isEmpty()) open.remove(way) else open.put(way, reaches)
-        if (before.orEmpty() == reaches) done(true) else setAnew(done)
+        if (reaches.isEmpty()) open.remove(way) else open[way] = reaches
+        if (underWay == 0 && goesBy == rules()) done(true) else setAnew(done)
     }
+
+    private fun rules() =
+        open.values
+            .flatten()
+            .map { it.rule }
+            .toSet()
 
     /** Sets it once more, whatever else may have set another one. */
     fun setAnew(done: (Boolean) -> Unit) {
+        val rules = rules()
+        val answers = { isSet: Boolean ->
+            underWay -= 1
+            goesBy = rules.takeIf { isSet }
+            done(isSet)
+        }
+        underWay += 1
         // Whatever is in the way: without this no page is loaded, and no app is shown.
-        runCatching {
-            sets(
-                open.values
-                    .flatten()
-                    .map { it.rule }
-                    .toSet(),
-                done,
-            )
-        }.onFailure { done(false) }
+        runCatching { sets(rules, answers) }.onFailure { answers(false) }
     }
 }

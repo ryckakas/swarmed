@@ -25,6 +25,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -56,6 +57,13 @@ class PageClientTest : StartsPages() {
             straight += rules
             done(true)
         }
+
+    /** As in the app, which sets the proxy before there is any WebView. */
+    @Before
+    fun shutOff() {
+        proxy.setAnew {}
+        straight.clear()
+    }
 
     /** Whether the WebView asks the network by itself. */
     private var isLetOut = false
