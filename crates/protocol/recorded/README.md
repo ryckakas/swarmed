@@ -118,16 +118,25 @@ Both sides keep to these rules:
   it from the `hello` alone, so a setting that is changed while a page is open holds from the page's
   next load on.
 - **An app that offers `photos` has the user choose them for a field for files.** It does so only
-  where the field's `accept` is `image/*`, word for word: for one, for several with `multiple`, or for
-  one from the camera with `capture`, and never for the last two together. Any other field hears that
-  nothing was chosen.
+  where the field's `accept` is `image/*`, word for word, or that and the entry with a `word`, as told
+  below: for one, for several with `multiple`, or for one from the camera with `capture`, and never for
+  the last two together. Any other field hears at once that nothing was chosen.
 - **`choosing` says that the page is about to open such a field,** as the user has just pressed for
   photos. It goes out only to an app that offers `views`. That one has frames in its page with somebody
-  else's HTML, and WebView does not say which frame it is that asks for files. So it has the user
-  choose only for a request that the page announced: one for each `choosing`, within 3 seconds of it.
-- **`choose` says that the app knows of it,** and comes at once after each `choosing`. The page opens
-  its field on that. After a second without it, it opens the field all the same, since a browser opens
-  one only for a short time after the press.
+  else's HTML, which can ask for files as well, and WebView does not say which frame it is that asks.
+- **`choose` answers each `choosing` at once, in their order, with a `word`** by which the app knows the
+  page's own field: small letters and digits, at random and new each time. The page opens its field
+  with exactly two entries in `accept`, `image/*` and `application/x-swarmed-<word>`. No frame can read
+  them. A `choose` without a word, or with one that has any other sign in it, is passed over.
+- **A word is good for one field.** It is worth nothing after that use, after 3 seconds, after the next
+  `choosing`, once the page loads anew, or once another host is shown. Neither side writes it in a log
+  or in an error.
+- **After a second without its `choose` the page opens the field with `image/*` alone,** since a browser
+  opens one only for a short time after the press. A `choose` that comes later opens nothing.
+- **A field with `image/*` alone is served only while no document of the host's was given to that
+  page,** announced or not: so photos also work on the page of an older host, which never says
+  `choosing`. From the first document on, the app refuses at once every request without the right word,
+  and the user has to press again.
 - **An app that offers `views` shows agents' views and MCP apps.** The page loads each in a frame, from
   the views' address (`VIEWS_ADDRESS` in `crates/protocol/src/address.rs`) with the id behind it that
   the host gave the document, and the app asks the host for that. For any other app the page makes no
