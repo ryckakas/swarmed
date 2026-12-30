@@ -86,9 +86,10 @@ pub(crate) fn own_config(id: &str) -> Option<&'static dyn OwnConfig> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::agents::CLAUDE;
+    use std::path::Path;
 
     #[test]
     fn each_agent_is_registered_once_and_under_no_origin_taken_otherwise() {
@@ -102,5 +103,19 @@ mod tests {
             assert_eq!(own_config(id).map(OwnConfig::id), Some(id));
         }
         assert!(own_config(CLAUDE).is_none());
+    }
+
+    /// Every path Swarmed uses, in `dir`.
+    pub(crate) fn paths_in(dir: &Path) -> Paths {
+        Paths {
+            data_dir: dir.to_path_buf(),
+            worktrees_root: dir.join("worktrees"),
+            claude_config: dir.join("claude.json"),
+            codex_config: dir.join("codex.toml"),
+            opencode_config_dir: dir.join("opencode"),
+            grok_config: dir.join("grok.toml"),
+            cursor_mcp: dir.join("cursor.json"),
+            chrome_caches: None,
+        }
     }
 }

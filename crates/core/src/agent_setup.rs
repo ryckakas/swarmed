@@ -31,8 +31,8 @@ use crate::shellenv;
 use crate::whole_file;
 
 /// An agent Swarmed knows how to install and start.
-struct Known {
-    id: &'static str,
+pub(crate) struct Known {
+    pub(crate) id: &'static str,
     name: &'static str,
     /// One sentence on what it is for.
     about: &'static str,
@@ -112,7 +112,7 @@ impl Install {
     }
 }
 
-const KNOWN: &[Known] = &[
+pub(crate) const KNOWN: &[Known] = &[
     Known {
         id: CLAUDE,
         name: "Claude Code",

@@ -48,8 +48,9 @@ use std::sync::Arc;
 use anyhow::{Result, bail};
 use swarmed_core::agent::Auth;
 use swarmed_core::{
-    Core, RemoteServing, RemoteStatus, Settings, follow_browsers, follow_devices, follow_others,
-    follow_pulls, follow_put_away, follow_resets, follow_schedules, follow_watches,
+    Core, RemoteServing, RemoteStatus, Settings, follow_agent_upkeep, follow_browsers,
+    follow_devices, follow_others, follow_pulls, follow_put_away, follow_resets, follow_schedules,
+    follow_watches,
 };
 use swarmed_serve::{Assets, LOOK_EVERY, follow_remote};
 use tokio::time::MissedTickBehavior;
@@ -197,6 +198,7 @@ fn spawn_followers(core: &Arc<Core>, assets: Arc<dyn Assets>) {
     drop(tokio::spawn(follow_watches(Arc::downgrade(core))));
     drop(tokio::spawn(follow_pulls(Arc::downgrade(core))));
     drop(tokio::spawn(follow_put_away(Arc::downgrade(core))));
+    drop(tokio::spawn(follow_agent_upkeep(Arc::downgrade(core))));
     drop(tokio::spawn(follow_browsers(Arc::downgrade(core))));
     drop(tokio::spawn(follow_devices(Arc::downgrade(core))));
     drop(tokio::spawn(follow_remote(Arc::downgrade(core), assets)));

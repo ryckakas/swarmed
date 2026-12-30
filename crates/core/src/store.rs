@@ -854,6 +854,24 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE phone_apps ADD COLUMN app_version TEXT;
     ALTER TABLE phone_apps ADD COLUMN app_speaks TEXT;
 ",
+    // When each agent's program is next looked at for a newer version, and its models are next read,
+    // and how the last time went (`agent_upkeep.rs`). `kind` is `update` or `models`. `due_at` is in
+    // seconds since 1970, `tries` how often it failed in a row, `result` how it stands, in JSON,
+    // which counts as none where it cannot be read. `mark` is, for `models`, which files the agent
+    // ran on as they were read. A row is made the first time. An older Swarmed reads past the table
+    // and keeps no agent up to date.
+    "
+    CREATE TABLE agent_upkeep (
+        id     INTEGER PRIMARY KEY AUTOINCREMENT,
+        agent  TEXT NOT NULL,
+        kind   TEXT NOT NULL,
+        due_at INTEGER NOT NULL,
+        tries  INTEGER NOT NULL DEFAULT 0,
+        result TEXT,
+        mark   TEXT,
+        UNIQUE (agent, kind)
+    );
+",
 ];
 
 /// Stands in [`MIGRATIONS`] for the one change SQL in a transaction cannot make: every
