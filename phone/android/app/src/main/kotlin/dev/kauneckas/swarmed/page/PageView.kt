@@ -78,6 +78,8 @@ internal class PageView(
         // No page is in the default one. Should one ever be, it finds the same there.
         refuse(CookieManager.getInstance(), ServiceWorkerController.getInstance())
         web.movesTo(profile)
+        // What the last page here left, which Android mostly ends with the app, so without [close].
+        web.clearCache(true)
         // Without these a page finds that the window has no height.
         web.layoutParams = ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT)
         web.shutIn()
@@ -149,7 +151,7 @@ internal class PageView(
         closed = true
         way.close()
         photos.close()
-        // It is told not to take anything from there. It may keep what an MCP app was sent all the same.
+        // It takes nothing from there, as it is told, and keeps what an MCP app was sent all the same.
         web.clearCache(true)
         // A WebView may only be destroyed once it is out of the window.
         (web.parent as? ViewGroup)?.removeView(web)
