@@ -755,14 +755,11 @@ impl Core {
     }
 
     /// Sends what waits in session `id`'s queue, as [`Core::session_resume_queue`] does, where no
-    /// person asks for it: while its agent's program is being replaced it goes on waiting, until
-    /// that is over.
+    /// person asks for it: that it goes on waiting while its agent's program is being replaced is
+    /// no error then.
     pub(crate) fn resume_queue_or_wait(&self, id: i64, auth: Auth) -> Result<()> {
         match self.session_resume_queue(id, auth) {
-            Err(Error::AgentUpdating(_)) => {
-                self.goes_once_it_can(id);
-                Ok(())
-            }
+            Err(Error::AgentUpdating(_)) => Ok(()),
             sent => sent,
         }
     }

@@ -628,7 +628,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
-    use crate::agent::{Auth, FakeBackend};
+    use crate::agent::{AgentEvent, Auth, FakeBackend};
     use crate::commands::tests::with_a_session_in_bypass;
     use crate::error::Error;
     use crate::own_config::tests::paths_in;
@@ -1046,6 +1046,50 @@ esac
         assert!(late(cut_short(dir.path(), deaf).await));
         let started = std::fs::read_to_string(dir.path().join("started")).expect("it began");
         until(|| !started.split_whitespace().any(runs)).await;
+    }
+
+    /// What came of a swap that does `upgrade` and may take `limit`, during which a message was
+    /// queued for a session on the agent. The message has gone by itself after it, whatever it came
+    /// to. There is a file `queued` once it waits.
+    async fn queued_meanwhile(upgrade: &str, limit: Duration) -> Option<UpkeepOutcome> {
+        let dir = tempfile::tempdir().expect("temp dir");
+        with_homebrew(dir.path(), upgrade);
+        let (core, session) = with_a_session_in_bypass(dir.path());
+        let mut core = finding(core, dir.path());
+        core.upkeep.limit = limit;
+        core.upkeep.grace = Duration::from_millis(200);
+        core.arrive().expect("keeps house");
+        let core = Arc::new(core);
+        let looking = tokio::spawn(looks(Arc::clone(&core)));
+        until(|| brewed(dir.path(), "upgrade") == 1).await;
+        let waiting = || core.session_queue(session.id).expect("reads").len();
+        core.session_enqueue(session.id, "hello").expect("queues");
+        core.notice_others().expect("looks");
+        assert_eq!(waiting(), 1);
+        std::fs::write(dir.path().join("queued"), "").expect("test setup");
+        looking.await.expect("ends").expect("looks");
+        assert!(!core.live.is_running(session.id));
+        core.notice_others().expect("looks");
+        let events = || core.session_events(session.id).expect("reads");
+        until(|| events().iter().any(is_hello)).await;
+        assert_eq!(waiting(), 0);
+        outcome(&core, CLAUDE_CODE)
+    }
+
+    fn is_hello(event: &AgentEvent) -> bool {
+        matches!(event, AgentEvent::UserMessage { text, .. } if text == "hello")
+    }
+
+    #[tokio::test]
+    async fn what_waited_goes_after_an_update_that_failed_or_was_ended_too() {
+        let fails = r#"while [ ! -e "$root/queued" ]; do sleep 0.02; done
+    exit 1"#;
+        let failed = queued_meanwhile(fails, COMMAND_LIMIT).await;
+        assert!(failed.is_some_and(|it| matches!(it, UpkeepOutcome::Failed { .. })));
+        let endless = "while :; do sleep 0.02; done";
+        assert!(late(
+            queued_meanwhile(endless, Duration::from_secs(2)).await
+        ));
     }
 
     /// Whether the process `id` runs.

@@ -1044,8 +1044,9 @@ impl Core {
 
     /// Sends a waiting message now, ahead of the others. A turn under way is stopped first and
     /// the message goes the moment that turn has ended, however it ends; an agent that is not
-    /// running is started. A message that has been sent meanwhile is left alone. Must be
-    /// called from within a tokio runtime.
+    /// running is started. A message that has been sent meanwhile is left alone. Refused while the
+    /// agent's program is being replaced, as [`Core::session_resume_queue`] is. Must be called from
+    /// within a tokio runtime.
     pub fn session_send_now(&self, id: i64, message: u64, auth: Auth) -> Result<()> {
         let waits = |queue: Vec<QueuedMessage>| queue.iter().any(|queued| queued.id == message);
         if !waits(self.live.queues.list(id)) {
@@ -1054,7 +1055,7 @@ impl Core {
         // A session can count as busy with no agent running, left so by a Swarmed that ended
         // in the middle of a turn: there is no turn to stop then.
         let running = self.live.is_running(id);
-        self.session_start(id, auth)?;
+        self.start_for_queue(id, auth)?;
         // Held from putting it first to sending it: a turn that ends meanwhile sends it then.
         let pressing = self.live.queues.pressing();
         if !self.live.queues.to_front(id, message) {
@@ -1171,12 +1172,24 @@ impl Core {
     }
 
     /// Sends the first waiting message now, starting the session's agent first if it is not
-    /// running: a queue can be left standing by an agent that has since been stopped. Must be
-    /// called from within a tokio runtime.
+    /// running: a queue can be left standing by an agent that has since been stopped. Refused
+    /// while the agent's program is being replaced ([`Error::AgentUpdating`]), after which the
+    /// message goes by itself. Must be called from within a tokio runtime.
     pub fn session_resume_queue(&self, id: i64, auth: Auth) -> Result<()> {
         self.queue_kept_again(id)?;
-        self.session_start(id, auth)?;
+        self.start_for_queue(id, auth)?;
         self.session_send_queued(id)
+    }
+
+    /// Starts session `id`'s agent to send it what waits in its queue. Where its program is being
+    /// replaced, that was asked for all the same: the queue goes once that is over, also one that
+    /// stood there from before and that nothing else would send.
+    fn start_for_queue(&self, id: i64, auth: Auth) -> Result<()> {
+        let started = self.session_start(id, auth);
+        if matches!(started, Err(Error::AgentUpdating(_))) {
+            self.goes_once_it_can(id);
+        }
+        started
     }
 }
 

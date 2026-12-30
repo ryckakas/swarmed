@@ -135,6 +135,51 @@ async fn a_person_who_starts_or_sends_is_refused_and_nothing_is_left_waiting() {
     );
 }
 
+/// Presses "Send the next one now".
+fn send_next(core: &Core, id: i64) -> Result<(), Error> {
+    core.session_resume_queue(id, Auth::default())
+}
+
+/// Presses "Send this now" on the first message that waits.
+fn send_this(core: &Core, id: i64) -> Result<(), Error> {
+    let queue = core.session_queue(id)?;
+    core.session_send_now(id, queue[0].id, Auth::default())
+}
+
+/// A message that stood in the queue before, as after a turn that failed, is not sent by itself
+/// after a swap: only once a person `asks` for it meanwhile, though that is refused.
+async fn stood_and_was_asked_for(asks: fn(&Core, i64) -> Result<(), Error>) {
+    let fx = fixture();
+    let core = house(&fx).await;
+    let id = new_session(&core).id;
+    core.session_enqueue(id, "hello").expect("queues");
+    core.notice_others().expect("looks");
+    let lock = replacing(&fx);
+    core.notice_others().expect("looks");
+    over(lock);
+    core.notice_others().expect("looks");
+    assert_eq!(waiting(&core, id), ["hello"]);
+    assert!(!core.running_sessions().contains(&id));
+
+    let lock = replacing(&fx);
+    let refused = asks(&core, id);
+    assert!(
+        matches!(refused, Err(Error::AgentUpdating(_))),
+        "{refused:?}"
+    );
+    let events = once_over(&core, id, lock).await;
+    assert!(
+        matches!(message(&events), AgentEvent::UserMessage { text, .. } if text == "hello"),
+        "{events:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_waiting_message_a_person_asks_to_send_is_refused_and_goes_all_the_same() {
+    stood_and_was_asked_for(send_next).await;
+    stood_and_was_asked_for(send_this).await;
+}
+
 #[tokio::test]
 async fn a_session_a_limit_stopped_goes_on_once_its_agent_can_start_again() {
     let fx = fixture();

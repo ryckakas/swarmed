@@ -122,7 +122,9 @@ is left at the version it has:
 - **What is sent in those moments waits.** Where nobody is there to try again, the message waits in
   the session's queue and goes by itself once the new version is in place, as one does that you put
   in the queue: a session that goes on after a usage limit, a schedule, a watch, news of a pull
-  request, a new task's first prompt, and what another session's agent starts or writes to.
+  request, a new task's first prompt, and what another session's agent starts or writes to. It
+  goes too when the update failed or was ended. A message that already waits, and that you ask to
+  send now, is refused like a start, and then goes by itself as well.
 - **When.** The app or `swarmed serve`, whichever
   [keeps house](architecture.md#several-swarmeds-on-one-data-directory), looks half a minute after it
   starts and then every minute, and does what is due. Whatever became overdue while the Mac slept
