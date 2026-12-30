@@ -242,6 +242,10 @@ rules:
 - **Of the host's headers a view gets two, and the app sees to both** (`Given.kt`): the policy, with
   the app's own beside it, and the list of what it may connect to, written anew from what the app
   read in it. A list that is missing or cannot be read becomes the one that lets nothing through.
+- **The sandbox alone keeps a touch in a view from leading out:** the app opens what the page is
+  asked to go to after a touch, and WebView does not say which frame was touched. In the sandbox a
+  view can neither send the page elsewhere nor open a window. So the policy that the app sets always
+  has `sandbox`, without `allow-popups` and `allow-top-navigation`.
 - **The app takes no host at its word on what an MCP app may reach** (`Reach.kt`). It refuses by
   itself whatever the core refuses, and `crates/protocol/cases/origins.json` holds both to the same
   rule. What a name leads to is not looked up, so a declared one can lead to a machine on the

@@ -61,6 +61,11 @@ const touchable = {
     linkToANewWindow: (href) => add("a", { href, target: "_blank" }),
     // Word for word as the host's page opens a link.
     opened: (href) => add("button", { onclick: () => open(href, "_blank", "noopener,noreferrer") }),
+    // In the page these three are the same. In a frame the first two are of others, whose address it
+    // can only set: to read `assign` there would throw before anything was tried.
+    top: (href) => add("button", { onclick: () => (top.location = href) }),
+    parent: (href) => add("button", { onclick: () => (parent.location = href) }),
+    itself: (href) => add("button", { onclick: () => (location = href) }),
     download: (href) => add("a", { href, download: "a.txt" }),
     downloadOfABlob: () =>
         add("a", { href: URL.createObjectURL(new Blob(["a"])), download: "a.txt" }),

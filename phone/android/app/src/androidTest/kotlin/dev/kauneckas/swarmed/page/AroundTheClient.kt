@@ -44,6 +44,22 @@ open class AroundTheClient(
     ) = own.onRenderProcessGone(view, detail)
 }
 
+/** Hears where something would have the page itself go, whatever becomes of that. */
+class HearsWhereThePageGoes(
+    own: WebViewClient,
+) : AroundTheClient(own) {
+    /** Each address, in order. */
+    val asked: MutableList<String> = Collections.synchronizedList(mutableListOf())
+
+    override fun shouldOverrideUrlLoading(
+        view: WebView,
+        request: WebResourceRequest,
+    ): Boolean {
+        if (request.isForMainFrame) asked += request.url.toString()
+        return super.shouldOverrideUrlLoading(view, request)
+    }
+}
+
 /** Has the page's files and what is in its frames come without what the app adds. All its rules stay. */
 class LosesHeaders(
     own: WebViewClient,
