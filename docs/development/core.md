@@ -34,9 +34,10 @@ How it is built is in [Architecture](../architecture.md). These are the rules a 
   [What runs where](../architecture.md#what-runs-where) lists them, and the clients that stay on
   `127.0.0.1`.
 - **Pushes to phones go to one host, by a client that one function makes** (`push/client.rs` in
-  `swarmed-serve`): over `https` alone, with no redirect followed and no proxy used. `clippy.toml`
-  refuses making a client with `reqwest` anywhere else. A phone names the address, so the core alone
-  judges it (`phone_push/address.rs`), as the phone registers and again before each push. What the
+  `swarmed-serve`): over `https` alone, with no redirect followed and no proxy used. Make none with
+  `reqwest` anywhere else: `clippy.toml` refuses [the usual ways](lints-and-ci.md#dependencies). A
+  phone names the address, so the core alone judges it (`phone_push/address.rs`), as the phone
+  registers and again before each push. What the
   client says of a failure is passed on without its text, which has the address in it. No setting,
   variable or parameter of a released Swarmed changes the host: the stand-in for Google's push
   service is in the tests alone.

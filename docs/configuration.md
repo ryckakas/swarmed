@@ -2654,9 +2654,12 @@ refuses it, and does not propose it either.
 
 The key that notices are signed with is in `phone-push.key` in the [data
 directory](#where-things-are), readable by you alone. If you delete it, Swarmed makes another, and
-the notices of each phone stop until you open its app once. If the file is damaged, none is sent
-either, and the list says "Notices stopped" though opening the app does not help. Delete the file
-then, and open the app on each phone after that.
+the notices of each phone stop until you open its app once.
+
+If the file is damaged, or Swarmed cannot read it, none is sent either, and Swarmed makes no other
+key by itself. The list then says of each phone that had notices: **"Notices stopped: phone-push.key
+cannot be used. Delete it in the data directory, then open the app on this phone once"**. Opening the
+app before the file is deleted does not help.
 
 ### Keeping this Mac awake
 

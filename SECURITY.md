@@ -1139,12 +1139,17 @@ and all but that number when notices are turned off on the phone. Once Google no
 address, that goes too, with the key and the secret. Turning `remote_push` off sends nothing more
 and keeps it all, so that turning it on again needs nothing on the phone.
 
+One case is different: if you delete `phone-host.key`, every phone is off the list at once and is
+sent nothing more, but what is kept for it stays in `swarmed.db` until Swarmed makes a new host key,
+as you next pair a phone. To have it gone at once, revoke the phones before you delete the file.
+
 **Who else could send one.** Agents can neither turn notices on nor get the key or a phone's address
 from Swarmed. Nor does Swarmed's page get them, wherever it is shown, nor a view of an agent's in
 it. But a program that runs as you, an agent's command included, can read the key and the database,
 as it can the host key, and so can whoever has a backup of the data directory. With both they could
-send notices of their own to your phone. They could not read the ones that Swarmed sends: only the
-phone has the key for that.
+send notices of their own to your phone. The database alone is not enough, since an address takes
+only what is signed with the key it was made for. They could not read the ones that Swarmed sends:
+only the phone has the key for that.
 
 ## What counts
 

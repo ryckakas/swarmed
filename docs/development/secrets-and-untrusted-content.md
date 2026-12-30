@@ -29,7 +29,7 @@ untrue updates it. These are the rules that keep the promises.
   kept as the host key's is (`key_file.rs`), and, in the phone's row of the store, its push address,
   its public key and its secret. With all of them anybody could show notices on that phone. So none
   is in a log, an event, an answer to a phone, an error or a `Debug`, or told to an agent or a page.
-  A front end hears of a phone only whether it gets notices or they stopped (`PhonePush`). The
+  A front end hears of a phone only whether it gets notices, or why they stopped (`PhonePush`). The
   public half of the signing key alone goes out: to a phone that asks for it, and to Google with
   each push.
 - **A phone app's pairing code** (`phone_pairing.rs` in the core) is shown to the user and goes

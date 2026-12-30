@@ -46,7 +46,9 @@ to agents, sessions, roles or Swarmed's own tools keeps to.
   The exceptions: a schedule or a watch sends by itself, and a repository's secret holds a value,
   but each is only proposed and made on the user's yes; a secret's value is typed into the card
   by the user and never passes through the agent's words (`secrets.rs`). An environment's
-  variable values are never told to an agent, only their names. `ENVIRONMENT_GUIDE` stays true
+  variable values are never told to an agent, only their names. The key in `phone-push.key` and a
+  phone's push address are never told to one either: see
+  [Secrets](secrets-and-untrusted-content.md#secrets). `ENVIRONMENT_GUIDE` stays true
   as hooks and their variables change.
 - **Only `show_html` is on Claude Code's allow list** (`spec_for` in `sessions.rs`). Session
   tools, `start_task` and `show_browser` are asked about; a session with a role uses its session
