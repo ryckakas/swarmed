@@ -858,7 +858,7 @@ impl Core {
 
     /// Whether session `id`'s queue waits for its task's setup: one set up here now, or the
     /// message the session was made with waits for it.
-    fn waits_for_setup(&self, id: i64) -> Result<bool> {
+    pub(crate) fn waits_for_setup(&self, id: i64) -> Result<bool> {
         Ok(self.live.queues.held_for_setup(id) || self.session(id)?.waits_for_setup)
     }
 

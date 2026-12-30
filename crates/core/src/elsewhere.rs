@@ -39,7 +39,11 @@
 //! An agent's program has a lock too, `run/agents/<id>.lock`, held while a newer version takes its
 //! place: no session starts on the agent meanwhile ([`claim_run`], [`claim_agent`]). What replaces
 //! it, Homebrew, holds the lock as well ([`AgentHeld::lent`]), so that it ends with Homebrew and not
-//! with the Swarmed that started it.
+//! with the Swarmed that started it. A person who starts a session then is refused. What Swarmed or
+//! an agent sends waits in the session's queue instead, as for another process's run, since nobody
+//! is there to send it again: a continuation after a limit, a schedule, a watch or a pull request's
+//! news, a new task's first prompt, another session's message
+//! ([`Core::session_start_unless_updating`], [`Core::resume_queue_or_wait`]).
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs::{File, OpenOptions, TryLockError};
@@ -465,8 +469,8 @@ impl Core {
     /// to date stands or the browser's sites did.
     /// A model, effort or supervision stored
     /// elsewhere for a session whose agent runs here is passed on to that agent
-    /// (`settings_from_elsewhere`). Messages queued for a session whose agent ran elsewhere are
-    /// sent once that run is over.
+    /// (`settings_from_elsewhere`). Messages queued for a session whose agent ran elsewhere, or
+    /// whose agent's program was being replaced, are sent once that is over.
     ///
     /// The first look takes stock of the tree and the files and says nothing of them. Events
     /// stored elsewhere since the core was opened are published from the first. A front end
@@ -702,29 +706,76 @@ impl Core {
         Ok(SettingsReach::NextStart)
     }
 
-    /// Sends what was queued for sessions whose agent another process ran, once that run is
-    /// over. A queue left standing here for another reason, such as a turn that failed, is
-    /// not this one's to send.
+    /// Sends what was queued for sessions whose agent could not start here, once it can: another
+    /// process ran it, or its program was being replaced. A queue left standing here for another
+    /// reason, such as a turn that failed or a task being set up, is not this one's to send.
     fn send_what_waited(&self) {
         let over: Vec<i64> = {
             let waiting = lock(&self.elsewhere.waiting);
             let over = waiting.iter().copied();
-            over.filter(|id| !self.runs_elsewhere(*id)).collect()
+            over.filter(|id| !self.is_kept_from_starting(*id)).collect()
         };
         for id in over {
             lock(&self.elsewhere.waiting).remove(&id);
-            let sends = self.live.queues.is_waiting(id) && !self.live.is_running(id);
+            let queues = &self.live.queues;
+            let stands = self.live.is_running(id) || queues.held_for_setup(id);
+            let sends = queues.is_waiting(id) && !stands;
             // A send that fails leaves the message in the queue, where the user sees it.
-            sends.then(|| self.session_resume_queue(id, Auth::default()).ok());
+            sends.then(|| self.resume_queue_or_wait(id, Auth::default()).ok());
         }
     }
 
-    /// Notes that a message was queued for session `id`: if another process runs its agent,
-    /// the message goes once that run is over.
+    /// Notes that a message was queued for session `id`: if another process runs its agent, or the
+    /// agent's program is being replaced, the message goes once that is over. In a task that is not
+    /// set up yet it waits for that all the same.
     pub(crate) fn queued_for(&self, id: i64) {
-        if self.runs_elsewhere(id) {
-            lock(&self.elsewhere.waiting).insert(id);
+        let waits_for_setup = || self.waits_for_setup(id).unwrap_or(true);
+        if self.runs_elsewhere(id) || (self.is_updating(id) && !waits_for_setup()) {
+            self.goes_once_it_can(id);
         }
+    }
+
+    /// Has the queue of session `id` sent once its agent can start, at the next look that finds so.
+    /// Asked for after what is to go was queued: a look between the two would find nothing to send.
+    pub(crate) fn goes_once_it_can(&self, id: i64) {
+        lock(&self.elsewhere.waiting).insert(id);
+    }
+
+    /// Starts session `id`'s agent for a message that no person sends now, but Swarmed or an agent.
+    /// Whether it runs: not while its program is being replaced. The message is then not lost with
+    /// the refusal but waits in the session's queue, for which the caller asks
+    /// [`Core::goes_once_it_can`]. Told by the start itself: asked before it, a program whose
+    /// replacing begins in between would refuse the start all the same.
+    pub(crate) fn session_start_unless_updating(&self, id: i64, auth: Auth) -> Result<bool> {
+        match self.session_start(id, auth) {
+            Ok(()) => Ok(true),
+            Err(Error::AgentUpdating(_)) => Ok(false),
+            Err(error) => Err(error),
+        }
+    }
+
+    /// Sends what waits in session `id`'s queue, as [`Core::session_resume_queue`] does, where no
+    /// person asks for it: while its agent's program is being replaced it goes on waiting, until
+    /// that is over.
+    pub(crate) fn resume_queue_or_wait(&self, id: i64, auth: Auth) -> Result<()> {
+        match self.session_resume_queue(id, auth) {
+            Err(Error::AgentUpdating(_)) => {
+                self.goes_once_it_can(id);
+                Ok(())
+            }
+            sent => sent,
+        }
+    }
+
+    /// Whether session `id`'s agent cannot start here for now.
+    fn is_kept_from_starting(&self, id: i64) -> bool {
+        self.runs_elsewhere(id) || self.is_updating(id)
+    }
+
+    /// Whether the program session `id`'s agent runs is being replaced now.
+    fn is_updating(&self, id: i64) -> bool {
+        let session = self.session(id);
+        session.is_ok_and(|it| agent_held(&self.paths, program_of(&self.paths, &it.agent)))
     }
 
     /// Deletes the lock on session `id`'s run, for a session that is going: nothing is to

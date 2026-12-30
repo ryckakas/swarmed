@@ -157,6 +157,9 @@ pub enum Delivery {
     /// told only that, even though the message is handed over sooner if that session reads the
     /// sender's (`read_session`): agents are not to count on reading for their messages.
     Queued,
+    /// The session is idle, but its agent's program is being replaced (`agent_upkeep.rs`); the
+    /// message waits in its queue until that is done.
+    Updating,
     /// The session was closed, and is open again and has started on it (`peer_reopen`).
     Reopened,
 }
@@ -168,6 +171,10 @@ impl Delivery {
             Self::Sent => "Delivered: that session has started on it.",
             Self::Queued => {
                 "That session is busy. Your message is in its queue and arrives when its turn ends."
+            }
+            Self::Updating => {
+                "That session's agent is being updated. Your message is in its queue and arrives \
+                 once that is done, in a moment."
             }
             Self::Reopened => {
                 "Reopened: that session is back in the sidebar, and its agent has started on your \
@@ -940,8 +947,9 @@ impl Core {
 
     /// Leaves session `to` a message from session `from`. It arrives as a message in the
     /// conversation, marked with who sent it: now if `to` is idle, starting its agent if need
-    /// be, else when its turn ends. Unless `to`'s agent reads `from` before then: what
-    /// `read_session` answers hands it over, and it arrives no more (`read_said`).
+    /// be, else when its turn ends, or once the program of its agent, which is being replaced, is
+    /// in place. Unless `to`'s agent reads `from` before then: what `read_session` answers hands it
+    /// over, and it arrives no more (`read_said`).
     ///
     /// Only an open session `from` can reach can be written to: one it can read, or a chat, so
     /// that a session a chat wrote to can answer it. A closed one stays closed: only an
@@ -985,7 +993,11 @@ impl Core {
             self.enqueue_as(to, &message, origin)?;
             return Ok(Delivery::Queued);
         }
-        self.session_start(to, Auth::Subscription)?;
+        if !self.session_start_unless_updating(to, Auth::Subscription)? {
+            self.enqueue_as(to, &message, origin)?;
+            self.goes_once_it_can(to);
+            return Ok(Delivery::Updating);
+        }
         self.send_as(to, &message, origin)?;
         Ok(Delivery::Sent)
     }
@@ -1024,11 +1036,15 @@ impl Core {
         self.room_for_another(from)?;
         let by = self.store().session_closed_by(id)?;
         self.store().session_reopen(id)?;
-        if let Err(error) = self.peer_message(from, id, text) {
-            self.close_kept(id, by)?;
-            return Err(error);
+        match self.peer_message(from, id, text) {
+            // It has not started on it yet.
+            Ok(Delivery::Updating) => Ok(Delivery::Updating),
+            Ok(_) => Ok(Delivery::Reopened),
+            Err(error) => {
+                self.close_kept(id, by)?;
+                Err(error)
+            }
         }
-        Ok(Delivery::Reopened)
     }
 
     /// Leaves session `to` a message from session `from`, as `send_message` asks: reopening
@@ -1105,12 +1121,26 @@ impl Core {
         let skill = self.skill_to_start(&parent, asked.skill)?;
         let child = self.spawn_beside(&parent, asked)?;
         let message = started_by(&calling(skill.as_deref(), asked.prompt), from);
-        self.session_start(child.id, Auth::Subscription)?;
-        // As typed: a prompt that begins like a command is the starting agent's words, never
-        // a command of the user's, which could turn Remote Control on with nobody asked.
-        self.session_send_as_typed(child.id, &message)?;
+        self.first_message(&child, &message)?;
         self.put_beside(from, child.id, asked.beside);
         self.session(child.id)
+    }
+
+    /// Starts the agent of `child`, which another's agent just made, and sends it its first
+    /// message. While the agent's program is being replaced, that waits in `child`'s queue until it
+    /// is done (`elsewhere.rs`).
+    fn first_message(&self, child: &Session, message: &str) -> Result<()> {
+        if self.session_start_unless_updating(child.id, Auth::Subscription)? {
+            // As typed: a prompt that begins like a command is the starting agent's words, never
+            // a command of the user's, which could turn Remote Control on with nobody asked.
+            return self.session_send_as_typed(child.id, message);
+        }
+        if child.title.is_empty() {
+            self.name_later(child.id, message);
+        }
+        self.wait_last(child.id, message, Origin::default())?;
+        self.goes_once_it_can(child.id);
+        Ok(())
     }
 
     /// Asks front ends to show session `started`, which session `from`'s agent just started,

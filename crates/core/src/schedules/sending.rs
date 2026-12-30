@@ -14,7 +14,9 @@
 //!   who sent it, and what a watch's agent is told in its place, go with it.
 //! - **A new session made for nothing goes again:** one that fails to start, or to be sent
 //!   its prompt, is deleted, and said ([`Went::Paused`]) for the sender to pause, so that an
-//!   agent removed since does not leave an empty session behind every run. A new task is
+//!   agent removed since does not leave an empty session behind every run. Not one whose agent's
+//!   program is being replaced (`agent_upkeep.rs`): that is over soon, and the prompt waits in the
+//!   session's queue until then, as one sent into a session does. A new task is
 //!   started as the window's New task starts one, its prompt waiting for the setup, with what
 //!   the sender set it up with ([`NewTaskPlan`]): the pull requests and issues its prompt
 //!   mentions are read first, as the window reads them before it sends.
@@ -206,7 +208,8 @@ impl Core {
     }
 
     /// Sends `prompt` through session `id`'s queue, from whom `origin` says, starting its agent
-    /// if it is not running. One another Swarmed runs keeps it until that run is over. A prompt
+    /// if it is not running. One another Swarmed runs keeps it until that run is over, and one
+    /// whose agent's program is being replaced until that is done. A prompt
     /// no agent is told ([`leaves_mode_alone`]) is refused: in the queue it would hold up what
     /// waits behind it.
     pub(crate) fn deliver_into(&self, id: i64, prompt: &str, origin: Origin) -> Result<Went> {
@@ -220,8 +223,19 @@ impl Core {
             self.queued_for(id);
             return Ok(Went::Queued(id));
         }
-        self.session_start(id, Auth::default())?;
-        self.through_queue(id, prompt, origin)
+        self.started_through_queue(id, prompt, origin)
+    }
+
+    /// Starts session `id`'s agent if it is not running, and sends it `prompt` through its queue.
+    /// While the agent's program is being replaced, the prompt waits there until that is done
+    /// (`elsewhere.rs`).
+    fn started_through_queue(&self, id: i64, prompt: &str, origin: Origin) -> Result<Went> {
+        if self.session_start_unless_updating(id, Auth::default())? {
+            return self.through_queue(id, prompt, origin);
+        }
+        self.wait_last(id, prompt, origin)?;
+        self.goes_once_it_can(id);
+        Ok(Went::Queued(id))
     }
 
     /// Puts `prompt` last in session `id`'s queue and, if the session is idle, sends from its
@@ -246,7 +260,7 @@ impl Core {
 
     /// Puts `prompt` last in session `id`'s queue, behind what the user queued; returns the
     /// id it waits by.
-    fn wait_last(&self, id: i64, prompt: &str, origin: Origin) -> Result<u64> {
+    pub(crate) fn wait_last(&self, id: i64, prompt: &str, origin: Origin) -> Result<u64> {
         let message = self.live.queues.push(id, prompt, origin);
         self.github_follow_waiting();
         queue::publish(&self.store, &self.live, id)?;
@@ -255,7 +269,8 @@ impl Core {
 
     /// Makes a session in task `task_id` as `start` says and sends it `prompt`; while the task
     /// is set up here, the prompt waits for the setup instead, as a new task's does. A session
-    /// that cannot start, or be sent the prompt, is deleted, and said as [`Went::Paused`]. A
+    /// that cannot start, or be sent the prompt, is deleted, and said as [`Went::Paused`]; one that
+    /// only cannot start while its agent's program is being replaced stays, and its prompt waits. A
     /// session titled in `start`'s options keeps that title; without one it is named after
     /// `prompt`.
     pub(crate) fn deliver_new_session(
@@ -276,10 +291,7 @@ impl Core {
             self.keep_for_setup(task.id, session.id, prompt, origin)?;
             return Ok(Went::Started(session.id));
         }
-        let sent = self
-            .session_start(session.id, Auth::default())
-            .and_then(|()| self.through_queue(session.id, prompt, origin));
-        match sent {
+        match self.started_through_queue(session.id, prompt, origin) {
             Ok(_) => Ok(Went::Started(session.id)),
             Err(error) => {
                 // An error only means it is gone already.
