@@ -168,12 +168,19 @@ export function useAgents(): AgentInfo[] {
     const linkBack = useLinkBack();
     // biome-ignore lint/correctness/useExhaustiveDependencies: version and linkBack exist to trigger a re-read
     useEffect(() => {
+        let current = true;
         api.agents()
             .then((read) => {
-                agentsRead = read;
-                setAgents(read);
+                // One asked for before the last change can answer after it, with what was before.
+                if (current) {
+                    agentsRead = read;
+                    setAgents(read);
+                }
             })
             .catch(reportUnasked);
+        return () => {
+            current = false;
+        };
     }, [version, linkBack]);
     return agents;
 }
