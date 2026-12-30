@@ -115,15 +115,20 @@ pub(super) fn leads(to: Option<SocketAddr>) -> Resolving {
 }
 
 /// A certificate for these names, which nobody trusts who was not told to. macOS takes none that is good
-/// for more than 825 days.
+/// for more than 825 days. OpenSSL, the system's TLS on Linux, finds one that it trusts by its subject,
+/// so no two have the same.
 fn certificate(names: &[&str]) -> (Certificate, ServerConfig) {
     const DAY: Duration = Duration::from_hours(24);
+    static MADE: AtomicUsize = AtomicUsize::new(0);
     let names: Vec<String> = names.iter().map(ToString::to_string).collect();
     let mut asked = rcgen::CertificateParams::new(names).expect("are names");
     let since_1970 = SystemTime::now().duration_since(UNIX_EPOCH);
     let now = rcgen::date_time_ymd(1970, 1, 1) + since_1970.expect("is later");
     (asked.not_before, asked.not_after) = (now - DAY, now + DAY * 30);
     asked.extended_key_usages = vec![rcgen::ExtendedKeyUsagePurpose::ServerAuth];
+    let nth = MADE.fetch_add(1, Ordering::Relaxed);
+    let subject = &mut asked.distinguished_name;
+    subject.push(rcgen::DnType::CommonName, format!("Stand-in {nth}"));
     let key = rcgen::KeyPair::generate().expect("makes a key");
     let made = asked.self_signed(&key).expect("signs itself");
     let trusted = Certificate::from_der(made.der()).expect("is one");

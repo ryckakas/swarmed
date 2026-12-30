@@ -181,7 +181,8 @@ async fn follow_both(core: Weak<Core>, assets: Arc<dyn Assets>, ways: Ways) {
     drop(tokio::spawn(keep_awake(Weak::clone(&core))));
     let pushes = push::follow(Weak::clone(&core), ways.pushes.clone());
     let desk = Arc::new(Desk::new(core, assets));
-    let phones = phone::follow(Arc::clone(&desk), ways);
+    // On the heap: opening the endpoint makes it larger than all the others together.
+    let phones = Box::pin(phone::follow(Arc::clone(&desk), ways));
     tokio::join!(
         follow_browsers(Arc::clone(&desk)),
         phones,
