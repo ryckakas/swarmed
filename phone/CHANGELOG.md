@@ -13,6 +13,20 @@ Swarmed it was built from. Each entry begins with one of these:
 
 ## 2026-12-30
 
+**New APK worth installing**: agents' views and MCP servers' apps show in the conversation.
+
+- **A view shows by itself,** as in the window, and so does an app that names no address. An app that
+  names addresses lists them first and waits for **Show**. It then reaches them straight from your
+  phone, as long as you look at that host. The host needs a Swarmed that has this too: with an older
+  one their place goes on saying that they come with the next version of the phone app.
+- **A view cannot have you give it a photo.** Once there is one in the conversation, the app opens the
+  gallery and the camera only for the **+** beside the message box.
+- **If a view makes the screens hang, they come back by themselves** after some seconds, with what you
+  had typed. The view is not shown again until you go back to its conversation.
+- **What it means for you** is in
+  [SECURITY.md](../SECURITY.md#the-phone-app-not-released): what a view and an app can reach, and what
+  the servers of an app learn.
+
 **New APK worth installing**: what you typed for two hosts at the same moment is kept for both.
 
 - **What you type and do not send is encrypted with one key in the phone,** which the app makes when
