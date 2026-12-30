@@ -111,6 +111,9 @@ class AppLock internal constructor(
      */
     val inUse: StateFlow<Boolean> = used.asStateFlow()
 
+    /** Whether the user has a screen of the app before them, open or closed. */
+    internal val isInFront get() = screens > 0
+
     private val leftJustNow get() = leftAt?.let { clock() - it }.stillCounts()
 
     /** A screen of the app starts. To be called before anything goes by [stands]. */
@@ -169,7 +172,6 @@ class AppLock internal constructor(
         what: AsksFor,
         answer: Answer,
     ) {
-        val isInFront = screens > 0
         if (!isInFront && !leftJustNow) return
         if (answer == Answer.Proven) {
             openAt = clock()

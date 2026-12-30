@@ -2,9 +2,7 @@ package dev.kauneckas.swarmed.lock
 
 import android.app.Activity
 import android.os.Build
-import android.view.WindowManager
 import android.view.WindowManager.LayoutParams.FLAG_SECURE
-import android.view.inspector.WindowInspector
 import androidx.annotation.ChecksSdkIntAtLeast
 import dev.kauneckas.swarmed.R
 
@@ -19,7 +17,7 @@ import dev.kauneckas.swarmed.R
  *   for as long as the lock is on.
  *
  * One flag has both reasons before Android 13. So it is only ever set here, by both. The app's other
- * windows have the first alone ([restKeepsToItself]).
+ * windows have the first alone ([setsOthers]).
  */
 internal fun Activity.keepsToItself(
     isClosed: Boolean,
@@ -31,31 +29,7 @@ internal fun Activity.keepsToItself(
     val isSecure = isClosed || (hidesPicture && !hasOwnWay)
     window.setFlags(if (isSecure) FLAG_SECURE else 0, FLAG_SECURE)
     // From here on it goes by these reasons, also if it was behind as the app closed.
-    window.decorView.setTag(R.id.secure_while_locked, false)
-}
-
-/**
- * The same for every other window that the app has open, while it [isClosed]. What is chosen from on a
- * host's page and the toolbar for selected text are windows of Android's own, and nobody tells the app
- * of them.
- *
- * It takes back only what it did itself, by the mark on each: a window can be secure for a reason of its
- * own.
- */
-internal fun WindowManager.restKeepsToItself(isClosed: Boolean) {
-    for (window in WindowInspector.getGlobalWindowViews()) {
-        val its = window.layoutParams as WindowManager.LayoutParams
-        val isByLock = window.getTag(R.id.secure_while_locked) == true
-        val changes = if (isClosed) its.flags and FLAG_SECURE == 0 else isByLock
-        if (!changes) continue
-        window.setTag(R.id.secure_while_locked, isClosed)
-        its.flags = if (isClosed) its.flags or FLAG_SECURE else its.flags and FLAG_SECURE.inv()
-        try {
-            updateViewLayout(window, its)
-        } catch (_: IllegalArgumentException) {
-            // Android has taken it away meanwhile. The others are still to be told.
-        }
-    }
+    window.decorView.setTag(R.id.done_by_the_lock, null)
 }
 
 /** Whether this [android] can hide the picture and still let the user take screenshots. */

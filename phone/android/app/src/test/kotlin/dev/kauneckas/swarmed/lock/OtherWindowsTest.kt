@@ -8,9 +8,13 @@ import android.view.ViewGroup
 import android.view.WindowManager
 import android.view.WindowManager.LayoutParams
 import android.view.WindowManager.LayoutParams.FLAG_SECURE
+import android.view.inspector.WindowInspector
 import android.widget.PopupWindow
 import android.widget.TextView
+import androidx.core.view.isVisible
+import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
 import dev.kauneckas.swarmed.MainActivity
 import dev.kauneckas.swarmed.ScriptedApp
 import dev.kauneckas.swarmed.ShowsHosts
@@ -30,8 +34,12 @@ import org.robolectric.annotation.Config
 import java.util.concurrent.TimeUnit
 
 /**
- * What nobody gets out of the windows that were open beside the app's own as it closed. The choices of a
- * page's list are in one, and the phone's assistant got them, though the lock's screen lay over them.
+ * What nobody gets out of the windows that were open beside the app's own as the user left.
+ *
+ * - The choices of a page's list are in one. The phone's assistant got them, though the lock's screen lay
+ *   over them.
+ * - A page's date is in another. After a long time away it was seen for more than half a second, before the
+ *   lock's screen lay over it: Android draws all but the app's own window as soon as the user is back.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = ScriptedApp::class)
@@ -41,6 +49,7 @@ class OtherWindowsTest : ShowsHosts() {
     private val own: View get() = compose.activity.window.decorView
     private val View.isSecure get() = (layoutParams as LayoutParams).flags and FLAG_SECURE != 0
     private val List<View>.areSecure get() = map { it.isSecure }
+    private val List<View>.areSeen get() = map { it.isVisible }
     private val Dialog.view get() = checkNotNull(window).decorView
 
     @Before
@@ -65,8 +74,16 @@ class OtherWindowsTest : ShowsHosts() {
             copy.rootView
         }
 
-    private fun isAway() {
+    private fun leaves() {
         scenario.moveToState(Lifecycle.State.CREATED)
+    }
+
+    private fun isBack() {
+        scenario.moveToState(Lifecycle.State.RESUMED)
+    }
+
+    private fun isAway() {
+        leaves()
         shadowOf(Looper.getMainLooper()).idleFor(6, TimeUnit.MINUTES)
     }
 
@@ -75,7 +92,7 @@ class OtherWindowsTest : ShowsHosts() {
         isAway()
         compose.mainClock.autoAdvance = false
         phone.beside.isHeldUp = true
-        scenario.moveToState(Lifecycle.State.RESUMED)
+        isBack()
         assertEquals(LockStands.Looking, compose.app.lock.stands.value)
     }
 
@@ -95,6 +112,110 @@ class OtherWindowsTest : ShowsHosts() {
         return Robolectric.buildActivity(MainActivity::class.java).setup().also {
             assertEquals(LockStands.Looking, compose.app.lock.stands.value)
         }
+    }
+
+    /**
+     * What [seen] says at the end of the very call in which Android tells a screen that it starts, for each
+     * time. What is right only later than that can be a picture too late.
+     */
+    private fun <T> asItStarts(seen: () -> T): List<T> {
+        val all = mutableListOf<T>()
+        val hears =
+            object : DefaultLifecycleObserver {
+                override fun onStart(owner: LifecycleOwner) {
+                    all += seen()
+                }
+            }
+        compose.runOnUiThread { compose.activity.lifecycle.addObserver(hears) }
+        // It hears of the start that was already, too.
+        return all.also { it.clear() }
+    }
+
+    @Test
+    fun `each is hidden once the user left, and there in the call in which they are soon back`() {
+        val windows = listOf(choices().view, toolbar())
+        val asItStarts = asItStarts { windows.areSeen }
+        compose.mainClock.autoAdvance = false
+        repeat(2) {
+            leaves()
+            assertEquals(listOf(false, false), windows.areSeen)
+            assertEquals("the recent apps may show it", listOf(false, false), windows.areSecure)
+            isBack()
+        }
+        assertEquals(List(2) { listOf(true, true) }, asItStarts)
+    }
+
+    @Test
+    fun `after a long time none is there in any frame before the proof, and each is after it`() {
+        val windows = listOf(choices().view, toolbar())
+        val asItStarts = asItStarts { windows.areSeen }
+        repeat(2) {
+            isLocked()
+            repeat(5) {
+                compose.mainClock.advanceTimeByFrame()
+                assertEquals(listOf(false, false), windows.areSeen)
+            }
+            proves()
+            assertEquals(listOf(true, true), windows.areSeen)
+        }
+        assertEquals(List(2) { listOf(false, false) }, asItStarts)
+    }
+
+    @Test
+    fun `one that opens while the user is away is hidden as the app closes`() {
+        isAway()
+        val window = choices().view
+        phone.beside.isHeldUp = true
+        isBack()
+        assertFalse(window.isVisible)
+        proves()
+        assertTrue(window.isVisible)
+    }
+
+    @Test
+    fun `one that is hidden by itself still is after a short time and after the proof`() {
+        val before = choices().view
+        val meanwhile = choices()
+        val own = listOf(View.INVISIBLE, View.GONE)
+        val visibilities = { listOf(before.visibility, meanwhile.view.visibility) }
+        compose.runOnUiThread { before.visibility = View.INVISIBLE }
+        leaves()
+        compose.runOnUiThread { meanwhile.hide() }
+        isBack()
+        assertEquals(own, visibilities())
+        isLocked()
+        proves()
+        assertEquals(own, visibilities())
+    }
+
+    @Test
+    fun `a screen that goes behind another one hides nothing, and the last one hides all`() {
+        val window = choices().view
+        val other = Robolectric.buildActivity(MainActivity::class.java).setup()
+        leaves()
+        assertTrue(window.isVisible)
+        other.pause().stop()
+        assertFalse(window.isVisible)
+        other.restart().start().resume()
+        assertTrue(window.isVisible)
+        other.pause().stop().destroy()
+    }
+
+    /** It has to be there with the first frame, as it covers the rest. */
+    @Test
+    fun `the lock's own window is never hidden, and always secure`() {
+        val window = choices().view
+        isLocked()
+        val (locks) = WindowInspector.getGlobalWindowViews() - own - window
+        assertTrue(locks.isVisible && locks.isSecure)
+        val asItStarts = asItStarts { locks.isVisible }
+        repeat(2) {
+            leaves()
+            assertTrue(locks.isVisible && locks.isSecure)
+            isBack()
+        }
+        assertEquals(listOf(true, true), asItStarts)
+        assertFalse(window.isVisible)
     }
 
     @Test
@@ -151,12 +272,13 @@ class OtherWindowsTest : ShowsHosts() {
                     }
                 }
             compose.runOnUiThread {
-                if (!isClosed) android.restKeepsToItself(isClosed = true)
+                if (!isClosed) android.setsOthers(hidden = true, secure = true)
                 assertEquals(!isClosed, stays.isSecure)
-                takesAway.restKeepsToItself(isClosed)
+                takesAway.setsOthers(hidden = isClosed, secure = isClosed)
             }
             assertFalse("it was gone", goes.isShowing)
             assertEquals(isClosed, stays.isSecure)
+            assertEquals(!isClosed, stays.isVisible)
         }
     }
 
@@ -180,7 +302,7 @@ class OtherWindowsTest : ShowsHosts() {
         onAndroid(32) {
             phone.hasScreenLock = false
             isAway()
-            scenario.moveToState(Lifecycle.State.RESUMED)
+            isBack()
             compose.waitForIdle()
             assertFalse(own.isSecure)
             phone.hasScreenLock = true

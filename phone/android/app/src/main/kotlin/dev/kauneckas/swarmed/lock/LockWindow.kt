@@ -2,6 +2,7 @@ package dev.kauneckas.swarmed.lock
 
 import android.view.Window
 import android.view.WindowManager
+import android.view.WindowManager.LayoutParams.FLAG_SECURE
 import android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN
 import androidx.activity.ComponentActivity
 import androidx.activity.ComponentDialog
@@ -21,6 +22,9 @@ import dev.kauneckas.swarmed.R
  * of Android's own. They lie above the app's window, so nothing that is drawn in there covers them. This
  * does, as Android puts the one that opens last above the others. Its own dialog that asks for the proof
  * comes up over all of them.
+ *
+ * To cover them is not enough: as the user comes back, Android may draw each of them before this. So they
+ * are hidden as well ([setsOthers]), and this never is.
  *
  * It is no dialog of Compose's, as one of those opens only once there is a frame without it.
  */
@@ -45,6 +49,8 @@ internal class LockWindow(
             window.SignsSuit()
             content()
         }
+        window.decorView.setTag(R.id.is_the_lock, true)
+        window.addFlags(FLAG_SECURE)
         WindowCompat.enableEdgeToEdge(window)
         window.setSoftInputMode(SOFT_INPUT_STATE_ALWAYS_HIDDEN)
         // After its content, with which it gets that of its theme.

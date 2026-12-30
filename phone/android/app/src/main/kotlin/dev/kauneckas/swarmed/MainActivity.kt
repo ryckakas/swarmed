@@ -55,5 +55,6 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         app.leaves()
+        lock.leaves()
     }
 }
