@@ -88,6 +88,17 @@ class AsksTest {
         }
     }
 
+    /** That is a hint to Android, which has the last word. */
+    @Test
+    fun `a face alone opens the app, and a press is wanted to turn the lock off`() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) throw AssertionError("it cannot say")
+        for ((what, wantsPress) in mapOf(AsksFor.Unlocking to false, AsksFor.TurningOff to true)) {
+            asks(android = 36, what)
+            val prompt = checkNotNull(ShadowBiometricPrompt.getCurrentPrompt())
+            assertEquals("$what", wantsPress, prompt.isConfirmationRequired)
+        }
+    }
+
     @Test
     fun `the dialog's yes is a proof, and a finger that is not known ends nothing`() {
         asks(android = 36)

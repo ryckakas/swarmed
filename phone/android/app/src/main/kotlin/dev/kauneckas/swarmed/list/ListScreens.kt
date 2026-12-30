@@ -33,7 +33,7 @@ internal fun ListScreens(
     BackHandler(onBack = list::back)
     when (val one = open) {
         null -> {
-            HostListScreen(list, shown, words, page, running.pairer::start)
+            HostListScreen(running, shown, words, page)
         }
 
         else -> {

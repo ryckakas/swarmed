@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.isHeading
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -165,10 +166,23 @@ class ScreensFitTest {
             }
             val said = compose.buttons().map { it.text() }
             assertEquals(state.name, emptyList<String>(), state.actions - said.toSet())
+            if (state.hasLock) assertLockFits()
             val last = compose.onNodeWithText(state.last, substring = true)
             last.performScrollTo().assertIsDisplayed()
         }
         compose.runOnUiThread { compose.app.knowsNoHost() }
+    }
+
+    /** With the largest text its row can be higher than the page: then it is read by scrolling. */
+    private fun assertLockFits() {
+        compose
+            .onNode(isToggleable())
+            .assertHeightIsAtLeast(48.dp)
+            .assertWidthIsAtLeast(48.dp)
+        val name = compose.onNodeWithText("App lock", useUnmergedTree = true)
+        assertTrue("the lock's name", name.performScrollTo().isWhole())
+        val words = compose.onNodeWithText("Swarmed asks for your fingerprint", true, true, true)
+        words.performScrollTo().assertIsDisplayed()
     }
 
     private fun textAt(scale: Float) {

@@ -80,6 +80,9 @@ private class SystemDialog(
      * A weaker face unlock is enough here, as it is for the phone itself. It opens no key of the
      * Keystore, so what counts is that Android says yes. There is no button of the app's in it: Android
      * has the PIN in that place, and refuses a dialog with both.
+     *
+     * A face is seen without its owner doing anything. That opens the app, as it opens the phone. To turn
+     * the lock off takes a press after it, so that nobody does it by a look alone.
      */
     override fun asks(
         what: AsksFor,
@@ -91,7 +94,8 @@ private class SystemDialog(
             .setTitle(screen.getString(what.title))
             .setAllowedAuthenticators(
                 Authenticators.BIOMETRIC_WEAK or Authenticators.DEVICE_CREDENTIAL,
-            ).build()
+            ).setConfirmationRequired(what != AsksFor.Unlocking)
+            .build()
             .authenticate(ends, screen.mainExecutor, Hears(answers))
         return ends::cancel
     }

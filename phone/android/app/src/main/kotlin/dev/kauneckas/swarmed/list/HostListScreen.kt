@@ -42,6 +42,7 @@ import dev.kauneckas.swarmed.OkButton
 import dev.kauneckas.swarmed.Page
 import dev.kauneckas.swarmed.PageBehind
 import dev.kauneckas.swarmed.R
+import dev.kauneckas.swarmed.Running
 import dev.kauneckas.swarmed.SecondButton
 import dev.kauneckas.swarmed.hosts.KnownHost
 import dev.kauneckas.swarmed.hosts.RemovedHost
@@ -66,19 +67,20 @@ private const val LARGE_TEXT = 1.5f
 private val DOTS = listOf(0.15f, 0.5f, 0.85f)
 
 /**
- * All hosts that the phone knows, in the order of their names, and after them those that the user
- * removed as long as there is something to say of them. So nothing moves as another host is shown, and
- * no host does as one of the others leaves for good.
+ * All hosts that the phone knows, in the order of their names, then the app's lock, and after it the
+ * hosts that the user removed as long as there is something to say of them. So nothing moves as another
+ * host is shown, and neither a host nor the lock does as one of the removed leaves for good.
  */
 @Composable
 internal fun HostListScreen(
-    list: HostList,
+    running: Running,
     shown: Shown,
     /** What the app's own screen says of the host that is [shown]. */
     words: LinkWords?,
     page: PageBehind,
-    onPair: () -> Unit,
 ) {
+    val list = running.list
+    val onPair = running.pairer::start
     val all by list.all.collectAsState()
     val removed by list.removed.collectAsState()
     val opening by list.opening.collectAsState()
@@ -111,6 +113,7 @@ internal fun HostListScreen(
                     HostRow(host, stands, list, onPair)
                 }
             }
+            LockRow(running.lock)
             for (host in removed) key(host.id) { RemovedRow(host) { list.knows(host.id) } }
             // The last of all, so that no row moves as it comes and goes.
             shown.host?.let { NewerLine(it, page.newerOf(it)) }

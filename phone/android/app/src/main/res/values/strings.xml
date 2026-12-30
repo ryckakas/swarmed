@@ -23,7 +23,8 @@
     <!-- What Android's dialog has as its title, above its own words. -->
     <string name="lock_ask_unlock">Unlock Swarmed</string>
     <string name="lock_ask_turn_off">Turn off the app lock</string>
-    <!-- What its row in the list of hosts says below its name. -->
+    <!-- Its row in the list of hosts: the name, and below it one of the others. -->
+    <string name="lock_row">App lock</string>
     <string name="lock_row_on">Swarmed asks for your fingerprint, face or PIN before it opens, and again after more than five minutes out of sight. Unlocking the phone counts for five minutes.</string>
     <!-- Follows the one above on Android 10 to 12. -->
     <string name="lock_row_no_screenshots">While it is on, this phone takes no screenshots of Swarmed.</string>
@@ -295,6 +296,7 @@
     <!-- Lines of the app's own above the host's screens. The first two lead to the list of hosts. -->
     <string name="line_may_list">%1$s may still list this phone.</string>
     <string name="line_some_may_list">Hosts that you unpaired may still list this phone.</string>
+    <string name="line_no_screen_lock">This phone has no screen lock. Anyone who holds it can use your hosts.</string>
     <string name="line_opened_anew">These screens were opened anew. Text that you typed here before and did not send is gone.</string>
     <string name="line_text_lost">Text that you had typed and not sent can no longer be read on this phone, and is gone. The pairing is not affected.</string>
     <string name="line_text_not_kept">The phone cannot keep what you type for now, as when it is full. Text that you have not sent is gone if Android ends the app.</string>
