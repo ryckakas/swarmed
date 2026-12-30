@@ -29,6 +29,13 @@ notice adds its line under Unreleased.
 - **A link to a place in the same view works in a paired browser.** A press on a link such as a table
   of contents has asked whether to open the view's own address, which led nowhere. It now goes to
   that place, as it does in the window.
+- **An MCP server's app no longer reaches an address below `localhost`, or an IP address however it
+  is written.** Its server has to name the sites it reaches, and `localhost` and IP addresses were
+  refused already. But a name below `localhost`, such as `https://app.localhost`, and an IP address
+  whose last part is written with `0x`, such as `https://127.0.0.0x1`, were let through. If your MCP
+  server declares one like that, its app now shows without it, and the address is named above the
+  app as left out. See [Apps MCP servers attach to their
+  tools](docs/coding-agents.md#apps-mcp-servers-attach-to-their-tools).
 
 ## [0.4.41] - 2026-12-30
 

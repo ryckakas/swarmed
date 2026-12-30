@@ -39,8 +39,9 @@ internal data class Reach(
  * hosts write it (`crates/core/src/views/policy.rs`). **Whatever else is in it, there is none.**
  *
  * It takes no host at its word that it left out what no app may have. So it refuses by itself all that
- * `origin_of` in `crates/core/src/apps.rs` refuses: an IP address, a name without a dot, `localhost`,
- * any scheme but `https:`. One table of cases holds both to that, `crates/protocol/cases/origins.json`.
+ * `origin_of` in `crates/core/src/apps.rs` refuses: an IP address, a name without a dot, `localhost` and
+ * all below it, any scheme but `https:`. One table of cases holds both to that,
+ * `crates/protocol/cases/origins.json`.
  *
  * What a name leads to is not looked up here. A public one can lead to a machine on the network that
  * the phone is in.
@@ -62,7 +63,7 @@ private fun String.reach(): Reach? {
     val host = authority.substringBefore(':')
     val port = if (host == authority) HTTPS else portOf(authority.drop(host.length + 1))
     val isHost = host.length <= LONGEST_HOST && isName(host.removePrefix(ALL_BELOW), least = 2)
-    return if (port != null && isHost && !host.isAddress()) Reach(host, port) else null
+    return if (port != null && isHost && host.hasDomain()) Reach(host, port) else null
 }
 
 /** As it is written everywhere: with no sign and no 0 before it. */
@@ -75,8 +76,13 @@ private fun isName(
     least: Int,
 ): Boolean = text.split('.').let { all -> all.size >= least && all.all(LABEL::matches) }
 
-/** No top-level domain is a number, so what ends in one is an IP address. */
-private fun String.isAddress(): Boolean = substringAfterLast('.').all { it in '0'..'9' }
+/**
+ * Whether this name ends in what can be a top-level domain. Each of those begins with a letter, so what
+ * ends in a part that begins with a digit is an IP address, also one that is written with `0x`. And all
+ * names below `localhost` are this device.
+ */
+private fun String.hasDomain(): Boolean =
+    substringAfterLast('.').let { it.first() in 'a'..'z' && it != "localhost" }
 
 /** What stands between [start] and [end], or null if this does not begin and end so. */
 private fun String.within(

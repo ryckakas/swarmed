@@ -103,14 +103,16 @@ advisory is published with credit to you, unless you'd rather not be named.
   and lookups of names can still leave from there.
 - **An MCP server's app cannot reach the app either, and reaches the network only where its server
   declared.** Apps that MCP servers attach to their tools are shown the same way, each from an
-  origin of its own, under a policy built from what the server declared: `https:` origins only (and
-  `wss:` for connecting), frames of other pages never. One that declares any address is loaded only
-  after you press Show, with the addresses listed; in a paired browser, or on a version of macOS,
-  that cannot keep an app to them, so is every app, and it says that it cannot. An app is given no
-  device. A link and a message to the agent each wait for you, as a view's link does, and a message
-  is never a command. Context it leaves for the agent shows above the message box and goes with your
-  next message unless you take it off. A tool it calls goes through the agent, only for its own
-  server's tools, decided as the agent's own call of that tool would be.
+  origin of its own, under a policy built from what the server declared: `https:` origins by name
+  only (and `wss:` for connecting), never an IP address, however it is written, nor `localhost` or a
+  name below it, and frames of other pages never. A name is not looked up, so one can lead to a
+  machine on your own network. One that declares any address is loaded only after you press Show,
+  with the addresses listed; in a paired browser, or on a version of macOS, that cannot keep an app
+  to them, so is every app, and it says that it cannot. An app is given no device. A link and a
+  message to the agent each wait for you, as a view's link does, and a message is never a command.
+  Context it leaves for the agent shows above the message box and goes with your next message unless
+  you take it off. A tool it calls goes through the agent, only for its own server's tools, decided
+  as the agent's own call of that tool would be.
 - **What an agent may change in Swarmed is limited.** Its `configure` tool cannot reach API keys,
   MCP servers, sign-ins, supervision or notes. A rule, an environment, an action that runs a
   command, a status line script, a schedule and a watch are added, and tool calls are hidden,

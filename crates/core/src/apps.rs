@@ -208,9 +208,12 @@ fn origins(
 }
 
 /// `entry` as an origin a policy can name, if it is one: a scheme of `schemes`, a host of
-/// letters, digits, dashes and dots (or `*.` and such a host) that is no IP address and has at
-/// most [`MAX_HOST_CHARS`], an optional port, and nothing after it but a slash. Written in lower
-/// case.
+/// letters, digits, dashes and dots (or `*.` and such a host) that is no IP address and no name of
+/// this device and has at most [`MAX_HOST_CHARS`], an optional port, and nothing after it but a
+/// slash. Written in lower case.
+///
+/// What a name leads to is not looked up. A public one can lead to a machine on the user's own
+/// network.
 ///
 /// The phone app reads what an app may reach from the list it is sent with, and opens the way there
 /// itself. So it refuses all that this refuses, and one table of cases holds both to it:
@@ -236,12 +239,12 @@ fn origin_of(entry: &str, schemes: &[&str]) -> Option<String> {
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b == b'-')
     };
-    // No top-level domain is a number, so a host that ends in one is an IP address, which
-    // would name a machine on the user's own network as readily as one on the web.
-    let named = bare
-        .rsplit('.')
-        .next()
-        .is_some_and(|last| !last.bytes().all(|b| b.is_ascii_digit()));
+    // Every top-level domain begins with a letter. A last part that begins with a digit makes the
+    // host an IP address, also written with `0x`, which would name a machine on the user's own
+    // network as readily as one on the web. All names below `localhost` are this device.
+    let named = bare.rsplit('.').next().is_some_and(|last| {
+        last.starts_with(|first: char| first.is_ascii_alphabetic()) && last != "localhost"
+    });
     let host_ok = host.len() <= MAX_HOST_CHARS
         && named
         && bare.contains('.')
