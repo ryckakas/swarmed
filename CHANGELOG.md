@@ -15,6 +15,8 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+## [0.4.41] - 2026-12-30
+
 ### Added
 
 - **Your agents stay up to date by themselves.** Once a day Swarmed now updates the agents you
@@ -2631,7 +2633,8 @@ through Homebrew or a browser.
 - **Installing:** an install script, a Homebrew cask that also puts `swarmed` on the PATH, and
   `cargo install swarmed` for the command alone.
 
-[Unreleased]: https://github.com/ryckakas/swarmed/compare/v0.4.40...HEAD
+[Unreleased]: https://github.com/ryckakas/swarmed/compare/v0.4.41...HEAD
+[0.4.41]: https://github.com/ryckakas/swarmed/compare/v0.4.40...v0.4.41
 [0.4.40]: https://github.com/ryckakas/swarmed/compare/v0.4.39...v0.4.40
 [0.4.39]: https://github.com/ryckakas/swarmed/compare/v0.4.38...v0.4.39
 [0.4.38]: https://github.com/ryckakas/swarmed/compare/v0.4.37...v0.4.38
