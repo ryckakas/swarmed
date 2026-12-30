@@ -81,6 +81,11 @@ describe("upkeepLine", () => {
         expect(line).toEqual({ running: false, said: "Not looked at yet.", models: null });
     });
 
+    it("promises no look where there was none while updates are off", () => {
+        const line = upkeepLine(setup({}), OFF);
+        expect(line).toEqual({ running: false, said: "Not looked at.", models: null });
+    });
+
     it("says that it is tried again soon once the time for that has passed", () => {
         const late = { ...FAILED, retry_at: at(11, 59) };
         expect(looked(late).said).toBe(`Updating failed today 09:12, tried again soon: ${REASON}`);

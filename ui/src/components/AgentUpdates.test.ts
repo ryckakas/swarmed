@@ -99,7 +99,8 @@ describe("the switch for automatic agent updates", () => {
     it("says what it does, and that models can still be read by hand", () => {
         const html = drawn([]);
         expect(html).toContain("Once a day Swarmed updates the agents&#x27; CLIs");
-        expect(html).toContain("once a day and when one of them changes");
+        // Only Claude Code's options are read too, so nothing is said of those.
+        expect(html).toContain("which models they offer, once a day and when one of them changes");
         expect(html).toContain("the buttons that read models by hand stay");
     });
 
@@ -107,7 +108,7 @@ describe("the switch for automatic agent updates", () => {
         initial.settings = { ...settings, style: "colony" };
         const html = drawn([]);
         expect(html).toContain("Automatic species updates");
-        expect(html).toContain("which minds and options they offer");
+        expect(html).toContain("which minds they offer");
     });
 });
 

@@ -38,7 +38,7 @@ export function AgentUpdates({ agents, settings }: { agents: Listed[]; settings:
         <>
             <Row
                 label={label}
-                hint={`Once a day Swarmed updates the ${many}' CLIs that it can update. It also reads again which ${models} and options they offer, once a day and when one of them changes. Off stops both; the buttons that read ${models} by hand stay.`}
+                hint={`Once a day Swarmed updates the ${many}' CLIs that it can update. It also reads again which ${models} they offer, once a day and when one of them changes. Off stops both; the buttons that read ${models} by hand stay.`}
             >
                 <Switch
                     label={label}

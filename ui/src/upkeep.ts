@@ -61,7 +61,10 @@ function programSaid({ configured, upkeep }: AgentSetup, seen: UpkeepSeen): stri
     if (!configured) {
         return "Left alone until you set it up.";
     }
-    return update === null ? "Not looked at yet." : lookSaid(update.outcome, update.at, seen);
+    if (update === null) {
+        return seen.on ? "Not looked at yet." : "Not looked at.";
+    }
+    return lookSaid(update.outcome, update.at, seen);
 }
 
 /** Why an agent's program is left as it is. */
