@@ -7,6 +7,7 @@ import android.os.Build.VERSION_CODES.R
 import android.os.Build.VERSION_CODES.S
 import android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE
 import dev.kauneckas.swarmed.hosts.AndroidKeySafe.Key
+import dev.kauneckas.swarmed.hosts.StandInKeystore.At
 import dev.kauneckas.swarmed.hosts.StandInKeystore.Away
 import dev.kauneckas.swarmed.hosts.StandInKeystore.Companion.ALWAYS
 import org.junit.Assert.assertArrayEquals
@@ -83,6 +84,87 @@ class AndroidKeySafeTest {
             assertTrue("$version", isCertain == Key.Hosts.alias in own.keys)
         }
     }
+
+    private fun AndroidKeySafe.seals(): ByteArray? = seal(secret, host)
+
+    private fun AndroidKeySafe.sealsWithKept(): ByteArray? =
+        (sealWithKept(secret, host) as? Sealed.With)?.bytes
+
+    private fun safe(key: Key) = AndroidKeySafe(key, missingIsCertain = true)
+
+    /** What was [sealed] at the same time opens, all of it, and by one new key. */
+    private fun assertByOneKey(
+        key: Key,
+        sealed: List<ByteArray?>,
+    ) {
+        val opens = sealed.map { it != null && secret.contentEquals(safe(key).open(it, host)) }
+        assertEquals("what opens", listOf(true, true), opens)
+        assertEquals("keys that were made", 1, keystore.made)
+    }
+
+    /** Both find no key, unless one of them waits until the other has made it. */
+    private fun assertOneIsMade(
+        key: Key,
+        one: () -> ByteArray?,
+        other: () -> ByteArray?,
+    ) = keystore.isThere {
+        val both =
+            TwoAtOnce(keystore) { at ->
+                when (at) {
+                    At.Looked -> was(At.Looked) > 0 || isAtLock
+                    At.Broken, At.Makes -> true
+                }
+            }
+        assertByOneKey(key, both.run(one, other))
+    }
+
+    @Test
+    fun `two that encrypt at once with one safe make one key`() {
+        val safe = safe(Key.Drafts)
+        assertOneIsMade(Key.Drafts, { safe.seals() }, { safe.seals() })
+        assertEquals(1, safe.keysMade)
+    }
+
+    @Test
+    fun `two that encrypt at once with a safe each make one key`() =
+        assertOneIsMade(
+            Key.Drafts,
+            { safe(Key.Drafts).seals() },
+            { safe(Key.Drafts).seals() },
+        )
+
+    @Test
+    fun `one that may always make a key and one that may not always make one, with one safe`() {
+        val safe = safe(Key.Hosts)
+        assertOneIsMade(Key.Hosts, { safe.seals() }, { safe.sealsWithKept() })
+        assertEquals(1, safe.keysMade)
+    }
+
+    @Test
+    fun `one that may always make a key and one that may not always make one, with a safe each`() =
+        assertOneIsMade(
+            Key.Hosts,
+            { safe(Key.Hosts).seals() },
+            { safe(Key.Hosts).sealsWithKept() },
+        )
+
+    /** Each has used the broken one by then. So who does not replace it has to wait for who does. */
+    @Test
+    fun `two that find at once that the key does not encrypt put one in its place`() =
+        keystore.isThere {
+            val safe = safe(Key.Drafts)
+            keystore.breaks(Key.Drafts.alias)
+            val both =
+                TwoAtOnce(keystore) { at ->
+                    when (at) {
+                        At.Looked -> true
+                        At.Broken -> was(At.Broken) > 0
+                        At.Makes -> was(At.Looked) > 1 || isAtLock
+                    }
+                }
+            assertByOneKey(Key.Drafts, both.run({ safe.seals() }, { safe.seals() }))
+            assertEquals(1, safe.keysMade)
+        }
 
     /** All that there is to ask a safe, with what it says where it cannot do it. */
     private val calls: Map<String, Pair<Any?, AndroidKeySafe.(ByteArray) -> Any?>> =

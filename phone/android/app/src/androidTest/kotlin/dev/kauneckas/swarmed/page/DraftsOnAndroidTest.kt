@@ -160,14 +160,14 @@ class DraftsOnAndroidTest : ShowsThePage() {
         }
     }
 
-    /** The page has this [text] at the place, and the disk has it by the end. */
+    /**
+     * The page has this [text] at the place, and by the end a new start of the app would find it. Files
+     * that changed do not say so: one that is being written lies beside the older one at first.
+     */
     private fun types(text: String) {
         says("""{ type: "drafts" }""")
-        val before = files().map { it.lastModified() to it.length() }
         says("""{ type: "draft", place: "$place", text: "$text" }""")
-        until("it is on the disk") {
-            files().isNotEmpty() && files().map { it.lastModified() to it.length() } != before
-        }
+        until("it is on the disk") { onDisk() == mapOf(place to text) }
     }
 
     private fun says(message: String) = web.says("say($message)")

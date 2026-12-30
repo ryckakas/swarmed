@@ -16,6 +16,8 @@ import java.security.spec.AlgorithmParameterSpec
 import java.util.Collections
 import java.util.Date
 import java.util.Enumeration
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 import javax.crypto.KeyGenerator
 import javax.crypto.KeyGeneratorSpi
 import javax.crypto.SecretKey
@@ -26,6 +28,9 @@ import javax.crypto.spec.SecretKeySpec
  * Android 10 and 11 do by their source: a look for a key that does not reach the Keystore says that there
  * is none, and to make a key deletes the one of the same name first. Where Android's Keystore is not there,
  * each question ends with what the version that is run throws then ([withoutService]).
+ *
+ * More than one thread may ask it at the same time, as in the app, and a test can hold each of them where
+ * it matters ([comesTo]).
  */
 internal class StandInKeystore {
     /** What can become of a question to it. */
@@ -36,17 +41,37 @@ internal class StandInKeystore {
         NoService,
     }
 
+    /** Where a thread that asks it can be held. */
+    enum class At {
+        /** A look for a key is over, and who looked has not heard yet what was found. */
+        Looked,
+
+        /** A key is used that encrypts nothing. */
+        Broken,
+
+        /** A key is being made: the one before is gone, and the new one is not there yet. */
+        Makes,
+    }
+
+    /** Called by each thread that comes to one of these, which goes on once this returns. */
+    @Volatile
+    var comesTo: (At) -> Unit = {}
+
     /** What there is, by its name. */
-    val keys = mutableMapOf<String, SecretKey>()
+    val keys: MutableMap<String, SecretKey> = ConcurrentHashMap()
+
+    private val everMade = AtomicInteger()
 
     /** How many keys were made. */
-    var made = 0
-        private set
+    val made: Int get() = everMade.get()
 
     /** The questions that it does not answer as it should, counted from when it [goes], and why. */
+    @Volatile
     private var isAwayAt = IntRange.EMPTY
+
+    @Volatile
     private var away = Away.NotReached
-    private var asked = 0
+    private val asked = AtomicInteger()
 
     /** Is away for so many [times], [after] it has answered some questions as it should. */
     fun goes(
@@ -56,14 +81,14 @@ internal class StandInKeystore {
     ) {
         away = how
         isAwayAt = after..<after + times
-        asked = 0
+        asked.set(0)
     }
 
     fun isBack() = goes(Away.NotReached, times = 0)
 
     /** Asks it something, and says whether that reached it. */
     private fun isReached(): Boolean {
-        val isAway = asked++ in isAwayAt
+        val isAway = asked.getAndIncrement() in isAwayAt
         if (isAway && away == Away.NoService) throw withoutService()
         return !isAway
     }
@@ -78,15 +103,20 @@ internal class StandInKeystore {
 
     /** From now on the key of this [name] encrypts nothing, though it is found. */
     fun breaks(name: String) {
-        keys[name] = SecretKeySpec(ByteArray(1), "AES")
+        keys[name] = Broken()
     }
 
-    private fun find(name: String): SecretKey? = if (isReached()) keys[name] else null
+    private fun find(name: String): SecretKey? {
+        val found = if (isReached()) keys[name] else null
+        comesTo(At.Looked)
+        return found
+    }
 
     private fun make(name: String): SecretKey {
         isReached()
         keys -= name
-        made++
+        comesTo(At.Makes)
+        everMade.incrementAndGet()
         val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
         return Kept(key).also { keys[name] = it }
     }
@@ -97,6 +127,15 @@ internal class StandInKeystore {
     ) : SecretKey by key {
         override fun getEncoded(): ByteArray {
             isReached()
+            return key.encoded
+        }
+    }
+
+    private inner class Broken(
+        private val key: SecretKey = SecretKeySpec(ByteArray(1), "AES"),
+    ) : SecretKey by key {
+        override fun getEncoded(): ByteArray {
+            comesTo(At.Broken)
             return key.encoded
         }
     }
