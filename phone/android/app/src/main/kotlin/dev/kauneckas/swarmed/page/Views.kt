@@ -24,9 +24,11 @@ import java.io.InputStream
  *
  * - **Each is asked of the page's own host,** over the link that there is now. That gives a phone only
  *   what it has handed out to this phone.
- * - **WebView's own thread waits here for it.** That holds up none of the page's files, as long as
- *   only a few wait: two are under way at a time, and the others come in the order in which they were
- *   asked for ([Room.view]).
+ * - **WebView's own thread waits here for it,** and each that waits holds one: also those in line,
+ *   since two are under way at a time and the others come in the order in which they were asked for
+ *   ([Room.view]). A few hold up none of the page's files, and many do for a moment, until WebView has
+ *   made more threads. How long one waits in line has no limit: it comes by itself once the link is
+ *   back.
  * - **It ends at once as nobody wants it any more:** as the page is gone, loads itself again, or
  *   belongs to a host that is not shown and has no link ([NoLink]).
  * - **Nothing of it stays.** It is on no disk and in no log, and in the app's memory only until WebView
@@ -66,6 +68,8 @@ class Views internal constructor(
         place: Room.Place,
     ): Answer? =
         room.view {
+            // Its turn may have come only because the page is gone, and with it what was under way.
+            if (closed.value) return@view null
             val first = ask(path, place)
             val isLost = first is AskFailed.NotSent || first is AskFailed.NoAnswer
             val asked = if (isLost) ask(path, place) else first
