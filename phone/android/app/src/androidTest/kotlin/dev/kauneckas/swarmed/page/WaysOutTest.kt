@@ -1,9 +1,6 @@
 package dev.kauneckas.swarmed.page
 
-import android.webkit.RenderProcessGoneDetail
-import android.webkit.WebResourceRequest
 import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.json.JSONArray
 import org.json.JSONObject
@@ -35,7 +32,7 @@ class WaysOutTest : ShowsThePage() {
     fun each_of_them_is_shut_as_well_where_the_files_come_without_the_app_s_headers() {
         val took = leadOutOfABareWebView()
         showPage()
-        web.losesHeaders()
+        web.takes(::LosesHeaders)
         val refusals = assertShut(web, took)
         assertEquals("the policies that refused something", listOf(0, 0), refusals)
     }
@@ -116,31 +113,6 @@ class WaysOutTest : ShowsThePage() {
         return shut.refusals
     }
 
-    /** From its next load on the page's files come without what the app adds. All its rules stay. */
-    private fun WebView.losesHeaders() =
-        onMain {
-            val own = webViewClient
-            webViewClient =
-                object : WebViewClient() {
-                    override fun shouldInterceptRequest(
-                        view: WebView,
-                        request: WebResourceRequest,
-                    ) = own.shouldInterceptRequest(view, request)?.apply {
-                        responseHeaders = responseHeaders - given(NOTHING).responseHeaders.keys
-                    }
-
-                    override fun shouldOverrideUrlLoading(
-                        view: WebView,
-                        request: WebResourceRequest,
-                    ) = own.shouldOverrideUrlLoading(view, request)
-
-                    override fun onRenderProcessGone(
-                        view: WebView,
-                        detail: RenderProcessGoneDetail,
-                    ) = own.onRenderProcessGone(view, detail)
-                }
-        }
-
     /** Every way that the page knows, each with a listener of its own, tried in [web]. */
     private class Tries(
         val web: WebView,
@@ -207,8 +179,5 @@ class WaysOutTest : ShowsThePage() {
     private companion object {
         const val LEAST = 500L
         const val LAST = 2_000L
-
-        /** A file that the host sends no headers with. */
-        val NOTHING get() = PageFile(200, emptyMap(), ByteArray(0).inputStream())
     }
 }

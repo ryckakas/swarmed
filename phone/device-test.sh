@@ -62,9 +62,15 @@ for apk in "${apks[@]}"; do
         fail "adb could not install it on ${serial}. Its own words: ${said}"
 done
 
-# With these a WebView before 152 goes by the app's list of what the page may connect to as well. It
-# reads them as the app starts, and the first word counts as its own name. Flags that somebody else has
-# set there stay, and a phone that is no test image reads none.
+# What WebView goes by from the start of the app, where the first word counts as its own name:
+#
+# - A WebView before 152 goes by the lists of what a page and its frames may connect to as well.
+# - A name below reach.example, which nobody can have, is the device itself, where the tests have the
+#   servers of their MCP apps. No other name is found, and no name server is ever asked for one.
+#
+# Flags that somebody else has set there stay, and a phone that is no test image reads none.
+features=ConnectionAllowlists,OverrideConnectionAllowlistOriginTrial
+names='MAP *.reach.example 127.0.0.1, EXCLUDE 127.0.0.1, MAP * ~NOTFOUND'
 debuggable="$("${adb}" -s "${serial}" shell getprop ro.debuggable </dev/null | tr -d '\r')"
 if [ "${debuggable}" = 1 ]; then
     if "${adb}" -s "${serial}" shell "[ -e ${flags} ]" </dev/null; then
@@ -72,7 +78,7 @@ if [ "${debuggable}" = 1 ]; then
     else
         flagged=yes
         "${adb}" -s "${serial}" shell \
-            "echo '_ --enable-features=ConnectionAllowlists,OverrideConnectionAllowlistOriginTrial' >${flags}" </dev/null
+            "echo '_ --enable-features=${features} --host-resolver-rules=\"${names}\"' >${flags}" </dev/null
     fi
 fi
 

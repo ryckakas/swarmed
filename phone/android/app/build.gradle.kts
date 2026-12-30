@@ -93,7 +93,34 @@ android {
     }
 }
 
+/** Takes the document by which a page finds out what WebView heeds to the tests on a device. */
+abstract class TakesCheck : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val check: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val assets: DirectoryProperty
+
+    @TaskAction
+    fun takes() {
+        val from = check.get().asFile
+        from.copyTo(assets.file(from.name).get().asFile, overwrite = true)
+    }
+}
+
+// The very one that a host hands out, so that what is tried there is what a host's page goes by.
+val takesCheck =
+    tasks.register<TakesCheck>("takesCheck") {
+        check = repository.file("crates/core/src/views/check.html")
+    }
+
 androidComponents {
+    onVariants { variant ->
+        val tests = variant.androidTest?.sources?.assets
+        tests?.addGeneratedSourceDirectory(takesCheck, TakesCheck::assets)
+    }
+
     // Here rather than in defaultConfig, which would read git before every build and set the
     // project up anew after each commit.
     onVariants { variant ->

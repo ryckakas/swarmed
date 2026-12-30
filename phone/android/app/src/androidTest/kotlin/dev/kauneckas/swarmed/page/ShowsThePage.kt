@@ -54,6 +54,7 @@ import org.junit.Assert.assertNotEquals
 import org.junit.Rule
 import java.io.File
 import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
 
 /** The host of these tests, once its page is there. It answers whatever that asks for. */
 class AnswersAll : MayAsk {
@@ -64,11 +65,34 @@ class AnswersAll : MayAsk {
     @Volatile
     var answer: (String) -> String = { "null" }
 
-    override suspend fun ask(request: Request): Asked {
-        val command = (request.what as Request.What.Call).command
+    /** What it has for the page's frames, by the id of each. */
+    val views = ConcurrentHashMap<String, Answer>()
+
+    /** The id of each document that was asked for, in order. */
+    val viewed: MutableList<String> = Collections.synchronizedList(mutableListOf())
+
+    /** Runs before each document is handed out. */
+    @Volatile
+    var beforeView: suspend () -> Unit = {}
+
+    override suspend fun ask(request: Request): Asked =
+        Asked.Answered(
+            when (val what = request.what) {
+                is Request.What.View -> view(what.path.removePrefix("/"))
+                else -> called((what as Request.What.Call).command)
+            },
+        )
+
+    private fun called(command: String): Answer {
         commands += command
         val headers = mapOf("Content-Type" to "application/json")
-        return Asked.Answered(Answer(200, headers, answer(command).toByteArray()))
+        return Answer(200, headers, answer(command).toByteArray())
+    }
+
+    private suspend fun view(id: String): Answer {
+        viewed += id
+        beforeView()
+        return views[id] ?: Answer(404, emptyMap(), ByteArray(0))
     }
 
     override val events: Flow<Heard> = emptyFlow()
@@ -108,6 +132,7 @@ open class ShowsThePage(
         internal val page: HostPage,
         internal val view: PageOnScreen,
         internal val follows: Job,
+        internal val itsHost: MayAsk,
     ) {
         /** The WebView that the page is in now. */
         internal val web: WebView get() = checkNotNull(view.inView.value).view.view as WebView
@@ -154,7 +179,7 @@ open class ShowsThePage(
         id: HostId = HostId(ByteArray(32)),
         files: AsksHost = TestPage,
         profile: String = PageFiles.nameOf(id),
-    ) = shows(made(id, files, profile), beside = null)
+    ) = shows(made(id, files, profile, host), beside = null)
 
     /**
      * The next page is as after a new start of the app, which has only what is on the phone. What there
@@ -185,33 +210,40 @@ open class ShowsThePage(
     /** What the phone has of the host with this [id] goes, as when it is unpaired or revokes the phone. */
     protected fun forgetsHost(id: HostId) = runBlocking { pageFiles.forget(id) }
 
-    /** The same for another host's page, while the one that is shown now waits. */
-    protected fun showBeside(id: HostId) {
+    /** The same for another host's page, which [host] answers, while the one shown now waits. */
+    protected fun showBeside(
+        id: HostId,
+        host: MayAsk = this.host,
+    ) {
         val waits = shown
-        shows(made(id, TestPage, PageFiles.nameOf(id)), waits)
+        shows(made(id, TestPage, PageFiles.nameOf(id), host), waits)
     }
 
     /** Shows [page], which waited, and has the one that is shown now wait. */
     protected fun showAgain(page: OnePage) {
         val waits = shown
-        onMain { page.page.isNow(over(page.page.host.value.host)) }
+        onMain { page.page.isNow(over(page.page.host.value.host, page.itsHost)) }
         shows(page, waits)
     }
 
-    private fun over(known: KnownHost) = Shown.OnHost(known, link, host)
+    private fun over(
+        known: KnownHost,
+        host: MayAsk,
+    ) = Shown.OnHost(known, link, host)
 
     private fun made(
         id: HostId,
         files: AsksHost,
         profile: String,
+        host: MayAsk,
     ): OnePage {
         val known = KnownHost(id, "Studio", HostColour.Blue, Stands.Paired, profile)
         val network = MutableStateFlow(Network.There(1))
         val bridge = Bridge("0.1.0", network, { DateFormat.is24HourFormat(app) })
-        val page = HostPage(over(known), pageFiles.of(known), bridge)
+        val page = HostPage(over(known, host), pageFiles.of(known), bridge)
         tell("WebView ${WebViewCompat.getCurrentWebViewPackage(app)?.versionName}")
         val follows = scope.launch { page.ui.follow(link, files) }
-        return OnePage(page, PageOnScreen(page, AndroidWeb(app), flowOf(true)), follows)
+        return OnePage(page, PageOnScreen(page, AndroidWeb(app), flowOf(true)), follows, host)
             .also { sinceStart += it }
     }
 
@@ -253,7 +285,7 @@ open class ShowsThePage(
 
     /** Shows [page], which waited, once there is no other. */
     protected fun showLast(page: OnePage) {
-        onMain { page.page.isNow(over(page.page.host.value.host)) }
+        onMain { page.page.isNow(over(page.page.host.value.host, page.itsHost)) }
         shows(page, beside = null)
     }
 
@@ -277,6 +309,19 @@ open class ShowsThePage(
             it.setContentView(web)
         }
         return web
+    }
+
+    /**
+     * How this WebView refuses a connection that is not on the list of the page that makes it, or null
+     * if it goes by no such list. It then knows no [LIST_HEADER] either.
+     */
+    protected fun refusalByList(): String? {
+        val listed = showBare(mapOf(LIST_HEADER to "(response-origin)"))
+        onMain { listed.loadUrl("$PAGE_ADDRESS/") }
+        listed.until(isWhole("tryUnused"))
+        val said = listed.says("tryUnusedInAFrame('${Listener().udp}')")
+        onMain { listed.destroy() }
+        return said.takeIf { it != "made" }
     }
 
     protected fun untilSeen() =
