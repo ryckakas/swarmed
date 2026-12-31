@@ -318,9 +318,10 @@ pub struct Settings {
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub remote_keep_awake: bool,
     /// Whether a paired phone is told by Google's push service that sessions wait, also while its
-    /// app is closed (`phone_push.rs`): it counts only while `remote_access` and `remote_phone` are
-    /// on too. Off by default. Turned off again, what the phones registered is kept, and nothing is
-    /// sent. Not reachable through `configure`, not even as a proposal, as they are not.
+    /// app is closed or locked (`phone_push.rs`): it counts only while `remote_access` and
+    /// `remote_phone` are on too. Off by default. Turned off again, what the phones registered is
+    /// kept, and nothing is sent. Not reachable through `configure`, not even as a proposal, as they
+    /// are not.
     ///
     /// Left out of what is written while it is off, as `remote_phone` is.
     #[serde(skip_serializing_if = "std::ops::Not::not")]

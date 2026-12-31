@@ -360,7 +360,7 @@ describe("once the phone app is on or a phone is paired", () => {
         const row = from.slice(0, from.indexOf("Notices also while you use this Mac"));
         const said = drawnWords(row).replaceAll("&#x27;", "'");
         for (const words of [
-            "one that needs you, stopped with an error, or finished. Each phone turns it on in the app too.",
+            "also while the app is closed or locked: one that needs you, stopped with an error, or finished. Each phone turns it on in the app too.",
             "Notices go to Google's push service, fcm.googleapis.com, and nowhere else.",
             "Google cannot read them. It learns that the phone has the app, this Mac's IP address, a key that stands for this Mac, when a notice is sent, and whether it is urgent.",
             "An agent may have chosen such a name. Nothing else that an agent said is in it, nor which tool it asks about.",

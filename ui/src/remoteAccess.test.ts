@@ -415,7 +415,7 @@ describe("the phone app beside browsers", () => {
             expect(devicesListed(null, listed)).toBeNull();
         }
         expect(revokingSaid("phones", true)).toBe(
-            "Revoking a phone shuts it out at once. The app forgets this Mac when it is next open. With notices on, Swarmed also sends it a last message, so that it usually does so while it is closed too.",
+            "Revoking a phone shuts it out at once. The app forgets this Mac when it is next open. With notices on, Swarmed also sends it a last message, so that it usually does so while it is closed or locked too.",
         );
         expect(revokingSaid("browsers", false)).not.toMatch(/phone/);
     });

@@ -67,7 +67,7 @@ change is in [Data and compatibility](development/core.md#data-and-compatibility
 - **The phone app's way in** is an iroh endpoint in `swarmed-serve` (`phone/`), the one part that
   both connects out and listens on every interface. It is open only while the user turned it on and
   a phone is paired or being paired: see [The phone app](#the-phone-app).
-- **Notices for a phone whose app is closed** leave by an HTTP client of `swarmed-serve`'s
+- **Notices for a phone whose app is closed or locked** leave by an HTTP client of `swarmed-serve`'s
   (`push/`), for Google's push service alone and only while the user turned them on and a phone
   asked for them: see [The phone app](#the-phone-app).
 - **Whatever Swarmed starts** (hooks, stacks, agents, the status line script) gets the `PATH` of
@@ -327,7 +327,7 @@ stops no phone, and an endpoint that cannot open stops no browser.
 | `phone_relays.rs` in the core | which relays phones find this Mac at (`Core::phone_relays`): the user's own list, `remote_relays`, or the default ones. The one place that judges an address |
 | `phone_settings.rs` in the core | the phone app as Settings shows it: how it stands (`Core::phone_status`), and the pairing a window has open, which it looks at for the window and tells that window alone about (`Core::phone_pairing_open`) |
 | `keep_awake.rs` in the core | keeps the Mac from going to sleep by itself for the phone app, with macOS's own `caffeinate`: decides whether it is to, and starts and ends that one process. `follow_remote` has it look as often as at the ways in (`Core::keep_awake_look`) |
-| `phone_push.rs` in the core | tells a phone whose app is closed that sessions wait: decides whether pushes may be sent, what waits, when a phone is told, and what follows from the push service's answer. Makes each push whole, with its address, its headers and its encrypted body (`Core::phone_push_next`). Keeps where each phone gets its own, and the key they are signed with |
+| `phone_push.rs` in the core | tells a phone whose app is closed or locked that sessions wait: decides whether pushes may be sent, what waits, when a phone is told, and what follows from the push service's answer. Makes each push whole, with its address, its headers and its encrypted body (`Core::phone_push_next`). Keeps where each phone gets its own, and the key they are signed with |
 | `phone_words.rs` in the core | what is said of the phone app, in one wording for the command and Settings |
 | `phone_pairing.rs` in the command | `swarmed device pair --app`, the other front end that pairs a phone: shows the code and asks. It is another process than the Swarmed that answers the phone, so the two meet in the store |
 | `phone/` in `swarmed-serve` | opens the one iroh endpoint while the core wants it, refuses strangers before there is a connection, carries what a phone that pairs and the core say to each other, keeps the phones that got in, answers what they ask (`phone/requests/`) and cuts off a revoked one |

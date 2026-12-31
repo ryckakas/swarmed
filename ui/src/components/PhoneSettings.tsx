@@ -130,9 +130,9 @@ export function PhonePairRow({ settings }: { settings: Settings }) {
 }
 
 /**
- * The switch for telling a phone that sessions wait while its app is closed (`remote_push`), with
- * what goes to Google for that. Turned on only where it counts, but off at any time
- * (`withPhonesLocked`).
+ * The switch for telling a phone that sessions wait while its app is closed or locked
+ * (`remote_push`), with what goes to Google for that. Turned on only where it counts, but off at any
+ * time (`withPhonesLocked`).
  */
 export function NoticesSwitch({ settings }: { settings: Settings }) {
     const change = useStore((state) => state.changeSettings);
@@ -140,7 +140,7 @@ export function NoticesSwitch({ settings }: { settings: Settings }) {
     return (
         <ChangesRow
             label={PHONE_LABELS.push}
-            said="Tells a paired phone that sessions wait for you, also while the app is closed: one that needs you, stopped with an error, or finished. Each phone turns it on in the app too."
+            said="Tells a paired phone that sessions wait for you, also while the app is closed or locked: one that needs you, stopped with an error, or finished. Each phone turns it on in the app too."
             changes={[
                 "Notices go to Google's push service, fcm.googleapis.com, and nowhere else.",
                 "Google cannot read them. It learns that the phone has the app, this Mac's IP address, a key that stands for this Mac, when a notice is sent, and whether it is urgent.",

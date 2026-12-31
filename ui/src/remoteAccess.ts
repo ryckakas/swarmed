@@ -265,11 +265,11 @@ export function devicesListed(
 
 /**
  * How a phone's `app` comes to forget this Mac once it is revoked. With notices on, a last message has
- * it do so while it is closed, but only usually: that waits until a Swarmed runs that sends it, and the
- * phone may never get it.
+ * it do so while it is closed or locked, but only usually: that waits until a Swarmed runs that sends
+ * it, and the phone may never get it.
  */
 function forgetting(app: string): string {
-    return `${app} forgets this Mac when it is next open. With notices on, Swarmed also sends it a last message, so that it usually does so while it is closed too.`;
+    return `${app} forgets this Mac when it is next open. With notices on, Swarmed also sends it a last message, so that it usually does so while it is closed or locked too.`;
 }
 
 /** What a revoke does to the devices of a list, `mixed` where all are in one with a phone app. */
