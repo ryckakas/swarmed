@@ -73,6 +73,19 @@ internal class Tray(
 
     fun sample(host: NoticeHost) = android.notify(host.hash, SAMPLE, look.sample(host))
 
+    /**
+     * Takes away all of this [host]. Those of these [sessions] may have been posted just now, and so are not
+     * among what Android names.
+     */
+    fun allGo(
+        host: NoticeHost,
+        sessions: Collection<Long>,
+    ) {
+        val named = of(host).mapNotNull { it.session() }
+        (named + sessions).toSet().forEach { android.cancel(host.tag(it), SESSION) }
+        listOf(LINE, SOMETHING, SAMPLE).forEach { android.cancel(host.hash, it) }
+    }
+
     /** Takes away the notices of every host that is not among these [hosts]. */
     fun keepsOnly(hosts: Set<String>) {
         android.activeNotifications
@@ -83,12 +96,8 @@ internal class Tray(
     private fun of(host: NoticeHost): List<StatusBarNotification> =
         android.activeNotifications.filter { it.host() == host.hash }
 
+    /** [host] and [session] read it. */
     private fun NoticeHost.tag(session: Long) = "$hash $session"
-
-    private fun StatusBarNotification.host(): String? = tag?.substringBefore(' ')
-
-    private fun StatusBarNotification.session(): Long? =
-        tag?.substringAfter(' ', "")?.toLongOrNull()
 
     private companion object {
         /** What is under one tag, each with a number that says what it is. */
@@ -99,6 +108,11 @@ internal class Tray(
         val ALL = SESSION..SAMPLE
     }
 }
+
+private fun StatusBarNotification.host(): String? = tag?.substringBefore(' ')
+
+/** Null for what is of no session. */
+private fun StatusBarNotification.session(): Long? = tag?.substringAfter(' ', "")?.toLongOrNull()
 
 /** What the line of a host says, which it has with it: nothing else knows how many more there were. */
 internal data class Counts(

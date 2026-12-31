@@ -2,6 +2,9 @@ package dev.kauneckas.swarmed.notices
 
 import dev.kauneckas.swarmed.hosts.HostId
 import dev.kauneckas.swarmed.rust.Pushed
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
 
 /**
  * What the push service says, whether the app has a screen, is locked or was only started for it.
@@ -16,7 +19,21 @@ internal class HearsPushes(
     private val addresses: LibraryAddresses,
     private val reads: (ByteArray) -> Pushed,
     private val shows: ShowsNotices,
+    private val beside: CoroutineDispatcher,
 ) {
+    /**
+     * Has [what] done, and waits for that. Whoever waits may go at any moment. Then nothing more is begun,
+     * and a write to the disk that is under way is still done whole, with nobody waiting for it.
+     */
+    suspend fun does(what: suspend HearsPushes.() -> Unit) {
+        val work = CoroutineScope(beside).async { what() }
+        try {
+            work.await()
+        } finally {
+            work.cancel()
+        }
+    }
+
     /** A push came for this [instance], and says this once [decrypted]. */
     suspend fun message(
         instance: String,

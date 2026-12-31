@@ -11,7 +11,9 @@ import dev.kauneckas.swarmed.hosts.Phones
 import dev.kauneckas.swarmed.notices.ScriptedPushes
 import dev.kauneckas.swarmed.page.ScriptedWeb
 import dev.kauneckas.swarmed.rust.Loaded
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.onStart
@@ -59,6 +61,11 @@ internal class StartsAgain(
 
     fun starts() {
         beside.isHeldUp = false
+    }
+
+    /** From now on the disk is not on the thread of whoever asks it, but on one of [threads]. */
+    fun hasThreads(threads: CoroutineDispatcher = Dispatchers.IO) {
+        beside.threads = threads
     }
 }
 

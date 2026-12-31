@@ -14,8 +14,9 @@ import kotlinx.coroutines.withContext
  * - **One thing at a time,** for all hosts. So nothing is posted for a host whose notices the user turned
  *   off, or that they removed, just before: whoever posts looks first, and whoever turned them off takes
  *   away after that what is there.
- * - **First the screen, then the disk.** If the app is killed between the two, the next push posts the
- *   same once more, which is better than never.
+ * - **First the screen, then the disk.** If the app is killed between the two, or the disk does not take
+ *   it, the next push posts the same once more, which is better than never. So a host can be gone by the
+ *   time of the write, and then what was just posted goes again.
  */
 internal class ShowsNotices(
     private val hosts: Hosts,
@@ -44,6 +45,8 @@ internal class ShowsNotices(
                 is Pushed.SomethingWaits -> if (onPage(id) == null) tray.something(host)
                 is Pushed.Unknown -> Unit
             }
+            // Forgotten or turned off meanwhile: whoever did that may find nothing to take away yet.
+            if (!disk.now.value.isOn) tray.allGo(host, said.sessions())
         }
     }
 
@@ -91,6 +94,9 @@ internal class ShowsNotices(
         many: Long,
         onScreen: Set<Long>,
     ): Long = if (this == null) many else minOf(many, (this - onScreen).size.toLong())
+
+    private fun Pushed.sessions(): List<Long> =
+        (this as? Pushed.Waits)?.waits.orEmpty().map { it.wait.session }
 
     private fun hosted(id: HostId): NoticeHost? =
         hosts.all.value

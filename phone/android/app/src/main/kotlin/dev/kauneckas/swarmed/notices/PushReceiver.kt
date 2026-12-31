@@ -20,11 +20,14 @@ import kotlin.time.Duration.Companion.seconds
  *
  * **All of it is done before the broadcast is over,** the notice on the screen among it. As long as one
  * runs, Android neither freezes nor ends the app, and the library keeps the phone awake for ten seconds.
- * The library would rather have a service of the app's (`PushService`). But it ends the broadcast before
- * that has begun, and to Android an app that is bound to its own service has nothing to do: a phone that
- * lies there locked could then show the notice minutes later, or never.
  *
- * So it ends by itself after [LONGEST] too. What was not done by then is lost, and the next push has all
+ * **It is no `PushService`, and is not to become one,** though the library would rather have that and calls
+ * this class deprecated. The library ends its own broadcast before such a service has the push. To Android
+ * an app that is bound to its own service has nothing to do, and may be frozen or ended from then on: a
+ * phone that lies there locked could show the notice minutes later, or never. A version of the library
+ * without [MessagingReceiver] breaks the build, as it should: somebody has to find another way first.
+ *
+ * It ends by itself after [LONGEST] too. What was not begun by then is lost, and the next push has all
  * that waits. One comes after the other, on a thread of its own: the library reads the disk and decrypts.
  * The time counts from when a broadcast comes and not from its turn, since Android waits for all of them.
  */
@@ -113,7 +116,7 @@ class PushReceiver : MessagingReceiver() {
                 app.running.value
                     ?.notices
                     ?.hears
-                    ?.what()
+                    ?.does(what)
             }
         }
     }

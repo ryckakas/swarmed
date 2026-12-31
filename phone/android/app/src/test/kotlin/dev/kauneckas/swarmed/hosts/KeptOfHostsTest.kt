@@ -9,7 +9,14 @@ import dev.kauneckas.swarmed.notices.NoticesDisk
 import dev.kauneckas.swarmed.notices.Place
 import dev.kauneckas.swarmed.notices.PushAddress
 import dev.kauneckas.swarmed.rust.Unpaired
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -251,4 +258,48 @@ class KeptOfHostsTest : StartsApp() {
                     .keys,
             )
         }
+
+    /** A push writes what it told, and a link meanwhile what became of the registration. */
+    @Test
+    fun `whatever is written at the same moment is all there, of one host and of two`() = atOnce()
+
+    private fun atOnce(threads: CoroutineDispatcher = Dispatchers.IO) {
+        val life = CoroutineScope(SupervisorJob() + threads)
+        val folder = File(temporary.root, "at-once")
+        val starts = {
+            val phones = Phones(MadeUpRust(), safe, "1")
+            KeptHosts(folder, phones, { now }, life, wanted, forNotices)
+        }
+        val times = 40
+        runBlocking(threads) {
+            val hosts = starts()
+            for (code in listOf(studio, mac)) {
+                assertTrue((hosts.ready(code) as Ready.Go).attempt.paired() is Saved.Yes)
+                val place = Place(Instance("one", "a key"), address)
+                val disk = hosts.notices.all().getValue(code.id())
+                disk.change { it.turned(isOn = true).with(place = place) }
+                repeat(times) { time ->
+                    launch { disk.change { it.told("one", it.told.next()) } }
+                    launch { disk.change { it.with(left = it.left + Instance("$time", "a key")) } }
+                }
+            }
+        }
+        runBlocking {
+            val kept =
+                starts()
+                    .notices
+                    .all()
+                    .values
+                    .map { it.now.value }
+            assertEquals(2, kept.size)
+            for (one in kept) {
+                assertEquals("no push is lost", times.toLong(), one.told.number)
+                assertEquals("nor what a link did", times, one.left.toSet().size)
+                assertTrue(checkNotNull(one.place?.address).isSameAs(address))
+            }
+        }
+        life.cancel()
+    }
+
+    private fun LastTold.next() = copy(number = (number ?: 0) + 1)
 }

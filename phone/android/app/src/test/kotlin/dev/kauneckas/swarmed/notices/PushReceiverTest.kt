@@ -195,6 +195,35 @@ internal class PushReceiverTest : StartsApp() {
         }
 
     @Test
+    fun `once the time is up the broadcast ends, and the next push makes it good`() =
+        onPhone { token ->
+            ranBefore()
+            app.starts()
+            app.hasThreads()
+            val isHeldUp = CountDownLatch(1)
+            val isSlow = CountDownLatch(1)
+            app.madeUp.reads = { bytes ->
+                when (String(bytes)) {
+                    "before it" -> Pushed.Unknown.also { isHeldUp.await() }
+                    "the slow one" -> waits(number = 1).also { isSlow.await() }
+                    else -> waits(number = 2)
+                }
+            }
+            pushes(token, encrypted("before it"))
+            pushes(token, encrypted("the slow one"))
+            ShadowSystemClock.advanceBy(Duration.ofMillis(7_900))
+            isHeldUp.countDown()
+            brings("UNREGISTERED", "another token")
+            until { "another token is over" in app.google.log }
+            assertEquals("the slow one is still at it", 1L, isSlow.count)
+            assertEquals(emptyList<String>(), titles())
+            isSlow.countDown()
+            pushes(token, encrypted("the next"))
+            until { kept().told.number == 2L }
+            assertEquals(listOf("Water the roses"), titles())
+        }
+
+    @Test
     fun `what the phone cannot decrypt is not shown, and the address is not used again`() =
         onPhone { token ->
             ranBefore()

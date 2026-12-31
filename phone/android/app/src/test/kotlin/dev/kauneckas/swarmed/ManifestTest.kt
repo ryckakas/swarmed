@@ -90,6 +90,18 @@ class ManifestTest {
         assertEquals(expected, open)
     }
 
+    /**
+     * Any app could reach it, with a push or an address that is made up, and it would bring each push to a
+     * service that the app does not have. PushReceiver is in its place, which no other app reaches.
+     */
+    @Test
+    fun `the push library's own receiver is gone`() {
+        val its = "org.unifiedpush.android.connector.internal.MessagingReceiverImpl"
+        assertEquals("the library calls it so", its, Class.forName(its).name)
+        assertFalse(its in components().map { it.name })
+        assertTrue("$NOTICES.PushReceiver" in components().map { it.name })
+    }
+
     /** Another app that delivers pushes is among none of them, so that none is ever sent the app's. */
     @Test
     fun `the only other app that it looks for on the phone is Google Play services`() {
