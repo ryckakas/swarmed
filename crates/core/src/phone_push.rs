@@ -1,5 +1,5 @@
-//! Telling a paired phone that sessions wait, while its app is closed (#874). The app drops its
-//! connection as it is put away, so the host sends a push: an encrypted message that Google's push
+//! Telling a paired phone that sessions wait, while its app is closed or locked (#874). The app drops
+//! its connection as it is put away, so the host sends a push: an encrypted message that Google's push
 //! service, the one that Android has, hands to the phone. What stands in one is in `push.rs` of
 //! `swarmed-protocol`. All that is decided is decided here, and `swarmed-serve` sends it (`push/`).
 //!
@@ -11,9 +11,20 @@
 //!   what they are encrypted with. That is in its row of the store and goes with it, as the phone is
 //!   revoked or unpairs itself. Turning `remote_push` off keeps it and sends nothing, so that turning
 //!   it on again needs nothing on the phone.
+//! - **A phone that is revoked is told so by one last push** (#876), so that its app forgets this host
+//!   though it is closed. What that takes is kept apart from the phones that are paired, for seven days
+//!   at most, and is good for nothing else: `phone_push/last.rs`.
 //! - **A push says all that waits,** and is sent when that is something else than the phone was last
-//!   told, also to take a notice away. What that is: `phone_push/waiting.rs`. When: `phone_push/due.rs`.
-//!   Nothing goes to a phone that is connected, which sees it for itself.
+//!   told, also to take a notice away. What that is: `phone_push/waiting.rs`. When: `phone_push/due.rs`,
+//!   and after a failure `phone_push/tries.rs`. Nothing goes to a phone that is connected, which sees
+//!   it for itself.
+//! - **While somebody uses this Mac, what is new waits** (#876): a Swarmed with a window shows it here
+//!   already, and a phone that sounds beside it would only be a second one. Once this Mac is locked, or
+//!   nobody has touched it for two minutes (`phone_push/at_mac.rs`), or no Swarmed has a window any more
+//!   ([`Core::window_open`]), all that still waits goes in one push. What was answered by then was never
+//!   told. What the phone shows and waits no more is taken away meanwhile. `remote_push_always` turns
+//!   the waiting off. If any of it cannot be told, the push goes: one too many is better than one that
+//!   never comes.
 //! - **Nothing that was said is in it.** Names, a kind and a time, and as the title of a session that
 //!   has none of its own the beginning of the user's first message.
 //! - **It goes to Google's push service and nowhere else** (`phone_push/address.rs`), and nobody can
@@ -32,12 +43,15 @@
 //! - **No clock of its own.** The time is given in ([`PhonePushTime`]), so that tests need not wait.
 
 mod address;
+mod at_mac;
 mod due;
 mod kept;
+mod last;
 mod message;
 mod sealing;
 mod sending;
 mod signing;
+mod tries;
 mod waiting;
 
 use std::collections::HashMap;
@@ -46,16 +60,18 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use swarmed_protocol::{PushRegistration, PushStanding};
 
-pub use due::PHONE_PUSH_ANSWER_WITHIN;
+pub(crate) use at_mac::AtMac;
+pub(crate) use last::LastPush;
 pub use message::PhonePushMessage;
 pub(crate) use sending::Phones;
+pub use tries::PHONE_PUSH_ANSWER_WITHIN;
 
 use crate::error::{Error, Result};
 use crate::pairing::hex;
 use crate::{Core, KEY_BYTES, PhoneHostKey, Settings};
 use signing::SigningKey;
 
-/// How it stands with the notices of a phone app while it is closed.
+/// How it stands with the notices of a phone app while it is closed or locked.
 ///
 /// Nothing of where they go, which is told to no front end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -148,9 +164,14 @@ impl Core {
         self.settings().is_ok_and(|settings| wanted(&settings))
     }
 
+    /// Whether this process is the one that sends them, when any may be sent.
+    fn phone_pushes_are_ours(&self) -> bool {
+        self.house_here() && !self.phones_left()
+    }
+
     /// Whether they may be sent, and by this process.
     fn phone_pushes_from_here(&self) -> bool {
-        self.house_here() && !self.phones_left() && self.phone_pushes_on()
+        self.phone_pushes_are_ours() && self.phone_pushes_on()
     }
 
     /// How notices stand for the phone with this key, paired under the host key `under`, as it asks
@@ -262,8 +283,12 @@ impl Core {
 
     /// Has front ends read the list of devices again if notices were off by the settings `before` and
     /// are on by those saved `now`, or the other way round, and the list says how they stand for any
-    /// phone.
+    /// phone. While they are off by those saved now, nothing is kept of a revoked phone but its key.
     pub(crate) fn phone_pushes_turned(&self, before: &Settings, now: &Settings) {
+        // Also if they were off before: that may be since somebody turned them off in the file.
+        if !wanted(now) {
+            self.phone_push_clear(PhonePushTime::now());
+        }
         if wanted(before) == wanted(now) {
             return;
         }

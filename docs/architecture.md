@@ -67,9 +67,10 @@ change is in [Data and compatibility](development/core.md#data-and-compatibility
 - **The phone app's way in** is an iroh endpoint in `swarmed-serve` (`phone/`), the one part that
   both connects out and listens on every interface. It is open only while the user turned it on and
   a phone is paired or being paired: see [The phone app](#the-phone-app).
-- **Notices for a phone whose app is closed** leave by an HTTP client of `swarmed-serve`'s
-  (`push/`), for Google's push service alone and only while the user turned them on and a phone
-  asked for them: see [The phone app](#the-phone-app).
+- **Notices for a phone whose app is closed or locked,** and the last push to one that the user
+  revoked, leave by an HTTP client of `swarmed-serve`'s (`push/`), for Google's push service alone
+  and only while the user turned them on and the phone asked for them: see [The phone
+  app](#the-phone-app).
 - **Whatever Swarmed starts** (hooks, stacks, agents, the status line script) gets the `PATH` of
   the user's shell (`shellenv.rs`). An app opened from the Dock would otherwise have only the
   system's and miss Homebrew, Nix and version managers. A shell that is slow to answer holds
@@ -322,12 +323,12 @@ stops no phone, and an endpoint that cannot open stops no browser.
 
 | Part | Does |
 | --- | --- |
-| `phone_app.rs` in the core | decides: whether the endpoint is to be open (`Core::phone_endpoint_wanted`), who may call (`Core::phone_caller`), which phone a key is (`Core::phone_app`), and whether a front end shows anything of the app (`Core::phone_app_shown`). Keeps the host key, the paired phones, how each is connected, what its app last said of its version, and the keys of revoked ones. Works out from that which of the two has to be updated (`PhoneAppMark`), anew at each look |
+| `phone_app.rs` in the core | decides: whether the endpoint is to be open (`Core::phone_endpoint_wanted`), who may call (`Core::phone_caller`), which phone a key is (`Core::phone_app`), and whether a front end shows anything of the app (`Core::phone_app_shown`). Keeps the host key, the paired phones, how each is connected, what its app last said of its version, and the keys of revoked ones, with what the last push to one takes until it has gone. Works out from that which of the two has to be updated (`PhoneAppMark`), anew at each look |
 | `phone_pairing.rs` in the core | all of pairing: makes the one-time code and the number, takes what a phone claims, and lets a phone in on the user's yes alone (`Core::phone_pairing_answer`). A front end starts a pairing, looks at how it stands and answers |
 | `phone_relays.rs` in the core | which relays phones find this Mac at (`Core::phone_relays`): the user's own list, `remote_relays`, or the default ones. The one place that judges an address |
 | `phone_settings.rs` in the core | the phone app as Settings shows it: how it stands (`Core::phone_status`), and the pairing a window has open, which it looks at for the window and tells that window alone about (`Core::phone_pairing_open`) |
 | `keep_awake.rs` in the core | keeps the Mac from going to sleep by itself, for the phone app, for as long as Swarmed runs, or while there is work and for an hour after, with macOS's own `caffeinate`: decides whether it is to, and starts and ends that one process. Whether anything works is `inbox.rs`'s to say. `follow_remote` has it look as often as at the ways in (`Core::keep_awake_look`) |
-| `phone_push.rs` in the core | tells a phone whose app is closed that sessions wait: decides whether pushes may be sent, what waits, when a phone is told, and what follows from the push service's answer. Makes each push whole, with its address, its headers and its encrypted body (`Core::phone_push_next`). Keeps where each phone gets its own, and the key they are signed with |
+| `phone_push.rs` in the core | tells a phone whose app is closed or locked that sessions wait: decides whether pushes may be sent, what waits, when a phone is told, and what follows from the push service's answer. Holds back what is new while somebody uses the Mac (`phone_push/at_mac.rs`), and tells a phone that was revoked so once (`phone_push/last.rs`). Makes each push whole, with its address, its headers and its encrypted body (`Core::phone_push_next`). Keeps where each phone gets its own, and the key they are signed with |
 | `phone_words.rs` in the core | what is said of the phone app, in one wording for the command and Settings |
 | `phone_pairing.rs` in the command | `swarmed device pair --app`, the other front end that pairs a phone: shows the code and asks. It is another process than the Swarmed that answers the phone, so the two meet in the store |
 | `phone/` in `swarmed-serve` | opens the one iroh endpoint while the core wants it, refuses strangers before there is a connection, carries what a phone that pairs and the core say to each other, keeps the phones that got in, answers what they ask (`phone/requests/`) and cuts off a revoked one |
@@ -335,10 +336,11 @@ stops no phone, and an endpoint that cannot open stops no browser.
 | `swarmed-protocol` | what the two say to each other, for both sides: the first messages and those of pairing, what a host says to a phone later on, the heads of requests and answers, the lines of events, presses, what a push holds, the code's format and the protocol numbers. Knows nothing of iroh |
 | `swarmed-phone` | the phone's side: reaching a host, pairing with it, asking it, hearing its events, making a lost link again, and reading a push. The server's tests dial the real server with it |
 | `swarmed-phone-ffi` | puts `swarmed-phone` into the app: the same calls and answers, in the forms that UniFFI can carry to Kotlin. Decides nothing |
-| `hosts/` in the app (`phone/android`) | keeps the hosts the phone is paired with, each with a key of its own that the Android Keystore encrypts, and the link to the one that is shown. Goes from one host to another, and forgets one as the user unpairs it, whether that host can be reached or not (`KeptHosts`) |
+| `hosts/` in the app (`phone/android`) | keeps the hosts the phone is paired with, each with a key of its own that the Android Keystore encrypts, and the link to the one that is shown. Goes from one host to another, and forgets one as the user unpairs it, whether that host can be reached or not, or once the host says that the phone is not paired any more (`KeptHosts`) |
 | `pairing/` in the app | takes a pairing from the code to the host's name and colour (`Pairer`), beside the screens, which draw it and decide nothing. Google's scanner is behind `CodeScanner` |
 | `list/` in the app | the list of hosts, which is the app's own screen: where in it the user is, and what they do there: go to another host, rename one, unpair one (`HostList`), beside the screens that draw it |
 | `lock/` in the app | the app's lock: says whether the app is open or locked (`AppLock`), has Android ask who holds the phone, and keeps the app's windows from sight and touch until then |
+| `notices/` in the app | has the hosts send notices that the user wants them from (`Registering`), takes what comes through Google's push service (`HearsPushes`) and has Android show it (`ShowsNotices`), and leads from a pressed notice to its session (`LeadsToSession`). While the app is closed or locked it tells a host where its notices go now, if Google changed that (`AddressJob`) |
 | `page/` in the app | what is around [the host's page](#the-page-in-the-app): keeps the page of the shown host, and of the one before it, which waits without a link (`HostPages`), and the files of each host's UI (`PageFiles`), passes on what a page asks of its host (`Bridge`), and decides what the page gets at an address (`Doors.kt`) and where a link leads (`Links.kt`) |
 
 A phone comes over iroh alone and a browser over HTTP alone, so neither can pass as the other. What

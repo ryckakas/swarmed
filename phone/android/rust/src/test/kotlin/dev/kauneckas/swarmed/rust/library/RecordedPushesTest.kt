@@ -37,7 +37,11 @@ class RecordedPushesTest {
                 "${read.number} and ${read.more} more$waits"
             }
 
-            is Pushed.Sample, is Pushed.SomethingWaits, is Pushed.Unknown -> {
+            is Pushed.Sample,
+            is Pushed.NotPaired,
+            is Pushed.SomethingWaits,
+            is Pushed.Unknown,
+            -> {
                 read.toString()
             }
         }
@@ -64,6 +68,7 @@ class RecordedPushesTest {
                     "1798279207000 and 0 more" +
                     "\n9 Finished 1798275600 loud: Paint the fence / garden / fence",
                 "needs-you" to "1798279205000 and 0 more$ROSES",
+                "not-paired" to "NotPaired",
                 "nothing-waits" to "1798279215000 and 0 more",
                 "quiet" to
                     "1798279209000 and 0 more$ROSES\n15 Failed 1798278600 quiet: $HEDGE",

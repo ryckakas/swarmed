@@ -67,6 +67,7 @@ internal fun RustPushed.told(): Pushed =
         is RustPushed.Waits -> Pushed.Waits(number, waits.map { it.told() }, more)
         is RustPushed.Sample -> Pushed.Sample
         is RustPushed.SomethingWaits -> Pushed.SomethingWaits
+        is RustPushed.NotPaired -> Pushed.NotPaired
         is RustPushed.Unknown -> Pushed.Unknown
     }
 

@@ -51,7 +51,7 @@ class PairerTest {
     private val inUse = MutableStateFlow(true)
     private val network = MutableStateFlow<Network>(Network.There(1))
     private val pairer =
-        Pairer(rust, hosts, scanner, Watch(inUse, { network }, scope), "Pixel 9", scope)
+        Pairer(rust, hosts, scanner, Watch(inUse, inUse, { network }, scope), "Pixel 9", scope)
 
     @Test
     fun `a scan leads to the number, the yes, and the name of the host`() {

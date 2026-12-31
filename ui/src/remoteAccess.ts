@@ -263,13 +263,22 @@ export function devicesListed(
     return devices?.filter((device) => device.kind === kind) ?? null;
 }
 
+/**
+ * How a phone's `app` comes to forget this Mac once it is revoked. With notices on, a last message has
+ * it do so while it is closed or locked, but only usually: that waits until a Swarmed runs that sends
+ * it, and the phone may never get it.
+ */
+function forgetting(app: string): string {
+    return `${app} forgets this Mac when it is next open. With notices on, Swarmed also sends it a last message, so that it usually does so while it is closed or locked too.`;
+}
+
 /** What a revoke does to the devices of a list, `mixed` where all are in one with a phone app. */
 export function revokingSaid(listed: DevicesListed, mixed: boolean): string {
     if (listed === "phones") {
-        return "Revoking a phone shuts it out at once: the app hears that it is not paired any more.";
+        return `Revoking a phone shuts it out at once. ${forgetting("The app")}`;
     }
     return mixed
-        ? "Revoking a device shuts it out at once: a browser's open page asks to be paired again, and a phone app hears that it is not paired any more."
+        ? `Revoking a device shuts it out at once: a browser's open page asks to be paired again. ${forgetting("A phone app")}`
         : "Revoking a device shuts it out at once: its open page asks to be paired again.";
 }
 
@@ -282,6 +291,7 @@ export const PHONE_LABELS = {
     reach: "How phones reach this Mac",
     pair: "Pair the phone app",
     push: "Notices on a locked phone",
+    pushAlways: "Notices also while you use this Mac",
     awake: "Keep this Mac awake for the phone app",
 } as const;
 

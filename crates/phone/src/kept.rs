@@ -31,6 +31,8 @@
 //!   moment later anyway. Only [`Kept::try_now`] wakes it. What waits for a link goes on waiting,
 //!   and its time stands still meanwhile, so that a press whose answer was lost is asked after once
 //!   the user is back.
+//! - **At rest it does one thing alone,** where the app asks for it: it tells the host another push
+//!   address, over a connection that nobody else sees (`kept/at_rest.rs`).
 //! - **One that is not wanted yet begins at rest** ([`Phone::keep_at_rest`]). To have it rest right
 //!   after it began may be too late: it goes on beside the app at once, and may have opened an
 //!   endpoint some milliseconds later.
@@ -48,6 +50,8 @@
 //!   used from the next try on, whether or not the app has kept them by then. The link that is up
 //!   stays as it is, on the relay it began at, and so does what is being asked over it.
 
+mod at_rest;
+
 use std::convert::Infallible;
 use std::fmt;
 use std::future::pending;
@@ -60,6 +64,8 @@ use tokio::sync::watch;
 use tokio::task::AbortHandle;
 use tokio::time::{Instant, sleep, timeout};
 
+use self::at_rest::Errands;
+pub use self::at_rest::RegisteringAtRest;
 use crate::answer::Answer;
 use crate::asking::AskError;
 use crate::call::Caller;
@@ -132,6 +138,8 @@ struct Keeping {
     wanted: Wanted,
     /// Whether the app has it rest.
     rests: watch::Sender<bool>,
+    /// What the app has it do while it rests.
+    errands: Arc<Errands>,
 }
 
 /// A try after which there is to be another.
@@ -159,6 +167,7 @@ impl Drop for Keeps {
             State::Stopped
         };
         self.0.state.send_if_modified(|state| state.ends(end));
+        self.0.errands.give_up();
     }
 }
 
@@ -189,6 +198,7 @@ impl Phone {
             state: watch::Sender::new(State::Reaching(None)),
             wanted: Wanted::default(),
             rests: watch::Sender::new(rests),
+            errands: Arc::default(),
         });
         let keeps = Keeps(Arc::clone(&keeping));
         let task = tokio::spawn(async move { keeps.0.keep().await });
@@ -249,6 +259,7 @@ impl Kept {
         // In this order: whoever wakes finds the wish that woke it.
         self.keeping.wanted.now();
         self.keeping.rests.send_replace(false);
+        self.keeping.errands.give_up();
     }
 
     /// Ends the link and tries nothing, until [`Kept::try_now`]: for when the app leaves the front.
@@ -305,6 +316,7 @@ impl Kept {
         self.task.abort();
         let state = &self.keeping.state;
         state.send_if_modified(|state| state.ends(State::Stopped));
+        self.keeping.errands.give_up();
     }
 
     /// The link there is now, for what is not to wait for one.
@@ -515,13 +527,16 @@ impl Keeping {
         self.says_goodbye().await;
         // What is not this one's to let go of is seen below.
         let _still_ours = self.caller.begins_anew(self.turn).await;
-        tokio::select! {
-            biased;
-            () = self.caller.is_past(self.turn) => {
-                self.tell(State::Stopped);
-                false
+        loop {
+            tokio::select! {
+                biased;
+                () = self.caller.is_past(self.turn) => {
+                    self.tell(State::Stopped);
+                    return false;
+                }
+                () = self.comes_to_rest(false) => return true,
+                errand = self.errands.next() => self.runs(errand).await,
             }
-            () = self.comes_to_rest(false) => true,
         }
     }
 
@@ -532,13 +547,21 @@ impl Keeping {
         let _told = told.wait_for(|now| *now == rests).await;
     }
 
-    /// Ends the link, and gives the word of it time to go out: iroh does not say when it has. An app
-    /// that is back already waits for none of that.
     async fn says_goodbye(&self) {
-        let earlier = self.caller.held(self.turn).await;
-        let open = earlier.and_then(|mut earlier| earlier.take());
-        let open = open.filter(Earlier::is_open);
+        let open = self.takes_earlier().await.filter(Earlier::is_open);
+        // With it goes the link.
         self.tell(State::Reaching(None));
+        self.ends(open).await;
+    }
+
+    /// What the last call opened, if there was one and it is still this one's to end.
+    async fn takes_earlier(&self) -> Option<Earlier> {
+        self.caller.held(self.turn).await?.take()
+    }
+
+    /// Ends the connection whose link was let go of, and gives the word of it time to go out: iroh
+    /// does not say when it has. An app that is back already waits for none of that.
+    async fn ends(&self, open: Option<Earlier>) {
         if let Some(mut open) = open {
             let farewell = self.caller.limits.farewell;
             open.end(farewell).await;
@@ -753,8 +776,8 @@ mod tests {
         Host::new(&PhoneKey::generate().public(), &relays).expect("a host")
     }
 
-    fn keeping(limits: Limits) -> Keeping {
-        let (key, limits) = (PhoneKey::generate(), Arc::new(limits));
+    fn keeping(limits: &Limits) -> Keeping {
+        let (key, limits) = (PhoneKey::generate(), Arc::new(*limits));
         let caller = Caller::new(key, "a test".into(), LooksUp::Iroh, limits);
         Keeping {
             host: watch::Sender::new(host()),
@@ -763,6 +786,7 @@ mod tests {
             state: watch::Sender::new(State::Reaching(None)),
             wanted: Wanted::default(),
             rests: watch::Sender::new(false),
+            errands: Arc::default(),
         }
     }
 
@@ -774,7 +798,7 @@ mod tests {
             longest_pause: of(5),
             ..Limits::default()
         };
-        let keeping = keeping(limits);
+        let keeping = keeping(&limits);
         assert_eq!(keeping.waits(of(1)).await, of(2));
         assert_eq!(keeping.waits(of(2)).await, of(4));
         assert_eq!(keeping.waits(of(4)).await, of(5));
@@ -800,7 +824,7 @@ mod tests {
 
     #[tokio::test]
     async fn no_try_begins_while_it_rests() {
-        let keeping = keeping(Limits::default());
+        let keeping = keeping(&Limits::default());
         keeping.rests.send_replace(true);
         assert_eq!(begun_of_twenty(&keeping).await, 0);
     }
@@ -823,7 +847,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_link_whose_task_panics_broke_and_stays_so() {
-        let keeping = Arc::new(keeping(Limits::default()));
+        let keeping = Arc::new(keeping(&Limits::default()));
         let keeps = Keeps(Arc::clone(&keeping));
         let task = tokio::spawn(breaks(keeps));
         let kept = Kept {

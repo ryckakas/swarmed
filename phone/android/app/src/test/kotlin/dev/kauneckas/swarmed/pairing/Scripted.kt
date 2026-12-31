@@ -14,6 +14,8 @@ import dev.kauneckas.swarmed.hosts.Shown
 import dev.kauneckas.swarmed.hosts.Stands
 import dev.kauneckas.swarmed.hosts.UnreadHosts
 import dev.kauneckas.swarmed.hosts.madeUpFit
+import dev.kauneckas.swarmed.notices.BeforeTheProof
+import dev.kauneckas.swarmed.notices.CallsAtRest
 import dev.kauneckas.swarmed.notices.NoticesDisk
 import dev.kauneckas.swarmed.notices.NoticesOfHosts
 import dev.kauneckas.swarmed.rust.Code
@@ -29,6 +31,8 @@ import dev.kauneckas.swarmed.rust.Paired
 import dev.kauneckas.swarmed.rust.Pairing
 import dev.kauneckas.swarmed.rust.Phone
 import dev.kauneckas.swarmed.rust.PhoneKey
+import dev.kauneckas.swarmed.rust.PushDone
+import dev.kauneckas.swarmed.rust.PushRegistration
 import dev.kauneckas.swarmed.rust.Pushed
 import dev.kauneckas.swarmed.rust.Rust
 import dev.kauneckas.swarmed.rust.Unpaired
@@ -97,6 +101,9 @@ class ScriptedHosts : Hosts {
     /** What [profilesLeft] names. */
     val left = mutableSetOf<String>()
 
+    /** What [profilesLeft] waits for before it names any. */
+    var looksForLeft: suspend () -> Unit = {}
+
     /** Shows this one, which is in [all] by then with what is known of it now. */
     fun shows(now: Shown.OnHost) {
         knows(now.host)
@@ -108,11 +115,17 @@ class ScriptedHosts : Hosts {
         all.value = (all.value.filter { it.id != host.id } + host).sortedBy { it.name }
     }
 
-    override suspend fun namesInUse(): Set<String>? = inUse
+    /** What [namesInUse] waits for once it has looked. */
+    var looked: suspend () -> Unit = {}
+
+    override suspend fun namesInUse(): Set<String>? = inUse.also { looked() }
 
     override val profilesLeft =
         object : ProfilesLeft {
-            override suspend fun names(): Set<String> = left.toSet()
+            override suspend fun names(): Set<String> {
+                looksForLeft()
+                return left.toSet()
+            }
 
             override suspend fun areGone(names: Set<String>) {
                 left -= names
@@ -154,6 +167,17 @@ class ScriptedHosts : Hosts {
         return keeps
     }
 
+    override suspend fun notPaired(
+        host: HostId,
+        instance: String,
+    ) {
+        log += "not paired by $instance"
+        saysNotPaired(host)
+    }
+
+    /** What becomes of a host by the last push for it. */
+    var saysNotPaired: suspend (HostId) -> Unit = {}
+
     /** What [removed] has. */
     val gone = MutableStateFlow(emptyList<RemovedHost>())
 
@@ -166,6 +190,12 @@ class ScriptedHosts : Hosts {
                 gone.value = gone.value.filter { it.id != host }
             }
         }
+
+    /** What a host says that is told of an address at rest. None is, but by a test that says so. */
+    var toldAtRest: suspend (HostId, PushRegistration) -> PushDone = { _, _ -> error(NOT_HERE) }
+
+    @BeforeTheProof
+    override val atRest = CallsAtRest { host, to, _ -> toldAtRest(host, to) }
 
     /** What [notices] has. */
     internal val kept = MutableStateFlow(emptyMap<HostId, NoticesDisk>())

@@ -128,7 +128,39 @@ interface Kept : Pushes {
      */
     fun rest()
 
+    /**
+     * Tells the host where the phone gets its pushes, as [pushRegister] does, but **while the link
+     * [rests][rest]** and over a connection of its own, which ends with it. It is for a job that runs while
+     * the app is closed, and so it is not among the [Pushes].
+     *
+     * It begins at once, is over within about 20 seconds and is not tried again. While the link does not
+     * rest, and beside another of these, it is [AskFailed.NotSent] from the start. [tryNow] ends it, as
+     * does all that ends the link.
+     *
+     * **The link rests on whatever comes of it.** It never says so either: after [AskFailed.NotPaired] it
+     * is the next try of the link that has the app forget the host.
+     */
+    fun pushRegisterAtRest(to: PushRegistration): RegisteringAtRest
+
     /** Ends the link and keeps none up any more. */
+    fun end()
+}
+
+/**
+ * What [Kept.pushRegisterAtRest] began. It goes on by itself, also while nobody waits for what comes of
+ * it. The app holds on to it: one that nobody has any more ends as well, some time later.
+ */
+interface RegisteringAtRest {
+    /**
+     * Waits until it is over, and says what came of it. Nothing of it is open any more by then, unless
+     * something ended it: then it says so at once. It may be cancelled and asked again: the answer stays.
+     */
+    suspend fun answered(): PushDone
+
+    /**
+     * Ends it, and nothing else. [answered] then gives [AskFailed.NotSent] as long as the host was
+     * certainly not told, and else [AskFailed.NoAnswer]. Once it is over this does nothing.
+     */
     fun end()
 }
 

@@ -1,7 +1,10 @@
 package dev.kauneckas.swarmed.hosts
 
 import dev.kauneckas.swarmed.Wanted
+import dev.kauneckas.swarmed.notices.BeforeTheProof
+import dev.kauneckas.swarmed.notices.CallsAtRest
 import dev.kauneckas.swarmed.notices.NoticesOfHosts
+import dev.kauneckas.swarmed.rust.AskFailed
 import dev.kauneckas.swarmed.rust.Broke
 import dev.kauneckas.swarmed.rust.Code
 import dev.kauneckas.swarmed.rust.Host
@@ -39,7 +42,7 @@ import java.util.UUID
  *   made there only where no other host can lose its own by it, or once the user said yes to that.
  * - **One link at a time,** to the host that is shown. A try with another host leaves it alone; one
  *   with the same host ends it, since a phone does one thing at a time, and it is kept again after.
- * - **A host that is not shown is left alone:** no link, no try and no lookup, but for the one call
+ * - **A host that is not shown is left alone:** no link, no try and no lookup, but for the two calls
  *   below. As another is shown, the link of the one before is closed before anything else is done, so
  *   there and back at once never has the phone there twice with one key.
  * - **There is a link only while it is [Wanted]:** it rests else, and is tried at once when something
@@ -49,19 +52,21 @@ import java.util.UUID
  *   itself goes by it already.
  * - **What a host says of its version is kept** as its link comes up, and where the two do not fit:
  *   [HostSaid]. It is of the last time, and goes with all else of a host that is gone.
- * - **"Not paired" over the link that is kept has the phone forget the host,** and nothing else does.
- *   One write takes the key, the relays and all but [KnownHost] from the disk ([Entry.forgotten]), so
- *   the app may be killed at any moment. The rest follows from it: the phone here goes at once, and
- *   what the host's page left goes as `HostPages` hears of it, or at the next start. If the disk does
- *   not take that write, nothing is forgotten yet, and it is tried again.
+ * - **"Not paired" has the phone forget the host,** over the link that is kept or as the host's last push,
+ *   and nothing else does. One write takes the key, the relays and all but [KnownHost] from the disk
+ *   ([Entry.forgotten]), so the app may be killed at any moment. The rest follows from it: the phone here
+ *   goes at once, and what the host's page left goes as `HostPages` hears of it, or at the next start. If
+ *   the disk does not take that write, nothing is forgotten yet, and it is tried again.
  * - **A host that the user removes is gone with one write too,** also the key of a try with it. Only
  *   then is it asked to take the phone off its list, once, by the phone that still has the key: it is
  *   gone from the app whatever comes of that. Its file has a note before the host is asked, which goes
  *   only once the host said so, the user has read it, or the phone is paired with it anew
  *   ([RemovedHosts]). Where a try left a key too, the host's word does not end it. So an app that is
  *   killed at any moment tells rather too much than too little.
+ * - **While nobody has the app before them any host may be called once,** to tell it where its notices go
+ *   ([CallsAtRest]). Nothing that the host says then changes anything here.
  * - **One thing at a time in here,** and none is broken off halfway when who asked for it goes. Only
- *   that call is made beside it, since it may take ten seconds.
+ *   those two calls are made beside it, since they may take ten seconds and more.
  *
  * There may be only one of these in a process, since it has the one [Phone] for each host.
  */
@@ -78,7 +83,7 @@ class KeptHosts internal constructor(
     /** For where their pushes go. */
     forNotices: KeySafe,
 ) : Hosts {
-    private val later = Later(scope) { alone { savesTheRest() } }
+    private val later = Later(scope) { alone { forgetting.savesTheRest() } }
     private val files = HostFiles(directory)
     private val entries = Entries(files, later::begins)
     private val there = KnownEntries(entries)
@@ -87,8 +92,7 @@ class KeptHosts internal constructor(
 
     private val tries = Tries<Try>()
 
-    /** The hosts that said "not paired", which the disk did not let the app forget yet. */
-    private val unforgotten = mutableSetOf<HostId>()
+    private val forgetting = Forgetting()
     private val one = Mutex()
 
     override val profilesLeft: ProfilesLeft = Left()
@@ -98,6 +102,10 @@ class KeptHosts internal constructor(
     override val all: StateFlow<List<KnownHost>> = entries.forScreens.known
 
     override val notices: NoticesOfHosts = KeptOfHosts(forNotices, entries, ::alone)
+
+    @BeforeTheProof
+    override val atRest: CallsAtRest =
+        AtRest(wanted) { host, takes -> alone { lends(host, takes) } }
 
     private val removing = Removing()
 
@@ -121,12 +129,12 @@ class KeptHosts internal constructor(
             one.withLock {
                 entries.load(clock())
                 // An app from before this one forgot them has kept them whole.
-                unforgotten +=
+                forgetting.left +=
                     there
                         .all()
                         .filter { it.stands == EntryStands.Unpaired && !it.isForgotten }
                         .map { it.id }
-                if (!savesTheRest()) later.begins()
+                if (!forgetting.savesTheRest()) later.begins()
                 shows(there.lastShown())
             }
         }
@@ -205,6 +213,20 @@ class KeptHosts internal constructor(
         return isGone
     }
 
+    override suspend fun notPaired(
+        host: HostId,
+        instance: String,
+    ): Unit =
+        alone {
+            // Looked at in here, where nobody pairs or turns the notices off meanwhile. One that the phone
+            // is not paired with has no instance.
+            val its =
+                notices.hosts.value[host]
+                    ?.now
+                    ?.value
+            if (its?.isFor(instance) == true) forgetting.begins(host)
+        }
+
     override suspend fun describe(
         host: HostId,
         name: String,
@@ -220,25 +242,33 @@ class KeptHosts internal constructor(
     /** Shows this one, with a link unless it is being paired with just now. */
     private suspend fun shows(entry: Entry?) = screen.show(entry, isTried = entry?.id in tries)
 
-    /** Whether the host is forgotten now. If not, everything is as it was. */
-    private suspend fun forgets(id: HostId): Boolean {
-        val tried = tries[id]
-        val forgotten = there[id]?.forgotten(tried?.sealed, clock())
-        val isDone = forgotten == null || entries.save(forgotten)
-        if (isDone) unforgotten -= id else unforgotten += id
-        // A try with the same host goes on with the phone, which rests after it.
-        if (isDone && id == screen.id) {
-            shows(forgotten)
-        } else if (isDone && tried == null) {
-            phones.rest(id, forgotten)
-        }
-        return isDone
-    }
-
-    /** Saves what the disk did not take before, and says whether nothing of it is left. */
-    private suspend fun savesTheRest(): Boolean {
-        val forgot = unforgotten.toList().map { forgets(it) }
-        return entries.saveHeld() && false !in forgot
+    /**
+     * Has somebody take a link to the host that rests, or says why not: [AskFailed.NotSent] where they may
+     * come again.
+     *
+     * Nobody gets one while the app is open. That the link rests does not say that it is not: without a
+     * network it rests too, and Android may have one for a job by then.
+     *
+     * The host that is shown is called over the link that rests there, since another one by the same phone
+     * would end that for good. Any other host has one for this call alone.
+     */
+    private suspend fun lends(
+        host: HostId,
+        takes: (LinkAtRest) -> Unit,
+    ): AskFailed? {
+        if (wanted.value.isOpen || host in tries) return AskFailed.NotSent
+        val entry = there[host]?.takeIf { it.stands == EntryStands.Paired }
+        val kept = screen.linkTo(host)
+        val own = if (kept == null) entry?.let { phones.keepsAtRest(it) } else null
+        val lent =
+            kept?.let { LinkAtRest(it) } ?: own?.let {
+                LinkAtRest(it) {
+                    it.end()
+                    rest(host)
+                }
+            }
+        lent?.let(takes)
+        return AskFailed.NotDone.takeIf { lent == null }
     }
 
     /** Gives back what a host's phone uses that has nothing to do, without anybody waiting. */
@@ -257,11 +287,43 @@ class KeptHosts internal constructor(
         return withContext(scope.coroutineContext + NonCancellable) { one.withLock { does() } }
     }
 
+    /** What is done about a host that says "not paired", by whichever way that comes. */
+    private inner class Forgetting {
+        /** The hosts that said it, which the disk did not let the app forget yet. */
+        val left = mutableSetOf<HostId>()
+
+        /** Forgets the host, now or once the disk takes it. */
+        suspend fun begins(id: HostId) {
+            if (!forgets(id)) later.begins()
+        }
+
+        /** Saves what the disk did not take before, and says whether nothing of it is left. */
+        suspend fun savesTheRest(): Boolean {
+            val forgot = left.toList().map { forgets(it) }
+            return entries.saveHeld() && false !in forgot
+        }
+
+        /** Whether the host is forgotten now. If not, everything is as it was. */
+        private suspend fun forgets(id: HostId): Boolean {
+            val tried = tries[id]
+            val forgotten = there[id]?.forgotten(tried?.sealed, clock())
+            val isDone = forgotten == null || entries.save(forgotten)
+            if (isDone) left -= id else left += id
+            // A try with the same host goes on with the phone, which rests after it.
+            if (isDone && id == screen.id) {
+                shows(forgotten)
+            } else if (isDone && tried == null) {
+                phones.rest(id, forgotten)
+            }
+            return isDone
+        }
+    }
+
     private inner class Hears : HearsOfHost {
         override suspend fun notPaired(link: StateFlow<Standing?>): Unit =
             alone {
                 val id = screen.id
-                if (id != null && screen.shows(link) && !forgets(id)) later.begins()
+                if (id != null && screen.shows(link)) forgetting.begins(id)
             }
 
         /**
@@ -336,13 +398,13 @@ class KeptHosts internal constructor(
             val id = entry.id
             // One that said itself that the phone is not paired is not asked. It has the phone on no list,
             // unless it is by the key of a try that nobody knows the end of.
-            val hasSaidSo = id in unforgotten || entry.key == null
+            val hasSaidSo = id in forgetting.left || entry.key == null
             val asks = if (hasSaidSo) null else asksOf(entry)
             val mayBeListed = entry.removed(isLeaving = asks != null)
             val isOffItsList = hasSaidSo && entry.askedKey == null
             val gone = if (isOffItsList) mayBeListed.settled() else mayBeListed
             if (!entries.save(gone)) return false
-            unforgotten -= id
+            forgetting.left -= id
             if (id == screen.id) shows(there.lastShown())
             if (asks != null) scope.launch { asks(id, asks) } else phones.rest(id, gone)
             return true
@@ -425,7 +487,7 @@ class KeptHosts internal constructor(
                 val paired = described.paired(sealed, relays, there.nextShown(), profile)
                 tries.ends(id, this)
                 if (entries.save(paired)) {
-                    unforgotten -= id
+                    forgetting.left -= id
                     shows(paired)
                     before?.let(::rest)
                     Saved.Yes(paired.known())

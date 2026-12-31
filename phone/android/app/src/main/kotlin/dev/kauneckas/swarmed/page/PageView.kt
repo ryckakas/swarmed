@@ -220,7 +220,8 @@ internal class PageView(
  * - **Each pairing has a new one,** so that nothing of a host that was forgotten is found again when
  *   it is paired anew. The old one is emptied at once ([Web.empty]). It is deleted at the next start,
  *   before any page is shown: `ProfileStore.deleteProfile` throws in a process that has used the
- *   profile, also after its last WebView is gone.
+ *   profile, also after its last WebView is gone. One that this process has not used is deleted at
+ *   any time, beside pages in others.
  */
 private fun WebView.movesTo(profile: String) {
     if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {

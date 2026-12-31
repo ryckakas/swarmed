@@ -19,13 +19,15 @@
 //! what is started. Until the shell has answered or was given up, nobody knows ([`Shell::is_asked`]).
 
 use std::ffi::{OsStr, OsString};
-use std::io::Write as _;
+use std::io::{Read as _, Write as _};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output, Stdio};
+use std::process::{Child, ChildStdout, Command, ExitStatus, Output, Stdio};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::time::{Duration, Instant};
+
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 
 use crate::Paths;
 use crate::agent_setup::updates_off;
@@ -40,6 +42,11 @@ const SHELL_TIMEOUT: Duration = Duration::from_secs(60);
 /// How many shells are asked, one after the other: one may be stuck on what the next is not.
 const SHELLS_ASKED: usize = 3;
 const POLL: Duration = Duration::from_millis(20);
+/// The most that a program may print: far more than any that is asked here has to say, and little
+/// enough to keep, should one print without end.
+const MOST_PRINTED: usize = 8 * 1024 * 1024;
+/// How much of it is read at once.
+const READ_AT_ONCE: usize = 16 * 1024;
 /// The file in the data directory that says when the shell was late.
 const LOG: &str = "run/shell-path.log";
 
@@ -252,25 +259,91 @@ fn joined(first: &OsStr, second: &OsStr) -> OsString {
     std::env::join_paths(dirs).unwrap_or_else(|_| first.to_os_string())
 }
 
-/// What `program` prints and how it ends, or none if it cannot be started or is not done within
-/// `limit`: it is killed then. It is given nothing to read. Blocks, and spawns nothing with Tokio.
+/// What `program` prints and how it ends, or none if it cannot be started, is not done within
+/// `limit` or prints more than [`MOST_PRINTED`]: it is killed then. It is given nothing to read.
+/// Blocks, and spawns nothing with Tokio.
+///
+/// What it prints is read while it runs, since a pipe holds only so much, and whoever prints more
+/// waits until somebody has read it. It is done once it has ended itself: what it started and left
+/// running, as a shell's start-up file may, can have the pipe open for much longer.
 pub(crate) fn output_within(program: &mut Command, limit: Duration) -> Option<Output> {
+    let until = Instant::now() + limit;
     let mut child = program
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
         .ok()?;
-    let until = Instant::now() + limit;
-    while matches!(child.try_wait(), Ok(None)) {
-        if Instant::now() >= until {
-            child.kill().ok();
-            child.wait().ok();
-            return None;
-        }
-        std::thread::sleep(POLL);
+    let mut printed = Printed {
+        pipe: child.stdout.take(),
+        so_far: Vec::new(),
+    };
+    let ended = printed.until_ended(&mut child, until);
+    if ended.is_none() {
+        child.kill().ok();
+        child.wait().ok();
     }
-    child.wait_with_output().ok()
+    ended.map(|status| Output {
+        status,
+        stdout: printed.so_far,
+        stderr: Vec::new(),
+    })
+}
+
+/// What a program that runs has printed.
+struct Printed {
+    /// None once nobody has the other end open any more.
+    pipe: Option<ChildStdout>,
+    so_far: Vec<u8>,
+}
+
+impl Printed {
+    /// Reads what `child` prints until it has ended, and says how it did, or none if that is not
+    /// before `until`, or it prints too much.
+    fn until_ended(&mut self, child: &mut Child, until: Instant) -> Option<ExitStatus> {
+        let mut ended = None;
+        while ended.is_none() && !self.is_too_much() && Instant::now() < until {
+            self.read_if_any(POLL);
+            ended = child.try_wait().ok()?;
+        }
+        let ended = ended?;
+        // All that it printed is in the pipe by now.
+        while !self.is_too_much() && self.read_if_any(Duration::ZERO) {}
+        (!self.is_too_much()).then_some(ended)
+    }
+
+    const fn is_too_much(&self) -> bool {
+        self.so_far.len() > MOST_PRINTED
+    }
+
+    /// Reads some of what is there, or comes within `wait`. Says whether there was any.
+    fn read_if_any(&mut self, wait: Duration) -> bool {
+        let Some(pipe) = &mut self.pipe else {
+            std::thread::sleep(wait);
+            return false;
+        };
+        if !has_some(pipe, wait) {
+            return false;
+        }
+        let mut some = [0; READ_AT_ONCE];
+        let read = pipe.read(&mut some).unwrap_or_default();
+        if read == 0 {
+            self.pipe = None;
+        }
+        self.so_far.extend(some.iter().take(read));
+        read > 0
+    }
+}
+
+/// Whether reading from `pipe` would not wait, now or within `wait`: something is there, or nobody
+/// has the other end open any more.
+fn has_some(pipe: &ChildStdout, wait: Duration) -> bool {
+    let Ok(wait) = Timespec::try_from(wait) else {
+        return false;
+    };
+    let mut asked = [PollFd::new(pipe, PollFlags::IN)];
+    // One that was interrupted is asked again at the next look.
+    poll(&mut asked, Some(&wait)).is_ok_and(|ready| ready > 0)
 }
 
 /// The user's shell.
@@ -446,6 +519,94 @@ mod tests {
         lines.iter().for_each(drop);
         let learned = SHELL.learned.get().expect("the answer came");
         assert!(learned.to_string_lossy().starts_with("/slow/bin:"));
+    }
+
+    /// `script`, run by a shell.
+    fn sh(script: &str) -> Command {
+        let mut shell = Command::new("/bin/sh");
+        shell.args(["-c", script]);
+        shell
+    }
+
+    /// Ends process `pid`, if it is there, and says whether it was.
+    fn ended(pid: &str) -> bool {
+        let told = Command::new("kill")
+            .arg(pid.trim())
+            .stderr(Stdio::null())
+            .status();
+        told.expect("kill runs").success()
+    }
+
+    #[test]
+    fn all_of_an_output_is_read_that_no_pipe_holds() {
+        let mut much = sh("head -c 300000 /dev/zero; echo; echo the end; exit 3");
+        let output = output_within(&mut much, LONG).expect("ends");
+        assert_eq!(output.stdout.len(), 300_000 + "\nthe end\n".len());
+        assert!(output.stdout.ends_with(b"\0\nthe end\n"));
+        assert_eq!(output.status.code(), Some(3));
+    }
+
+    #[test]
+    fn a_program_that_does_not_end_is_killed_at_the_limit_and_reaped() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let pid = dir.path().join("pid");
+        for goes_on in ["exec sleep 60", "exec >&-; exec sleep 60"] {
+            let mut stuck = sh(&format!("echo $$ > \"$PID\"; echo hello; {goes_on}"));
+            let since = Instant::now();
+            let output = output_within(stuck.env("PID", &pid), Duration::from_secs(1));
+            assert!(output.is_none(), "{goes_on}");
+            assert!(since.elapsed() < Duration::from_secs(30), "{goes_on}");
+            // One that was killed and not reaped could still be told to end.
+            let pid = std::fs::read_to_string(&pid).expect("it ran");
+            assert!(!ended(&pid), "{goes_on}");
+        }
+    }
+
+    #[test]
+    fn what_a_program_started_and_left_running_is_not_waited_for() {
+        // It has the pipe open for as long as it runs.
+        let since = Instant::now();
+        let output = output_within(&mut sh("sleep 60 & echo $!"), LONG).expect("ends");
+        assert!(since.elapsed() < Duration::from_secs(30));
+        assert!(output.status.success());
+        assert!(ended(&String::from_utf8_lossy(&output.stdout)));
+
+        // Nor once the limit is reached.
+        let dir = tempfile::tempdir().expect("temp dir");
+        let left = dir.path().join("left");
+        let mut stuck = sh("sleep 60 & echo $! > \"$LEFT\"; wait");
+        let since = Instant::now();
+        let output = output_within(stuck.env("LEFT", &left), Duration::from_secs(1));
+        assert!(output.is_none());
+        assert!(since.elapsed() < Duration::from_secs(30));
+        assert!(ended(&std::fs::read_to_string(&left).expect("it ran")));
+    }
+
+    #[test]
+    fn a_program_that_prints_without_end_is_killed_before_it_fills_the_memory() {
+        let since = Instant::now();
+        assert!(output_within(&mut sh("exec yes"), LONG).is_none());
+        assert!(since.elapsed() < LONG);
+    }
+
+    /// A real login shell, whose start-up file prints more than a pipe holds.
+    #[test]
+    fn a_shell_whose_start_up_files_print_much_says_its_path_all_the_same() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let profile = "yes hello | head -c 200000\nPATH=/from/profile/bin:$PATH\nexport PATH\n";
+        std::fs::write(dir.path().join(".profile"), profile).expect("written");
+        // Written by a child process: one this process held open would be "Text file busy" to a test
+        // starting it on Linux.
+        let (source, shell) = (dir.path().join("source"), dir.path().join("shell"));
+        let home = dir.path().display();
+        let script = format!("#!/bin/sh\nHOME='{home}' exec /bin/sh \"$@\"\n");
+        std::fs::write(&source, script).expect("written");
+        let mut install = Command::new("install");
+        install.args(["-m", "755"]).args([&source, &shell]);
+        assert!(install.status().expect("installs").success());
+
+        let said = ask_shell(shell.as_os_str(), Duration::from_secs(20)).expect("says it");
+        assert!(said.path.starts_with("/from/profile/bin:"), "{}", said.path);
     }
 
     /// Run by hand (`cargo test -p swarmed-core shell -- --ignored --nocapture`): what this

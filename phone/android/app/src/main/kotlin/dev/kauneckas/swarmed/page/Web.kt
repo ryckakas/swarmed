@@ -47,7 +47,8 @@ interface Web {
 
     /**
      * Deletes these [profiles], and gives those that WebView has no more. It cannot delete one that the
-     * app has used since its start, so this is for right after that.
+     * app has used since its start, by a page or by [empty], and any other it can, whatever pages there
+     * are.
      */
     fun delete(profiles: Set<String>): Set<String>
 }

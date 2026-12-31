@@ -896,6 +896,22 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE phone_apps ADD COLUMN push_told TEXT;
     ALTER TABLE phone_apps ADD COLUMN push_number INTEGER;
 ",
+    // What it takes to tell a phone that the user revoked so, while its app is closed or locked
+    // (`phone_push/last.rs`): moved here from its row in `phone_apps` as that is deleted. `push_address`,
+    // `push_key`, `push_secret`, `push_signer` and `app_speaks` are as they were there. `device_id` is
+    // the id that the phone had, so that a phone which was paired anew and revoked again is another one.
+    // `push_until` is until when this counts, in seconds since 1970. All are NULL again as soon as the
+    // phone was told or cannot be, and from the start where nothing is to be sent. Then the row is what
+    // it always was, a key. An older Swarmed reads past them, and leaves them NULL as it revokes.
+    "
+    ALTER TABLE phone_apps_revoked ADD COLUMN device_id INTEGER;
+    ALTER TABLE phone_apps_revoked ADD COLUMN push_address TEXT;
+    ALTER TABLE phone_apps_revoked ADD COLUMN push_key TEXT;
+    ALTER TABLE phone_apps_revoked ADD COLUMN push_secret TEXT;
+    ALTER TABLE phone_apps_revoked ADD COLUMN push_signer TEXT;
+    ALTER TABLE phone_apps_revoked ADD COLUMN app_speaks TEXT;
+    ALTER TABLE phone_apps_revoked ADD COLUMN push_until INTEGER;
+",
 ];
 
 /// Stands in [`MIGRATIONS`] for the one change SQL in a transaction cannot make: every
@@ -1820,6 +1836,53 @@ Build it.
                     AND push_off IS NULL AND push_signer IS NULL AND push_lost = 0 \
                     AND push_told IS NULL AND push_number IS NULL";
         assert_eq!(count(&conn, kept), 2);
+    }
+
+    #[test]
+    fn a_store_made_before_tells_no_revoked_phone_and_a_swarmed_from_before_goes_on_with_it() {
+        let mut conn = made_before("push_until");
+        // As a Swarmed of the version before revokes a phone, looks for one, and pairs it anew, all of
+        // which it can do after the step too.
+        conn.execute_batch(
+            "INSERT INTO phone_apps (id, name, phone_key, host_key_hash, paired_at, push_address)
+                 VALUES (3, 'Pixel', 'a', 'host', 5, 'there'), (4, 'Fold', 'b', 'host', 5, 'there');",
+        )
+        .expect("pairs");
+        let revokes = |conn: &Connection, id: i64| {
+            conn.execute(
+                "INSERT OR IGNORE INTO phone_apps_revoked (phone_key, host_key_hash) \
+                 SELECT phone_key, host_key_hash FROM phone_apps WHERE id = ?1",
+                [id],
+            )
+            .expect("keeps the key");
+            conn.execute("DELETE FROM phone_apps WHERE id = ?1", [id])
+                .expect("deletes");
+        };
+        revokes(&conn, 3);
+
+        migrate(&mut conn).expect("migrates");
+        revokes(&conn, 4);
+        let nothing = "SELECT COUNT(*) FROM phone_apps_revoked WHERE host_key_hash = 'host' \
+                       AND COALESCE(device_id, push_address, push_key, push_secret, push_signer, \
+                                    app_speaks, push_until) IS NULL";
+        assert_eq!(count(&conn, nothing), 2);
+
+        // One that a newer Swarmed left is there for it all the same, and goes whole.
+        conn.execute_batch(
+            "UPDATE phone_apps_revoked SET device_id = 4, push_address = 'there', push_until = 9
+                 WHERE phone_key = 'b';",
+        )
+        .expect("writes");
+        let knows = "SELECT EXISTS (SELECT 1 FROM phone_apps_revoked \
+                     WHERE phone_key = 'b' AND host_key_hash = 'host')";
+        assert_eq!(count(&conn, knows), 1);
+        let anew = "DELETE FROM phone_apps_revoked WHERE phone_key = ?1 AND host_key_hash = ?2";
+        conn.execute(anew, ["b", "host"]).expect("deletes");
+        assert_eq!(count(&conn, knows), 0);
+        let another_host_key = "DELETE FROM phone_apps_revoked WHERE host_key_hash <> ?1";
+        conn.execute(another_host_key, ["another"])
+            .expect("deletes");
+        assert_eq!(count(&conn, "SELECT COUNT(*) FROM phone_apps_revoked"), 0);
     }
 
     #[test]

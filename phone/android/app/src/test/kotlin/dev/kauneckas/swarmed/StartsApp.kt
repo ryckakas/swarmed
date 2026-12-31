@@ -29,7 +29,6 @@ import kotlinx.coroutines.InternalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -61,8 +60,11 @@ open class StartsApp : StartsHosts() {
         val phone: Phone,
         /** Another each time, as the app has: what goes from one to the next can be killed between. */
         private val beside: () -> CoroutineDispatcher,
+        /** Whether the user has it before them as it starts, or Android only started it for a push. */
+        isOpen: Boolean,
     ) {
         val root get() = phone.root
+        val watched = MadeUpWatch(test.backgroundScope).apply { if (!isOpen) hasNoScreen() }
         val rust = MadeUpRust()
         val web = ScriptedWeb(phone.profiles)
         val hosts =
@@ -80,7 +82,7 @@ open class StartsApp : StartsHosts() {
                 PageFiles(File(root, "pages"), beside(), safe) { now },
                 web,
                 madeUpBridge(StandardTestDispatcher(test.testScheduler)),
-                MadeUpWatch(test.backgroundScope).watch,
+                watched.watch,
                 scope(),
             )
 
@@ -102,7 +104,7 @@ open class StartsApp : StartsHosts() {
         private suspend fun HostPage.runs() =
             sight.map { it.isLoaded }.distinctUntilChanged().collectLatest {
                 val screen = RuntimeEnvironment.getApplication()
-                if (it) PageOnScreen(this, web, flowOf(true)).run(screen)
+                if (it) PageOnScreen(this, web, watched.inUse).run(screen)
             }
 
         private fun scope() = CoroutineScope(test.backgroundScope.coroutineContext + beside())
@@ -174,8 +176,9 @@ open class StartsApp : StartsHosts() {
 
     internal fun TestScope.start(
         phone: Phone = Phone(File(temporary.root, "phone"), mutableMapOf()),
+        isOpen: Boolean = true,
         beside: () -> CoroutineDispatcher = { StandardTestDispatcher(testScheduler) },
-    ) = Running(this, phone, beside)
+    ) = Running(this, phone, beside, isOpen)
 
     /** The app with a host that is paired, and with all that there ever is of one on the phone. */
     internal suspend fun TestScope.paired(root: String = "phone"): Running {
@@ -224,13 +227,14 @@ open class StartsApp : StartsHosts() {
     internal suspend fun TestScope.moments(
         phone: Phone,
         name: String,
+        isOpen: Boolean = true,
         does: suspend (Running) -> Unit,
     ): List<Phone> {
         val moments = mutableListOf(phone.copy("$name-0"))
         val looks = {
             if (phone.all() != moments.last().all()) moments += phone.copy("$name-${moments.size}")
         }
-        does(start(phone) { After(StandardTestDispatcher(testScheduler), looks) })
+        does(start(phone, isOpen) { After(StandardTestDispatcher(testScheduler), looks) })
         looks()
         return moments
     }

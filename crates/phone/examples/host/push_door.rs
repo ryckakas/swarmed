@@ -1,8 +1,9 @@
 //! The door for pushes, by which a phone gets its notices while its app is closed or locked
 //! (`crates/serve/src/phone/requests/push.rs`). What is said of them there is judged in `pushes.rs`.
 //!
-//! **It says on the screen that a phone registered,** ended that or asked for a sample, and what it was
-//! refused. Neither there nor in an answer is anything of its address, its key or its secret.
+//! **It says on the screen that a phone registered,** and if so at another address than before, that it
+//! ended that or asked for a sample, and what it was refused. Neither there nor in an answer is anything
+//! of its address, its key or its secret.
 
 use std::collections::BTreeSet;
 use std::future::pending;
@@ -16,7 +17,7 @@ use tokio::sync::watch;
 
 use crate::known::Known;
 use crate::moods::Mood;
-use crate::pushes::Pushes;
+use crate::pushes::{Address, Pushes};
 use crate::reply::Reply;
 use crate::talk::Talk;
 use crate::{Key, say};
@@ -83,10 +84,10 @@ impl PushDoor {
     async fn registers(&self, to: PushRegistration) -> Result<Reply, Reply> {
         let off = without(&to.off);
         let registers = |pushes: &mut Pushes, phone: &Key| pushes.registers(*phone, to);
-        let (name, was_dead) = self.does(registers).await?;
+        let (name, address) = self.does(registers).await?;
         say(&format!("{name} is registered for notices{off}."));
-        if was_dead {
-            say("It gave an address that was dead before, where no notice would come.");
+        if let Some(said) = said_of(address) {
+            say(said);
         }
         Ok(Reply::json(200, &json!({})))
     }
@@ -144,6 +145,17 @@ async fn registration(head: &RequestHead, talk: &mut Talk) -> Result<PushRegistr
         let said = "This Swarmed cannot read where the phone gets its notices.";
         Reply::refused(400, said, None)
     })
+}
+
+/// What there is to say of the address that a phone gave.
+const fn said_of(address: Address) -> Option<&'static str> {
+    match address {
+        Address::AsBefore => None,
+        Address::Another => Some("It gave another address than before."),
+        Address::WasDead => {
+            Some("It gave an address that was dead before, where no notice would come.")
+        }
+    }
 }
 
 /// What a phone hears of its sample.

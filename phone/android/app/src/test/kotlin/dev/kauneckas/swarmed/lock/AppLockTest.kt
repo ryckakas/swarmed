@@ -218,9 +218,33 @@ class AppLockTest {
             lock.comes()
             lock.leaves()
             assertTrue(lock.inUse.value)
+            assertTrue(lock.isInFront.value)
             assertEquals("nobody hears of the second", 2, uses.size)
             lock.leaves()
             assertFalse(lock.inUse.value)
+            assertFalse(lock.isInFront.value)
+        }
+
+    @Test
+    fun `it is in front locked too, and nobody ever hears that it is in use but not in front`() =
+        locked {
+            val all = mutableListOf<Pair<Boolean, Boolean>>()
+            val says = { all += lock.isInFront.value to lock.inUse.value }
+            hears(lock.isInFront, says)
+            hears(lock.inUse, says)
+            all.clear()
+            comes()
+            assertEquals("as it asks", listOf(true to false), all)
+            leaves()
+            comes()
+            answers(Answer.Proven)
+            leaves()
+            val inFrontAlone = listOf(true to false, false to false, true to false)
+            val open = listOf(true to true, true to false, false to false)
+            assertEquals(inFrontAlone + open, all)
+            all.clear()
+            comes()
+            assertEquals("open at once", listOf(true to false, true to true), all)
         }
 
     @Test

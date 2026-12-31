@@ -144,7 +144,9 @@ internal class Entry private constructor(
      * After a yes to the key in [sealed], which is the one key from now on. A host that the phone was
      * not paired with has its page in the profile [fresh], where nothing is of an earlier time.
      *
-     * To the host a phone with another key is another phone, which it tells nothing of what waits.
+     * Its notices begin anew, also by the key that the phone had for it. The host may have revoked the
+     * phone meanwhile, and its last push, which says so, may come late. Only by the instance that it is for
+     * does the app know that it says nothing of this pairing.
      */
     fun paired(
         sealed: ByteArray,
@@ -157,7 +159,7 @@ internal class Entry private constructor(
                 putLeft(left + listOfNotNull(profile))
                 put(PROFILE, fresh)
             }
-            if (key?.contentEquals(sealed) != true) putNotices(afterPairingAnew(notices))
+            putNotices(afterPairingAnew(notices))
             putBytes(KEY, sealed)
             put(RELAYS, JSONArray(relays))
             put(SHOWN, shown)

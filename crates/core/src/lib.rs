@@ -385,6 +385,9 @@ pub struct Core {
     stays: bool,
     /// The lock that says this was the first Swarmed to arrive on its data, once it has it.
     house: Mutex<Option<std::fs::File>>,
+    /// The lock that says to others on the same data that this Swarmed has a window, once it has it
+    /// (`presence.rs`).
+    window_held: Mutex<Option<std::fs::File>>,
     /// The names of tasks being created, by project id, from when each name is chosen until
     /// its task is written down, so that tasks created at once never pick the same name.
     names_claimed: Mutex<std::collections::HashSet<(i64, String)>>,
@@ -423,8 +426,11 @@ pub struct Core {
     upkeep: agent_upkeep::Upkeep,
     /// What keeps this Mac awake, while anything does (`keep_awake.rs`).
     keep_awake: keep_awake::KeepAwake,
-    /// How it stands with the notices for each phone while its app is closed (`phone_push.rs`).
+    /// How it stands with the notices for each phone while its app is closed or locked
+    /// (`phone_push.rs`).
     phone_push: phone_push::Phones,
+    /// What says whether somebody uses this Mac, for the same (`phone_push/at_mac.rs`).
+    at_mac: phone_push::AtMac,
     /// How long the parts of pairing a phone app last (`phone_pairing.rs`).
     phone_pairing_times: PhonePairingTimes,
     /// The pairing of a phone app that a window has open (`phone_settings.rs`).
@@ -480,6 +486,7 @@ impl Core {
             git_hooks: Mutex::default(),
             stays: false,
             house: Mutex::new(None),
+            window_held: Mutex::new(None),
             names_claimed: Mutex::default(),
             setups: Arc::default(),
             publish_hooks: Arc::default(),
@@ -498,6 +505,7 @@ impl Core {
             upkeep: agent_upkeep::Upkeep::default(),
             keep_awake: keep_awake::KeepAwake::default(),
             phone_push: phone_push::Phones::default(),
+            at_mac: phone_push::AtMac::default(),
             phone_pairing_times: PhonePairingTimes::default(),
             phone_pairing_watched: Mutex::default(),
             phone_pairing_starts: std::sync::atomic::AtomicU64::new(0),

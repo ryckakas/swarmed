@@ -22,7 +22,11 @@ class ScriptedPushes : PushLibrary {
         log += "unregister $name"
     }
 
+    /** What a test looks at as Google has heard of an end, on the thread that the pushes come on. */
+    var whenOver: () -> Unit = {}
+
     override fun isOver(token: String) {
+        whenOver()
         log += "$token is over"
     }
 

@@ -36,6 +36,7 @@ describe("the sample's phone app", () => {
             const api = createMockApi(search);
             expect(await api.settings()).not.toHaveProperty("remote_phone");
             expect(await api.settings()).not.toHaveProperty("remote_push");
+            expect(await api.settings()).not.toHaveProperty("remote_push_always");
             expect((await api.phoneStatus()).shown).toBe(false);
             const devices = await api.pairingDevices();
             expect(devices.map(({ kind }) => kind)).toEqual(["browser", "browser"]);
@@ -240,6 +241,10 @@ describe("notices in the sample's phone app", () => {
         expect(await changed({ remote_push: false })).toEqual(nothing);
         // So that a list on screen is read again at once.
         expect(heard).toEqual([{ type: "config_changed", kind: "paired_devices" }]);
+        // Whether they wait while the Mac is used changes nothing of how they stand.
+        heard.length = 0;
+        expect(await changed({ remote_push_always: true })).toEqual(nothing);
+        expect(heard).toEqual([]);
         expect(await changed({ remote_push: true })).toEqual(each);
         for (const off of [{ remote_phone: false }, { remote_phone: true, remote_access: false }]) {
             heard.length = 0;

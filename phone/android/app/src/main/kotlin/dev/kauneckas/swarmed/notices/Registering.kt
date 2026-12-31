@@ -51,7 +51,8 @@ internal class Registering(
 
     /** A link to the host came up, or null as it is gone. */
     suspend fun linked(host: Pushes?) {
-        // An address that is under way is kept without a link too, and told over the next one.
+        // An address that is under way is kept without a link too, and told by [AddressJob] or over the
+        // next one.
         if (host == null) alone { link = null } else begins { link = Link(host) }
     }
 

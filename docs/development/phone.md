@@ -103,8 +103,9 @@ How the crates fit together with the core and the server is in
   would misread.
 - **The app forgets a host for two reasons alone:** the host's "not paired", and the user, who
   unpairs the phone. No other failure does it, and no word that this app does not know. "Not paired"
-  does it only over the link that is kept, never as the phone pairs. `ForgettingTest` goes through
-  every failure there is. A new one keeps everything too.
+  does it over the link that is kept and by the host's [last push](#notices), never as the phone
+  pairs nor where the app calls a host [at rest](#notices). `ForgettingTest` goes through every
+  failure there is. A new one keeps everything too.
 - **Forgetting is one write** of the host's file, and `hosts/Gone.kt` alone says what stays in it.
   After "not paired" (`forgotten`) that is what the user knows the host by, and the key of an open
   try. After the user's unpairing (`removed`) it is no key at all, and whether there is something to
@@ -139,13 +140,15 @@ How the crates fit together with the core and the server is in
   `Network.kt` is the one place that says when there is to be one and when to try at once, and
   whatever wants a link goes by that. While the user is elsewhere, or the app is
   [locked](#the-app-lock), nothing of the app runs for it: no service, no wake lock, no alarm and no
-  callback of Android's. A link that is not wanted yet begins at rest (`atRest` in `Phone.keep`):
-  one that is told to rest right after it began may have called by then. Only a pairing goes on,
-  since the user may be in another app to compare the number.
-- **A host that is not shown is never called,** but as the user pairs with it, and once as they
-  unpair it. That one call is given up where a link would rest. As another host is shown, the phone
-  of the one before is closed within the same `KeptHosts.alone`, so that there are never two with
-  one key, there and back at once included.
+  callback of Android's. The one call that a host may get then, to hear of [another push
+  address](#notices), is no link that is kept. A link that is not wanted yet begins at rest
+  (`atRest` in `Phone.keep`): one that is told to rest right after it began may have called by then.
+  Only a pairing goes on, since the user may be in another app to compare the number.
+- **A host that is not shown is never called,** but as the user pairs with it, once as they unpair
+  it, and to tell it [another push address](#notices). The call as they unpair it is given up where
+  a link would rest. The one about the address is made only there, and ends as the user comes. As
+  another host is shown, the phone of the one before is closed within the same `KeptHosts.alone`, so
+  that there are never two with one key, there and back at once included.
 - **`KnownHost.pairing` changes with a finished pairing alone,** since the app's own screen closes
   by it (`HostPages.kt`).
 - **A host is not blamed for what nobody knows.** That no relay was reached, or that one takes no
@@ -184,6 +187,8 @@ How the crates fit together with the core and the server is in
 - **No test keeps the machine it runs on awake.** A core gets a stand-in with
   `Core::set_keep_awake_program` before a test turns `remote_keep_awake`, `keep_awake` or
   `keep_awake_while_working` on.
+- **No test goes by whether somebody uses the machine it runs on.** A core gets a stand-in with
+  `Core::set_ioreg_program` where a test has notices on and a window open.
 - **No test and no agent sends a push to Google, or registers the app there.** The tests of
   `swarmed-serve` have a stand-in for its push service on `127.0.0.1` (`push_world.rs`), and in a
   test build the client looks up no name and reaches this computer alone. In the app only
@@ -215,7 +220,14 @@ it works is in the comments of `lock/`. The rules:
   else does. What nobody can tell never opens it.
 - **Whatever loads a page, calls a host or opens the camera goes by `AppLock.inUse`.** It says in
   one whether the user has the app before them and it is open. Two flows put together would say for
-  a moment, as the user is back after a long time, that it is open still.
+  a moment, as the user is back after a long time, that it is open still. `AddressJob` alone has a
+  host called while the app is not in use, to tell it [another push address](#notices), and the
+  compiler refuses that to all others (`@BeforeTheProof`). Whatever else a host is to hear waits for
+  the user. `NothingBeforeTheProofTest` counts these calls too.
+- **`AppLock.isInFront` says no more than that a screen is there, open or locked.** By it goes only
+  what is made ready in memory: the object of the page (`HostPages.kt`). Made as the app opens, it
+  would wait for the first picture, and the page would come later. Nothing has Android load WebView
+  before the app is open, not even the question whether it will do (`PageOnScreen.kt`).
 - **What is to open something for the user waits for the lock,** with `inUse.first { it }`, and has
   in memory until then what that is, as `Pairer.kt` does with a scanned code.
 - **What runs without a screen never asks the lock, and no key of the app depends on it.** The keys
@@ -256,6 +268,12 @@ rules:
 - **A push starts nothing but its notice:** no page, no WebView and no link, and it never asks the
   app's lock. What it finds wrong, such as an address that is of no use any more, is only noted, and
   mended over the next link (`HearsPushes.kt`).
+- **The last push has its host forgotten instead,** and shows nothing. It counts for the instance
+  that it came to and for no other, which is checked again as the host is forgotten
+  (`Hosts.notPaired`): the phone may have been paired anew meanwhile. What the host's folder has,
+  unsent text among it, is gone before the broadcast is over, since Android may end the app after
+  that (`HostPages.forgottenGo`). WebView is not loaded for it, so the page's profile goes once the
+  app is opened.
 - **First the screen, then the disk,** and one thing at a time for all hosts. So an app that is
   killed in between shows a notice twice rather than never, and none comes for a host whose notices
   were turned off just before. `ShowsNotices.kt` sees to both, so nothing else in the app posts a
@@ -263,9 +281,14 @@ rules:
 - **What Google or a host is told is on the disk first** (`KeptNotices.kt`, `Step.kt`). An app that
   is killed in between would else leave a registration with Google that it knows nothing of, or take
   a dead address for a good one.
-- **Another address for the same instance is only told to the host,** over the next link, and Google
-  is asked for nothing. What a host answers counts for the address that it was told, since the push
-  service may have given another meanwhile (`Place.ifAsIn` in `Place.kt`).
+- **Another address for the same instance is only told to the host,** and Google is asked for
+  nothing. What a host answers counts for the address that it was told, since the push service may
+  have given another meanwhile (`Place.ifAsIn` in `Place.kt`).
+- **While the user has the app before them, the link tells it. Else a job of Android's has the host
+  called,** once for each host that does not know its address yet (`AddressJob.kt`). That call tells
+  the address and does nothing else (`CallsAtRest`): it asks the host nothing, and what the host
+  says besides changes nothing here, no relays and no "not paired". What it cannot settle stays for
+  the next link, and so does everything once the job has given up.
 - **A push says which host it is of by its instance alone,** a name made up at random. What comes
   for one host never touches the notices, the number or the file of another, and what comes for an
   instance that no host has is not shown (`HearsPushes.kt`).
@@ -301,9 +324,10 @@ rules:
   version of it.
 - **Of a forgotten host only what Google has still to be told is left,** by the one write that
   forgets it (`hosts/Gone.kt`). Its notices, its address and what the push library has of it go
-  after that, at once or at the next start. The switch stays as it was only where the same host, by
-  its host ID, is paired anew without having been forgotten (`Entry.paired`). With a new key the
-  phone gets a new address too, since to the host it is another phone.
+  after that, at once or at the next start.
+- **A pairing always brings a new instance,** also with a host that was not forgotten and by the
+  same key (`Entry.paired`): the host may have revoked the phone meanwhile, and its last push may
+  come late. Only the switch stays as it was then, by the host ID.
 
 ## The host's page
 
@@ -415,8 +439,10 @@ rules:
   done with that. What the app refuses there counts in that profile alone, and WebView says nothing
   where it was left out.
 - **WebView deletes no profile that was used since the app started.** So that of a forgotten host is
-  emptied once its page is closed, and deleted at the next start, before any page is shown. Until
-  WebView has it no more, its name stays in the host's file (`Web.kt`).
+  emptied once its page is closed, and deleted at the next start, before any page is shown. One that
+  this start has not used goes at any time, beside pages in others: that of a host which was forgotten
+  before the app was opened. Until WebView has it no more, its name stays in the host's file
+  (`Web.kt`).
 - **The renderer of a page is ended in two cases alone.** One is a page that hangs with a view or an
   MCP app in it (`Hangs.kt`): they share one thread, and the user could only end the app. The page
   that comes in its place has what was typed. The other is a host that is forgotten (`endsRenderer`,
@@ -528,17 +554,19 @@ in the comments there. The rules:
   yes), or by the call for a bug at the border. It never says what the panic said, which could hold
   an address. After it the app may keep or pair again. `Stopped` means only that the app itself
   ended it.
-  - **Six calls give nothing back,** and go on as if they had been done: `Phone.close`,
-    `Kept.tryNow`, `Kept.rest`, `Kept.end`, `Pairing.tryNow` and `Pairing.end`. One that broke
-    leaves one line in the app's log, with the place and nothing else.
+  - **Seven calls give nothing back,** and go on as if they had been done: `Phone.close`,
+    `Kept.tryNow`, `Kept.rest`, `Kept.end`, `Pairing.tryNow`, `Pairing.end` and
+    `RegisteringAtRest.end`. One that broke leaves one line in the app's log, with the place and
+    nothing else.
   - **`Rust.pushed` leaves that line too, and gives something all the same:** a push that Rust broke
     on says that something waits, since the host had a reason to send it.
   - **Three calls have no case for it,** since nothing in them is known to panic: `Rust.phone`,
     `Phone.keep` and `PhoneKey.bytes`. Should one break all the same, it throws, and names the call
     and never what Rust said.
 - **A call that Kotlin cancels ends in Rust too,** though the host may have done by then what was
-  asked. Only a pairing and a kept link go on while nobody waits for them: until the app ends them,
-  has the same `Phone` do something else, or holds them no longer.
+  asked. Only a pairing, a kept link and the call of a link that rests (`RegisteringAtRest`) go on
+  while nobody waits for them: until the app ends them, has the same `Phone` do something else, or
+  holds them no longer.
 - **Only the user and the phone's network are a reason for a try at once** (`Kept.tryNow`): the app
   is back before the user and not locked, they pressed Try again, or the network changed. The page
   never is by itself, and no request of its is one: it asks for the events again and again, and
@@ -549,7 +577,8 @@ in the comments there. The rules:
   `Caller::begins_anew`.
 - **A link that rests wakes by `Kept.tryNow` alone,** and by no request. So the app has it rest only
   where that is sure to follow. Whatever waits for the link in Rust meanwhile counts its time with
-  `Keeping::in_time`, which stands still as the link rests.
+  `Keeping::in_time`, which stands still as the link rests. One thing it does without waking, over a
+  connection for that alone: it tells the host another push address (`Kept.pushRegisterAtRest`).
 - **What a host sends has a limit before it is in memory.** In Rust all answers of a phone that are
   on their way share one room, and whatever reads one goes through `Body` (`answer.rs`). In the app
   each host's page has a `Room` of its own and only the `Memory` is shared, so that what one waits
@@ -636,12 +665,12 @@ Use these in code, pages and messages, and no others for the same thing.
 - **Paired device**: a browser or a phone app the user let in. One list holds both, and Settings
   shows the phones apart. A browser is known by its token, a phone app by its key.
 - **Not paired**: what a phone hears that the user revoked, or that has just taken itself off the
-  list, and no other. The app then deletes what it holds of that host, but for what the user knows
-  it by, so a host says it only when it is sure. Otherwise it says "try again", and the phone keeps
-  everything.
+  list, and no other. It hears so as it calls or, if the user revoked it, by the last push too. The
+  app then deletes what it holds of that host, but for what the user knows it by, so a host says it
+  only when it is sure. Otherwise it says "try again", and the phone keeps everything.
 - **Revoke** and **unpair**: the two ways to end a pairing. The user revokes a phone on the host,
-  which keeps its key to tell it "not paired". They unpair on the phone, which takes itself off the
-  host's list, and the host keeps nothing of it.
+  which keeps its key to tell it "not paired", and for a while what the last push takes. They unpair
+  on the phone, which takes itself off the host's list, and the host keeps nothing of it.
 - **Pairing code**: the one-time code a host shows, as a QR code and as text, for a phone app to
   pair by. A browser's is another: eight letters, or an address with them in it.
 - **The code's key**: the key a phone calls with to use the code up, whose seed is in the code. It
@@ -651,7 +680,8 @@ Use these in code, pages and messages, and no others for the same thing.
 - **The yes**: the user's answer, on the host, that the two numbers are the same. Nothing else pairs
   a phone app.
 - **Rest**: what a link does while the app is not before its user, or is locked. It has ended with a
-  goodbye, or never began, and nothing is tried until the app wants it again.
+  goodbye, or never began, and nothing is tried until the app wants it again. All that it may do
+  meanwhile is to tell the host another push address.
 - **App lock**: the phone app's own, which has Android ask who holds the phone before the app opens.
   With it the app is **open** or **locked**. The code calls a locked app `closed`. These pages do
   not: "a phone whose app is closed" is one whose app is not running, or not before its user.
@@ -680,8 +710,9 @@ Use these in code, pages and messages, and no others for the same thing.
 - **Push**: an encrypted message by which a host tells a phone that is not connected what waits,
   sent through Google's push service. What the phone shows of it is a **notice**, and pages for
   users say only that: "notices on a locked phone". A **sample** is a push that says nothing of what
-  waits, sent as the user asks for it in the app. What a push holds, and the rules for changing
-  that, are in
+  waits, sent as the user asks for it in the app. The **last push** says "not paired" to a phone
+  that the user revoked, and shows nothing: pages for users call it "a last message". What a push
+  holds, and the rules for changing that, are in
   [`crates/protocol/recorded/README.md`](../../crates/protocol/recorded/README.md#pushes).
 - **Push address**: where a phone gets its pushes, a web address at Google's push service that its
   app registers with the host. It is a secret, and says nothing of the network the phone is in.

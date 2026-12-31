@@ -164,7 +164,7 @@ pub const fn connected(way: PhoneWay) -> &'static str {
     }
 }
 
-/// How the notices of a phone stand, which it gets while its app is closed.
+/// How the notices of a phone stand, which it gets while its app is closed or locked.
 #[must_use]
 pub const fn notices(push: PhonePush) -> &'static str {
     match push {

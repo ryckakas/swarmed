@@ -8,9 +8,11 @@ import dev.kauneckas.swarmed.rust.Heard
 import dev.kauneckas.swarmed.rust.Kept
 import dev.kauneckas.swarmed.rust.Press
 import dev.kauneckas.swarmed.rust.PushDone
+import dev.kauneckas.swarmed.rust.PushFailed
 import dev.kauneckas.swarmed.rust.PushRegistration
 import dev.kauneckas.swarmed.rust.PushStood
 import dev.kauneckas.swarmed.rust.PushTried
+import dev.kauneckas.swarmed.rust.RegisteringAtRest
 import dev.kauneckas.swarmed.rust.RelaysTold
 import dev.kauneckas.swarmed.rust.Request
 import dev.kauneckas.swarmed.rust.Standing
@@ -24,6 +26,7 @@ import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
 import dev.kauneckas.swarmed.rust.generated.Kept as RustKept
+import dev.kauneckas.swarmed.rust.generated.RegisteringAtRest as RustRegisteringAtRest
 
 /**
  * After [end] every call still has its answer, so what Rust gave is not closed there: that is left
@@ -100,7 +103,33 @@ internal class UniffiKept(
 
     override fun rest() = orLog("Kept.rest") { kept.rest() }
 
+    override fun pushRegisterAtRest(to: PushRegistration): RegisteringAtRest =
+        pushAsked("Kept.pushRegisterAtRest", ::NeverBegan) {
+            UniffiRegisteringAtRest(kept.pushRegisterAtRest(to.asked()))
+        }
+
     override fun end() = orLog("Kept.end") { kept.end() }
+}
+
+private class UniffiRegisteringAtRest(
+    private val begun: RustRegisteringAtRest,
+) : RegisteringAtRest {
+    override suspend fun answered(): PushDone =
+        pushAsked("RegisteringAtRest.answered", { it }) {
+            begun.answered()
+            PushDone.Done
+        }
+
+    override fun end() = orLog("RegisteringAtRest.end") { begun.end() }
+}
+
+/** For what Rust did not even begin. */
+private class NeverBegan(
+    private val why: PushFailed,
+) : RegisteringAtRest {
+    override suspend fun answered(): PushDone = why
+
+    override fun end() = Unit
 }
 
 private fun whyNoEvents(error: Throwable): AskFailed =

@@ -10,9 +10,23 @@ import kotlinx.coroutines.flow.StateFlow
 class MadeUpWatch(
     scope: CoroutineScope,
 ) {
+    /** Open or locked. */
+    val isInFront = MutableStateFlow(true)
     val inUse = MutableStateFlow(true)
     val network = MutableStateFlow<Network>(Network.There(1))
-    val watch = Watch(inUse, { network }, scope)
+    val watch = Watch(isInFront, inUse, { network }, scope)
+
+    /** Android starts the app, or has it already, without any screen of it. */
+    fun hasNoScreen() {
+        inUse.value = false
+        isInFront.value = false
+    }
+
+    /** The user comes to the app, which opens at once. */
+    fun opens() {
+        isInFront.value = true
+        inUse.value = true
+    }
 }
 
 /** What Android gives an app on a phone with much memory, in bytes. */

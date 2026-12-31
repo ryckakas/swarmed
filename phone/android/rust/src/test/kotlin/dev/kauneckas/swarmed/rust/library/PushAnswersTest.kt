@@ -83,6 +83,7 @@ class PushAnswersTest {
         everyCaseOf(
             waits to "Waits(1)",
             RustPushed.Sample to "Sample",
+            RustPushed.NotPaired to "NotPaired",
             RustPushed.SomethingWaits to "SomethingWaits",
             RustPushed.Unknown to "Unknown",
         ) { it.told().toString() }

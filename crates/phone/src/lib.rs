@@ -28,10 +28,11 @@
 //! - **Nothing that does something is sent twice or late.** Every [`AskError`] says whether the host
 //!   may have done it, and a [`Press`] whose answer was lost can be asked after, which never starts
 //!   it.
-//! - **It says where its notices go while the app is closed,** and reads those that come (`push.rs`).
-//!   The app decrypts them, with a key that this never sees.
+//! - **It says where its notices go while the app is closed or locked,** and reads those that come
+//!   (`push.rs`). The app decrypts them, with a key that this never sees.
 //! - **[`Phone::keep`] is what the app uses:** a link that is made again whenever it is lost, and
-//!   that asks after a press by itself ([`Kept`], `kept.rs`). It rests while the app is not in front.
+//!   that asks after a press by itself ([`Kept`], `kept.rs`). It rests while the app is not in front,
+//!   and then does no more than tell the host another push address, if the app asks for that.
 //! - **A host is not blamed for a network that leads nowhere** ([`Unreached::NoRelay`], `relay.rs`).
 //! - **All answers that arrive share one room,** so that no page makes the app run out of memory
 //!   (`answer.rs`).
@@ -81,7 +82,7 @@ pub use asking::AskError;
 pub use events::Events;
 pub use fits::{Fit, fit};
 pub use host::{BadHost, Host};
-pub use kept::{Kept, Standing};
+pub use kept::{Kept, RegisteringAtRest, Standing};
 pub use key::PhoneKey;
 pub use link::{Ended, Link};
 pub use names::{Family, LookUp, Names, NotFound};

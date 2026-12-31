@@ -3,6 +3,7 @@ package dev.kauneckas.swarmed.lock
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Runnable
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.plus
 import kotlinx.coroutines.test.TestScope
@@ -109,6 +110,14 @@ internal class ScriptedLock(
 
     init {
         scope.launch { lock.inUse.collect { uses += it to stands } }
+    }
+
+    /** Has [says] run now, and within each call that changes [what]. */
+    fun hears(
+        what: StateFlow<Boolean>,
+        says: () -> Unit,
+    ) {
+        scope.launch { what.collect { says() } }
     }
 
     val stands get() = lock.stands.value

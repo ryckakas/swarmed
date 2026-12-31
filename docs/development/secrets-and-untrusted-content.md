@@ -22,16 +22,20 @@ untrue updates it. These are the rules that keep the promises.
 - **The phone app's host key** (`phone_app.rs` in the core) is in a file only the user can read, and
   set back to that as it is read: never logged, shown or handed to an agent, and its `Debug` prints
   nothing of it. The host ID, its public half, leaves this Mac for the relays and in a pairing code
-  alone, and is never logged or published, which also takes
-  [keeping iroh's log calls out](lints-and-ci.md#dependencies). Of a revoked phone nothing is kept
-  but its public key.
+  alone, and is never logged or published, which also takes [keeping iroh's log calls
+  out](lints-and-ci.md#dependencies). Of a revoked phone nothing is kept but its public key and, for
+  a while, what the last push to it takes, as told next.
 - **What a push to a phone app takes** (`phone_push.rs` in the core): the signing key, in a file
   kept as the host key's is (`key_file.rs`), and, in the phone's row of the store, its push address,
-  its public key and its secret. With all of them anybody could show notices on that phone. So none
-  is in a log, an event, an answer to a phone, an error or a `Debug`, or told to an agent or a page.
-  A front end hears of a phone only whether it gets notices, or why they stopped (`PhonePush`). The
-  public half of the signing key alone goes out: to a phone that asks for it, and to Google with
-  each push.
+  its public key and its secret. As the user revokes the phone, these three move to where its key is
+  kept, for the last push (`phone_push/last.rs`), and are deleted once that is over. With all of
+  them anybody could show notices on that phone. So none is in a log, an event, an answer to a
+  phone, an error or a `Debug`, or told to an agent or a page. A front end hears of a phone only
+  whether it gets notices, or why they stopped (`PhonePush`). The public half of the signing key
+  alone goes out: to a phone that asks for it, and to Google with each push.
+- **Who uses this Mac is nobody's to know** (`phone_push/at_mac.rs`): what macOS prints as Swarmed
+  asks whether somebody does has the names of its users in it. Two values are read of it, and
+  nothing of it is logged, kept or put into an error.
 - **A phone app's pairing code** (`phone_pairing.rs` in the core) is shown to the user and goes
   nowhere else: never logged, handed to an agent or stored. The store keeps the public half of its
   key, and `Debug` shows neither the code nor its QR code. A window has it from the reply to its

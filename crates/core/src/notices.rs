@@ -209,7 +209,7 @@ fn level_of(settings: &Settings, kind: NoticeKind) -> Option<NotifyLevel> {
 }
 
 /// Whether notices of `kind` are told with a sound as `settings` say: what a phone is told of too
-/// while its app is closed (`phone_push.rs`).
+/// while its app is closed or locked (`phone_push.rs`).
 pub(crate) fn sounds(settings: &Settings, kind: NoticeKind) -> bool {
     level_of(settings, kind) == Some(NotifyLevel::Sound)
 }

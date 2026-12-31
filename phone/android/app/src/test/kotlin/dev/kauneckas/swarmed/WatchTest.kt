@@ -23,7 +23,9 @@ class WatchTest {
     private var watched = 0
     private val networks = Networks { android.also { watched++ } }
 
-    private fun TestScope.watch() = Watch(inUse, networks, backgroundScope).also { runCurrent() }
+    /** A screen of the app is there all the time, maybe a locked one, which is no reason for a link. */
+    private fun TestScope.watch() =
+        Watch(MutableStateFlow(true), inUse, networks, backgroundScope).also { runCurrent() }
 
     /** Whether there are links now, and how often each was to be tried. */
     private val Watch.now get() = wanted.value.isUp to wanted.value.times
@@ -111,6 +113,29 @@ class WatchTest {
             val before = watch.wanted.value.times
             says(Network.There(2))
             assertEquals(true to before + 1, watch.now)
+        }
+
+    @Test
+    fun `the app counts as open until 3 s after the user left, whatever the network`() =
+        runTest {
+            val watch = watch()
+            val isOpen = { watch.wanted.value.isOpen }
+            assertFalse(isOpen())
+            user(isThere = true)
+            for (now in listOf(Network.There(1), Network.None, Network.There(2), Network.None)) {
+                says(now)
+                assertTrue("$now", isOpen())
+            }
+            repeat(2) {
+                user(isThere = false)
+                advanceTimeBy(3.seconds)
+                assertTrue(isOpen())
+                advanceTimeBy(1.milliseconds)
+                assertFalse(isOpen())
+                user(isThere = true)
+                assertFalse("offline still", watch.wanted.value.isUp)
+                assertTrue(isOpen())
+            }
         }
 
     @Test

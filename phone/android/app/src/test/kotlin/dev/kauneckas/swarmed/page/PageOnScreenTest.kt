@@ -100,6 +100,7 @@ class PageOnScreenTest : StartsUi() {
         showing(inUse = false) {
             passes(1.minutes)
             assertEquals(0, it.web.opened.size)
+            assertFalse("nor does it ask WebView whether it will do", it.web.isLoaded)
             assertEquals(PageStands.Comes, it.stands)
             it.inUse.value = true
             runCurrent()

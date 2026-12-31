@@ -42,10 +42,12 @@ internal class ShowsNotices(
             when (said) {
                 is Pushed.Waits -> disk.shows(host, instance, kept.told, said)
                 is Pushed.Sample -> tray.sample(host)
+                is Pushed.NotPaired -> hosts.notPaired(id, instance)
                 is Pushed.SomethingWaits -> if (onPage(id) == null) tray.something(host)
                 is Pushed.Unknown -> Unit
             }
-            // Forgotten or turned off meanwhile: whoever did that may find nothing to take away yet.
+            // Forgotten or turned off, by this push or meanwhile: whoever did that may find nothing to take
+            // away yet.
             if (!disk.now.value.isOn) tray.allGo(host, said.sessions())
         }
     }

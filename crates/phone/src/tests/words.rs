@@ -70,7 +70,7 @@ async fn a_told_list_is_used_from_the_next_try_on_and_given_to_the_app_once() {
     let key = SecretKey::generate();
     let endpoint = same_host_on(&old, key.clone()).await;
     let host = found_at(&endpoint, &[&old]);
-    let kept = phone().with_limits(quick()).keep(&host);
+    let kept = phone().with_limits(&quick()).keep(&host);
     let mut seen = takes(&endpoint, welcomes()).await;
     let up = stands_up(&kept).await;
     assert_eq!(kept.host(), host);
@@ -107,7 +107,7 @@ async fn after(world: &World, says: &[Vec<u8>]) -> Vec<String> {
 /// The first that the app hears of is the good one, so none before it changed anything.
 #[tokio::test]
 async fn a_list_that_names_nothing_new_or_good_and_a_word_nobody_knows_change_nothing() {
-    let world = world(quick()).await;
+    let world = world(&quick()).await;
     let long = format!("{NOBODY}{}/", "a".repeat(200));
     let same = world.relay.url.to_string();
     let says = [
@@ -139,7 +139,8 @@ async fn ends_the_hearing(world: &World, bytes: &[u8], ends: bool) {
 
 #[tokio::test]
 async fn a_word_over_the_limit_or_cut_short_and_the_streams_end_leave_the_link_alone() {
-    let (long, cut, end) = tokio::join!(world(patient()), world(patient()), world(patient()));
+    let patient = patient();
+    let (long, cut, end) = tokio::join!(world(&patient), world(&patient), world(&patient));
     let over = u32::try_from(frame::HOST_WORD + 1).expect("a short word");
     let over = over.to_be_bytes();
     tokio::join!(
@@ -151,7 +152,8 @@ async fn a_word_over_the_limit_or_cut_short_and_the_streams_end_leave_the_link_a
 
 #[tokio::test]
 async fn a_word_changes_nothing_of_another_host() {
-    let (one, two) = tokio::join!(world(quick()), world(quick()));
+    let quick = quick();
+    let (one, two) = tokio::join!(world(&quick), world(&quick));
     let ((kept, mut seen), (other, seen_other)) = tokio::join!(one.up(), two.up());
     seen.says(&word(&[NOBODY.into()])).await;
     let moved = moves(&kept, &one.host).await.expect("it is told");
@@ -166,7 +168,7 @@ async fn a_word_changes_nothing_of_another_host() {
 
 #[tokio::test]
 async fn a_request_under_way_when_a_word_comes_gets_its_answer() {
-    let world = world(patient()).await;
+    let world = world(&patient()).await;
     let (kept, mut seen) = world.up().await;
     let host = async {
         let asked = asked(&seen.connection).await;
@@ -182,7 +184,7 @@ async fn a_request_under_way_when_a_word_comes_gets_its_answer() {
 /// Nothing comes after the end, but what came before it is not lost on an app that asks only then.
 #[tokio::test]
 async fn once_the_link_is_over_the_app_hears_the_last_list_and_then_that_there_is_no_more() {
-    let world = world(patient()).await;
+    let world = world(&patient()).await;
     let (kept, mut seen) = world.up().await;
     seen.says(&word(&[NOBODY.into()])).await;
     let moved = moves(&kept, &world.host).await.expect("it is told");
