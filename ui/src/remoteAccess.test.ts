@@ -399,6 +399,9 @@ describe("the phone app beside browsers", () => {
         expect(hasPhoneApp([browser, { ...browser, id: 2, kind: "phone_app" }])).toBe(true);
         expect(revokingSaid("all", false)).not.toMatch(/phone app/i);
         expect(revokingSaid("all", true)).toMatch(/phone app/i);
+        expect(revokingSaid("all", true)).toMatch(
+            / asks to be paired again\. A phone app forgets /,
+        );
         expect(pairBrowserLabel(false)).toBe("Pair a device");
     });
 
@@ -411,7 +414,9 @@ describe("the phone app beside browsers", () => {
         for (const listed of ["all", "browsers", "phones"] as const) {
             expect(devicesListed(null, listed)).toBeNull();
         }
-        expect(revokingSaid("phones", true)).toMatch(/^Revoking a phone /);
+        expect(revokingSaid("phones", true)).toBe(
+            "Revoking a phone shuts it out at once. The app forgets this Mac when it is next open. With notices on, Swarmed also sends it a last message, so that it usually does so while it is closed too.",
+        );
         expect(revokingSaid("browsers", false)).not.toMatch(/phone/);
     });
 

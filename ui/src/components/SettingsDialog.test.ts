@@ -186,6 +186,7 @@ describe("once the phone app is on or a phone is paired", () => {
             "How phones reach this Mac",
             "Pair the phone app",
             "Notices on a locked phone",
+            "Notices also while you use this Mac",
             "Keep this Mac awake for the phone app",
             "Paired phones",
         ]);
@@ -356,7 +357,7 @@ describe("once the phone app is on or a phone is paired", () => {
         const [, from = ""] = opened("remote", "phone").split(
             'settings-label">Notices on a locked phone',
         );
-        const row = from.slice(0, from.indexOf("Keep this Mac awake"));
+        const row = from.slice(0, from.indexOf("Notices also while you use this Mac"));
         const said = drawnWords(row).replaceAll("&#x27;", "'");
         for (const words of [
             "one that needs you, stopped with an error, or finished. Each phone turns it on in the app too.",
@@ -366,11 +367,42 @@ describe("once the phone app is on or a phone is paired", () => {
             "is called by the beginning of your first message.",
             "The phone may show those names while it is locked",
             "What is quiet, off, muted or snoozed here is not sent",
+            "While you use this Mac, they wait.",
             "While this Mac sleeps, nothing is sent.",
             "Agents cannot turn it on.",
         ]) {
             expect(said).toContain(words);
         }
+    });
+
+    it.each([
+        ["nothing that it needs is on", { remote_access: false, remote_phone: false }, false],
+        [
+            "the notices are on",
+            { remote_access: true, remote_phone: true, remote_push: true },
+            false,
+        ],
+        ["it is on", { remote_access: false, remote_push_always: true }, true],
+    ])("can have notices go also while the Mac is used where %s", (_, stands, on) => {
+        const change = vi.fn(async () => undefined);
+        initial.changeSettings = change;
+        initial.settings = { ...settings, ...stands };
+        opened("remote", "phone");
+        const label = "Notices also while you use this Mac";
+        const { checked, disabled, onChange } =
+            parts.drawn.find(({ does }) => does.label === label && "checked" in does)?.does ?? {};
+        expect([checked, disabled]).toEqual([on, undefined]);
+        (onChange as (on: boolean) => void)(!on);
+        expect(change).toHaveBeenLastCalledWith(expect.anything(), { remote_push_always: !on });
+    });
+
+    it("says until when a notice waits while the Mac is used", () => {
+        const [, row = ""] = opened("remote", "phone").split(
+            'settings-label">Notices also while you use this Mac',
+        );
+        expect(drawnWords(row)).toContain(
+            "Off, a notice waits until this Mac is locked or untouched for two minutes, as long as Swarmed is open here. On, each goes about five seconds after something changed. Agents cannot turn it on.",
+        );
     });
 
     it("says when the Mac still sleeps, with the lid closed among it", () => {

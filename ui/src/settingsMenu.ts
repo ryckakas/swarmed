@@ -420,6 +420,7 @@ function remoteEntries(phoneApp: boolean): SettingEntry[] {
                 PHONE_LABELS.push,
                 "notifications, push, lock screen, Google, needs you, error, finished",
             ],
+            [PHONE_LABELS.pushAlways, "notifications, push, wait, idle, locked, two minutes, away"],
             [PHONE_LABELS.awake, "sleep, caffeinate, power adapter, battery, lid closed, energy"],
             [
                 DEVICES_LABELS.phones,

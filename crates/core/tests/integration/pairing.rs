@@ -507,7 +507,7 @@ async fn an_agent_can_neither_turn_remote_access_or_its_terminals_on_nor_propose
     // Given among the looks, it is not one of them.
     let among = serde_json::json!({ "kind": "appearance", "op": "save",
         "remote_access": true, "remote_port": 80, "remote_shell": true, "remote_phone": true,
-        "remote_keep_awake": true, "remote_push": true,
+        "remote_keep_awake": true, "remote_push": true, "remote_push_always": true,
         "remote_relays": ["https://relay.example/"] });
     let (_, said) = configure(&socket, session.id, among).await;
     assert!(!said.contains("remote_access"), "{said}");
@@ -526,6 +526,7 @@ async fn an_agent_can_neither_turn_remote_access_or_its_terminals_on_nor_propose
         "remote_phone",
         "remote_keep_awake",
         "remote_push",
+        "remote_push_always",
         "remote_relays",
         "relays",
         "pairing",
@@ -537,7 +538,7 @@ async fn an_agent_can_neither_turn_remote_access_or_its_terminals_on_nor_propose
     {
         let asked = serde_json::json!({ "kind": kind, "op": op, "remote_access": true,
             "remote_shell": true, "remote_phone": true, "remote_keep_awake": true,
-            "remote_push": true,
+            "remote_push": true, "remote_push_always": true,
             "remote_relays": ["https://relay.example/"], "relays": ["https://relay.example/"],
             "on": true, "port": 80, "id": 1 });
         let (ok, said) = configure(&socket, session.id, asked).await;
@@ -567,9 +568,19 @@ async fn an_agent_can_neither_turn_remote_access_or_its_terminals_on_nor_propose
             settings.remote_phone,
             settings.remote_keep_awake,
             settings.remote_push,
+            settings.remote_push_always,
             settings.remote_relays
         ),
-        (false, REMOTE_PORT, false, false, false, false, vec![])
+        (
+            false,
+            REMOTE_PORT,
+            false,
+            false,
+            false,
+            false,
+            false,
+            vec![]
+        )
     );
     // Nothing was put to the user either.
     while let Ok(event) = bus.try_recv() {

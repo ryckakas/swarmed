@@ -2116,6 +2116,12 @@ export interface Settings {
      */
     remote_push?: boolean;
     /**
+     * Whether a phone is told so also while the user is at this Mac, where the notices wait
+     * otherwise until they have left. Counts only with `remote_push`. Left out while it is off, as
+     * it is by default. Agents cannot change it, not even by proposing it.
+     */
+    remote_push_always?: boolean;
+    /**
      * The relays the phone app finds this Mac at in place of the default ones, as the user wrote
      * them in the file, the only place they are changed. Left out while there are none, and always
      * for a paired device.

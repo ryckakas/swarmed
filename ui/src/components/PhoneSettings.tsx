@@ -147,6 +147,7 @@ export function NoticesSwitch({ settings }: { settings: Settings }) {
                 "A notice names the session, its repository and its task. An agent may have chosen such a name. Nothing else that an agent said is in it, nor which tool it asks about. A session without a name of its own is called by the beginning of your first message.",
                 "The phone may show those names while it is locked, as its own settings say.",
                 "What is quiet, off, muted or snoozed here is not sent, and nothing goes to a phone that has the app open.",
+                "While you use this Mac, they wait.",
                 "While this Mac sleeps, nothing is sent.",
             ]}
             after="Agents cannot turn it on."
@@ -159,6 +160,27 @@ export function NoticesSwitch({ settings }: { settings: Settings }) {
                 onChange={(remote_push) => void change(api, { remote_push })}
             />
         </ChangesRow>
+    );
+}
+
+/**
+ * The switch that has notices go to the phone also while the user is at this Mac
+ * (`remote_push_always`). It counts only with the notices themselves, but is there and can be set
+ * without them too, so that nothing moves as they are turned on.
+ */
+export function NoticesAlwaysSwitch({ settings }: { settings: Settings }) {
+    const change = useStore((state) => state.changeSettings);
+    return (
+        <Row
+            label={PHONE_LABELS.pushAlways}
+            hint="Off, a notice waits until this Mac is locked or untouched for two minutes, as long as Swarmed is open here. On, each goes about five seconds after something changed. Agents cannot turn it on."
+        >
+            <Switch
+                label={PHONE_LABELS.pushAlways}
+                checked={settings.remote_push_always === true}
+                onChange={(remote_push_always) => void change(api, { remote_push_always })}
+            />
+        </Row>
     );
 }
 
