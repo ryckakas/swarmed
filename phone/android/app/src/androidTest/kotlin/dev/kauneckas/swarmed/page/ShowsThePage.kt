@@ -135,6 +135,8 @@ open class ShowsThePage(
         internal val view: PageOnScreen,
         internal val follows: Job,
         internal val itsHost: MayAsk,
+        /** What puts it into a WebView, one of its own as after a new start of the app. */
+        internal val android: AndroidWeb,
     ) {
         /** The WebView that the page is in now. */
         internal val web: WebView get() = checkNotNull(view.inView.value).view.view as WebView
@@ -245,8 +247,9 @@ open class ShowsThePage(
         val page = HostPage(over(known, host), pageFiles.of(known), bridge)
         tell("WebView ${WebViewCompat.getCurrentWebViewPackage(app)?.versionName}")
         val follows = scope.launch { page.ui.follow(link, files) }
-        return OnePage(page, PageOnScreen(page, AndroidWeb(app), flowOf(true)), follows, host)
-            .also { sinceStart += it }
+        val android = AndroidWeb(app)
+        val view = PageOnScreen(page, android, flowOf(true))
+        return OnePage(page, view, follows, host, android).also { sinceStart += it }
     }
 
     /** Shows [page], and [beside] beneath it, as the app's own screens do with the two of them. */
