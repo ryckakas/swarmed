@@ -1,6 +1,7 @@
 package dev.kauneckas.swarmed.notices
 
 import dev.kauneckas.swarmed.hosts.HostId
+import dev.kauneckas.swarmed.hosts.UnreadHosts
 import kotlinx.coroutines.CompletableJob
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -51,6 +52,8 @@ internal class OwedHosts(
                     override val hosts = MutableStateFlow(byId.mapValues { it.value.disk.by(life) })
 
                     override suspend fun all() = hosts.value
+
+                    override suspend fun unread() = UnreadHosts(emptySet(), emptySet())
                 }
             val calls =
                 CallsAtRest {
