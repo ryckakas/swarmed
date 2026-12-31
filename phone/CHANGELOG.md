@@ -13,6 +13,13 @@ Swarmed it was built from. Each entry begins with one of these:
 
 ## 2026-12-31
 
+**New APK worth installing**: what a host's page keeps on the phone never ends up with another host.
+
+- **Fixed: after a crash or an update of the app, one host's page could find what another's had
+  kept,** such as how wide its columns are. That took the app to end within about ten seconds of
+  opening the first page of a host you had just paired. The app now deletes such leftovers before it
+  shows a page, also those of an earlier version.
+
 **New APK worth installing**: closed or locked, the app forgets a host that you revoked the phone
 on, and keeps its notices coming.
 

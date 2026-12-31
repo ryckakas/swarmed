@@ -216,7 +216,8 @@ internal class PageView(
  * - **A profile begins with WebView's own settings,** whatever the default one has, so [refuse] is
  *   for each.
  * - **Its name does not say which host it is for.** WebView takes any name, and counts its folders by
- *   itself.
+ *   itself. It can lose that count, and would then give a folder of one host to the next: the app sees
+ *   to it that none is left for that ([Profiles]).
  * - **Each pairing has a new one,** so that nothing of a host that was forgotten is found again when
  *   it is paired anew. The old one is emptied at once ([Web.empty]). It is deleted at the next start,
  *   before any page is shown: `ProfileStore.deleteProfile` throws in a process that has used the
