@@ -1934,7 +1934,9 @@ wide, or any phone, however it is held. They come with the page, and nothing is 
   **Full screen** at its top to use it over the whole screen: what does not fit scrolls there. The
   arrow at the top, or Back, puts it back where it was, with all you did in it still there. While it
   is open the conversation stays where you left it, and what arrives counts as unread. When the
-  agent needs you, the end of the line at the top says so and leads there.
+  agent needs you, the end of the line at the top says so and leads there. If one could not be
+  loaded, as when the Mac was lost just then, its place says that it did not load. Press **Load
+  again**, or wait: it is loaded again by itself once the Mac answers.
 - **The message box** sends, and queues while the agent works, with Stop beside it. **Take back**
   moves a waiting message into the box again, to be changed or dropped; **Stop and send** does not
   let it wait. Enter makes a new line; only the button sends.
@@ -2356,7 +2358,12 @@ in front of you, and for what is not kept: [the rest of it](#what-you-typed-and-
 there again afterwards. The line at the top says what **Reload** would lose: "Reloading now keeps
 it.", "Reloading now loses the photos." or "Reloading now loses it." What is different in the app:
 
-- **Agents' views and MCP servers' apps do not show yet.** Their place in the conversation says so.
+- **Agents' views and MCP servers' apps show by themselves where Android's WebView keeps them off
+  the network.** The page finds that out each time it is loaded. WebView is meant to do so from
+  version 152 on, which the app asks for. Where it does not, each says so in its place and waits for
+  **Show**. An MCP server's app that names addresses lists them first and waits for **Show** in
+  any case, as in the window. Your yes holds until the app is started again at most. With a phone
+  app from before it showed them, their place says that it needs a newer one.
 - **There is no full window.** What the phone screens do not have is on the Mac.
 - **The line about a lost connection says more,** and has a second button, **Phone app**:
   [what it says](#when-the-mac-is-not-there).
@@ -2420,6 +2427,9 @@ ends while it is in front of you, the last two or three seconds of your typing c
   Mac, and after 90 days in which you did not change it.
 - **Photos are not kept.** The box says so: "2 photos are gone, as only text is kept. Add them
   again." Nor is an answer half given to an agent's question, which you can answer anew.
+- **What you do inside a view or an MCP server's app is not kept,** as in a browser: what you type
+  there, and what such an app left for the agent to go with your next message, are gone once the app
+  ends or loads the Mac's screens again.
 - **What was on its way as the app ended is not sent twice.** Its words are in the box again, which
   says "Finding out whether the Mac got this…". If it was sent, they leave the box; if not, it says
   so, and you can send them again. Where the Mac cannot say it, as a day later, the conversation and

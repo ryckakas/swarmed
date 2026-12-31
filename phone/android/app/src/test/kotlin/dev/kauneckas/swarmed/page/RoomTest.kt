@@ -7,10 +7,17 @@ import dev.kauneckas.swarmed.rust.CameOf
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.currentTime
 import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -19,6 +26,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.lang.ref.WeakReference
+import kotlin.time.Duration.Companion.seconds
 
 /** How much of the app's memory goes to what its pages send and are sent, by how much there is. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -166,6 +174,43 @@ class RoomTest : StartsPages() {
                 assertAllIsLeft(app, link)
             }
         }
+    }
+
+    @Test
+    fun `documents for frames come two at a time, in the order in which they were asked for`() =
+        runTest {
+            val room = Room(Memory(MB, StandardTestDispatcher(testScheduler)))
+            val order = mutableListOf<String>()
+            repeat(5) { number ->
+                launch {
+                    room.view {
+                        order += "$number begins"
+                        delay(1.seconds)
+                        order += "$number is there"
+                    }
+                }
+            }
+            runCurrent()
+            assertEquals(listOf("0 begins", "1 begins"), order)
+            advanceUntilIdle()
+            assertEquals(List(5) { "$it" }, order.filter { "begins" in it }.map { it.take(1) })
+            assertEquals("three times a second", 3_000, currentTime)
+        }
+
+    @Test
+    fun `a document has ten seconds from its turn on, however long it waited for that`() =
+        runTest {
+            val room = Room(Memory(MB, StandardTestDispatcher(testScheduler)))
+            val slow = List(4) { async { room.view { delay(11.seconds).let { "late" } } } }
+            val last = async { room.view { delay(9.seconds).let { "in time" } } }
+            assertEquals(List(4) { null }, slow.awaitAll())
+            assertEquals(20_000, currentTime)
+            assertEquals("in time", last.await())
+        }
+
+    @Test
+    fun `a page's calls and what its frames show leave the host's places to the UI's files`() {
+        assertEquals(16, Room.CALLS + Room.VIEWS + Fetching.AT_ONCE)
     }
 
     @Test

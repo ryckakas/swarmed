@@ -10,11 +10,14 @@ addEventListener("click", () => {
 /** What a touch led to within the page. */
 const seen = [];
 
-/** Has photos chosen as the host's page does: by a field that a press makes, hides and opens. */
-function choosePhotos(kind) {
+/**
+ * Has photos chosen as the host's page does: by a field that a press makes, hides and opens, and that
+ * has the `word` in it which the app gave for it.
+ */
+function choosePhotos(kind, word) {
     const field = document.createElement("input");
     field.type = "file";
-    field.accept = "image/*";
+    field.accept = word === undefined ? "image/*" : `image/*,application/x-swarmed-${word}`;
     field.hidden = true;
     if (kind === "camera") {
         field.setAttribute("capture", "environment");
@@ -28,6 +31,19 @@ function choosePhotos(kind) {
     };
     document.body.append(field);
     field.click();
+}
+
+/** How long the app took for each word, in milliseconds, and the word itself. */
+const words = [];
+
+/** Says that a field for photos comes, and opens it once the app has given the word for it. */
+function announcePhotos(kind) {
+    const began = performance.now();
+    takesWord = (word) => {
+        words.push({ word, took: performance.now() - began });
+        choosePhotos(kind, word);
+    };
+    say({ type: "choosing" });
 }
 
 /** What a page can open files by without a field, as far as it asks for photos. */
@@ -45,11 +61,17 @@ const touchable = {
     linkToANewWindow: (href) => add("a", { href, target: "_blank" }),
     // Word for word as the host's page opens a link.
     opened: (href) => add("button", { onclick: () => open(href, "_blank", "noopener,noreferrer") }),
+    // In the page these three are the same. In a frame the first two are of others, whose address it
+    // can only set: to read `assign` there would throw before anything was tried.
+    top: (href) => add("button", { onclick: () => (top.location = href) }),
+    parent: (href) => add("button", { onclick: () => (parent.location = href) }),
+    itself: (href) => add("button", { onclick: () => (location = href) }),
     download: (href) => add("a", { href, download: "a.txt" }),
     downloadOfABlob: () =>
         add("a", { href: URL.createObjectURL(new Blob(["a"])), download: "a.txt" }),
     file: () => add("input", { type: "file", oncancel: () => seen.push("no file") }),
     photo: (kind) => add("button", { onclick: () => choosePhotos(kind) }),
+    announcedPhoto: (kind) => add("button", { onclick: () => announcePhotos(kind) }),
     // The frame is there before the touch, which else would not count for it.
     fromAnEmptyFrame: (way) => {
         const empty = add("iframe", {}, document.body).contentWindow;

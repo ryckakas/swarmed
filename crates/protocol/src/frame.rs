@@ -35,9 +35,10 @@ pub const REQUEST_HEAD: usize = 16 * 1024;
 
 /// The longest head an answer may have, in bytes.
 ///
-/// An MCP app names the origins it reaches, and the policy it is shown under has them in several
-/// places. At most that is about 60 KB, where every other head has less than one.
-pub const ANSWER_HEAD: usize = 64 * 1024;
+/// An MCP app names the origins it reaches. The policy it is shown under has them in several places,
+/// which is about 60 KB at most, and the list of what it may connect to has each once more, which is
+/// about 27 KB. Every other head has less than one.
+pub const ANSWER_HEAD: usize = 96 * 1024;
 
 /// A message longer than its limit, refused by its length alone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]

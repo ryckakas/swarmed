@@ -104,6 +104,7 @@ const BY_PAGE: Record<string, PageSays> = {
     "page-newer": { type: "newer", text: "Agents' views and MCP apps\nPhotos in a message" },
     "page-look": { type: "look", ...KEPT },
     "page-own-screen": { type: "own-screen" },
+    "page-choosing": { type: "choosing" },
     "page-try": { type: "try" },
     "page-drafts": { type: "drafts" },
     "page-draft": { type: "draft", place: "1/message/12", text: MESSAGE_KEPT },
@@ -177,6 +178,11 @@ const BY_APP: Record<string, AppSays> = {
             { place: "1/new-task/Garden shed", text: NEW_KEPT },
         ],
     },
+    "app-hello-with-views": {
+        ...HELLO,
+        offers: ["drafts", "look", "own-screen", "photos", "views"],
+        clock: 24,
+    },
     "app-answer": { type: "answer", id: 1, status: 200, headers: JSON_HEADERS },
     "app-answer-refused": { type: "answer", id: 2, status: 409, headers: JSON_HEADERS },
     "app-piece": answered(1, HISTORY),
@@ -209,6 +215,8 @@ const BY_APP: Record<string, AppSays> = {
     "app-standing-app-too-old": { type: "standing", up: false, cause: "app-too-old" },
     "app-standing-stopped": { type: "standing", up: false, cause: "stopped" },
     "app-back": { type: "back" },
+    "app-choose": { type: "choose", word: "k3v9x0q7w2m5t8b1" },
+    "app-view-failed": { type: "view-failed", view: "1122".repeat(8) },
     "app-ui": { type: "ui", fingerprint: "a4c09e6b17d2538ff1e06b94cd72385a".repeat(2) },
 };
 
@@ -283,6 +291,13 @@ describe("readApp", () => {
         ["the page's own word for what it cannot read", { type: "unread", id: 1 }],
         ["a standing that says neither", { type: "standing", up: "yes" }],
         ["a UI without its fingerprint", { type: "ui" }],
+        ["a view that failed without its id", { type: "view-failed", view: 12 }],
+        ["a choice without its word", { type: "choose" }],
+        ["a choice with an empty word", { type: "choose", word: "" }],
+        ["a choice whose word is a number", { type: "choose", word: 12 }],
+        ["a choice whose word has a capital letter", { type: "choose", word: "k3V9" }],
+        ["a choice whose word adds an entry", { type: "choose", word: "k3v9,text/html" }],
+        ["a choice whose word ends in a line feed", { type: "choose", word: "k3v9\n" }],
     ])("passes over %s", (_, said) => {
         expect(read(said)).toBeNull();
     });

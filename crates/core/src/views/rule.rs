@@ -24,9 +24,11 @@ use crate::Core;
 /// The document that finds out whether a browser heeds a `Connection-Allowlist`, which it has to be
 /// sent with, letting nothing through ([`super::DocumentPolicy::of_check`]).
 ///
-/// It asks its own server, and only if that is kept from it, makes a connection to nobody, which a
-/// browser that heeds the list calls failed. What it found goes to the page that frames it, once.
-/// Where the list is not heeded it reaches its own server and no one else.
+/// It asks its own server, and only if that is kept from it, makes a connection to nobody. A browser
+/// that heeds the list calls that failed, or does not let it be made at all: Chromium did the second
+/// in version 149 and does the first in 152. One that has no such connections to offer says nothing
+/// of the list by that. What it found goes to the page that frames it, once. Where the list is not
+/// heeded it reaches its own server and no one else.
 pub const VIEW_CHECK: &str = include_str!("check.html");
 
 /// The id the core names [`VIEW_CHECK`] by: the server hands it out under one of its own.

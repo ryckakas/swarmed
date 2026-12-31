@@ -59,10 +59,11 @@ import type { BrowserEvent, DeviceEvent, HookOutput, SessionEvent, TerminalOutpu
 // - A view or an MCP app handed over (`view_put`, `app_put`) gets a random id, and its frame
 //   loads `http://<this page's host>:<views>/<id>`: sandboxed into an origin of its own by the
 //   Mac's headers, as in the app, so it never reaches this origin's storage, where the token is.
-//   The address carries no token, and nothing here fetches from that port. A Mac that names no
-//   such port keeps views and apps to itself, as what it does not serve. So does the check come
+//   The address carries no token, and nothing here fetches from that port. So does the check come
 //   from there that finds out whether this browser keeps them off the network (`view_rule`,
-//   `viewRule.ts`).
+//   `viewRule.ts`). To a page in the phone app the Mac names no port but an address of its own
+//   (`views_address`), at which the app hands a frame what it asked the Mac for. A Mac that names
+//   neither keeps views and apps to itself, as what it does not serve.
 // - `POST /api/call/<command>` runs a command with its arguments as `tauri.ts` sends them
 //   (`commandsOver`), and answers with its result, or `{error}` whose words a call rejects
 //   with, as Tauri does. A command the Mac does not serve is refused here, asking nothing, and
@@ -171,13 +172,14 @@ export interface Transport {
 
 /**
  * What the Mac serves: its version, each command with whether it runs in order, the port
- * agents' documents come from, the most a call may hold, in bytes, the fingerprint of the UI's
- * files, and the run a press is meant for, each if it names one, as an older Swarmed does not.
+ * agents' documents come from, or in the phone app the address, the most a call may hold, in bytes,
+ * the fingerprint of the UI's files, and the run a press is meant for, each if it names one, as an
+ * older Swarmed does not.
  */
 interface Listing {
     version: string;
     commands: Map<string, boolean>;
-    views: number | null;
+    views: number | string | null;
     maxBody: number | null;
     ui: string | null;
     run: string | null;
@@ -186,7 +188,7 @@ interface Listing {
 /** A megabyte, as the Mac counts the most a call may hold. */
 const MB = 1024 * 1024;
 
-/** What hands over a document a frame loads from the views port: none without that port. */
+/** What hands over a document that a frame then loads: none where the Mac names no place for that. */
 const TO_FRAMES = ["view_put", "app_put"];
 
 /** Waits `ms` milliseconds. */
@@ -339,14 +341,27 @@ function unlessAborted<T>(answer: Promise<T>, signal: AbortSignal): Promise<T> {
 }
 
 /**
- * What the Mac says it serves, as `GET /api` answers. Without a port for agents' documents,
- * handing one over is left to the Mac, as an address built without it would load nothing.
+ * Where agents' documents come from, by what the listing says: a port, or `inApp` an address. The
+ * address is the phone app's to serve, and leads nowhere in a browser. `null` for neither.
  */
-function listingOf(body: unknown): Listing {
+function viewsOf(port: unknown, address: unknown, inApp: boolean): number | string | null {
+    if (Number.isInteger(port) && Number(port) > 0 && Number(port) <= 65_535) {
+        return Number(port);
+    }
+    return inApp && typeof address === "string" && address !== "" ? address : null;
+}
+
+/**
+ * What the Mac says it serves, as `GET /api` answers a page that is `inApp` or in a browser. With no
+ * place for agents' documents, handing one over is left to the Mac, as an address built without it
+ * would load nothing.
+ */
+function listingOf(body: unknown, inApp: boolean): Listing {
     const said = body as {
         version?: unknown;
         commands?: { name: string; ordered: boolean }[];
         views?: unknown;
+        views_address?: unknown;
         max_body_bytes?: unknown;
         ui?: unknown;
         run?: unknown;
@@ -355,9 +370,8 @@ function listingOf(body: unknown): Listing {
     for (const command of said.commands ?? []) {
         commands.set(command.name, command.ordered);
     }
-    const port = said.views;
-    const views = Number.isInteger(port) && Number(port) > 0 && Number(port) <= 65_535;
-    if (!views) {
+    const views = viewsOf(said.views, said.views_address, inApp);
+    if (views === null) {
         for (const command of TO_FRAMES) {
             commands.delete(command);
         }
@@ -367,7 +381,7 @@ function listingOf(body: unknown): Listing {
     return {
         version: String(said.version ?? ""),
         commands,
-        views: views ? Number(port) : null,
+        views,
         maxBody,
         ui: typeof said.ui === "string" ? said.ui : null,
         run: typeof said.run === "string" ? said.run : null,
@@ -753,7 +767,7 @@ class Link implements Host {
     private async readListing(given: AbortController): Promise<Listing> {
         try {
             const asked = (signal: AbortSignal) => this.request("/api", { signal }).then(resultOf);
-            const listing = listingOf(await this.answered(false, asked, given));
+            const listing = listingOf(await this.answered(false, asked, given), this.inApp);
             const before = this.known;
             this.known = listing;
             if (!this.transport.onUiChanged) {
@@ -865,13 +879,20 @@ class Link implements Host {
         this.uiListeners.clear();
     }
 
-    /** Where a frame loads the document the Mac handed out under `id`, on its views port. */
+    /** Whether the page is in the phone app. */
+    private get inApp(): boolean {
+        return this.transport.app !== undefined;
+    }
+
+    /** Where a frame loads the document the Mac handed out under `id`. */
     readonly address = async (id: string): Promise<string> => {
         const { views } = await this.listing();
         if (views === null) {
             throw ON_THE_MAC;
         }
-        return viewsAddress(this.transport.hostname, views, id);
+        return typeof views === "string"
+            ? `${views}/${encodeURIComponent(id)}`
+            : viewsAddress(this.transport.hostname, views, id);
     };
 
     readonly invoke: Invoke = <T>(command: string, args?: Record<string, unknown>) =>

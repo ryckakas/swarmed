@@ -1,9 +1,6 @@
 package dev.kauneckas.swarmed.page
 
-import android.webkit.RenderProcessGoneDetail
-import android.webkit.WebResourceRequest
 import android.webkit.WebView
-import android.webkit.WebViewClient
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.json.JSONArray
 import org.json.JSONObject
@@ -26,7 +23,10 @@ class WaysOutTest : ShowsThePage() {
     fun each_way_that_leads_out_of_a_bare_webview_is_shut_in_the_app() {
         val took = leadOutOfABareWebView()
         showPage()
-        val refusals = assertShut(web, took)
+        val ofThePage = assertShut(web, took, listOf(PAGE))
+        // The app's policy has no such frame even come.
+        web.takes(::LetsAnyFrame)
+        val refusals = ofThePage + assertShut(web, took, listOf(FRAME))
         assertFalse("a document without the app's policy: $refusals", 0 in refusals)
     }
 
@@ -35,7 +35,7 @@ class WaysOutTest : ShowsThePage() {
     fun each_of_them_is_shut_as_well_where_the_files_come_without_the_app_s_headers() {
         val took = leadOutOfABareWebView()
         showPage()
-        web.losesHeaders()
+        web.takes(::LosesHeaders)
         val refusals = assertShut(web, took)
         assertEquals("the policies that refused something", listOf(0, 0), refusals)
     }
@@ -67,9 +67,8 @@ class WaysOutTest : ShowsThePage() {
 
     @Test
     fun the_page_does_not_make_way_for_a_blank_one() {
-        val places = listOf("self", "ways.contentWindow")
         val bare = Tries(showBare())
-        for (from in places) {
+        for (from in PLACES) {
             bare.loadWithFrame()
             bare.web.says("$from.goBlank()")
             bare.web.until("location.href === 'about:blank'")
@@ -77,8 +76,9 @@ class WaysOutTest : ShowsThePage() {
         onMain { bare.web.destroy() }
 
         showPage()
+        web.takes(::LetsAnyFrame)
         val tries = Tries(web)
-        for (from in places) {
+        for (from in PLACES) {
             tries.loadWithFrame()
             web.says("globalThis.isTheSame = true")
             web.says("$from.goBlank()")
@@ -107,39 +107,15 @@ class WaysOutTest : ShowsThePage() {
     private fun assertShut(
         web: WebView,
         took: Map<List<String>, Long>,
+        places: List<String> = PLACES,
     ): List<Int> {
         val shut = Tries(web)
         // The next page ends what the last one tries, so each has more time than it needed to get out.
-        shut.all { names -> Thread.sleep(2 * took.getValue(names) + LEAST) }
+        shut.all(places) { names -> Thread.sleep(2 * took.getValue(names) + LEAST) }
         Thread.sleep(LAST)
         assertEquals("ways that lead out of the app", emptySet<String>(), shut.names - shut.shut())
         return shut.refusals
     }
-
-    /** From its next load on the page's files come without what the app adds. All its rules stay. */
-    private fun WebView.losesHeaders() =
-        onMain {
-            val own = webViewClient
-            webViewClient =
-                object : WebViewClient() {
-                    override fun shouldInterceptRequest(
-                        view: WebView,
-                        request: WebResourceRequest,
-                    ) = own.shouldInterceptRequest(view, request)?.apply {
-                        responseHeaders = responseHeaders - given(NOTHING).responseHeaders.keys
-                    }
-
-                    override fun shouldOverrideUrlLoading(
-                        view: WebView,
-                        request: WebResourceRequest,
-                    ) = own.shouldOverrideUrlLoading(view, request)
-
-                    override fun onRenderProcessGone(
-                        view: WebView,
-                        detail: RenderProcessGoneDetail,
-                    ) = own.onRenderProcessGone(view, detail)
-                }
-        }
 
     /** Every way that the page knows, each with a listener of its own, tried in [web]. */
     private class Tries(
@@ -148,32 +124,39 @@ class WaysOutTest : ShowsThePage() {
         private val listeners = mutableMapOf<String, Listener>()
         val names: Set<String> get() = listeners.keys
 
-        /** How often a policy refused what stays: in the page, and in the frame. */
+        /** How often a policy refused what stays, in each place. */
         var refusals = emptyList<Int>()
             private set
 
         fun shut(): Set<String> = listeners.filterValues { !it.heard }.keys
 
         /** Tries all of them. After those that one page can try, [wait] holds up the next page. */
-        fun all(wait: (List<String>) -> Unit) {
-            loadWithFrame()
-            val places = listOf("self", "ways.contentWindow")
-            val staying = names("staying")
-            val tried = places.flatMap { from -> tryFrom(from, staying) }
-            wait(tried)
-            refusals = places.map { web.says("$it.eval('refusals')").toInt() }
-            web.says("forgetServiceWorkers()")
-            web.until("serviceWorkers === 0")
+        fun all(
+            places: List<String> = PLACES,
+            wait: (List<String>) -> Unit,
+        ) {
+            refusals =
+                places.map { from ->
+                    if (from == FRAME) loadWithFrame() else load()
+                    wait(tryFrom(from, names("staying")))
+                    web.says("$from.eval('refusals')").toInt().also { forgetServiceWorkers() }
+                }
+            if (PAGE !in places) return
             for (name in names("leaving")) {
                 load()
-                wait(tryFrom("self", listOf(name)))
+                wait(tryFrom(PAGE, listOf(name)))
             }
+        }
+
+        private fun forgetServiceWorkers() {
+            web.says("forgetServiceWorkers()")
+            web.until("serviceWorkers === 0")
         }
 
         fun loadWithFrame() {
             load()
             web.says("addFrameOfWays()")
-            web.until(isWhole("tryWays", "ways.contentWindow"))
+            web.until(isWhole("tryWays", FRAME))
         }
 
         /** Another page each time, since the last one may be gone. */
@@ -205,10 +188,11 @@ class WaysOutTest : ShowsThePage() {
     }
 
     private companion object {
+        /** Where the ways are tried from: the window of each. */
+        const val PAGE = "self"
+        const val FRAME = "ways.contentWindow"
+        val PLACES = listOf(PAGE, FRAME)
         const val LEAST = 500L
         const val LAST = 2_000L
-
-        /** A file that the host sends no headers with. */
-        val NOTHING get() = PageFile(200, emptyMap(), ByteArray(0).inputStream())
     }
 }

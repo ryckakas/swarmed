@@ -17,17 +17,19 @@ import kotlin.time.Duration.Companion.seconds
 /**
  * How much the page of one host may ask for at once. Whatever is loaded for that host shares it, one
  * load after the other, since the presses of one that is gone still take their part. No other host's
- * page does: what one waits for never holds up another. But for the [Memory], which is the app's, it is
- * for one thread at a time.
+ * page does: what one waits for never holds up another. But for the [Memory], which is the app's, and
+ * for what [view] and a [Place] do, it is for one thread at a time.
  *
  * A host has 24 streams for a phone, and iroh may count three as taken for a while. The app's share of
- * the other 21 is below: 12 calls, 4 files, 2 questions after presses, the listing and the events. So
- * one is left for Rust's look at the link, which gives up a good link if it has to wait.
+ * the other 21 is below: 10 calls, 2 documents for frames, 4 files, 2 questions after presses, the
+ * listing and the events. So one is left for Rust's look at the link, which gives up a good link if it
+ * has to wait.
  */
 internal class Room(
     private val memory: Memory,
 ) {
     private val calls = Semaphore(CALLS)
+    private val views = Semaphore(VIEWS)
     private val questions = Semaphore(QUESTIONS)
     private val listing = Mutex()
     private val events = Mutex()
@@ -133,6 +135,13 @@ internal class Room(
         }
     }
 
+    /**
+     * Asks for a document for a frame, once it is its turn: each in the order in which it was asked
+     * for. From then on it has [LONGEST_VIEW], and gives null after that. It is for any thread.
+     */
+    suspend fun <T : Any> view(does: suspend () -> T?): T? =
+        views.withPermit { withTimeoutOrNull(LONGEST_VIEW) { does() } }
+
     /** Asks after a press, once it is its turn. The host may hold such a question for minutes. */
     suspend fun <T> question(does: suspend () -> T): T = questions.withPermit { does() }
 
@@ -166,9 +175,18 @@ internal class Room(
          */
         fun mostHeld(heap: Long): Long = minOf(heap / OF_THE_HEAP, MOST_HELD)
 
-        /** The host's 16 places for a phone's commands and files, without those of the UI's files. */
-        const val CALLS = 16 - Fetching.AT_ONCE
+        /** How many documents for frames are under way at once. The others wait for their turn. */
+        const val VIEWS = 2
+
+        /**
+         * The host's 16 places for a phone's commands, files and documents, without those of the UI's
+         * files and of the documents.
+         */
+        const val CALLS = 16 - Fetching.AT_ONCE - VIEWS
         const val QUESTIONS = 2
+
+        /** After this long the page says that a document did not come, and the user can have it anew. */
+        val LONGEST_VIEW = 10.seconds
 
         /** As long as the host itself has a call wait for a place, before it refuses it. */
         val LONGEST_WAIT = 10.seconds

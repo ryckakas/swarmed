@@ -294,7 +294,9 @@ describe("agents' documents in a window elsewhere", () => {
     });
 
     it("leaves views and apps to the Mac when it names no port for them", async () => {
-        const { views: _none, ...noPort } = WITH_VIEWS;
+        // The address is for the phone app alone, which serves it: a browser finds nothing there.
+        const { views: _none, ...without } = WITH_VIEWS;
+        const noPort = { ...without, views_address: "https://views.swarmed.invalid" };
         const { api, asked } = elsewhere((url) => (url === "/api" ? json(noPort) : json(VIEW_ID)));
         await api.remote?.connect();
         expect(api.remote?.offers("view_put")).toBe(false);

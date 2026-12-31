@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<style>
+    :root { color-scheme: light dark; }
+    body { margin: 0; padding: 14px 16px; font-family: system-ui; overflow-wrap: anywhere; }
+    button { padding: 8px 12px; font: inherit; }
+</style>
+<h3>An app to try</h3>
+<p><button id="declared"></button></p>
+<p><button id="other"></button></p>
+<p><button id="clear">Call the tool clear</button></p>
+<p id="said">Nothing is loaded before a press.</p>
+<script>
+    const declared = {{declared}};
+    const at = (id) => document.getElementById(id);
+    const post = (message) => parent.postMessage({ jsonrpc: "2.0", ...message }, "*");
+    const waiting = new Map();
+    const request = (method, params) => new Promise((resolve, reject) => {
+        const id = waiting.size + 1;
+        waiting.set(id, { resolve, reject });
+        post({ id, method, params });
+    });
+    addEventListener("message", ({ source, data }) => {
+        if (source !== parent) return;
+        const asked = data?.method ? undefined : waiting.get(data?.id);
+        if (data?.error) {
+            asked?.reject(new Error(data.error.message));
+        } else {
+            asked?.resolve(data.result);
+        }
+    });
+    // A load that the policy refuses fails like one that nobody answers. Only this event tells them
+    // apart, and it comes by itself.
+    const refused = new Set();
+    addEventListener("securitypolicyviolation", ({ blockedURI }) => refused.add(blockedURI));
+    const load = async (origin) => {
+        const address = new URL(origin, document.baseURI).href;
+        try {
+            await fetch(address, { mode: "no-cors" });
+            return `${address} answered.`;
+        } catch {
+            await new Promise((resolve) => setTimeout(resolve, 200));
+            return refused.has(address)
+                ? `The policy refused ${address}`
+                : `The policy let ${address} through, and nobody answered.`;
+        }
+    };
+    const pressed = (id, does) => {
+        at(id).onclick = () => {
+            at("said").textContent = "Waiting…";
+            does().then(
+                (said) => { at("said").textContent = said; },
+                (error) => { at("said").textContent = error.message; },
+            );
+        };
+    };
+    for (const [id, origin] of [["declared", declared], ["other", "https://example.net/"]]) {
+        at(id).textContent = `Load from ${origin}`;
+        pressed(id, () => load(origin));
+    }
+    pressed("clear", async () => {
+        const result = await request("tools/call", { name: "clear", arguments: {} });
+        return `The tool said: ${result.content[0].text}`;
+    });
+    const page = document.documentElement;
+    new ResizeObserver(() => post({
+        method: "ui/notifications/size-changed",
+        params: { width: page.scrollWidth, height: Math.ceil(page.getBoundingClientRect().height) },
+    })).observe(page);
+    request("ui/initialize", {
+        protocolVersion: "2026-01-26",
+        appInfo: { name: "demo", version: "1" },
+        appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] },
+    }).then(() => post({ method: "ui/notifications/initialized", params: {} }));
+</script>
+</html>
