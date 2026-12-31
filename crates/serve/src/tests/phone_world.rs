@@ -8,6 +8,7 @@
 use std::iter::StepBy;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::ops::Range;
+use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, LazyLock};
@@ -85,12 +86,20 @@ pub(super) struct World {
     _dir: TempDir,
 }
 
-/// A core on the data at `paths`, which never asks Tailscale. It does not keep house yet.
+/// A core on the data at `paths`, which never asks Tailscale, nor the Mac that a test runs on whether
+/// somebody uses it. It does not keep house yet.
 pub(super) fn core_on(paths: &Paths) -> Core {
     let mut core = Core::with_backend(paths.clone(), Arc::new(FakeBackend::default()))
         .expect("the core opens");
     core.set_remote_loopback_only();
+    core.set_ioreg_program(ioreg(paths), PATIENCE);
     core
+}
+
+/// The program that a core on the data at `paths` asks whether somebody uses the Mac. Nobody does as long
+/// as it is not there. The tests of the pushes put one there (`push_world.rs`).
+pub(super) fn ioreg(paths: &Paths) -> PathBuf {
+    paths.data_dir.join("ioreg")
 }
 
 /// A host with everything off and nobody paired, whose core does not keep house yet.

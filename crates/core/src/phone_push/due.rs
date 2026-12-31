@@ -12,11 +12,24 @@
 //! - **So is a phone that has another address now,** also if nothing waits any more. The push service
 //!   takes a push for an address that leads nowhere since, for some time, so what the phone was told at
 //!   the one before may never have come.
+//! - **What is new to the phone is held back while somebody uses the Mac** (#876), who sees it there.
+//!   That is asked only once a push would go, so the five seconds and the wait after a failure come
+//!   first ([`Phone::held_back`]). As soon as nobody is there, all that still waits goes in one push,
+//!   without another five seconds: it had them.
+//! - **What is over is not held back with it** ([`Phone::over_due`]). It takes a notice away, and has
+//!   five seconds of its own, however long something else has been held.
+//! - **A finished session that was held back counts as seen,** as if its user had looked at it in the
+//!   app: whoever sat at the Mac was shown it. So the phone hears of it without a sound. One whose five
+//!   seconds were not over by the time they left was not held back, and a request or an error keeps its
+//!   sound, since it still wants something.
 //! - **After a restart all of it begins anew,** and nothing is lost by it: what waits is compared
-//!   with what the phone was told, which is in the store.
+//!   with what the phone was told, which is in the store. What had been seen or held back is new then,
+//!   and a finished session makes a sound after all.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
+
+use swarmed_protocol::Waiting;
 
 use super::PhonePushAnswer;
 use super::tries::{Came, Tries, UNDER_WAY_FOR};
@@ -28,18 +41,52 @@ pub(super) const SETTLES: Duration = Duration::from_secs(5);
 /// How much time there is between two samples for a phone.
 const SAMPLE_EVERY: Duration = Duration::from_secs(10);
 
+/// How what waits differs from what a phone was told.
+#[derive(Debug, Default)]
+pub(super) struct Differs {
+    /// What waits and it was not told.
+    pub(super) new: HashSet<Told>,
+    /// Whether it was told something that waits no more.
+    pub(super) over: bool,
+}
+
+impl Differs {
+    /// How `waits` differs from what was `told`. In which order it waits does not count.
+    pub(super) fn between(waits: &[Waiting], told: &HashSet<Told>) -> Self {
+        let waits: HashSet<Told> = waits.iter().map(Told::of).collect();
+        Self {
+            over: !told.is_subset(&waits),
+            new: &waits - told,
+        }
+    }
+}
+
 /// How it stands with the pushes for one phone.
 #[derive(Debug, Default)]
 pub(super) struct Phone {
-    /// Since when what waits differs from what it was told, while it is not connected.
+    /// Since when what waits differs from what it was told, without what is held back, while it is not
+    /// connected.
     differs_since: Option<Instant>,
+    /// Since when something that it was told is over, of all that.
+    over_since: Option<Instant>,
+    /// What is new to it, while it is not connected.
+    new: HashMap<Told, New>,
     tries: Tries,
     /// Whether it may have been told something else than what the store has.
     unsure: bool,
     /// Its last sample.
     sample: Option<Sample>,
-    /// What waited as its user put the app away, having looked at it.
+    /// What waited as its user put the app away, having looked at it, and what is finished and was held
+    /// back while they were at the Mac.
     seen: HashSet<Told>,
+}
+
+/// Something that is new to a phone.
+#[derive(Debug, Clone, Copy)]
+struct New {
+    since: Instant,
+    /// Whether a push was due that would have told it, had nobody been at the Mac.
+    held: bool,
 }
 
 /// A sample that was handed out.
@@ -61,21 +108,54 @@ impl Sample {
 }
 
 impl Phone {
-    /// When this phone is to be told what waits, if that `differs` from what it was told: at once for
-    /// a time that is not after `now`, and never while nothing changes for none.
-    pub(super) fn due(&mut self, differs: bool, now: Instant) -> Option<Instant> {
+    /// When this phone is to be told what waits, by how that `differs` from what it was told: at once
+    /// for a time that is not after `now`, and never while nothing changes for none. Whether somebody is
+    /// at the Mac does not count yet.
+    pub(super) fn due(&mut self, differs: &Differs, now: Instant) -> Option<Instant> {
         self.unsure |= self.tries.give_up(now);
-        if !differs && !self.unsure {
-            self.differs_since = None;
-            return None;
+        self.new.retain(|one, _| differs.new.contains(one));
+        let new = New {
+            since: now,
+            held: false,
+        };
+        for one in &differs.new {
+            self.new.entry(*one).or_insert(new);
         }
-        let since = *self.differs_since.get_or_insert(now);
-        Some(since + SETTLES).max(self.tries.free_at())
+        self.over_since = since(self.over_since, differs.over, now);
+        let not_held = self.new.values().any(|one| !one.held);
+        let differs = differs.over || self.unsure || not_held;
+        self.differs_since = since(self.differs_since, differs, now);
+        let settled = if self.new.values().any(|one| one.held) {
+            now
+        } else {
+            self.differs_since? + SETTLES
+        };
+        Some(settled).max(self.tries.free_at())
+    }
+
+    /// What is new to it is due `now` and is not told, since somebody is at the Mac.
+    pub(super) fn held_back(&mut self, now: Instant) {
+        let settled = |one: &New| now.duration_since(one.since) >= SETTLES;
+        let shown = self
+            .new
+            .iter()
+            .filter(|(told, one)| told.is_finished() && settled(one));
+        self.seen.extend(shown.map(|(told, _)| *told));
+        self.new.values_mut().for_each(|one| one.held = true);
+        // The time runs on for the rest of what differs alone.
+        self.differs_since = self.over_since;
+    }
+
+    /// When it is to be told what is over, if anything is, while what is new to it is held back.
+    pub(super) fn over_due(&self) -> Option<Instant> {
+        Some(self.over_since? + SETTLES).max(self.tries.free_at())
     }
 
     /// Nothing is to be told while the phone is connected, or while notices are off.
-    pub(super) const fn rest(&mut self) {
+    pub(super) fn rest(&mut self) {
         self.differs_since = None;
+        self.over_since = None;
+        self.new.clear();
     }
 
     /// A push was handed out.
@@ -101,18 +181,28 @@ impl Phone {
         free
     }
 
-    /// What `answer` means, which came `now` for the push under way, or for the `sample`.
-    pub(super) fn came(&mut self, sample: bool, answer: PhonePushAnswer, now: Instant) -> Came {
-        let came = if sample {
-            self.sample_answered();
-            self.tries.came_beside(answer, now)
-        } else {
+    /// What `answer` means, which came `now` for the push under way, by which the phone was `told` this,
+    /// or for the sample if that is none.
+    pub(super) fn came(
+        &mut self,
+        told: Option<&[Told]>,
+        answer: PhonePushAnswer,
+        now: Instant,
+    ) -> Came {
+        let came = if told.is_some() {
             self.unsure |= matches!(answer, PhonePushAnswer::None);
             self.tries.came(answer, now)
+        } else {
+            self.sample_answered();
+            self.tries.came_beside(answer, now)
         };
         if came == Came::Taken {
-            self.unsure &= sample;
+            self.unsure &= told.is_none();
             self.differs_since = None;
+            self.over_since = None;
+            // What was held back and not told by it stays so, and has no other five seconds to wait.
+            let told = told.unwrap_or_default();
+            self.new.retain(|one, _| !told.contains(one));
         }
         came
     }
@@ -134,9 +224,10 @@ impl Phone {
         self.tries.starts_over();
     }
 
-    /// The user of the phone has looked at all that waits now.
+    /// The user of the phone has looked at all that waits now. What was seen before and waits no more is
+    /// forgotten at the next look, and not here: something may have been held back since `waits` was read.
     pub(super) fn has_seen(&mut self, waits: HashSet<Told>) {
-        self.seen = waits;
+        self.seen.extend(waits);
     }
 
     /// Forgets what was seen and waits no more.
@@ -144,15 +235,36 @@ impl Phone {
         self.seen.retain(|seen| waits.contains(seen));
     }
 
-    /// Whether the user of the phone has seen already that this waits.
+    /// Whether the user of the phone has seen already that this waits, there or at the Mac.
     pub(super) fn saw(&self, one: Told) -> bool {
         self.seen.contains(&one)
     }
 }
 
+/// Since when something is so that `is` so `now`, and was `before` since then.
+fn since(before: Option<Instant>, is: bool, now: Instant) -> Option<Instant> {
+    is.then(|| before.unwrap_or(now))
+}
+
 #[cfg(test)]
 mod tests {
+    use swarmed_protocol::WaitingKind;
+
     use super::*;
+    use crate::phone_push::waiting::Told as Waits;
+
+    /// A session that waits, by its id.
+    fn waits(session: i64, kind: WaitingKind) -> Waits {
+        Waits::of(&Waiting {
+            session,
+            title: String::new(),
+            repository: None,
+            task: String::new(),
+            kind,
+            since: 100,
+            quiet: false,
+        })
+    }
 
     const fn status(status: u16) -> PhonePushAnswer {
         PhonePushAnswer::Status {
@@ -188,21 +300,42 @@ mod tests {
 
         /// The second at which it is due, asked at `second`.
         fn due(&mut self, differs: bool, second: u64) -> Option<u64> {
-            let due = self.phone.due(differs, self.at(second))?;
-            Some(due.duration_since(self.start).as_secs())
+            let asks = [waits(1, WaitingKind::NeedsYou)];
+            self.stands(&asks[..usize::from(differs)], false, second)
+        }
+
+        /// The same, with these `new` to it, and something that it was told `over` or not.
+        fn stands(&mut self, new: &[Waits], over: bool, second: u64) -> Option<u64> {
+            let new = new.iter().copied().collect();
+            let due = self.phone.due(&Differs { new, over }, self.at(second));
+            self.second(due)
+        }
+
+        /// The second at which it is due to be told what is over.
+        fn over_due(&self) -> Option<u64> {
+            self.second(self.phone.over_due())
+        }
+
+        fn second(&self, due: Option<Instant>) -> Option<u64> {
+            Some(due?.duration_since(self.start).as_secs())
+        }
+
+        /// Somebody was at the Mac as it was due.
+        fn held_back(&mut self, second: u64) {
+            self.phone.held_back(self.at(second));
         }
 
         /// A push that goes out and is answered in the same second.
         fn push(&mut self, answer: PhonePushAnswer, second: u64) -> Came {
             let now = self.at(second);
             self.phone.handed_out(now);
-            self.phone.came(false, answer, now)
+            self.phone.came(Some(&[]), answer, now)
         }
 
         fn sample(&mut self, answer: PhonePushAnswer, second: u64) -> Came {
             let now = self.at(second);
             assert!(self.phone.sample(now), "a sample at {second}");
-            self.phone.came(true, answer, now)
+            self.phone.came(None, answer, now)
         }
     }
 
@@ -298,17 +431,98 @@ mod tests {
         let mut told = Told::new();
         assert!(told.phone.sample(told.at(0)));
         assert!(!told.phone.sample(told.at(30)), "one is under way");
-        told.phone.came(true, status(201), told.at(31));
+        told.phone.came(None, status(201), told.at(31));
         assert!(told.phone.sample(told.at(31)));
-        told.phone.came(true, status(500), told.at(32));
+        told.phone.came(None, status(500), told.at(32));
         assert!(!told.phone.sample(told.at(40)));
         assert!(told.phone.sample(told.at(41)));
         assert!(told.phone.sample(told.at(101)), "one that was never told");
         // One that failed holds nothing else up, and one that came shows that the way is free.
-        told.phone.came(true, status(500), told.at(101));
+        told.phone.came(None, status(500), told.at(101));
         assert_eq!(told.due(true, 101), Some(106));
         assert_eq!(told.push(status(500), 106), Came::Not);
         assert_eq!(told.sample(status(201), 111), Came::Taken);
         assert_eq!(told.due(true, 111), Some(116));
+    }
+
+    const ASKS: WaitingKind = WaitingKind::NeedsYou;
+    const DONE: WaitingKind = WaitingKind::Finished;
+
+    #[test]
+    fn what_was_held_back_has_no_other_five_seconds_to_wait_and_a_failure_still_has_its_own() {
+        let mut told = Told::new();
+        let asks = [waits(1, ASKS)];
+        assert_eq!(told.stands(&asks, false, 0), Some(5));
+        told.held_back(5);
+        assert_eq!(told.stands(&asks, false, 3600), Some(3600));
+        assert_eq!(told.over_due(), None);
+        assert_eq!(told.push(status(500), 3600), Came::Not);
+        assert_eq!(told.stands(&asks, false, 3601), Some(3610));
+        // What was told is not new any more, also in the moment before the store has that.
+        let now = told.at(3610);
+        told.phone.handed_out(now);
+        let came = told.phone.came(Some(&asks), status(201), now);
+        assert_eq!(came, Came::Taken);
+        assert_eq!(told.stands(&asks, false, 3610), Some(3615));
+        // Answered while it was held back, it is over, and the next one is another.
+        told.held_back(3615);
+        assert_eq!(told.stands(&[], false, 3620), None);
+        assert_eq!(told.stands(&asks, false, 3621), Some(3626));
+    }
+
+    #[test]
+    fn what_is_over_has_five_seconds_of_its_own_however_long_something_is_held_back() {
+        let mut told = Told::new();
+        let asks = [waits(1, ASKS)];
+        assert_eq!(told.stands(&asks, false, 0), Some(5));
+        told.held_back(5);
+        assert_eq!(told.stands(&asks, true, 3600), Some(3600));
+        assert_eq!(told.over_due(), Some(3605));
+        told.held_back(3600);
+        assert_eq!(told.stands(&asks, true, 3605), Some(3605));
+        assert_eq!(told.over_due(), Some(3605));
+        // Being told that starts nothing anew for what is held back.
+        assert_eq!(told.push(status(201), 3605), Came::Taken);
+        assert_eq!(told.stands(&asks, false, 3606), Some(3606));
+        told.held_back(3606);
+        // If that is answered just then, the rest still has its time.
+        assert_eq!(told.stands(&asks, true, 3700), Some(3700));
+        told.held_back(3700);
+        assert_eq!(told.stands(&[], true, 3702), Some(3705));
+        // Also as that failed.
+        assert_eq!(told.push(status(500), 3705), Came::Not);
+        told.stands(&asks, true, 3706);
+        assert_eq!(told.over_due(), Some(3715));
+    }
+
+    #[test]
+    fn a_finished_session_counts_as_seen_once_it_was_held_back_after_its_five_seconds() {
+        let mut told = Told::new();
+        let [asks, failed] = [waits(1, ASKS), waits(2, WaitingKind::Failed)];
+        let [done, later] = [waits(3, DONE), waits(4, DONE)];
+        let saw = |told: &Told| [asks, failed, done, later].map(|one| told.phone.saw(one));
+        let all = [asks, failed, done];
+        assert_eq!(told.stands(&all, false, 0), Some(5));
+        assert_eq!(saw(&told), [false; 4]);
+        told.held_back(5);
+        assert_eq!(saw(&told), [false, false, true, false]);
+        // One that comes while others are held back would go with them, and has not been there for long.
+        let all = [asks, failed, done, later];
+        assert_eq!(told.stands(&all, false, 10), Some(10));
+        told.held_back(14);
+        assert_eq!(saw(&told), [false, false, true, false]);
+        assert_eq!(told.stands(&all, false, 14), Some(14));
+        told.held_back(15);
+        assert_eq!(saw(&told), [false, false, true, true]);
+
+        // As the user puts the app away, and while it is connected, it stays so.
+        told.phone.rest();
+        told.phone.has_seen(HashSet::from([asks]));
+        assert_eq!(saw(&told), [true, false, true, true]);
+        assert_eq!(told.stands(&all, false, 20), Some(25), "it had gone");
+        // Until it waits no more.
+        told.phone
+            .still_waits(&HashSet::from([asks, failed, later]));
+        assert_eq!(saw(&told), [true, false, false, true]);
     }
 }

@@ -5,13 +5,24 @@
 //!   registered under the signing key there is, and not connected. A sample
 //!   ([`Core::phone_push_sample`]) is asked for by a phone that is connected, and is the one
 //!   exception to the last.
+//! - **What is new to a phone is held back while somebody uses this Mac** and sees it here
+//!   ([`Core::phone_push_held`]): a Swarmed has a window, the user has not turned that off
+//!   (`remote_push_always`), and `at_mac.rs` says that somebody is there. Asking that starts a program,
+//!   so it comes last, and only once a look finds a push due that would tell something new. Then all is
+//!   read anew and looked at again with the answer, which counts for every phone. The phones and the
+//!   store may have changed meanwhile.
+//! - **While something is held back, what is over is still told,** by a push that has only what the phone
+//!   knows already. So it makes no sound, and what is held back stays new to the phone.
+//! - **The last push and a sample are never held back.** The one shows nothing, and the user is waiting
+//!   for the other.
 //! - **One push at a time is handed out,** for one phone. Whoever sends asks again until there is
 //!   none, and need not wait for one phone's answer before the next phone's push.
 //! - **A phone that was revoked comes first,** with the last push to it (`last.rs`). It is among no
 //!   phones that are told what waits, so neither kind waits for the other.
 //! - **What a phone was told is stored once the push service has taken it,** and not before, so that
 //!   what never went out is told later.
-//! - **Two locks are never held at once:** how it stands with the phones, and the store.
+//! - **Two locks are never held at once:** how it stands with the phones, and the store. Neither is
+//!   while the Mac is asked.
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -19,7 +30,7 @@ use std::time::{Duration, Instant};
 
 use swarmed_protocol::{Push, PushTried, Waiting, WaitingKind, Waits};
 
-use super::due::Phone;
+use super::due::{Differs, Phone};
 use super::kept::{Leads, Registered};
 use super::last::Lasts;
 use super::message::{About, Content, PhonePushMessage, Recipient, made, number_for};
@@ -47,38 +58,93 @@ pub(super) struct Sender {
     pub(super) signer: SigningKey,
 }
 
+/// Whether what is new to a phone is held back, as somebody uses this Mac and sees it here.
+#[derive(Debug, Clone, Copy)]
+enum Held {
+    /// That was not asked yet.
+    NotAsked,
+    /// It is, and that is asked again then.
+    Until(Instant),
+    /// Nobody is there, or nothing is shown here, or the user wants it on the phone all the same.
+    Not,
+}
+
+/// By what the phones are looked at.
+struct By<'a> {
+    waits: &'a NowWaiting,
+    held: Held,
+    now: PhonePushTime,
+}
+
 /// What a look at the phones found.
 #[derive(Default)]
 struct Look<'a> {
     /// The phone that is told now, and what.
     due: Option<(&'a Registered, Vec<Waiting>)>,
+    /// Whether a phone would be told now if it were known that nobody is at the Mac.
+    asks: bool,
     ask_again: Option<Instant>,
 }
 
 impl<'a> Look<'a> {
     /// Looks at `phone`, which is told now if it is due and no other is.
-    fn at(
+    fn at(&mut self, phone: &'a Registered, state: &mut Phone, by: &By<'_>) {
+        let now = by.now.ticks;
+        if let Some(until) = phone.connected_until {
+            state.rest();
+            return self.ask_again(moment(until, by.now));
+        }
+        state.still_waits(&by.waits.all);
+        let waits = seen_marked(by.waits.without(&phone.off), state);
+        let differs = Differs::between(&waits, &phone.told);
+        let Some(at) = state.due(&differs, now) else {
+            return;
+        };
+        match by.held {
+            _ if at > now => self.ask_again(at),
+            Held::NotAsked if !differs.new.is_empty() => self.asks = true,
+            Held::Until(until) if !differs.new.is_empty() => {
+                state.held_back(now);
+                self.ask_again(until);
+                self.tell_over(phone, state, waits, now);
+            }
+            _ => self.tell(phone, state, waits, now),
+        }
+    }
+
+    /// Tells `phone` alone what is over of what it was told, once that is due: of what `waits`, only
+    /// what it knows.
+    fn tell_over(
         &mut self,
         phone: &'a Registered,
         state: &mut Phone,
-        waits: &NowWaiting,
-        now: PhonePushTime,
+        mut waits: Vec<Waiting>,
+        now: Instant,
     ) {
-        if let Some(until) = phone.connected_until {
-            state.rest();
-            return self.ask_again(moment(until, now));
-        }
-        state.still_waits(&waits.all);
-        let told = seen_marked(waits.without(&phone.off), state);
-        let Some(at) = state.due(differs(&told, phone), now.ticks) else {
+        let Some(at) = state.over_due() else {
             return;
         };
-        if at <= now.ticks && self.due.is_none() {
-            state.handed_out(now.ticks);
-            self.due = Some((phone, told));
+        if at > now {
+            return self.ask_again(at);
         }
-        // Also for the one that is handed out, or another that is due as well.
-        self.ask_again(at.max(now.ticks));
+        waits.retain(|one| phone.told.contains(&Told::of(one)));
+        self.tell(phone, state, waits, now);
+    }
+
+    /// Tells `phone` that this `waits` and nothing else, or at the next look if another is told now.
+    fn tell(
+        &mut self,
+        phone: &'a Registered,
+        state: &mut Phone,
+        waits: Vec<Waiting>,
+        now: Instant,
+    ) {
+        // Also for the one that is told now: whoever sends it asks until there is none.
+        self.ask_again(now);
+        if self.due.is_none() {
+            state.handed_out(now);
+            self.due = Some((phone, waits));
+        }
     }
 
     /// Asks again at `at`, unless that is due earlier anyway.
@@ -95,12 +161,6 @@ fn wakes(waits: &[Waiting], phone: &Registered) -> bool {
         let pressing = matches!(one.kind, WaitingKind::NeedsYou | WaitingKind::Failed);
         pressing && !one.quiet && !phone.told.contains(&Told::of(one))
     })
-}
-
-/// Whether `waits` is something else than what `phone` was last told. In which order does not count.
-fn differs(waits: &[Waiting], phone: &Registered) -> bool {
-    let known = |one: &Waiting| phone.told.contains(&Told::of(one));
-    waits.len() != phone.told.len() || !waits.iter().all(known)
 }
 
 /// The sooner of two moments, either of which may not come.
@@ -122,20 +182,15 @@ impl Phones {
     }
 
     /// Which phone is told what waits now, if one is due, and when to ask again.
-    fn look<'a>(
-        &self,
-        phones: &'a [Registered],
-        waits: &NowWaiting,
-        now: PhonePushTime,
-    ) -> Look<'a> {
+    fn look<'a>(&self, phones: &'a [Registered], by: &By<'_>) -> Look<'a> {
         let mut states = lock(&self.paired);
         states.retain(|id, _| phones.iter().any(|phone| phone.id == *id));
         let mut look = Look::default();
         for phone in phones {
-            look.at(phone, states.entry(phone.id).or_default(), waits, now);
+            look.at(phone, states.entry(phone.id).or_default(), by);
         }
-        if let Some(wakes_at) = waits.wakes_at {
-            look.ask_again(moment(wakes_at, now));
+        if let Some(wakes_at) = by.waits.wakes_at {
+            look.ask_again(moment(wakes_at, by.now));
         }
         look
     }
@@ -146,7 +201,7 @@ impl Phones {
     }
 }
 
-/// `waits` with those marked that the phone's user has seen in the app.
+/// `waits` with those marked that the phone's user has seen, in the app or at the Mac.
 fn seen_marked(mut waits: Vec<Waiting>, state: &Phone) -> Vec<Waiting> {
     for one in &mut waits {
         one.quiet = state.saw(Told::of(one));
@@ -168,7 +223,8 @@ impl Core {
     ///
     /// An error is for a key or a store that cannot be read, and then nothing is sent.
     ///
-    /// Blocks on files and the store: call it off an async runtime's threads.
+    /// Blocks on files and the store, and for two seconds at most on a program of macOS's: call it off
+    /// an async runtime's threads.
     pub fn phone_push_next(&self, now: PhonePushTime) -> Result<PhonePushNext> {
         let last = if self.phone_pushes_are_ours() {
             self.phone_push_last(now)?
@@ -187,9 +243,31 @@ impl Core {
 
     /// The next push that tells a paired phone what waits.
     fn phone_push_waits(&self, now: PhonePushTime) -> Result<PhonePushNext> {
+        if let Some(next) = self.phone_push_looked(Held::NotAsked, now)? {
+            return Ok(next);
+        }
+        let held = self.phone_push_held(now.ticks);
+        let next = self.phone_push_looked(held, now)?;
+        Ok(next.unwrap_or_default())
+    }
+
+    /// Whether what is new to the phones is held back `now`. The program that says whether somebody is
+    /// at the Mac is started only if nothing else says that already.
+    fn phone_push_held(&self, now: Instant) -> Held {
+        let settings = self.settings();
+        let may_be = settings.is_ok_and(|settings| !settings.remote_push_always);
+        if !may_be || !self.window_open() {
+            return Held::Not;
+        }
+        self.at_mac.used_until(now).map_or(Held::Not, Held::Until)
+    }
+
+    /// The next push that tells a paired phone what waits, or none if it has to be asked first whether
+    /// what is new is `held` back.
+    fn phone_push_looked(&self, held: Held, now: PhonePushTime) -> Result<Option<PhonePushNext>> {
         let Some(from) = self.phone_push_sender()? else {
             self.phone_push.rest();
-            return Ok(PhonePushNext::default());
+            return Ok(Some(PhonePushNext::default()));
         };
         let phones = self
             .store()
@@ -199,15 +277,17 @@ impl Core {
         } else {
             NowWaiting::default()
         };
-        let look = self.phone_push.look(&phones, &waits, now);
+        let waits = &waits;
+        let look = self.phone_push.look(&phones, &By { waits, held, now });
         let message = match look.due {
             Some((phone, waits)) => self.waits_message(&from.signer, phone, waits, now)?,
+            None if look.asks => return Ok(None),
             None => None,
         };
-        Ok(PhonePushNext {
+        Ok(Some(PhonePushNext {
             message,
             ask_again: look.ask_again,
-        })
+        }))
     }
 
     /// Whom pushes are sent for, or none while none may be sent from here.
@@ -356,12 +436,14 @@ impl Core {
         now: PhonePushTime,
     ) -> Result<PushTried> {
         let (id, address, about) = message.sent();
-        let came = if matches!(about, About::NotPaired) {
-            self.phone_push_last_came(id, answer, now)?
-        } else {
-            let sample = matches!(about, About::Sample);
-            let came = |state: &mut Phone| state.came(sample, answer, now.ticks);
+        let came = |told: Option<&[Told]>| {
+            let came = |state: &mut Phone| state.came(told, answer, now.ticks);
             self.phone_push.with(id, came)
+        };
+        let came = match &about {
+            About::Waits(told) => came(Some(told)),
+            About::Sample => came(None),
+            About::NotPaired => self.phone_push_last_came(id, answer, now)?,
         };
         let address = address.as_str();
         match (came, about) {

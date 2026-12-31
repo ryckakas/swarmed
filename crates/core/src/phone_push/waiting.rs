@@ -43,6 +43,11 @@ impl Told {
             since: waiting.since,
         }
     }
+
+    /// Whether the session waits only because it is done.
+    pub(super) const fn is_finished(&self) -> bool {
+        matches!(self.kind, WaitingKind::Finished)
+    }
 }
 
 /// What waits at one moment.

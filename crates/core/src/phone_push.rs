@@ -1,5 +1,5 @@
-//! Telling a paired phone that sessions wait, while its app is closed (#874). The app drops its
-//! connection as it is put away, so the host sends a push: an encrypted message that Google's push
+//! Telling a paired phone that sessions wait, while its app is closed or locked (#874). The app drops
+//! its connection as it is put away, so the host sends a push: an encrypted message that Google's push
 //! service, the one that Android has, hands to the phone. What stands in one is in `push.rs` of
 //! `swarmed-protocol`. All that is decided is decided here, and `swarmed-serve` sends it (`push/`).
 //!
@@ -18,6 +18,13 @@
 //!   told, also to take a notice away. What that is: `phone_push/waiting.rs`. When: `phone_push/due.rs`,
 //!   and after a failure `phone_push/tries.rs`. Nothing goes to a phone that is connected, which sees
 //!   it for itself.
+//! - **While somebody uses this Mac, what is new waits** (#876): a Swarmed with a window shows it here
+//!   already, and a phone that sounds beside it would only be a second one. Once this Mac is locked, or
+//!   nobody has touched it for two minutes (`phone_push/at_mac.rs`), or no Swarmed has a window any more
+//!   ([`Core::window_open`]), all that still waits goes in one push. What was answered by then was never
+//!   told. What the phone shows and waits no more is taken away meanwhile. `remote_push_always` turns
+//!   the waiting off. If any of it cannot be told, the push goes: one too many is better than one that
+//!   never comes.
 //! - **Nothing that was said is in it.** Names, a kind and a time, and as the title of a session that
 //!   has none of its own the beginning of the user's first message.
 //! - **It goes to Google's push service and nowhere else** (`phone_push/address.rs`), and nobody can
@@ -64,7 +71,7 @@ use crate::pairing::hex;
 use crate::{Core, KEY_BYTES, PhoneHostKey, Settings};
 use signing::SigningKey;
 
-/// How it stands with the notices of a phone app while it is closed.
+/// How it stands with the notices of a phone app while it is closed or locked.
 ///
 /// Nothing of where they go, which is told to no front end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

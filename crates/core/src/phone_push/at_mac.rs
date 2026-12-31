@@ -34,10 +34,11 @@
 
 use std::path::PathBuf;
 use std::process::Command;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use crate::Core;
 use crate::shellenv::output_within;
+use crate::{Core, lock};
 
 /// macOS's program that lists its registry, by its whole path: never looked for on the `PATH`, where
 /// another could stand in its place.
@@ -63,26 +64,42 @@ pub(crate) struct AtMac {
     program: Option<PathBuf>,
     /// How long both calls may take together.
     within: Duration,
+    /// Until when what it said last counts, if that was that somebody does.
+    until: Mutex<Option<Instant>>,
 }
 
 impl Default for AtMac {
     fn default() -> Self {
-        Self {
-            program: cfg!(target_os = "macos").then(|| PathBuf::from(IOREG)),
-            within: ANSWERS_WITHIN,
-        }
+        let program = cfg!(target_os = "macos").then(|| PathBuf::from(IOREG));
+        Self::asking(program, ANSWERS_WITHIN)
     }
 }
 
 impl AtMac {
-    /// After how long to ask again, if somebody uses this Mac now, or none if nobody does.
+    const fn asking(program: Option<PathBuf>, within: Duration) -> Self {
+        Self {
+            program,
+            within,
+            until: Mutex::new(None),
+        }
+    }
+
+    /// Until when somebody counts as using this Mac, or none if nobody does `now`. Until then the
+    /// program is not started again. That nobody does counts for this once.
     ///
-    /// Blocks until the program has answered.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "sending.rs asks from the next change on")
-    )]
-    pub(super) fn used(&self) -> Option<Duration> {
+    /// Blocks until the program has answered. No lock is held meanwhile, and none may be by who asks.
+    pub(super) fn used_until(&self, now: Instant) -> Option<Instant> {
+        let known = lock(&self.until).filter(|until| *until > now);
+        if known.is_some() {
+            return known;
+        }
+        let until = self.used().map(|after| now + after);
+        *lock(&self.until) = until;
+        until
+    }
+
+    /// After how long to ask again, if somebody uses this Mac now, or none if nobody does.
+    fn used(&self) -> Option<Duration> {
         let until = Instant::now() + self.within;
         let untouched = untouched_for(&self.printed(INPUT, until)?)?;
         // The shorter of the two calls came first, and is enough once it says that nobody is there.
@@ -133,10 +150,7 @@ impl Core {
     /// system, and has it answer `within` that long. For tests, for which it must not matter who sits at
     /// the machine they run on, nor how busy that is.
     pub fn set_ioreg_program(&mut self, program: PathBuf, within: Duration) {
-        self.at_mac = AtMac {
-            program: Some(program),
-            within,
-        };
+        self.at_mac = AtMac::asking(Some(program), within);
     }
 }
 
@@ -194,10 +208,7 @@ mod tests {
             .status()
             .expect("installs");
         assert!(installed.success());
-        AtMac {
-            program: Some(program),
-            within: LONG,
-        }
+        AtMac::asking(Some(program), LONG)
     }
 
     /// Prints the file for what it is asked, and only if it is asked as the real one has to be.
@@ -282,11 +293,7 @@ mod tests {
         // Failing, what it printed before does not count.
         assert_eq!(standing_in(dir, &format!("{PRINTS}\nexit 1")).used(), None);
         for program in [Some(dir.join("nowhere")), None] {
-            let none = AtMac {
-                program,
-                within: LONG,
-            };
-            assert_eq!(none.used(), None);
+            assert_eq!(AtMac::asking(program, LONG).used(), None);
         }
         // By default only a Mac has one, and it is the system's own.
         let own = cfg!(target_os = "macos").then(|| PathBuf::from("/usr/sbin/ioreg"));
@@ -295,6 +302,23 @@ mod tests {
             (default.program, default.within),
             (own, Duration::from_secs(2))
         );
+    }
+
+    #[test]
+    fn once_somebody_is_there_it_is_asked_again_only_when_it_said() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let dir = dir.path();
+        let now = Instant::now();
+        let at = |second| now + Duration::from_secs(second);
+        let at_mac = printing(dir, &root("No"), &input(110));
+        assert_eq!(at_mac.used_until(now), Some(at(10)));
+        // They locked it meanwhile, which nobody asks before.
+        std::fs::write(dir.join("root"), root("Yes")).expect("written");
+        assert_eq!(at_mac.used_until(at(9)), Some(at(10)));
+        assert_eq!(at_mac.used_until(at(10)), None);
+        // That nobody is there is asked each time.
+        std::fs::write(dir.join("root"), root("No")).expect("written");
+        assert_eq!(at_mac.used_until(at(10)), Some(at(20)));
     }
 
     #[test]

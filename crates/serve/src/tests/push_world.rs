@@ -7,6 +7,8 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::convert::Infallible;
 use std::net::{Ipv4Addr, SocketAddr};
+use std::path::PathBuf;
+use std::process::Command;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -28,7 +30,9 @@ use ring::hkdf::{HKDF_SHA256, KeyType, Salt};
 )]
 use ring::test::rand::FixedSliceRandom;
 use rusqlite::params;
-use swarmed_core::{CHATS, Core, KEY_BYTES, NewTaskOptions, PhoneHostKey, SessionOptions, hooks};
+use swarmed_core::{
+    CHATS, Core, KEY_BYTES, NewTaskOptions, Paths, PhoneHostKey, SessionOptions, hooks,
+};
 use swarmed_phone::{
     PhoneKey, PushAddress, PushKey, PushRegistration, PushSecret, Pushed, WaitingKind, Waits,
 };
@@ -38,7 +42,7 @@ use tokio_rustls::TlsAcceptor;
 use tokio_rustls::rustls::ServerConfig;
 use tokio_rustls::rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
 
-use super::phone_world::{Running, World, run, until, world};
+use super::phone_world::{Running, World, ioreg, run, until, world};
 use crate::push::PushService;
 
 /// The one host a push may go to.
@@ -398,11 +402,47 @@ pub(super) fn listed(waits: &Waits) -> Vec<(&str, WaitingKind)> {
     named.collect()
 }
 
-/// A host that has notices on, too.
+/// A host that has notices on, too, and nobody at its Mac.
 pub(super) fn telling() -> World {
     let host = world();
+    stands_in_for_the_mac(&host.paths);
     turn(&host.core, [true; 3]);
     host
+}
+
+/// Puts a program in place of macOS's `ioreg` that says what [`untouched_for`] has it say, and that only
+/// if it is asked as the real one has to be. Put there by a child process, since one this process held
+/// open would be "Text file busy" to a test starting it on Linux.
+fn stands_in_for_the_mac(paths: &Paths) {
+    let program = ioreg(paths);
+    let source = program.with_extension("source");
+    let script = format!(
+        "#!/bin/sh\ncase \"$*\" in\n\
+         '-w0 -d1 -n Root') echo '\"IOConsoleLocked\" = No' ;;\n\
+         '-w0 -rd1 -c IOHIDSystem') cat '{}' ;;\n\
+         *) exit 64 ;;\nesac\n",
+        untouched(paths).display()
+    );
+    std::fs::write(&source, script).expect("writes");
+    let installed = Command::new("install")
+        .args(["-m", "755"])
+        .args([&source, &program])
+        .status();
+    assert!(installed.expect("installs").success());
+    untouched_for(paths, 24 * 60 * 60);
+}
+
+/// Where the stand-in for the Mac has for how long nobody touched it.
+fn untouched(paths: &Paths) -> PathBuf {
+    paths.data_dir.join("untouched")
+}
+
+/// From now on nobody has touched the Mac for this many seconds, however long that is asked. It is not
+/// locked. With less than 120 somebody uses it.
+pub(super) fn untouched_for(paths: &Paths, seconds: u64) {
+    let nanos = seconds * 1_000_000_000;
+    let says = format!("\"HIDIdleTime\" = {nanos}\n");
+    std::fs::write(untouched(paths), says).expect("writes");
 }
 
 /// The same, with a place for chats.

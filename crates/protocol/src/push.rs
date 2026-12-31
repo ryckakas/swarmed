@@ -92,8 +92,8 @@ pub struct Waiting {
     /// When it came to wait in this way, in seconds since 1970. That the user looks at it does not
     /// move this, so the same session with the same kind and time is the same notice.
     pub since: i64,
-    /// Whether the user has seen in the app already that it waits, so that the phone shows it
-    /// without a sound.
+    /// Whether the user has seen already that it waits, in the app or at the host, so that the phone
+    /// shows it without a sound.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub quiet: bool,
 }
