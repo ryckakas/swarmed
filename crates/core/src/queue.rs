@@ -9,7 +9,9 @@
 //!
 //! A message an agent was given and never took in, because it ended by itself first, waits here
 //! again, ahead of the others (`sessions/handover.rs`). Like what a failed turn leaves, it is the
-//! user's to send: nothing starts an agent for it, which might end on it each time.
+//! user's to send: nothing starts an agent for it, which might end on it each time. Nor does what is
+//! sent by itself behind it, such as a schedule's prompt, which waits with it
+//! (`Core::deliver_into`).
 //!
 //! A message the user has open for editing is held. While the first message is held, the queue
 //! sends nothing by itself: a send that would have gone is owed, and goes once the hold is let
@@ -105,6 +107,11 @@ pub struct QueuedMessage {
     /// (`deciding.rs`): it is taken out once that is decided. Never sent to a front end.
     #[serde(skip)]
     pub(crate) asks: Option<String>,
+    /// The number of the run it was given to, whose agent ended by itself before it took it in.
+    /// Never sent to a front end, and kept when the user edits the message: what the agent ended on
+    /// may still be in it.
+    #[serde(skip)]
+    died_with: Option<u64>,
 }
 
 impl QueuedMessage {
@@ -424,7 +431,30 @@ impl Queues {
             filled: origin.filled,
             along: origin.along,
             asks: origin.asks,
+            died_with: None,
         }
+    }
+
+    /// Puts back messages an agent was given and never took in, in the order of `told`: of run
+    /// number `run`, if that ended by itself. First, or right behind those that wait again of the
+    /// same run if they were given to it `after`.
+    fn put_again(&self, session: i64, told: &[Told], run: Option<u64>, after: bool) {
+        let again = |told: &Told| QueuedMessage {
+            died_with: run,
+            ..self.message(&told.typed, told.origin.clone())
+        };
+        let mut waiting = lock(&self.waiting);
+        let queue = waiting.entry(session).or_default();
+        let last = queue.iter().rposition(|it| after && it.died_with == run);
+        let at = last.map_or(0, |last| last + 1);
+        queue.splice(at..at, told.iter().map(again));
+    }
+
+    /// Whether an agent ended by itself on the session's first waiting message.
+    pub(crate) fn agent_died_on_first(&self, session: i64) -> bool {
+        let waiting = lock(&self.waiting);
+        let first = waiting.get(&session).and_then(|queue| queue.first());
+        first.is_some_and(|message| message.died_with.is_some())
     }
 
     /// Takes out the messages that go on after an error and that no agent took in, but one the
@@ -774,15 +804,27 @@ pub(crate) fn publish(store: &Mutex<Store>, live: &Live, session: i64) -> Result
 
 /// Puts messages the session's agent was given and never took in back at the front of the session's
 /// queue, in the order it was given them, each as typed and from whom it was. They wait there as any
-/// message.
-pub(crate) fn wait_again(store: &Mutex<Store>, live: &Live, session: i64, told: &[Told]) {
+/// message, but that nothing sent by itself starts an agent for one whose agent ended by itself,
+/// which was run number `died` then.
+pub(crate) fn wait_again(
+    store: &Mutex<Store>,
+    live: &Live,
+    session: i64,
+    told: &[Told],
+    died: Option<u64>,
+) {
     if told.is_empty() {
         return;
     }
-    for message in told.iter().rev() {
-        live.queues
-            .push_front(session, &message.typed, message.origin.clone());
-    }
+    live.queues.put_again(session, told, died, false);
+    // An error only means the session is gone, and its queue with it.
+    publish(store, live, session).ok();
+}
+
+/// Puts back `message` as [`wait_again`] does, which was on its way to run number `run` when that
+/// ended by itself: behind those the run was given before it.
+pub(crate) fn waits_too(store: &Mutex<Store>, live: &Live, session: i64, message: Told, run: u64) {
+    live.queues.put_again(session, &[message], Some(run), true);
     // An error only means the session is gone, and its queue with it.
     publish(store, live, session).ok();
 }
@@ -1399,6 +1441,45 @@ mod tests {
             .into_iter()
             .map(|message| message.text)
             .collect()
+    }
+
+    fn told(text: &str) -> Told {
+        Told {
+            sent: text.to_string(),
+            typed: text.to_string(),
+            origin: Origin::default(),
+        }
+    }
+
+    #[test]
+    fn what_a_run_left_waits_in_the_order_it_was_given() {
+        let queues = Queues::default();
+        queues.push(1, "queued", Origin::default());
+        queues.put_again(1, &[told("of an earlier run")], Some(6), true);
+        // Refused by the agent before its end was dealt with, which then puts back the others.
+        queues.put_again(1, &[told("third")], Some(7), true);
+        queues.put_again(1, &[told("first"), told("second")], Some(7), false);
+        // Still on its way as the run ended.
+        queues.put_again(1, &[told("fourth")], Some(7), true);
+        let left = ["first", "second", "third", "fourth"];
+        let before = ["of an earlier run", "queued"];
+        assert_eq!(texts(&queues), [&left[..], &before[..]].concat());
+    }
+
+    #[test]
+    fn a_message_an_agent_ended_on_stays_one_once_it_is_edited() {
+        let queues = Queues::default();
+        assert!(!queues.agent_died_on_first(1));
+        // Told to an agent that was replaced, which is no end of its own.
+        queues.put_again(1, &[told("told")], None, false);
+        assert!(!queues.agent_died_on_first(1));
+        queues.put_again(1, &[told("hello")], Some(7), false);
+        assert!(queues.agent_died_on_first(1));
+        queues.edit(1, queues.list(1)[0].id, "hello again");
+        assert_eq!(texts(&queues), ["hello again", "told"]);
+        assert!(queues.agent_died_on_first(1));
+        let shown = serde_json::to_value(&queues.list(1)[0]).expect("serializes");
+        assert!(shown.get("died_with").is_none(), "{shown}");
     }
 
     #[test]

@@ -21,8 +21,10 @@
 //! sessions' at once. What is locked before and after it is in `docs/development/core.md`.
 //!
 //! **What became of the run** a message was recorded for decides where it goes. It still runs: to
-//! its agent. It ended by itself: first into the queue, whoever has started another agent since,
-//! whose turn it is not to get into. The user stopped it: nowhere, which whoever sends is told.
+//! its agent. It ended by itself, or its agent takes no more, which is the same a moment sooner:
+//! first into the queue, but behind what the run was given before, whoever has started another agent
+//! since, whose turn it is not to get into. The user stopped it: nowhere, which whoever sends is
+//! told.
 //!
 //! **A message no agent took in waits in the queue again.** What was sent stays noted until the
 //! agent shows that it began a turn ([`shows_a_turn`]), and if it ends by itself before that, the
@@ -49,7 +51,7 @@ use crate::git::Head;
 use crate::paths::Paths;
 use crate::store::Store;
 use crate::terminal::Terminals;
-use crate::{checkpoints, fork, lock, parents, queue, roles};
+use crate::{CLAUDE, checkpoints, fork, lock, parents, queue, roles};
 
 /// Where a message that was sent has got to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -153,14 +155,23 @@ impl Live {
         lock(&self.handovers.on_their_way).contains_key(&id) || self.agent_busy(store, id)
     }
 
-    /// Takes in what `event` of run number `run` says of the messages sent to it: that it took them
-    /// in, if it shows a turn.
-    pub(super) fn settles(&self, run: u64, event: &AgentEvent) {
-        if shows_a_turn(event) {
-            let mut runs = lock(&self.handovers.runs);
-            let given = runs.entry(run).or_default();
+    /// Takes in what `event` of run number `run`, one of `agent`'s, says of the messages sent to it:
+    /// that it took them in, if it shows a turn. That a conversation of Claude Code's opened shows
+    /// one too where the message whose turn it is, the first, is a command: Claude Code may never say
+    /// it back, and one done twice may cost money or undo itself.
+    pub(super) fn settles(&self, (run, agent): (u64, &str), event: &AgentEvent) {
+        let turn = shows_a_turn(event);
+        let opened = agent == CLAUDE && matches!(event, AgentEvent::Init { .. });
+        if !turn && !opened {
+            return;
+        }
+        let mut runs = lock(&self.handovers.runs);
+        let given = runs.entry(run).or_default();
+        if turn {
             given.begun = true;
             given.untaken.clear();
+        } else if given.untaken.first().is_some_and(is_command) {
+            given.untaken.remove(0);
         }
     }
 
@@ -209,9 +220,9 @@ impl Live {
 ///
 /// What does not is what an agent says of itself between turns, and what work it left in the
 /// background in an earlier turn does. Nor that its conversation opened: an ACP agent says so
-/// before it is given anything. Claude Code says it as each turn begins, and a command it never says
-/// back, such as `/compact`, can be at work for a while before it says more: one that goes with it
-/// then is done again.
+/// before it is given anything. Claude Code says it as each turn begins, and more soon after of a
+/// message, but not always of a command, such as `/compact`: for those alone it counts
+/// ([`Live::settles`]).
 fn shows_a_turn(event: &AgentEvent) -> bool {
     !matches!(
         event,
@@ -231,6 +242,11 @@ fn shows_a_turn(event: &AgentEvent) -> bool {
             | AgentEvent::Background { .. }
             | AgentEvent::Sub { .. }
     )
+}
+
+/// Whether `message` is a command to Claude Code: it takes what starts with a slash for one.
+fn is_command(message: &Told) -> bool {
+    message.sent.trim_start().starts_with('/')
 }
 
 /// Starts a turn with `text` in a running session: records the message, then hands it to the
@@ -385,26 +401,25 @@ fn handed_over(store: &Mutex<Store>, way: OnItsWay<'_>, message: Told) -> Result
     }
     match fate {
         Fate::Runs(commands) => {
-            let sent = message.sent.clone();
-            live.sent(id, &sent);
-            // Before it goes, so that whatever the agent says to it comes after.
+            live.sent(id, &message.sent);
+            // Held until it is noted, so that whatever the agent says to it is taken in after.
             let mut runs = lock(&live.handovers.runs);
-            runs.entry(run).or_default().untaken.push(message);
-            drop(runs);
-            // An agent that takes no more has ended, or is about to: its end, which is still to
-            // come, puts the message back.
-            commands.send(AgentCommand::UserMessage(sent)).ok();
-            Ok(Reached::Agent)
+            let sent = AgentCommand::UserMessage(message.sent.clone());
+            if commands.send(sent).is_ok() {
+                runs.entry(run).or_default().untaken.push(message);
+                return Ok(Reached::Agent);
+            }
+            // An agent that takes no more has ended, and its end is still to come: that finds
+            // nothing of this one, which waits already.
         }
-        Fate::Ended => {
-            queue::wait_again(store, live, id, &[message]);
-            Ok(Reached::Queue)
-        }
+        Fate::Ended => {}
         Fate::Stopped => {
             live.end_leftover_turn(store, id);
-            Err(Error::AgentStopped(id))
+            return Err(Error::AgentStopped(id));
         }
     }
+    queue::waits_too(store, live, id, message, run);
+    Ok(Reached::Queue)
 }
 
 #[cfg(test)]

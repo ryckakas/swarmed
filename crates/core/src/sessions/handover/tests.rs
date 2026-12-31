@@ -2,6 +2,7 @@
 //! about at the moment it matters: the message is held where its worktree is looked at, between
 //! being recorded and being handed over. The agent says only what the test has it say.
 
+use std::fs::File;
 use std::path::Path;
 use std::process::Command;
 use std::sync::mpsc as blocking;
@@ -472,7 +473,7 @@ fn replaces(bench: &Bench, agent: &Agent) -> Launched {
         terminals: Arc::clone(&core.terminals),
         paths: core.paths.clone(),
         spool: core.paths.view_spool(bench.id),
-        agent: crate::CLAUDE.to_string(),
+        agent: CLAUDE.to_string(),
         backend,
         spec: agent.spec.clone(),
         repolore: RepoloreUse::None,
@@ -551,11 +552,51 @@ async fn a_message_for_no_agent_is_refused_with_nothing_recorded() {
     assert_eq!((after, bench.waiting()), (before, vec![]));
 }
 
-/// Sends a message, has the agent say `events` and end by itself, and says what waits then.
-async fn left_after(events: Vec<AgentEvent>) -> Vec<String> {
+#[tokio::test]
+async fn a_message_on_its_way_as_its_agent_ended_goes_behind_those_it_was_sent_before() {
     let mut bench = Bench::new().await;
     let agent = bench.start();
-    assert_eq!(bench.send("hello"), Reached::Agent);
+    assert_eq!(bench.send("first"), Reached::Agent);
+    let held = bench.hold();
+    let sent = bench.sends("second").await;
+    bench.ends(&agent).await;
+    drop(held);
+    assert_eq!(came(sent).await.expect("waits"), Reached::Queue);
+    let left = [
+        ("first".to_string(), None),
+        ("second".to_string(), Some(bench.id)),
+    ];
+    assert_eq!(bench.waiting(), left);
+}
+
+#[tokio::test]
+async fn a_message_its_agent_takes_no_more_waits_once_behind_those_it_was_sent_before() {
+    let mut bench = Bench::new().await;
+    let mut agent = bench.start();
+    assert_eq!(bench.send("first"), Reached::Agent);
+    agent.commands.close();
+    // Its end is not known yet, and still nobody is told that it has the message.
+    assert_eq!(bench.send("second"), Reached::Queue);
+    assert_eq!(bench.waiting(), [("second".to_string(), None)]);
+    bench.ends(&agent).await;
+    let left = ["first", "second"].map(|text| (text.to_string(), None));
+    assert_eq!(bench.waiting(), left);
+    assert_eq!(bench.status(), SessionStatus::Errored);
+}
+
+/// Sends a message, has the agent say `events` and end by itself, and says what waits then.
+async fn left_after(events: Vec<AgentEvent>) -> Vec<String> {
+    left_of(&["hello"], events).await
+}
+
+/// What waits of `texts`, sent one after the other to an agent that says `events` and ends by
+/// itself.
+async fn left_of(texts: &[&str], events: Vec<AgentEvent>) -> Vec<String> {
+    let mut bench = Bench::new().await;
+    let agent = bench.start();
+    for text in texts {
+        assert_eq!(bench.send(text), Reached::Agent);
+    }
     let said = format!("{events:?}");
     for event in events {
         agent.says(event);
@@ -594,6 +635,21 @@ async fn a_message_waits_again_if_its_agent_ended_with_no_sign_of_a_turn() {
     assert_eq!(left_after(vec![]).await, ["hello"]);
     assert_eq!(left_after(vec![opened()]).await, ["hello"]);
     assert_eq!(left_after(between_turns.to_vec()).await, ["hello"]);
+}
+
+#[tokio::test]
+async fn that_claude_code_opened_the_conversation_says_it_took_in_the_command_whose_turn_it_is() {
+    let command = "/ultrareview 12";
+    let nothing = Vec::<String>::new();
+    assert_eq!(left_of(&[command], vec![]).await, [command]);
+    assert_eq!(left_of(&[command], vec![opened()]).await, nothing);
+    assert_eq!(
+        left_of(&[command, "hello"], vec![opened()]).await,
+        ["hello"]
+    );
+    // The turn of the message before it.
+    let both = ["hello", command];
+    assert_eq!(left_of(&both, vec![opened()]).await, both);
 }
 
 #[tokio::test]
@@ -790,6 +846,69 @@ async fn what_is_sent_by_itself_waits_if_its_agent_ended_as_it_was_sent() {
     let went = came(went).await.expect("waits");
     is_said_to_wait(&went);
     assert_eq!(bench.waiting(), [("scheduled".to_string(), None)]);
+}
+
+#[tokio::test]
+async fn what_is_sent_by_itself_is_no_reason_to_send_what_an_agent_just_ended_on() {
+    let mut bench = Bench::new().await;
+    // Nothing waits yet as the news comes, for which an agent is started.
+    let queues = bench.hold_queues();
+    let went = bench.has(|core, id| core.deliver_into(id, "news", Origin::default()));
+    bench.until(Bench::runs).await;
+    let agent = bench.started().expect("started");
+    assert_eq!(bench.send("hello"), Reached::Agent);
+    bench.ends(&agent).await;
+    let mut next = bench.start();
+    drop(queues);
+    is_said_to_wait(&came(went).await.expect("waits"));
+    let waiting = ["hello", "news"].map(|text| (text.to_string(), None));
+    assert_eq!(bench.waiting(), waiting);
+    assert_eq!(next.was_sent(), Vec::<String>::new());
+
+    // The user sends it, and what waits goes after its turn as after any.
+    bench.core.session_send_queued(bench.id).expect("sends");
+    assert_eq!(next.is_sent().await, "hello");
+    next.says(DONE);
+    assert_eq!(next.is_sent().await, "news");
+}
+
+#[tokio::test]
+async fn a_session_that_starts_another_is_told_if_that_has_not_begun() {
+    let bench = Bench::new().await;
+    let spawns = |core: &Core, id: i64| {
+        let asked = serde_json::json!({ "prompt": "Write the tests" });
+        core.peer_call(id, "spawn_session", &asked)
+    };
+    let said = came(bench.has(spawns)).await.expect("starts");
+    assert!(said.contains("It works beside you"), "{said}");
+    let _works = bench.started().expect("started");
+
+    let mut bus = bench.core.subscribe();
+    let held = bench.hold();
+    let said = bench.has(spawns);
+    let mut published = soon(bus.recv()).await.expect("open");
+    while !matches!(published.event, AgentEvent::UserMessage { .. }) {
+        published = soon(bus.recv()).await.expect("open");
+    }
+    bench.started().expect("started").says(EXITED);
+    let runs = |bench: &Bench| bench.core.live.is_running(published.session_id);
+    bench.until(|bench| !runs(bench)).await;
+    drop(held);
+    let ended = came(said).await.expect("starts");
+
+    // As another Swarmed holds it while it replaces the agent's program.
+    let locks = bench.dir.path().join("data/run/agents");
+    std::fs::create_dir_all(&locks).expect("makes");
+    let lock = File::create(locks.join("claude.lock")).expect("makes");
+    lock.try_lock().expect("nobody has it");
+    let updating = came(bench.has(spawns)).await.expect("starts");
+    for said in [ended, updating] {
+        assert!(
+            said.contains("It has not begun: your prompt waits"),
+            "{said}"
+        );
+        assert!(!said.contains("works beside you"), "{said}");
+    }
 }
 
 #[tokio::test]

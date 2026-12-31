@@ -1440,7 +1440,29 @@ impl Core {
             .inspect_err(|_| self.queue_hand_back(from, handed))
     }
 
-    fn peer_call(&self, from: i64, tool: &str, arguments: &Value) -> Result<String> {
+    /// Starts the session `spawn_session` asks for with `arguments`, and says so to session `from`,
+    /// whose agent called it: also that it has not begun, where its prompt waits in its queue.
+    fn spawn_said(&self, from: i64, arguments: &Value) -> Result<String> {
+        let asked = PeerSpawn::asked(arguments);
+        let session = self.peer_spawn_asked(from, asked)?;
+        let runs_on = self.started_said(&session, asked.model)?;
+        let id = session.id;
+        let what = session
+            .role
+            .map_or_else(String::new, |role| format!(" (role: {role})"));
+        let goes = if self.live.queues.is_waiting(id) {
+            "It has not begun: your prompt waits in its queue, because its agent ended by itself \
+             before it had it, or is being updated. After an update it begins by itself, in a \
+             moment; if its agent ended, that is for the user to decide. Do not start another for \
+             the same work: go on with what does not need it, or tell the user."
+        } else {
+            "It works beside you in this worktree and will report back with a message when it is \
+             done."
+        };
+        Ok(format!("Started session {id}{what}, {runs_on}. {goes}"))
+    }
+
+    pub(crate) fn peer_call(&self, from: i64, tool: &str, arguments: &Value) -> Result<String> {
         let number = |key: &str| arguments.get(key).and_then(Value::as_i64);
         let word = |key: &str| arguments.get(key).and_then(Value::as_str);
         let other = || number("session_id").ok_or_else(|| refused("`session_id` is missing"));
@@ -1451,19 +1473,7 @@ impl Core {
                 let delivery = self.peer_send(from, other()?, text, reopens(arguments))?;
                 Ok(delivery.said().to_string())
             }
-            SPAWN_SESSION => {
-                let asked = PeerSpawn::asked(arguments);
-                let session = self.peer_spawn_asked(from, asked)?;
-                let runs_on = self.started_said(&session, asked.model)?;
-                let what = session
-                    .role
-                    .map_or_else(String::new, |role| format!(" (role: {role})"));
-                Ok(format!(
-                    "Started session {}{what}, {runs_on}. It works beside you in this worktree \
-                     and will report back with a message when it is done.",
-                    session.id
-                ))
-            }
+            SPAWN_SESSION => self.spawn_said(from, arguments),
             "close_session" => {
                 let closed = other()?;
                 self.peer_close(from, closed)?;

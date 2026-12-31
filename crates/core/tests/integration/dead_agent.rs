@@ -11,7 +11,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use swarmed_core::agent::{AcpBackend, AgentEvent, Auth, ClaudeBackend, InAuto, RemoteState};
 use swarmed_core::{
     AgentInfo, Attached, CONTINUE_MESSAGE, Core, Delivery, Error, NewSchedule, NewTaskOptions,
-    ScheduleRule, ScheduleTarget, SessionEvent, SessionOptions, SessionStatus, hooks,
+    RunKind, ScheduleRule, ScheduleTarget, SessionEvent, SessionOptions, SessionStatus, hooks,
 };
 use tokio::sync::broadcast::Receiver;
 
@@ -750,6 +750,9 @@ impl Reading {
     }
 }
 
+/// Claude Code as a turn begins.
+const OPENED: &str = r#"{"type":"system","subtype":"init","session_id":"c-1","model":"made-up"}"#;
+
 /// Claude Code at a command it never says back.
 const COMPACTING: &str = r#"{"type":"system","subtype":"status","status":"compacting"}"#;
 
@@ -801,6 +804,7 @@ async fn a_message_its_agent_took_in_before_it_died_does_not_wait_again() {
     let thought = piece(r#"{"type":"thinking_delta","thinking":"First, the tests"}"#);
     let acp_thought = r#"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"conversation-1","update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"First, the tests"}}}}"#;
     let signs = [
+        (Agent::Claude, "/compact", OPENED),
         (Agent::Claude, "hello", said_back),
         (Agent::Claude, "hello", &reply),
         (Agent::Claude, "hello", &thought),
@@ -826,18 +830,27 @@ async fn a_message_its_agent_took_in_before_it_died_does_not_wait_again() {
 
 #[tokio::test]
 async fn that_its_conversation_opened_does_not_say_an_agent_took_a_message_in() {
-    let bench = Reading::new().await;
-    let id = bench.session(Agent::Claude);
-    let opened = r#"{"type":"system","subtype":"init","session_id":"c-1","model":"made-up"}"#;
-    bench.write("last-words", &format!("{opened}\n"));
-    let mut bus = bench.core.subscribe();
-    bench
-        .core
-        .session_start(id, Auth::default())
-        .expect("starts");
-    bench.core.session_send(id, "/compact").expect("sends");
-    until_exit(&mut bus, id).await;
-    assert_eq!(bench.waiting(id), [("/compact".to_string(), None)]);
+    // An ACP agent says so before it is given anything, a command too.
+    let opened = format!("{OPENED}\n");
+    let said = [
+        (Agent::Claude, "hello", opened.as_str()),
+        (Agent::Acp, "hello", ""),
+        (Agent::Acp, "/compact", ""),
+    ];
+    for (agent, message, last_words) in said {
+        let bench = Reading::new().await;
+        let id = bench.session(agent);
+        bench.write("last-words", last_words);
+        let mut bus = bench.core.subscribe();
+        bench
+            .core
+            .session_start(id, Auth::default())
+            .expect("starts");
+        bench.core.session_send(id, message).expect("sends");
+        until_exit(&mut bus, id).await;
+        let waits = [(message.to_string(), None)];
+        assert_eq!(bench.waiting(id), waits, "{agent:?}");
+    }
 }
 
 /// What sends a message to a session and starts its agent for it.
@@ -933,6 +946,36 @@ async fn an_agent_that_ends_at_every_start_is_not_started_again_and_again() {
     ] {
         started_for_nothing("ends-at-start", sender).await;
     }
+}
+
+#[tokio::test]
+async fn schedules_start_no_agent_for_what_one_ended_on_until_the_user_sends_it() {
+    let bench = Reading::new().await;
+    let id = bench.session(Agent::Claude);
+    bench.write("last-words", "");
+    bench.write("ends-always", "");
+    let mut bus = bench.core.subscribe();
+    let prompts = ["first", "second", "third"];
+    let kinds = [RunKind::Sent, RunKind::Queued, RunKind::Queued];
+    for (prompt, kind) in prompts.into_iter().zip(kinds) {
+        let schedule = bench.scheduled(id, prompt);
+        bench.sets(SCHEDULE_DUE, schedule);
+        let ran = bench.core.schedules_due().await.expect("runs");
+        assert_eq!(ran, Some(schedule), "{prompt}");
+        until_gone(&bench.core, &mut bus, id).await;
+        let kept = bench.core.schedule(schedule).expect("kept");
+        assert_eq!(kept.last_kind, Some(kind), "{prompt}");
+        assert_eq!(bench.starts(), 1, "{prompt}");
+    }
+    assert_eq!(bench.waiting(id), prompts.map(|it| (it.to_string(), None)));
+
+    bench.remove("last-words");
+    let resumed = bench.core.session_resume_queue(id, Auth::default());
+    resumed.expect("sends");
+    for _ in prompts {
+        turn(&mut bus, id).await;
+    }
+    assert_eq!((bench.starts(), bench.waiting(id)), (2, vec![]));
 }
 
 /// A session with a schedule into it, whose agent ends on the message it is sent, having taken it

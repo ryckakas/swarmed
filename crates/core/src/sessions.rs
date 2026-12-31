@@ -4068,7 +4068,7 @@ fn launch(mut shared: Shared, id: i64, how: Launch) -> Result<Launched> {
     };
     running.insert(id, run);
     drop(running);
-    queue::wait_again(&shared.store, &live, id, &unheard);
+    queue::wait_again(&shared.store, &live, id, &unheard, None);
     lock(&live.endings).insert(number, (id, ending.clone()));
     if let Some(pid) = handle.pid {
         lock(&live.pids).insert(id, pid);
@@ -4227,14 +4227,15 @@ fn over(shared: &Shared, (id, run): (i64, u64), ending: &Ending, exited: AgentEv
 /// end on it again and again.
 fn ended(shared: &Shared, (id, run): (i64, u64), untaken: Option<Vec<Told>>, exited: AgentEvent) {
     let (store, live) = (&shared.store, &shared.live);
-    if untaken.is_some() {
+    let died = untaken.is_some().then_some(run);
+    if died.is_some() {
         lock(&live.left_to_user).insert(id);
     }
     // What it was told and never heard waits in the queue again, so that nothing the user wrote
     // goes missing or is shown as said to an agent that did not get it.
     let mut waits = untaken.unwrap_or_default();
     waits.extend(live.never_heard(id));
-    queue::wait_again(store, live, id, &waits);
+    queue::wait_again(store, live, id, &waits, died);
     lock(&live.sent).remove(&id);
     // A full disk must not keep the session from being started again: the run is forgotten and
     // its end published even if storing it failed.
@@ -4282,7 +4283,7 @@ fn dropped_when_late(event: &AgentEvent) -> bool {
 /// read for a call, are kept in the session's folder before the event is stored ([`returned::kept`],
 /// [`apps::kept`]), unless the session is gone.
 fn take(shared: &Shared, (id, run): (i64, u64), ending: &Ending, event: AgentEvent) {
-    shared.live.settles(run, &event);
+    shared.live.settles((run, &shared.agent), &event);
     if let AgentEvent::SentToBackground {
         tool_use_id,
         moved,

@@ -10,6 +10,9 @@
 //!   once only when the session is idle and its queue sends, which it does not while a setup
 //!   here holds it or the user edits its first message. A busy session, or one another Swarmed
 //!   runs, sends it when its turn ends.
+//! - **Never for a message an agent ended on by itself:** while one waits first in the queue of a
+//!   session that is not at work, the prompt only waits behind it ([`Went::Left`]). Each would
+//!   start an agent that ends on that message again, and it is the user's to send.
 //! - **Recorded as what the user wrote** ([`Origin`]): the prompt as written is the message;
 //!   who sent it, and what a watch's agent is told in its place, go with it.
 //! - **A new session made for nothing goes again:** one that fails to start, or to be sent
@@ -60,8 +63,9 @@ pub(crate) enum Went {
     Sent(i64),
     /// Last in the session's queue, to go when it sends.
     Queued(i64),
-    /// In the session's queue, whose agent ended before it had it: it goes once the user has the
-    /// session go on, or with the next message sent into it by itself.
+    /// In the session's queue, whose agent ended before it had it, or ended on the message that
+    /// waits first there: it goes once the user has the session go on, and nothing else sent by
+    /// itself starts an agent for what an agent ended on.
     Left(i64),
     /// Into a new session, made for it.
     Started(i64),
@@ -227,7 +231,17 @@ impl Core {
             self.queued_for(id);
             return Ok(Went::Queued(id));
         }
+        if self.stands_on_first(id) {
+            // With no agent started for it.
+            return self.through_queue(id, prompt, origin);
+        }
         self.started_through_queue(id, prompt, origin)
+    }
+
+    /// Whether session `id` is not at work and an agent ended by itself on the first message of its
+    /// queue: that is the user's to send, and what waits behind it goes after it.
+    fn stands_on_first(&self, id: i64) -> bool {
+        self.live.queues.agent_died_on_first(id) && !self.live.engaged(&self.store, id)
     }
 
     /// Starts session `id`'s agent if it is not running, and sends it `prompt` through its queue.
@@ -255,6 +269,11 @@ impl Core {
             .is_ok_and(|session| is_busy_status(session.status));
         if busy {
             return Ok(Went::Queued(id));
+        }
+        // Also asked here, where nothing else sends meanwhile: an agent may have ended on it as
+        // another was being started for this.
+        if self.stands_on_first(id) {
+            return Ok(Went::Left(id));
         }
         match queue::send_next_by_itself(&self.outbox(), id) {
             Ok(Some(sent)) if sent == message => Ok(Went::Sent(id)),

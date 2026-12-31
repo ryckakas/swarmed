@@ -9,9 +9,13 @@
 //!
 //! An agent that closes its output and lives on has not ended.
 //!
-//! **What the agent left behind is never ended.** It may be a server the user wants. Nobody reads
-//! what it prints any more, but a pipe with nobody at its other end ends whoever writes to it, and a
-//! full one stops them. So what it still prints is read to its end, and dropped.
+//! **What an agent that ended by itself left behind is never ended.** It may be a server the user
+//! wants. Nobody reads what it prints any more, but a pipe with nobody at its other end ends whoever
+//! writes to it, and a full one stops them. So what it still prints is read to its end, and dropped.
+//!
+//! Not always after a stop: whoever follows the run gives up on it soon after (`GRACE` in
+//! `sessions.rs`), and with it on the reading here if that is not over by then. What the agent left
+//! behind then ends at the next thing it prints.
 
 use std::process::ExitStatus;
 use std::time::Duration;

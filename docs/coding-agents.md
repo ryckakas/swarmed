@@ -802,6 +802,7 @@ A message the agent had not begun on when it stopped is not lost: it waits first
 queue, from whoever sent it, for you to send, edit or remove, and goes by itself after the next
 turn that ends well. Sent again, it stands in the conversation twice. Swarmed does not start the
 agent for it by itself, since an agent that stops on that message would stop on it again and again.
+What a schedule, a watch or news of a pull request sends into the session meanwhile waits behind it.
 Once the agent showed any sign of work on a message, it does not go back into the queue, so that
 nothing is done twice: send it again yourself if the work was cut short. Pressing **Go on** again
 after an agent stopped before it took "Continue where you stopped." in sends one, not two.
