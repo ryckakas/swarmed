@@ -46,6 +46,8 @@ notice adds its line under Unreleased.
 - **Swarmed can read Cursor's models again.** Cursor could refuse to open a session in the
   temporary folder with “Workspace Trust Required” even when you were signed in. Swarmed now
   asks Cursor for the list without opening a session.
+- **Swarmed keeps your Cursor models and chosen default** if Cursor returns a list with a
+  missing, invalid or blank model ID. The refresh reports the problem.
 - **A link to a place in the same view works in a paired browser.** A press on a link such as a table
   of contents has asked whether to open the view's own address, which led nowhere. It now goes to
   that place, as it does in the window.
