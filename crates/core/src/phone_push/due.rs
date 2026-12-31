@@ -1,76 +1,93 @@
-//! When a phone is told what waits, and what follows from the answer of the push service. Of one
-//! phone, in memory, with the time given in.
+//! When a phone is told what waits, and what it is taken to know by the answer of the push service. Of
+//! one phone, in memory, with the time given in. When a push that failed is tried again, and what an
+//! answer means, is in `tries.rs`.
 //!
 //! - **What waits has to differ from what the phone was told, and to have for [`SETTLES`].** So
 //!   several that come at once make one push, and one that is answered right away makes none. A
 //!   further change does not start the time anew, or a busy hour would hold everything back.
-//! - **One push at a time.** One whose answer never came back here counts as not answered after
-//!   [`UNDER_WAY_FOR`].
-//! - **After a failure it is tried again** in [`FIRST_WAIT`], then in twice as long each time, up to
-//!   [`LONGEST_WAIT`], or when the push service said if that is later. Until then nothing is sent to
-//!   that phone, whatever changes meanwhile: the trouble is the same for it. The first push that is
-//!   taken ends that, a sample too.
+//! - **One push at a time, and after a failure none for a while,** whatever changes meanwhile. The
+//!   first push that is taken ends that, a sample too.
 //! - **A push without an answer may have come.** What the phone shows is not known then, so it is
 //!   told again even if what waits is by now what it was told before.
 //! - **So is a phone that has another address now,** also if nothing waits any more. The push service
 //!   takes a push for an address that leads nowhere since, for some time, so what the phone was told at
 //!   the one before may never have come.
-//! - **404 and 410 say that the address is gone.** 403 says that it belongs to another key, but a
-//!   clock that is wrong here brings it too, or a fault there. So only a second one in a row that
-//!   comes [`REFUSED_FOR`] after the first counts as gone. Any other answer in between ends the row,
-//!   and no answer does not.
+//! - **What is new to the phone is held back while somebody uses the Mac** (#876), who sees it there.
+//!   That is asked only once a push would go, so the five seconds and the wait after a failure come
+//!   first ([`Phone::held_back`]). As soon as nobody is there, all that still waits goes in one push,
+//!   without another five seconds: it had them.
+//! - **What is over is not held back with it** ([`Phone::over_due`]). It takes a notice away, and has
+//!   five seconds of its own, however long something else has been held.
+//! - **A finished session that was held back counts as seen,** as if its user had looked at it in the
+//!   app: whoever sat at the Mac was shown it. So the phone hears of it without a sound. That takes
+//!   somebody who was there after its five seconds, by what macOS said just then: by an older answer
+//!   that still counts they may have locked the Mac before it finished. A request or an error keeps its
+//!   sound, since it still wants something.
 //! - **After a restart all of it begins anew,** and nothing is lost by it: what waits is compared
-//!   with what the phone was told, which is in the store.
+//!   with what the phone was told, which is in the store. What had been seen or held back is new then,
+//!   and a finished session makes a sound after all.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
+use swarmed_protocol::Waiting;
+
 use super::PhonePushAnswer;
+use super::tries::{Came, Tries, UNDER_WAY_FOR};
 use super::waiting::Told;
 
 /// For how long what waits has to differ from what a phone was told before it is told.
 pub(super) const SETTLES: Duration = Duration::from_secs(5);
 
-/// How long the push service has for its answer.
-///
-/// For whoever sends a push to go by, so that it is over before the next one is handed out.
-pub const PHONE_PUSH_ANSWER_WITHIN: Duration = Duration::from_secs(30);
-
-/// How long a push counts as under way at most.
-const UNDER_WAY_FOR: Duration = Duration::from_secs(60);
-
-/// How long is waited after the first failure, and at most after any.
-const FIRST_WAIT: Duration = Duration::from_secs(10);
-const LONGEST_WAIT: Duration = Duration::from_mins(10);
-
-/// The longest that the push service may put off a phone.
-const LONGEST_PUT_OFF: Duration = Duration::from_hours(24);
-
-/// How long the push service has to have refused a phone's address before it counts as gone.
-const REFUSED_FOR: Duration = Duration::from_mins(10);
-
 /// How much time there is between two samples for a phone.
 const SAMPLE_EVERY: Duration = Duration::from_secs(10);
+
+/// How what waits differs from what a phone was told.
+#[derive(Debug, Default)]
+pub(super) struct Differs {
+    /// What waits and it was not told.
+    pub(super) new: HashSet<Told>,
+    /// Whether it was told something that waits no more.
+    pub(super) over: bool,
+}
+
+impl Differs {
+    /// How `waits` differs from what was `told`. In which order it waits does not count.
+    pub(super) fn between(waits: &[Waiting], told: &HashSet<Told>) -> Self {
+        let waits: HashSet<Told> = waits.iter().map(Told::of).collect();
+        Self {
+            over: !told.is_subset(&waits),
+            new: &waits - told,
+        }
+    }
+}
 
 /// How it stands with the pushes for one phone.
 #[derive(Debug, Default)]
 pub(super) struct Phone {
-    /// Since when what waits differs from what it was told, while it is not connected.
+    /// Since when what waits differs from what it was told, without what is held back, while it is not
+    /// connected.
     differs_since: Option<Instant>,
-    /// Since when a push is under way.
-    under_way: Option<Instant>,
+    /// Since when something that it was told is over, of all that.
+    over_since: Option<Instant>,
+    /// What is new to it, while it is not connected.
+    new: HashMap<Told, New>,
+    tries: Tries,
     /// Whether it may have been told something else than what the store has.
     unsure: bool,
-    /// How often in a row it could not be told.
-    failures: u32,
-    /// Until when nothing is sent, after a failure.
-    waits_until: Option<Instant>,
-    /// When its address was first refused, of a row that goes on.
-    refused_since: Option<Instant>,
     /// Its last sample.
     sample: Option<Sample>,
-    /// What waited as its user put the app away, having looked at it.
+    /// What waited as its user put the app away, having looked at it, and what is finished and was held
+    /// back while they were at the Mac.
     seen: HashSet<Told>,
+}
+
+/// Something that is new to a phone.
+#[derive(Debug, Clone, Copy)]
+struct New {
+    since: Instant,
+    /// Whether a push was due that would have told it, had nobody been at the Mac.
+    held: bool,
 }
 
 /// A sample that was handed out.
@@ -91,47 +108,73 @@ impl Sample {
     }
 }
 
-/// What an answer of the push service means for the phone.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Came {
-    /// The push was taken, and goes on to the phone.
-    Taken,
-    /// The address is of no use any more.
-    Gone,
-    /// It was not taken, or nobody knows.
-    Not,
-}
-
 impl Phone {
-    /// When this phone is to be told what waits, if that `differs` from what it was told: at once for
-    /// a time that is not after `now`, and never while nothing changes for none.
-    pub(super) fn due(&mut self, differs: bool, now: Instant) -> Option<Instant> {
-        self.give_up(now);
-        if !differs && !self.unsure {
-            self.differs_since = None;
-            return None;
+    /// When this phone is to be told what waits, by how that `differs` from what it was told: at once
+    /// for a time that is not after `now`, and never while nothing changes for none. Whether somebody is
+    /// at the Mac does not count yet.
+    pub(super) fn due(&mut self, differs: &Differs, now: Instant) -> Option<Instant> {
+        self.unsure |= self.tries.give_up(now);
+        self.new.retain(|one, _| differs.new.contains(one));
+        let new = New {
+            since: now,
+            held: false,
+        };
+        for one in &differs.new {
+            self.new.entry(*one).or_insert(new);
         }
-        let since = *self.differs_since.get_or_insert(now);
-        let free = self.under_way.map(|since| since + UNDER_WAY_FOR);
-        [Some(since + SETTLES), self.waits_until, free]
-            .into_iter()
-            .max()
-            .flatten()
+        self.over_since = since(self.over_since, differs.over, now);
+        let not_held = self.new.values().any(|one| !one.held);
+        let differs = differs.over || self.unsure || not_held;
+        self.differs_since = since(self.differs_since, differs, now);
+        let settled = if self.new.values().any(|one| one.held) {
+            now
+        } else {
+            self.differs_since? + SETTLES
+        };
+        Some(settled).max(self.tries.free_at())
+    }
+
+    /// What is new to it is due `now` and is not told, since somebody counts as being at the Mac. Only if
+    /// that was `said_now` were they shown what is finished.
+    pub(super) fn held_back(&mut self, now: Instant, said_now: bool) {
+        if said_now {
+            self.shown(now);
+        }
+        self.new.values_mut().for_each(|one| one.held = true);
+        // The time runs on for the rest of what differs alone.
+        self.differs_since = self.over_since;
+    }
+
+    /// Whoever is at the Mac `now` was shown what is finished, of what is new to the phone.
+    fn shown(&mut self, now: Instant) {
+        let settled = |one: &New| now.duration_since(one.since) >= SETTLES;
+        let shown = self
+            .new
+            .iter()
+            .filter(|(told, one)| told.is_finished() && settled(one));
+        self.seen.extend(shown.map(|(told, _)| *told));
+    }
+
+    /// When it is to be told what is over, if anything is, while what is new to it is held back.
+    pub(super) fn over_due(&self) -> Option<Instant> {
+        Some(self.over_since? + SETTLES).max(self.tries.free_at())
     }
 
     /// Nothing is to be told while the phone is connected, or while notices are off.
-    pub(super) const fn rest(&mut self) {
+    pub(super) fn rest(&mut self) {
         self.differs_since = None;
+        self.over_since = None;
+        self.new.clear();
     }
 
     /// A push was handed out.
     pub(super) const fn handed_out(&mut self, now: Instant) {
-        self.under_way = Some(now);
+        self.tries.handed_out(now);
     }
 
     /// The push that was handed out was none after all, and nothing was sent.
     pub(super) const fn taken_back(&mut self) {
-        self.under_way = None;
+        self.tries.taken_back();
     }
 
     /// Whether a sample may go out now, which it then does.
@@ -147,67 +190,35 @@ impl Phone {
         free
     }
 
-    /// What `answer` means, which came `now` for the push under way, or for the `sample`.
-    pub(super) fn came(&mut self, sample: bool, answer: PhonePushAnswer, now: Instant) -> Came {
-        if !sample {
-            self.under_way = None;
-        } else if let Some(last) = &mut self.sample {
-            last.under_way = false;
-        }
-        let came = self.judged(answer, now);
-        match came {
-            Came::Taken => {
-                self.starts_over();
-                self.unsure &= sample;
-                self.differs_since = None;
-            }
-            Came::Gone => self.starts_over(),
-            Came::Not if sample => self.put_off(answer.retry_after(), now),
-            Came::Not => self.failed(answer, now),
+    /// What `answer` means, which came `now` for the push under way, by which the phone was `told` this,
+    /// or for the sample if that is none.
+    pub(super) fn came(
+        &mut self,
+        told: Option<&[Told]>,
+        answer: PhonePushAnswer,
+        now: Instant,
+    ) -> Came {
+        let came = if told.is_some() {
+            self.unsure |= matches!(answer, PhonePushAnswer::None);
+            self.tries.came(answer, now)
+        } else {
+            self.sample_answered();
+            self.tries.came_beside(answer, now)
+        };
+        if came == Came::Taken {
+            self.unsure &= told.is_none();
+            self.differs_since = None;
+            self.over_since = None;
+            // What was held back and not told by it stays so, and has no other five seconds to wait.
+            let told = told.unwrap_or_default();
+            self.new.retain(|one, _| !told.contains(one));
         }
         came
     }
 
-    fn judged(&mut self, answer: PhonePushAnswer, now: Instant) -> Came {
-        let PhonePushAnswer::Status { status, .. } = answer else {
-            return Came::Not;
-        };
-        if status != 403 {
-            self.refused_since = None;
-        }
-        match status {
-            200..=299 => Came::Taken,
-            404 | 410 => Came::Gone,
-            403 if self.refused_for(now) >= REFUSED_FOR => Came::Gone,
-            _ => Came::Not,
-        }
-    }
-
-    /// For how long the address has been refused, by one more refusal now.
-    fn refused_for(&mut self, now: Instant) -> Duration {
-        now.duration_since(*self.refused_since.get_or_insert(now))
-    }
-
-    fn failed(&mut self, answer: PhonePushAnswer, now: Instant) {
-        self.unsure |= matches!(answer, PhonePushAnswer::None);
-        let wait = FIRST_WAIT.saturating_mul(2_u32.saturating_pow(self.failures));
-        self.failures = self.failures.saturating_add(1);
-        self.put_off(Some(wait.min(LONGEST_WAIT)), now);
-        self.put_off(answer.retry_after(), now);
-    }
-
-    /// Sends nothing for this long, unless it is longer already.
-    fn put_off(&mut self, wait: Option<Duration>, now: Instant) {
-        let until = wait.map(|wait| now + wait.min(LONGEST_PUT_OFF));
-        self.waits_until = self.waits_until.max(until);
-    }
-
-    /// Takes a push that has been under way for too long for one without an answer.
-    fn give_up(&mut self, now: Instant) {
-        let too_long = |since: Instant| now.duration_since(since) >= UNDER_WAY_FOR;
-        if self.under_way.is_some_and(too_long) {
-            self.under_way = None;
-            self.failed(PhonePushAnswer::None, now);
+    const fn sample_answered(&mut self) {
+        if let Some(last) = &mut self.sample {
+            last.under_way = false;
         }
     }
 
@@ -219,14 +230,13 @@ impl Phone {
 
     /// Forgets what failed: the phone was reached, or has another address now.
     pub(super) const fn starts_over(&mut self) {
-        self.failures = 0;
-        self.waits_until = None;
-        self.refused_since = None;
+        self.tries.starts_over();
     }
 
-    /// The user of the phone has looked at all that waits now.
+    /// The user of the phone has looked at all that waits now. What was seen before and waits no more is
+    /// forgotten at the next look, and not here: something may have been held back since `waits` was read.
     pub(super) fn has_seen(&mut self, waits: HashSet<Told>) {
-        self.seen = waits;
+        self.seen.extend(waits);
     }
 
     /// Forgets what was seen and waits no more.
@@ -234,15 +244,36 @@ impl Phone {
         self.seen.retain(|seen| waits.contains(seen));
     }
 
-    /// Whether the user of the phone has seen already that this waits.
+    /// Whether the user of the phone has seen already that this waits, there or at the Mac.
     pub(super) fn saw(&self, one: Told) -> bool {
         self.seen.contains(&one)
     }
 }
 
+/// Since when something is so that `is` so `now`, and was `before` since then.
+fn since(before: Option<Instant>, is: bool, now: Instant) -> Option<Instant> {
+    is.then(|| before.unwrap_or(now))
+}
+
 #[cfg(test)]
 mod tests {
+    use swarmed_protocol::WaitingKind;
+
     use super::*;
+    use crate::phone_push::waiting::Told as Waits;
+
+    /// A session that waits, by its id.
+    fn waits(session: i64, kind: WaitingKind) -> Waits {
+        Waits::of(&Waiting {
+            session,
+            title: String::new(),
+            repository: None,
+            task: String::new(),
+            kind,
+            since: 100,
+            quiet: false,
+        })
+    }
 
     const fn status(status: u16) -> PhonePushAnswer {
         PhonePushAnswer::Status {
@@ -278,21 +309,42 @@ mod tests {
 
         /// The second at which it is due, asked at `second`.
         fn due(&mut self, differs: bool, second: u64) -> Option<u64> {
-            let due = self.phone.due(differs, self.at(second))?;
-            Some(due.duration_since(self.start).as_secs())
+            let asks = [waits(1, WaitingKind::NeedsYou)];
+            self.stands(&asks[..usize::from(differs)], false, second)
+        }
+
+        /// The same, with these `new` to it, and something that it was told `over` or not.
+        fn stands(&mut self, new: &[Waits], over: bool, second: u64) -> Option<u64> {
+            let new = new.iter().copied().collect();
+            let due = self.phone.due(&Differs { new, over }, self.at(second));
+            self.second(due)
+        }
+
+        /// The second at which it is due to be told what is over.
+        fn over_due(&self) -> Option<u64> {
+            self.second(self.phone.over_due())
+        }
+
+        fn second(&self, due: Option<Instant>) -> Option<u64> {
+            Some(due?.duration_since(self.start).as_secs())
+        }
+
+        /// Somebody was at the Mac as it was due, as macOS said just then.
+        fn held_back(&mut self, second: u64) {
+            self.phone.held_back(self.at(second), true);
         }
 
         /// A push that goes out and is answered in the same second.
         fn push(&mut self, answer: PhonePushAnswer, second: u64) -> Came {
             let now = self.at(second);
             self.phone.handed_out(now);
-            self.phone.came(false, answer, now)
+            self.phone.came(Some(&[]), answer, now)
         }
 
         fn sample(&mut self, answer: PhonePushAnswer, second: u64) -> Came {
             let now = self.at(second);
             assert!(self.phone.sample(now), "a sample at {second}");
-            self.phone.came(true, answer, now)
+            self.phone.came(None, answer, now)
         }
     }
 
@@ -384,64 +436,104 @@ mod tests {
     }
 
     #[test]
-    fn an_address_the_push_service_does_not_know_is_gone_at_once() {
-        for gone in [404, 410] {
-            assert_eq!(Told::new().push(status(gone), 0), Came::Gone);
-            assert_eq!(Told::new().sample(status(gone), 0), Came::Gone);
-        }
-        for not in [100, 301, 302, 307, 308, 400, 401, 413, 429, 500, 503] {
-            assert_eq!(Told::new().push(status(not), 0), Came::Not, "{not}");
-        }
-    }
-
-    #[test]
-    fn an_address_that_is_refused_is_gone_after_ten_minutes_of_that() {
-        let mut told = Told::new();
-        for second in [0, 10, 30, 599] {
-            assert_eq!(told.push(status(403), second), Came::Not, "{second}");
-        }
-        // No answer says nothing, neither way.
-        assert_eq!(told.push(PhonePushAnswer::None, 599), Came::Not);
-        assert_eq!(told.push(status(403), 600), Came::Gone);
-        // The address after it begins anew.
-        assert_eq!(told.push(status(403), 601), Came::Not);
-    }
-
-    #[test]
-    fn another_answer_in_between_ends_a_row_of_refusals() {
-        for between in [201, 400, 500, 503] {
-            let mut told = Told::new();
-            assert_eq!(told.push(status(403), 0), Came::Not);
-            told.push(status(between), 300);
-            assert_eq!(told.push(status(403), 700), Came::Not, "{between}");
-            assert_eq!(told.push(status(403), 1299), Came::Not, "{between}");
-            assert_eq!(told.push(status(403), 1300), Came::Gone, "{between}");
-        }
-        // By the waits after a failure there is a second one in time.
-        let mut told = Told::new();
-        let mut second = 0;
-        while told.push(status(403), second) == Came::Not {
-            second = told.due(true, second).expect("is tried again");
-        }
-        assert_eq!(second, 630);
-    }
-
-    #[test]
     fn a_sample_goes_one_at_a_time_and_once_in_ten_seconds() {
         let mut told = Told::new();
         assert!(told.phone.sample(told.at(0)));
         assert!(!told.phone.sample(told.at(30)), "one is under way");
-        told.phone.came(true, status(201), told.at(31));
+        told.phone.came(None, status(201), told.at(31));
         assert!(told.phone.sample(told.at(31)));
-        told.phone.came(true, status(500), told.at(32));
+        told.phone.came(None, status(500), told.at(32));
         assert!(!told.phone.sample(told.at(40)));
         assert!(told.phone.sample(told.at(41)));
         assert!(told.phone.sample(told.at(101)), "one that was never told");
         // One that failed holds nothing else up, and one that came shows that the way is free.
-        told.phone.came(true, status(500), told.at(101));
+        told.phone.came(None, status(500), told.at(101));
         assert_eq!(told.due(true, 101), Some(106));
         assert_eq!(told.push(status(500), 106), Came::Not);
         assert_eq!(told.sample(status(201), 111), Came::Taken);
         assert_eq!(told.due(true, 111), Some(116));
+    }
+
+    const ASKS: WaitingKind = WaitingKind::NeedsYou;
+    const DONE: WaitingKind = WaitingKind::Finished;
+
+    #[test]
+    fn what_was_held_back_has_no_other_five_seconds_to_wait_and_a_failure_still_has_its_own() {
+        let mut told = Told::new();
+        let asks = [waits(1, ASKS)];
+        assert_eq!(told.stands(&asks, false, 0), Some(5));
+        told.held_back(5);
+        assert_eq!(told.stands(&asks, false, 3600), Some(3600));
+        assert_eq!(told.over_due(), None);
+        assert_eq!(told.push(status(500), 3600), Came::Not);
+        assert_eq!(told.stands(&asks, false, 3601), Some(3610));
+        // What was told is not new any more, also in the moment before the store has that.
+        let now = told.at(3610);
+        told.phone.handed_out(now);
+        let came = told.phone.came(Some(&asks), status(201), now);
+        assert_eq!(came, Came::Taken);
+        assert_eq!(told.stands(&asks, false, 3610), Some(3615));
+        // Answered while it was held back, it is over, and the next one is another.
+        told.held_back(3615);
+        assert_eq!(told.stands(&[], false, 3620), None);
+        assert_eq!(told.stands(&asks, false, 3621), Some(3626));
+    }
+
+    #[test]
+    fn what_is_over_has_five_seconds_of_its_own_however_long_something_is_held_back() {
+        let mut told = Told::new();
+        let asks = [waits(1, ASKS)];
+        assert_eq!(told.stands(&asks, false, 0), Some(5));
+        told.held_back(5);
+        assert_eq!(told.stands(&asks, true, 3600), Some(3600));
+        assert_eq!(told.over_due(), Some(3605));
+        told.held_back(3600);
+        assert_eq!(told.stands(&asks, true, 3605), Some(3605));
+        assert_eq!(told.over_due(), Some(3605));
+        // Being told that starts nothing anew for what is held back.
+        assert_eq!(told.push(status(201), 3605), Came::Taken);
+        assert_eq!(told.stands(&asks, false, 3606), Some(3606));
+        told.held_back(3606);
+        // If that is answered just then, the rest still has its time.
+        assert_eq!(told.stands(&asks, true, 3700), Some(3700));
+        told.held_back(3700);
+        assert_eq!(told.stands(&[], true, 3702), Some(3705));
+        // Also as that failed.
+        assert_eq!(told.push(status(500), 3705), Came::Not);
+        told.stands(&asks, true, 3706);
+        assert_eq!(told.over_due(), Some(3715));
+    }
+
+    #[test]
+    fn a_finished_session_counts_as_seen_once_somebody_is_there_after_its_five_seconds() {
+        let mut told = Told::new();
+        let [asks, failed] = [waits(1, ASKS), waits(2, WaitingKind::Failed)];
+        let [done, later] = [waits(3, DONE), waits(4, DONE)];
+        let saw = |told: &Told| [asks, failed, done, later].map(|one| told.phone.saw(one));
+        let all = [asks, failed, done];
+        assert_eq!(told.stands(&all, false, 0), Some(5));
+        // Held back by an answer from before, nobody need have seen it.
+        told.phone.held_back(told.at(5), false);
+        assert_eq!(saw(&told), [false; 4]);
+        told.held_back(5);
+        assert_eq!(saw(&told), [false, false, true, false]);
+        // One that comes while others are held back would go with them, and has not been there for long.
+        let all = [asks, failed, done, later];
+        assert_eq!(told.stands(&all, false, 10), Some(10));
+        told.held_back(14);
+        assert_eq!(saw(&told), [false, false, true, false]);
+        assert_eq!(told.stands(&all, false, 14), Some(14));
+        told.held_back(15);
+        assert_eq!(saw(&told), [false, false, true, true]);
+
+        // As the user puts the app away, and while it is connected, it stays so.
+        told.phone.rest();
+        told.phone.has_seen(HashSet::from([asks]));
+        assert_eq!(saw(&told), [true, false, true, true]);
+        assert_eq!(told.stands(&all, false, 20), Some(25), "it had gone");
+        // Until it waits no more.
+        told.phone
+            .still_waits(&HashSet::from([asks, failed, later]));
+        assert_eq!(saw(&told), [true, false, false, true]);
     }
 }

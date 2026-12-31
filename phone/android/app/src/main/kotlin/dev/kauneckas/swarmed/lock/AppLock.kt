@@ -86,6 +86,7 @@ class AppLock internal constructor(
     }
 
     private val now = MutableStateFlow<LockStands>(LockStands.Looking)
+    private val front = MutableStateFlow(false)
     private val used = MutableStateFlow(false)
     private val dialog = OneDialog()
     private var visit = Visit()
@@ -113,8 +114,14 @@ class AppLock internal constructor(
      */
     val inUse: StateFlow<Boolean> = used.asStateFlow()
 
-    /** Whether the user has a screen of the app before them, open or closed. */
-    internal val isInFront get() = screens > 0
+    /**
+     * Whether the user has a screen of the app before them, open or locked. It is so before [inUse] is,
+     * and until after that.
+     *
+     * **It lets nobody do anything for whoever is there,** who may still have to prove who they are. By it
+     * goes only what is made ready in memory, to be there as the app opens.
+     */
+    val isInFront: StateFlow<Boolean> = front.asStateFlow()
 
     private val leftJustNow get() = leftAt?.let { clock() - it }.stillCounts()
 
@@ -129,6 +136,7 @@ class AppLock internal constructor(
             visit = Visit()
             switch.asked(couldAsk = true)
         }
+        front.value = true
         decides()
         looks()
     }
@@ -144,6 +152,7 @@ class AppLock internal constructor(
         screens--
         if (screens > 0) return
         used.value = false
+        front.value = false
         look?.cancel()
         asks = null
         leftAt = clock()
@@ -176,7 +185,7 @@ class AppLock internal constructor(
         what: AsksFor,
         answer: Answer,
     ) {
-        if (!isInFront && !leftJustNow) return
+        if (!isInFront.value && !leftJustNow) return
         if (answer == Answer.Proven) {
             openAt = clock()
             if (what == AsksFor.TurningOff) switch.turns(isOn = false)
@@ -184,7 +193,7 @@ class AppLock internal constructor(
         visit.says = (answer as? Answer.Failed)?.says
         if (what == AsksFor.TurningOff) switch.asked(couldAsk = answer !is Answer.Failed)
         // Else it is decided as the app comes.
-        if (isInFront) {
+        if (isInFront.value) {
             if (answer is Answer.Failed) looks()
             decides()
         }

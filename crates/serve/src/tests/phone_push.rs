@@ -1,5 +1,5 @@
-//! The phone's side of notices on a phone whose app is closed: what it asks for at the door `push`
-//! (`phone/requests/push.rs`), and what the host makes of an app that is put away
+//! The phone's side of notices on a phone whose app is closed or locked: what it asks for at the
+//! door `push` (`phone/requests/push.rs`), and what the host makes of an app that is put away
 //! (`phone/meeting.rs`). Both ways in run, as `follow_remote` runs them, with the loop that sends
 //! beside them and what stands in for Google's push service.
 
@@ -15,7 +15,7 @@ use swarmed_phone::{
     Request, WaitingKind,
 };
 use swarmed_protocol::{CloseCode, EventLine};
-use tokio::time::sleep;
+use tokio::time::{sleep, timeout};
 
 use super::client::Asked;
 use super::phone_cut_off::all_heard;
@@ -470,6 +470,29 @@ async fn only_what_waited_as_the_app_was_put_away_is_told_without_a_sound() {
     assert!(listed(&all).contains(&("after", WaitingKind::Failed)));
     let after = all.waits.iter().find(|one| one.title == "after");
     assert!(after.is_some_and(|one| !one.quiet));
+}
+
+/// As Google gives the phone another address while its app is closed or locked: a job of the system's
+/// tells the host, and nobody has looked at anything.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_phone_that_tells_another_address_at_rest_has_seen_nothing_and_is_told_there() {
+    let home = Home::new().await;
+    let app = phone(&home.key);
+    let kept = app.keep_at_rest(&home.host.host(&[&home.relay.url]));
+    waits(&home.host, "before", "waiting");
+    let new = (titled(&[("before", false)]), "high");
+    let addresses = [home.phone, Receiver::new(2)];
+    for receiver in &addresses {
+        let to = receiver.registration(signer(&home.host.core));
+        let told = kept.push_register_at_rest(&to);
+        assert_eq!(told.answered().await, Ok(()));
+        // Far sooner than a phone counts as gone that ended without a goodbye.
+        let came = home.google.next_for(receiver, 0);
+        let came = timeout(Duration::from_secs(5), came).await;
+        let came = came.expect("the host knows that the phone is gone");
+        assert_eq!(quiet(receiver, &came), new);
+    }
+    assert_eq!(home.google.came().len(), addresses.len());
 }
 
 /// An app that calls anew before its connection of before has ended is still shown.

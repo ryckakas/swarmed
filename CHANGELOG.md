@@ -26,6 +26,14 @@ notice adds its line under Unreleased.
   has notices, `swarmed device list` says in a new last field of its line whether they are on or
   stopped, and what to do then. See [Notices on a locked
   phone](docs/configuration.md#notices-on-a-locked-phone).
+- **Notices on a locked phone wait while you use this Mac.** Once you have locked it or left it
+  alone for two minutes, the phone is told what still waits. To have each sent at once all the same,
+  turn on **Notices also while you use this Mac**, right below the switch for notices. See [While
+  you use this Mac](docs/configuration.md#while-you-use-this-mac).
+- **A phone that you revoke can forget this Mac while its app is closed or locked.** If it gets
+  notices, Swarmed sends it one last message for that, which can come late or not at all. It takes
+  [an app](phone/CHANGELOG.md) built from this version or a newer one. See [The last message to a
+  phone you revoke](docs/configuration.md#the-last-message-to-a-phone-you-revoke).
 - **Keep this Mac awake, while there is work or while Swarmed runs.** **Keep this Mac awake** in
   Settings → Sessions → General keeps the Mac from going to sleep by itself, on battery too. **While
   there is work** does so while agents, their sub-agents, setups or hooks work, and for one hour
@@ -71,6 +79,11 @@ notice adds its line under Unreleased.
   before it. If your MCP server declares one like that, its app now shows without it, and the
   address is named above the app as left out. See [Apps MCP servers attach to their
   tools](docs/coding-agents.md#apps-mcp-servers-attach-to-their-tools).
+- **Agents find your programs again if your shell prints a lot as it starts.** Opened from the Dock
+  or the Finder, Swarmed asks your shell for its `PATH`, so that agents, setup commands and stacks
+  find what you installed. A shell whose start-up files print more than 64 KB, or leave a program
+  running that can still print there, never got its answer through, and all of them had only the
+  usual folders. Swarmed now hears it in both cases.
 
 ## [0.4.41] - 2026-12-30
 

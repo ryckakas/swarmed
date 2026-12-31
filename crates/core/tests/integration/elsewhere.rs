@@ -944,6 +944,72 @@ async fn the_app_that_keeps_house_shows_the_notices_of_what_a_front_end_without_
     assert!(notice.is_some(), "the app shows it");
 }
 
+/// The file that every Swarmed with a window has a lock on.
+fn window_lock(fx: &common::Fixture) -> PathBuf {
+    fx.paths.data_dir.join("run/window.lock")
+}
+
+#[tokio::test]
+async fn the_house_knows_of_a_window_that_any_swarmed_on_the_data_has_for_as_long_as_it_has_it() {
+    let fx = fixture();
+    let (serving, app) = two_front_ends(&fx).await;
+    serving.arrive_without_window().expect("arrives");
+    assert!(serving.house_here());
+    assert!(!serving.window_open(), "nobody has one");
+    assert!(!window_lock(&fx).exists(), "to ask writes nothing");
+
+    app.arrive().expect("arrives");
+    assert!(app.window_open(), "its own");
+    for _ in 0..3 {
+        assert!(serving.window_open(), "the other's");
+        app.notice_others().expect("looks");
+        serving.notice_others().expect("looks");
+    }
+    // Several have one at once, and it counts until the last has gone.
+    let second =
+        Core::with_backend(fx.paths.clone(), Arc::new(FakeBackend::default())).expect("opens");
+    second.arrive().expect("arrives");
+    drop(app);
+    assert!(serving.window_open());
+    drop(second);
+    assert!(!serving.window_open());
+    // To have asked is not to have one.
+    serving.notice_others().expect("looks");
+    let command =
+        Core::with_backend(fx.paths.clone(), Arc::new(FakeBackend::default())).expect("opens");
+    assert!(!command.window_open());
+}
+
+#[tokio::test]
+async fn a_window_that_opens_as_the_house_asks_is_known_at_its_next_look() {
+    let fx = fixture();
+    let (serving, app) = two_front_ends(&fx).await;
+    serving.arrive_without_window().expect("arrives");
+    // The house, in the middle of asking.
+    let asking = std::fs::File::create(window_lock(&fx)).expect("opens");
+    asking.try_lock().expect("nobody has it");
+    app.arrive().expect("arrives all the same");
+    app.notice_others().expect("looks");
+    asking.unlock().expect("has asked");
+
+    assert!(!serving.window_open(), "it could not say so yet");
+    app.notice_others().expect("looks");
+    assert!(serving.window_open());
+}
+
+#[tokio::test]
+async fn where_no_window_can_be_told_there_is_none_and_the_app_starts_all_the_same() {
+    let fx = fixture();
+    let (serving, app) = two_front_ends(&fx).await;
+    serving.arrive_without_window().expect("arrives");
+    // Nothing that could be locked, as on a file system that knows no locks.
+    std::fs::create_dir(window_lock(&fx)).expect("made");
+    app.arrive().expect("arrives");
+    app.notice_others().expect("looks");
+    assert!(app.window_open(), "it knows of its own");
+    assert!(!serving.window_open());
+}
+
 /// What session `id`'s agent says it runs on, asked of `core` between turns.
 async fn runs_on(core: &Core, id: i64) -> String {
     let mut bus = core.subscribe();

@@ -93,7 +93,9 @@ open class SwarmedApp(
     val lock: AppLock by lazy { locks(this) }
 
     /** The network, and when the app looks after its links. */
-    internal val watch: Watch by lazy { Watch(lock.inUse, networks(this), onTheScreen()) }
+    internal val watch: Watch by lazy {
+        Watch(lock.isInFront, lock.inUse, networks(this), onTheScreen())
+    }
 
     /** The version of the app, as Android has it. */
     val version: String by lazy {

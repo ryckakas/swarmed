@@ -40,11 +40,16 @@ import kotlin.time.Duration.Companion.seconds
  * **What a forgotten host's page left on the phone goes here,** whichever host is shown: at once its
  * files and what it kept in WebView, and at the next start the profile that this was in. By then its
  * key is gone already (`KeptHosts`), and what is not done when the app is killed the next start finds
- * and does.
+ * and does. A host may be forgotten by a push too, in an app that nobody has opened since its start. Then
+ * the files alone go at once, as nothing here loads WebView for that, and the profile once the app is
+ * opened: no page of this start was ever in it.
  *
- * **There is no page before the user has the app before them, and it is open.** Android also starts the
- * app for a push, without any screen. Neither a page nor WebView is of any use then, and both take time
- * and memory.
+ * **There is no page before the user has the app before them.** Android also starts the app for a push or
+ * a job, without any screen. Neither a page nor WebView is of any use then, and both take time and memory.
+ *
+ * **While the app is locked there is the page's object at most,** with what the phone has kept for it.
+ * Made only as the app opens, it would have to wait for the first picture of that, and the user for the
+ * page. It is in no WebView, and has nothing from its host, before the app is open ([PageOnScreen]).
  */
 class HostPages(
     private val hosts: Hosts,
@@ -93,6 +98,9 @@ class HostPages(
     /** What keeps the page of the host that is shown, and its files. */
     private var keeping: Job? = null
 
+    /** Whether the app was open since its start. Before that WebView is not loaded. */
+    private var wasInUse = false
+
     /** Whether the app's own screen is open over whichever page there is. */
     val ownScreen = OwnScreen()
 
@@ -109,14 +117,30 @@ class HostPages(
     /** Which sessions still wait, each time that the page of the host that is shown says so. */
     val waits: StateFlow<StillWaits?> = said.asStateFlow()
 
+    /** What each start of the app does before anything else, also one without a screen. */
+    private val started =
+        scope.launch {
+            hosts.shown.first { it !is Shown.Loading }
+            // First, so that a host that is forgotten while the files are looked at is not missed.
+            hears()
+            hosts.namesInUse()?.let { files.keepOnly(it) }
+            files.oldDraftsGo()
+        }
+
     init {
         scope.launch {
-            filesOfForgottenGo()
-            watch.inUse.first { it }
-            // Before any page: WebView deletes no profile that was used since the start.
-            profilesOfForgottenGo()
-            hears()
+            started.join()
             launch { hosts.all.collect { hears() } }
+            val opens =
+                launch {
+                    watch.inUse.first { it }
+                    wasInUse = true
+                    profilesOfForgottenGo()
+                }
+            watch.isInFront.first { it }
+            // Those from before this start go before any page. Of a host that is forgotten after this,
+            // behind the lock, the profile goes beside the page of another, which does not wait for it.
+            if (hosts.profilesLeft.names().isNotEmpty()) opens.join()
             hosts.shown.collectLatest { now ->
                 // Before a page is made of a host that may have been forgotten, and paired anew since.
                 hears()
@@ -131,6 +155,16 @@ class HostPages(
     fun knowsOpenedAnew() {
         anew.value = null
     }
+
+    /**
+     * Has the files be gone of every host that the phone has forgotten by now, and waits for that. If a
+     * page of one is there, it has ended by then. Once begun this goes on to its end, whoever waits.
+     */
+    suspend fun forgottenGo() =
+        withContext(scope.coroutineContext + NonCancellable) {
+            started.join()
+            hears()
+        }
 
     /**
      * Has the page of this [host] show one of its sessions, for a user who comes from its notice, and
@@ -159,14 +193,9 @@ class HostPages(
         ownScreen.closes()
     }
 
-    private suspend fun filesOfForgottenGo() {
-        hosts.namesInUse()?.let { files.keepOnly(it) }
-        files.oldDraftsGo()
-    }
-
+    /** Asks WebView only if there are any, since that loads it. */
     private suspend fun profilesOfForgottenGo() {
         val left = hosts.profilesLeft.names()
-        // WebView takes a while to load, and only this would load it here.
         if (left.isNotEmpty()) hosts.profilesLeft.areGone(web.delete(left))
     }
 
@@ -199,9 +228,11 @@ class HostPages(
         files.forget(host.id)
         // A page that is still open would keep something again. Its screen closes it, which may take
         // until the user has the app before them. Nothing here waits for that.
-        scope.launch {
-            last?.isClosed()
-            web.empty(host.profile)
+        if (wasInUse) {
+            scope.launch {
+                last?.isClosed()
+                web.empty(host.profile)
+            }
         }
     }
 

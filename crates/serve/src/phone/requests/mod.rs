@@ -10,7 +10,7 @@
 //!   desk or a command in reach, so that no path at them, and no mistake in reading one, can have
 //!   anything done. Only the third (`call.rs`) leads to commands. The fourth (`leave.rs`) takes the
 //!   phone that asks off the list of paired devices, and can do nothing else. At the fifth (`push.rs`)
-//!   a phone says how it gets its notices while the app is closed.
+//!   a phone says how it gets its notices while the app is closed or locked.
 //! - **Who asks is looked up for each request** ([`Asking::known`]), once all of it has come and
 //!   right before anything is done or given. Getting in is not enough: a phone that was revoked
 //!   while it still sent gets nothing done, also by another Swarmed on the data, which this one

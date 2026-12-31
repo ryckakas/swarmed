@@ -70,16 +70,21 @@ bytes long: the JSON, and spaces behind it until it is that long. The files leav
   the same notice, and any other is a new one.
 - **The names are somebody else's words:** an agent may have chosen one. Each is one line of 60
   characters at most, may be empty, and is shown as text and nothing else.
-- **`quiet` says that the user has seen this one in the app already,** so the phone shows it without
-  a sound. It is left out otherwise. The host does not mark what it only sent before: the app knows
-  which notices it showed.
+- **`quiet` says that the user has seen this one already,** in the app or at the host, so the phone
+  shows it without a sound. It is left out otherwise. The host does not mark what it only sent
+  before: the app knows which notices it showed.
 - **`protocol` is the number the push is written for,** the one that the phone picked when it was
   last connected.
 
-What a push says is read in one of four ways:
+What a push says is read in one of five ways:
 
 - **The list,** without the entries that cannot be read or have a kind that this app does not know.
 - **`host-push-sample.json`,** the sample that the user asked for on the phone. It has no number.
+- **`host-push-not-paired.json`,** the last one: the user revoked this phone on the host. It has no
+  number either, and nothing comes from that host after it. It is about the registration that it was
+  sent to and no other, since the phone may be paired anew by the time that it comes. It counts only
+  for a protocol number that this app speaks. For any other it does nothing, as a kind that the app
+  does not know, and never counts as unreadable.
 - **A push of a kind that this app does not know does nothing.** Hence a rule for whoever adds one:
   **every later kind of push has to be one that an app which does not know it can pass over without
   harm.** What such an app has to be told is no new kind of push but a break.
@@ -116,7 +121,8 @@ last, and 405 for another method. 500 is a fault on the host, which its user has
 for another:
 
 - **It asks how notices stand on each connection,** and goes by the answer if its user wants notices
-  from this host. While `on` is false there is nothing to do.
+  from this host. While `on` is false there is nothing to do. Only on a connection that it makes to
+  register another address, while it is closed or locked, does it not ask.
 - **An address is good for one `key` only,** the one it was made for: the push service takes nothing
   there that another key has signed. So the app keeps the two together. If the host says another
   `key`, the app gets a new address for that one, and registers with it.

@@ -4,7 +4,8 @@
 //! - **It sends nothing to anybody.** What comes of a sample is made up: a phone that hears that
 //!   Google took it gets none all the same.
 //! - **What a phone registers is a secret** (`push.rs` of `swarmed-protocol`). Only its address is kept, in
-//!   memory, to tell whether a dead one comes back. Its key is looked at once, and its secret never.
+//!   memory, to tell whether another one comes, or a dead one comes back. Its key is looked at once,
+//!   and its secret never.
 //! - **Its own key is a real one,** as the phone's push service is given it. Nothing is ever signed
 //!   with it, so its private half is gone as soon as it is made.
 //! - **It finds out that an address is dead as the phone next asks.** A real host does so by a push,
@@ -50,6 +51,17 @@ pub(crate) struct Pushes {
     misses_one: bool,
 }
 
+/// What this host knows of an address that a phone registers. A real host tells nobody.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Address {
+    /// It is the one that the phone has, or its first.
+    AsBefore,
+    /// The phone had another one before.
+    Another,
+    /// It was dead before, so no notice would come there.
+    WasDead,
+}
+
 #[derive(Default)]
 struct Phone {
     /// Where it gets its pushes, as long as that works.
@@ -62,6 +74,18 @@ struct Phone {
 }
 
 impl Phone {
+    /// What there is to say of `address` as the one that it gives now.
+    fn knows(&self, address: &PushAddress) -> Address {
+        let mut before = self.address.iter().chain(&self.dead);
+        if self.dead.contains(address) {
+            Address::WasDead
+        } else if before.any(|before| before != address) {
+            Address::Another
+        } else {
+            Address::AsBefore
+        }
+    }
+
     /// Has its address dead from now on. False if it has none.
     fn loses_it(&mut self) -> bool {
         let lost = self.address.take();
@@ -144,9 +168,9 @@ impl Pushes {
         self.signer.clone().ok_or_else(fault)
     }
 
-    /// Has `phone` get its pushes there, and says whether that address was dead before. A real host
-    /// cannot tell, and takes it too.
-    pub(crate) fn registers(&mut self, phone: Key, to: PushRegistration) -> Result<bool, Reply> {
+    /// Has `phone` get its pushes there, and gives what is known of that address. A real host cannot
+    /// tell a dead one, and takes it too.
+    pub(crate) fn registers(&mut self, phone: Key, to: PushRegistration) -> Result<Address, Reply> {
         if self.are_off {
             return Err(conflict(OFF));
         }
@@ -160,10 +184,10 @@ impl Pushes {
             return Err(conflict(ANOTHER_KEY));
         }
         let phone = self.phones.entry(phone).or_default();
-        let was_dead = phone.dead.contains(&to.address);
+        let known = phone.knows(&to.address);
         phone.address = Some(to.address);
         phone.has_lost_it = false;
-        Ok(was_dead)
+        Ok(known)
     }
 
     /// Forgets where `phone` gets its pushes, as its user turned them off there.
@@ -255,7 +279,7 @@ mod tests {
         let signer = signer_of(&mut pushes);
         assert_eq!(
             registers(&mut pushes, registration(&signer, "a")),
-            Ok(false)
+            Ok(Address::AsBefore)
         );
         (pushes, signer)
     }
@@ -268,7 +292,7 @@ mod tests {
         stand(pushes).key.expect("a key while they are on")
     }
 
-    fn registers(pushes: &mut Pushes, to: PushRegistration) -> Result<bool, (u16, String)> {
+    fn registers(pushes: &mut Pushes, to: PushRegistration) -> Result<Address, (u16, String)> {
         pushes.registers(PHONE, to).map_err(|reply| told(&reply))
     }
 
@@ -330,8 +354,31 @@ mod tests {
         let old = registers(&mut pushes, registration(&before, "b"));
         assert_eq!(old, refused(409, ANOTHER_KEY));
         let same_address = registers(&mut pushes, registration(&now, "a"));
-        assert_eq!(same_address, Ok(true), "it was for the key before");
-        assert_eq!(registers(&mut pushes, registration(&now, "b")), Ok(false));
+        assert_eq!(
+            same_address,
+            Ok(Address::WasDead),
+            "it was for the key before"
+        );
+        let another = registers(&mut pushes, registration(&now, "b"));
+        assert_eq!(another, Ok(Address::Another));
+    }
+
+    /// As Google gives the phone another while its app is closed or locked (#876).
+    #[test]
+    fn an_address_that_is_another_than_before_is_told_from_the_same_one() {
+        let (mut pushes, signer) = registered();
+        for (at, what) in [
+            ("a", Address::AsBefore),
+            ("b", Address::Another),
+            ("b", Address::AsBefore),
+            ("a", Address::Another),
+        ] {
+            let again = registers(&mut pushes, registration(&signer, at));
+            assert_eq!(again, Ok(what), "{at}");
+        }
+        // Whatever is new by then is so to one phone alone.
+        let theirs = pushes.registers(ANOTHER, registration(&signer, "b"));
+        assert_eq!(theirs.ok(), Some(Address::AsBefore));
     }
 
     #[test]
@@ -346,7 +393,7 @@ mod tests {
 
         assert_eq!(
             registers(&mut pushes, registration(&signer, "b")),
-            Ok(false)
+            Ok(Address::Another)
         );
         assert!(stand(&mut pushes).registered);
         pushes.hears("gone");
@@ -355,7 +402,7 @@ mod tests {
         for dead in ["a", "b"] {
             assert_eq!(
                 registers(&mut pushes, registration(&signer, dead)),
-                Ok(true)
+                Ok(Address::WasDead)
             );
         }
     }
@@ -417,7 +464,11 @@ mod tests {
             refused(409, NOT_REGISTERED)
         );
         let again = registers(&mut pushes, registration(&signer, "a"));
-        assert_eq!(again, Ok(false), "an address that was ended is not dead");
+        assert_eq!(
+            again,
+            Ok(Address::AsBefore),
+            "one that was ended is not dead"
+        );
         pushes.forgets(&PHONE);
         assert!(!stand(&mut pushes).registered);
     }

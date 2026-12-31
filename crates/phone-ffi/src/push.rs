@@ -7,8 +7,9 @@
 //!   them. None of them, no address and no name is in a `Debug` or an error.
 
 use std::fmt;
+use std::sync::Arc;
 
-use crate::calls::{Broken, Place, caught};
+use crate::calls::{Broken, Held, Place, caught};
 use crate::kept::Kept;
 use crate::values::AskError;
 
@@ -55,7 +56,7 @@ pub enum PushTried {
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, uniffi::Error)]
 #[error("{self:?}")]
 pub enum PushError {
-    /// The host is from before there were notices for a phone whose app is closed.
+    /// The host is from before there were notices for a phone whose app is closed or locked.
     TooOld,
     /// The signer, the key or the secret of a [`PushRegistration`] is none. **Not done:** nothing was
     /// sent, and the same would not be sent the next time either. It says neither which of them it is
@@ -67,6 +68,13 @@ pub enum PushError {
         why: AskError,
     },
 }
+
+/// Telling the host another push address while the link rests, from [`Kept::push_register_at_rest`].
+///
+/// It goes on by itself, also while nobody asks what came of it, and ends once Kotlin has let go of
+/// this.
+#[derive(uniffi::Object)]
+pub struct RegisteringAtRest(Held<swarmed_phone::RegisteringAtRest>);
 
 /// What a push says.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
@@ -82,6 +90,8 @@ pub enum Pushed {
     },
     /// The sample that the user asked for.
     Sample,
+    /// The host's user has revoked this phone, so it is not paired any more.
+    NotPaired,
     /// Something waits, and this version cannot tell what.
     SomethingWaits,
     /// Something that this version knows nothing of, and does nothing for.
@@ -138,6 +148,28 @@ impl Kept {
         registered.await?
     }
 
+    /// The same while the link rests ([`Kept::rest`]), for a job that runs while the app is closed
+    /// or locked: over a connection of its own, of which nobody else hears, and which ends with
+    /// this. It begins at once, is over within about twenty seconds, and is not tried again.
+    ///
+    /// While the link does not rest, and beside another of these, it is [`AskError::NotSent`] from
+    /// the start. The link rests on whatever comes of it, also after [`AskError::NotPaired`].
+    ///
+    /// What this itself throws is [`PushError::Unreadable`] or [`AskError::Broke`], and nothing has
+    /// begun then.
+    pub fn push_register_at_rest(
+        &self,
+        to: PushRegistration,
+    ) -> Result<Arc<RegisteringAtRest>, PushError> {
+        let to = to.read().ok_or(PushError::Unreadable)?;
+        let (runs, kept) = (self.link.runs.clone(), self.link.it());
+        let begun = caught(|| runs.within(|| kept.push_register_at_rest(&to)))?;
+        Ok(Arc::new(RegisteringAtRest(Held::new(
+            runs,
+            Arc::new(begun),
+        ))))
+    }
+
     /// Has the host forget where this phone gets its pushes, and send it none.
     pub async fn push_end(&self) -> Result<(), PushError> {
         let ended = self.link.call(async |kept| kept.push_end().await);
@@ -148,6 +180,27 @@ impl Kept {
     pub async fn push_try(&self) -> Result<PushTried, PushError> {
         let tried = self.link.call(async |kept| kept.push_try().await);
         Ok(tried.await??.into())
+    }
+}
+
+#[uniffi::export]
+impl RegisteringAtRest {
+    /// Waits until it is over, and says what came of it. By then nothing of it is open any more,
+    /// unless something ended it: this then says so at once.
+    ///
+    /// It may be given up and asked again: the answer stays. That alone does not end it.
+    pub async fn answered(&self) -> Result<(), PushError> {
+        let answered = self.0.call(async |begun| begun.answered().await);
+        Ok(answered.await??)
+    }
+
+    /// Ends it, and nothing else: not the link, nor its rest, nor another of these. Whoever waits for
+    /// the answer hears at once: [`AskError::NotSent`] as long as the request had not gone out whole,
+    /// and [`AskError::NoAnswer`] from then on. [`Kept::try_now`] ends it in the same way.
+    ///
+    /// Once it is over, this does nothing. That it broke is for the app's log.
+    pub fn end(&self) -> Result<(), Broken> {
+        self.0.tells(swarmed_phone::RegisteringAtRest::end)
     }
 }
 
@@ -238,6 +291,7 @@ impl From<swarmed_phone::Pushed> for Pushed {
                 more: i64::try_from(more).unwrap_or(i64::MAX),
             },
             swarmed_phone::Pushed::Sample => Self::Sample,
+            swarmed_phone::Pushed::NotPaired => Self::NotPaired,
             swarmed_phone::Pushed::SomethingWaits => Self::SomethingWaits,
             swarmed_phone::Pushed::Unknown => Self::Unknown,
         }
@@ -301,6 +355,13 @@ impl fmt::Debug for PushStanding {
 impl fmt::Debug for PushRegistration {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("PushRegistration").finish_non_exhaustive()
+    }
+}
+
+/// Without where the phone gets its pushes.
+impl fmt::Debug for RegisteringAtRest {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("RegisteringAtRest").finish_non_exhaustive()
     }
 }
 

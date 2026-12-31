@@ -140,7 +140,7 @@ async fn a_host_that_never_answers_is_given_up_in_time() {
     };
     let pair = Pair::new().await;
     let pair = Pair {
-        phone: phone().with_limits(soon),
+        phone: phone().with_limits(&soon),
         ..pair
     };
     let since = Instant::now();

@@ -13,6 +13,20 @@ Swarmed it was built from. Each entry begins with one of these:
 
 ## 2026-12-31
 
+**New APK worth installing**: closed or locked, the app forgets a host that you revoked the phone
+on, and keeps its notices coming.
+
+- **Revoke the phone on a Mac, and the app deletes what it holds of that Mac** without being opened:
+  its notices, the text you did not send and the key. That takes notices to be on for that Mac, and
+  a Swarmed there from the same day or newer. The message for it goes through Google's push service
+  and can come late or not at all. [More on
+  that](../docs/configuration.md#the-last-message-to-a-phone-you-revoke).
+- **Notices go on by themselves when Google gives the phone another address.** Until now they
+  stopped until you opened the app and went to that host. Now the app tells the host while it is
+  closed or locked, by [one short
+  call](../docs/configuration.md#when-google-gives-the-phone-another-address). It is the only thing
+  for which the locked app calls a host.
+
 **New APK worth installing**: the app tells you on a locked phone that a session waits.
 
 - **A notice comes when a session needs you, stopped with an error or has finished,** while the app

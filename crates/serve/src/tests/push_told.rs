@@ -1,6 +1,6 @@
 //! The loop that sends the pushes (`push/`): from what waits on a host to what a phone reads, with what
 //! stands in for Google's push service between the two. What takes minutes is in the core's tests, which
-//! give the time in.
+//! give the time in. The last push to a phone that was revoked: `push_last.rs`.
 
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
@@ -19,19 +19,19 @@ use super::push_world::{
 use crate::push::{PushService, follow};
 
 /// Longer than a push needs once another one that was due at the same time has come.
-const AS_LONG: Duration = Duration::from_secs(1);
+pub(super) const AS_LONG: Duration = Duration::from_secs(1);
 
 /// A host with a phone that is paired and registered.
-struct Told {
-    host: World,
-    google: Google,
-    key: PhoneKey,
-    phone: Receiver,
-    id: i64,
+pub(super) struct Told {
+    pub(super) host: World,
+    pub(super) google: Google,
+    pub(super) key: PhoneKey,
+    pub(super) phone: Receiver,
+    pub(super) id: i64,
 }
 
 impl Told {
-    async fn new() -> Self {
+    pub(super) async fn new() -> Self {
         let told = Self::not_registered().await;
         registers(&told.host.core, &told.key, &told.phone);
         told
@@ -49,13 +49,13 @@ impl Told {
     }
 
     /// Runs the loop.
-    fn sends(&self) -> Running {
+    pub(super) fn sends(&self) -> Running {
         let core = Arc::downgrade(&self.host.core);
         run(follow(core, self.google.service()))
     }
 
     /// Whether the list says that notices stand like this for the phone.
-    fn stands_at(&self, push: PhonePush) -> bool {
+    pub(super) fn stands_at(&self, push: PhonePush) -> bool {
         let devices = self.host.core.paired_devices().expect("lists");
         let mut its_own = devices.iter().filter(|device| device.id == self.id);
         its_own.any(|device| device.push == Some(push))
@@ -206,13 +206,9 @@ async fn nothing_is_sent_while_none_may_be_and_what_still_waits_is_once_one_may(
     core.phone_app_connected(&under, &key, PhoneWay::Relay)
         .expect("notes");
     let not_registered = Told::not_registered().await;
-    let revoked = Told::new().await;
-    let core = &revoked.host.core;
-    core.pairing_revoke(revoked.id).expect("revokes");
     without.extend([
         ("the phone is connected", connected),
         ("no phone is registered", not_registered),
-        ("the phone was revoked", revoked),
     ]);
 
     for told in without.iter().map(|(_, told)| told).chain([&sent]) {
@@ -236,8 +232,7 @@ async fn nothing_is_sent_while_none_may_be_and_what_still_waits_is_once_one_may(
     }
     beside.google.is_left_alone("another Swarmed keeps house");
 
-    // It was not for nothing that they waited, but for the one that is not paired any more.
-    without.retain(|(why, _)| *why != "the phone was revoked");
+    // It was not for nothing that they waited.
     for (_, told) in &without {
         told.may_be_told();
     }

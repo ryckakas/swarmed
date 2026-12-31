@@ -8,6 +8,9 @@
 //! - **A push holds all that waits on the host, and no single event** ([`Waits`]). So the newest one
 //!   says everything: one that was lost or came late does no harm, and an answer given on the host
 //!   takes its notice off the phone.
+//! - **One push ends it all** ([`Push::NotPaired`]): the last that a phone gets, once its user revoked it
+//!   on the host. An app that is closed could learn of that in no other way. One that does not know the
+//!   word does nothing, and hears it as it next calls.
 //! - **Nothing from a conversation is in it** but, as a title, perhaps the beginning of the user's
 //!   first message, by which a session is called that has no other. An entry has names, a kind and a
 //!   time, and no field that an answer, a tool's name or what a tool was given could go into.
@@ -49,7 +52,10 @@ pub enum Push {
     Waits(Waits),
     /// The sample that the phone's user asked for.
     Sample,
-    /// A kind this version does not know. The app does nothing.
+    /// The host's user revoked this phone. Nothing more comes from there.
+    NotPaired,
+    /// A kind this version does not know, or a [`Push::NotPaired`] that is not in its words. The app
+    /// does nothing.
     Unknown,
 }
 
@@ -87,8 +93,8 @@ pub struct Waiting {
     /// When it came to wait in this way, in seconds since 1970. That the user looks at it does not
     /// move this, so the same session with the same kind and time is the same notice.
     pub since: i64,
-    /// Whether the user has seen in the app already that it waits, so that the phone shows it
-    /// without a sound.
+    /// Whether the user has seen already that it waits, in the app or at the host, so that the phone
+    /// shows it without a sound.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub quiet: bool,
 }
@@ -186,6 +192,10 @@ enum Crossing<List> {
     Sample {
         protocol: u32,
     },
+    NotPaired {
+        #[serde(default, deserialize_with = "number_if_any")]
+        protocol: Option<u32>,
+    },
     #[serde(other)]
     Unknown,
 }
@@ -200,6 +210,9 @@ impl Push {
         let body = match self {
             Self::Waits(waits) => waits.fitted(protocol),
             Self::Sample => json(&Crossing::<()>::Sample { protocol }),
+            Self::NotPaired => json(&Crossing::<()>::NotPaired {
+                protocol: Some(protocol),
+            }),
             Self::Unknown => json(&Crossing::<()>::Unknown),
         };
         let mut filled = [b' '; PUSH_LENGTH];
@@ -215,7 +228,15 @@ impl Push {
     /// only itself. [`Unreadable`] is a push from which nobody can tell what waits, though something
     /// may: one that is none, one for a protocol number this version does not speak, and one that
     /// says that something waits and has no entry that can be read.
+    ///
+    /// The app forgets the host at [`Push::NotPaired`], so that counts only in the words of a number
+    /// this version speaks. In any other it is [`Push::Unknown`] and never [`Unreadable`]: a host that
+    /// has ended the pairing does not say that something waits.
     pub fn read(body: &[u8]) -> Result<Self, Unreadable> {
+        // Serde would take a list for a push too, by what stands first in it.
+        if !body.trim_ascii_start().starts_with(b"{") {
+            return Err(Unreadable);
+        }
         let crossed: Crossing<Vec<Value>> = serde_json::from_slice(body).map_err(|_| Unreadable)?;
         match crossed {
             Crossing::Waits {
@@ -226,7 +247,10 @@ impl Push {
             } if SPOKEN.contains(&protocol) => Waits::known(number, &waits, more).map(Self::Waits),
             Crossing::Waits { .. } => Err(Unreadable),
             Crossing::Sample { .. } => Ok(Self::Sample),
-            Crossing::Unknown => Ok(Self::Unknown),
+            Crossing::NotPaired {
+                protocol: Some(protocol),
+            } if SPOKEN.contains(&protocol) => Ok(Self::NotPaired),
+            Crossing::NotPaired { .. } | Crossing::Unknown => Ok(Self::Unknown),
         }
     }
 }
@@ -395,6 +419,11 @@ fn name_if_any<'de, D: Deserializer<'de>>(from: D) -> Result<Option<String>, D::
     Ok(written.as_deref().map(shown_name))
 }
 
+/// A protocol number, or none for anything else that stands in its place.
+fn number_if_any<'de, D: Deserializer<'de>>(from: D) -> Result<Option<u32>, D::Error> {
+    Ok(u32::deserialize(Value::deserialize(from)?).ok())
+}
+
 fn is_default<T: Default + PartialEq>(value: &T) -> bool {
     *value == T::default()
 }
@@ -480,6 +509,7 @@ mod tests {
             Push::Waits(all(vec![waiting(1, "Fix the login")])),
             Push::Waits(many),
             Push::Sample,
+            Push::NotPaired,
             Push::Unknown,
         ];
         for push in pushes {
@@ -649,6 +679,49 @@ mod tests {
         }
         for nothing in [&b""[..], b"    ", b"waits", &[0xff, 0xfe]] {
             assert_eq!(Push::read(nothing), Err(Unreadable));
+        }
+    }
+
+    /// The app deletes what it has of the host for good at this word, so nothing that only looks like it
+    /// counts. Nor may any of these be taken for something that waits.
+    #[test]
+    fn only_the_word_itself_in_a_number_that_is_spoken_says_not_paired() {
+        let written = Push::NotPaired.written(1);
+        assert_eq!(
+            written.trim_ascii_end(),
+            br#"{"push":"not_paired","protocol":1}"#
+        );
+        assert_eq!(Push::read(&written), Ok(Push::NotPaired));
+        let of_a_later_host = json!({ "push": "not_paired", "protocol": 1, "since": 7 });
+        assert_eq!(read(&of_a_later_host), Ok(Push::NotPaired));
+
+        for number in [0, 90, u32::MAX] {
+            let written = Push::NotPaired.written(number);
+            assert_eq!(Push::read(&written), Ok(Push::Unknown), "{number}");
+        }
+        for other in [
+            json!({ "push": "not_paired" }),
+            json!({ "push": "not_paired", "protocol": null }),
+            json!({ "push": "not_paired", "protocol": "1" }),
+            json!({ "push": "not_paired", "protocol": -1 }),
+            json!({ "push": "not_paired", "protocol": 1.5 }),
+            json!({ "push": "not_paired", "protocol": [1] }),
+            json!({ "push": "not_paired", "protocol": u64::MAX }),
+            json!({ "push": "Not_Paired", "protocol": 1 }),
+            json!({ "push": "not_paired ", "protocol": 1 }),
+        ] {
+            assert_eq!(read(&other), Ok(Push::Unknown), "{other}");
+        }
+        for none in [
+            r#"["not_paired",1]"#,
+            r#"["not_paired",{"protocol":1}]"#,
+            r#"{"not_paired":{"protocol":1}}"#,
+            r#"{"later":{"push":"not_paired","protocol":1}}"#,
+            r#"{"push":"waits","push":"not_paired","protocol":1}"#,
+            r#"{"push":"not_paired","protocol":1}{}"#,
+            r#"{"push":"not_paired","protocol":1"#,
+        ] {
+            assert_ne!(Push::read(none.as_bytes()), Ok(Push::NotPaired), "{none}");
         }
     }
 

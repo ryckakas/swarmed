@@ -1,8 +1,12 @@
-//! What a phone is told while its app is closed (`phone_push.rs`): what waits and which of it, when,
-//! where it goes and what becomes of it. Nothing is sent: a push is taken from the core as
+//! What a phone is told while its app is closed or locked (`phone_push.rs`): what waits and which of
+//! it, when, where it goes and what becomes of it. Nothing is sent: a push is taken from the core as
 //! `swarmed-serve` takes it, decrypted as the phone does (`phone.rs`), and answered by the test. The
-//! time is given in, so that no test waits.
+//! time is given in, so that no test waits, and so is whether somebody uses the Mac (`mac.rs`).
 
+mod cleared;
+mod held;
+mod last;
+mod mac;
 mod phone;
 mod registering;
 mod said;
@@ -19,8 +23,9 @@ use swarmed_core::{
 };
 use swarmed_protocol::{Push, PushKey, PushTried, Waiting, WaitingKind, Waits};
 
+use self::mac::Mac;
 use self::phone::{PIXEL, Phone, TABLET};
-use crate::common::{Fixture, core_with_project, fixture};
+use crate::common::{Fixture, fixture};
 
 /// How long what waits has to before a phone is told, in seconds.
 const SETTLES: u64 = 5;
@@ -35,9 +40,16 @@ const fn answer(status: u16) -> PhonePushAnswer {
     }
 }
 
+/// A core on the data of `fx` with its sessions on this agent, which asks the Mac that stands in.
+fn core_on(fx: &Fixture, agent: Arc<dyn AgentBackend>) -> Core {
+    let mut core = Core::with_backend(fx.paths.clone(), agent).expect("opens");
+    Mac::of(fx).asked_by(&mut core);
+    core
+}
+
 /// Another core on the data of `fx`: a second Swarmed.
 fn beside(fx: &Fixture) -> Core {
-    Core::with_backend(fx.paths.clone(), Arc::new(FakeBackend::default())).expect("opens")
+    core_on(fx, Arc::new(FakeBackend::default()))
 }
 
 fn db(fx: &Fixture) -> rusqlite::Connection {
@@ -93,15 +105,20 @@ async fn sending(fx: &Fixture) -> Core {
 
 /// The same, with its sessions on this agent.
 async fn sending_on(fx: &Fixture, agent: Arc<dyn AgentBackend>) -> Core {
-    let core = Core::with_backend(fx.paths.clone(), agent).expect("opens");
-    core.project_add(&fx.repo, None).await.expect("adds");
-    core.task_new("demo", "one", NewTaskOptions::default(), &hooks::discard)
-        .await
-        .expect("test setup");
+    let core = core_on(fx, agent);
+    with_a_task(&core, fx).await;
     core.arrive().expect("arrives");
     turn_on(&core);
     registered(&core, PIXEL, &[]);
     core
+}
+
+/// Gives `core` the repository `demo` with its task `one`.
+async fn with_a_task(core: &Core, fx: &Fixture) {
+    core.project_add(&fx.repo, None).await.expect("adds");
+    core.task_new("demo", "one", NewTaskOptions::default(), &hooks::discard)
+        .await
+        .expect("test setup");
 }
 
 /// A session called `title` in task `one`.
@@ -535,10 +552,8 @@ async fn looking_at_a_session_on_the_mac_makes_no_second_push_and_asking_again_d
 #[tokio::test]
 async fn nothing_is_told_with_a_setting_off_or_no_phone_registered_and_no_key_is_made() {
     let fx = fixture();
-    let core = core_with_project(&fx).await;
-    core.task_new("demo", "one", NewTaskOptions::default(), &hooks::discard)
-        .await
-        .expect("test setup");
+    let core = beside(&fx);
+    with_a_task(&core, &fx).await;
     core.arrive().expect("arrives");
     let one = session(&core, "one");
     stands(&fx, one.id, "waiting", false, 100);
@@ -623,7 +638,7 @@ async fn a_number_grows_with_the_clock_and_never_falls_back() {
 }
 
 #[tokio::test]
-async fn a_phone_that_is_revoked_while_a_push_waits_is_told_nothing_more() {
+async fn a_phone_that_is_revoked_while_a_push_waits_is_told_nothing_of_what_waits() {
     let fx = fixture();
     let core = sending(&fx).await;
     let now = PhonePushTime::now();
@@ -632,7 +647,9 @@ async fn a_phone_that_is_revoked_while_a_push_waits_is_told_nothing_more() {
     assert!(next(&core, now).is_none());
     let phone = core.paired_devices().expect("lists")[0].id;
     core.pairing_revoke(phone).expect("revokes");
-    nothing(&core, now);
+    let message = next(&core, seconds(now, SETTLES)).expect("is told that");
+    assert_eq!(PIXEL.reads(&message), Push::NotPaired);
+    taken(&core, message, now);
     let kept = "SELECT COUNT(*) FROM phone_apps";
     let kept: i64 = db(&fx)
         .query_row(kept, [], |row| row.get(0))

@@ -64,6 +64,10 @@ pub(crate) struct Limits {
     /// Reaching a host and having it take the phone off its list. With the farewell behind it that
     /// makes ten seconds: the user waits for it, and forgets the host whatever comes of it.
     pub(crate) unpair: Duration,
+    /// Reaching a host while the link rests, and telling it another push address. With the farewell
+    /// behind it that makes twenty seconds: the system gives a job of an app that is closed no long
+    /// time.
+    pub(crate) at_rest: Duration,
     /// Going another way, directly or through a relay, before that counts.
     pub(crate) way_holds: Duration,
     /// How many bytes an answer's body may have, unpacked, and how many all that arrive at the same
@@ -92,6 +96,7 @@ impl Default for Limits {
             young: Duration::from_secs(2),
             found_out: Duration::from_secs(60),
             unpair: Duration::from_secs(8),
+            at_rest: Duration::from_secs(18),
             way_holds: Duration::from_secs(2),
             body: 64 * 1024 * 1024,
             line: 16 * 1024 * 1024,

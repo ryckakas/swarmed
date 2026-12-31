@@ -25,6 +25,7 @@ import { useWords } from "../useWords";
 import { Copyable } from "./Copyable";
 import {
     KeepAwakeSwitch,
+    NoticesAlwaysSwitch,
     NoticesSwitch,
     PhonePairRow,
     PhoneReach,
@@ -96,6 +97,7 @@ function Phones({ settings, devices }: { settings: Settings; devices: Paired }) 
             <PhoneReach />
             <PhonePairRow settings={settings} />
             <NoticesSwitch settings={settings} />
+            <NoticesAlwaysSwitch settings={settings} />
             <KeepAwakeSwitch settings={settings} />
             <Devices listed="phones" devices={devices.list} onRevoke={devices.revoke} />
         </>

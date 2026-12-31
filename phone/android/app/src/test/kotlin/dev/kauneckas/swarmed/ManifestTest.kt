@@ -68,6 +68,7 @@ class ManifestTest {
                 "com.google.mlkit.common.internal.MlKitComponentDiscoveryService",
                 "com.google.mlkit.vision.codescanner.internal.GmsBarcodeScanningDelegateActivity",
                 "$DISTRIBUTOR.UnifiedPushReceiver",
+                "$NOTICES.AddressJob",
                 "$NOTICES.NoticeTapped",
                 "$NOTICES.PushReceiver",
                 PUSHES,

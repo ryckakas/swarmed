@@ -330,7 +330,7 @@ fn events() -> [(&'static str, Said); 4] {
 }
 
 /// What a phone that is not connected is told.
-fn pushes() -> [(&'static str, Said); 8] {
+fn pushes() -> [(&'static str, Said); 9] {
     let waiting = |session, title: &str, task: &str, kind, since| Waiting {
         session,
         title: title.into(),
@@ -385,6 +385,10 @@ fn pushes() -> [(&'static str, Said); 8] {
         (
             "push/host-push-needs-you.json",
             list(1_798_279_205_000, &[&roses], 0),
+        ),
+        (
+            "push/host-push-not-paired.json",
+            Said::Pushed(Push::NotPaired),
         ),
         (
             "push/host-push-nothing-waits.json",

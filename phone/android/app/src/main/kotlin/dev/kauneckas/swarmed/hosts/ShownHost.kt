@@ -92,6 +92,9 @@ internal class ShownHost(
         return true
     }
 
+    /** The link that is kept to this host, or null if there is none that goes on. */
+    fun linkTo(id: HostId): Kept? = link?.takeIf { it.goesOn && id == this.id }?.kept
+
     /** Whether the link to this host is up, or is being made. */
     fun isLinkedTo(id: HostId): Boolean = link != null && id == this.id
 
@@ -169,7 +172,7 @@ internal class ShownHost(
 
     private inner class Link(
         entry: Entry,
-        private val kept: Kept,
+        val kept: Kept,
         private val standing: MutableStateFlow<Standing?>,
         /** By what it began: at rest if it was not wanted then. */
         private val from: Wanted,

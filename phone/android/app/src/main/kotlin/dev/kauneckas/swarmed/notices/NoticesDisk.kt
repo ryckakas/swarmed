@@ -16,7 +16,8 @@ interface NoticesDisk {
 
 /*
  * What the push service has to say while there may be no link and no screen. It is only noted, and
- * settled as the next link comes up: see [Registering].
+ * settled as the next link comes up: see [Registering]. Another address may be told before that, by
+ * [AddressJob].
  */
 
 /** A push for the instance of this [name] could not be opened. */

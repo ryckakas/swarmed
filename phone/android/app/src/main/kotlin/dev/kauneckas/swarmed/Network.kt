@@ -3,6 +3,7 @@ package dev.kauneckas.swarmed
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
+import dev.kauneckas.swarmed.notices.CallsAtRest
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
@@ -125,6 +126,11 @@ data class Wanted(
     val times: Int = 0,
     /** How often the user came to the app. */
     val visits: Int = 0,
+    /**
+     * Whether the user has the app open, or left it a moment ago, whatever the network. No link goes by
+     * it. But the one call that a closed app makes ([CallsAtRest]) is not made then.
+     */
+    val isOpen: Boolean = isUp,
 )
 
 /**
@@ -141,6 +147,8 @@ data class Wanted(
  *   was asked is how things are, and no change.
  */
 class Watch(
+    /** Whether the user has the app before them, open or locked. No link goes by it. */
+    val isInFront: Flow<Boolean>,
     /** Whether the user has the app before them, and it is open. */
     val inUse: Flow<Boolean>,
     private val networks: Networks,
@@ -163,7 +171,7 @@ class Watch(
     private suspend fun comes() {
         val before = wants.value
         val isUp = last.value != Network.None
-        wants.value = Wanted(isUp, before.times + 1, before.visits + 1)
+        wants.value = Wanted(isUp, before.times + 1, before.visits + 1, isOpen = true)
         var isFirst = true
         networks.watch().collect { now ->
             hears(now, isFirst)
@@ -184,7 +192,7 @@ class Watch(
 
     private suspend fun leaves() {
         delay(SOON)
-        wants.value = wants.value.copy(isUp = false)
+        wants.value = wants.value.copy(isUp = false, isOpen = false)
     }
 
     private fun Network.mayHelpAfter(before: Network): Boolean {

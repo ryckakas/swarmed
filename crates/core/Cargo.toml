@@ -58,3 +58,7 @@ url = { workspace = true }
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-foundation = { workspace = true }
 security-framework = { workspace = true }
+
+# With what tells a test which statements the store runs.
+[dev-dependencies]
+rusqlite = { workspace = true, features = ["trace"] }

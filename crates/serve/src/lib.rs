@@ -68,9 +68,9 @@
 //!   paired devices anyway: a third loop, with the same looks. What it does, and whether, is the
 //!   core's to say (`Core::keep_awake_look`). It is a task of its own, which goes on for as long as
 //!   the core is there, however the ways in end.
-//! - **What waits is told to a phone whose app is closed** (`push/`, #874), through Google's push
-//!   service: a fourth loop, for as long as the ways in are looked at. The core decides whether
-//!   anything is sent, and by default nothing is.
+//! - **What waits is told to a phone whose app is closed or locked** (`push/`, #874), through
+//!   Google's push service: a fourth loop, for as long as the ways in are looked at. The core
+//!   decides whether anything is sent, and by default nothing is.
 //! - **What passes is the user's alone.** A paired device is the user's eyes; the server is
 //!   not: it logs nothing of what passes through it, no request or answer body and no token.
 
@@ -163,7 +163,7 @@ enum Serving {
 /// It follows for as long as the core is there: starts, stops, and listens elsewhere as the
 /// settings, the house and the Tailscale address change. Beside the server for browsers it keeps
 /// the way in for the phone app, while the user has that on too (`phone/`), and the Mac awake where
-/// they asked for that. And it sends phones whose app is closed their notices (`push/`).
+/// they asked for that. And it sends phones whose app is closed or locked their notices (`push/`).
 pub async fn follow_remote(core: Weak<Core>, assets: Arc<dyn Assets>) {
     follow_both(core, assets, Ways::default()).await;
 }

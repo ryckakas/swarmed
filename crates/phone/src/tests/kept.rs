@@ -53,7 +53,7 @@ pub(super) fn patient() -> Limits {
     }
 }
 
-pub(super) async fn world(limits: Limits) -> World {
+pub(super) async fn world(limits: &Limits) -> World {
     let relay = relay().await;
     let (endpoint, host) = host_on(&relay).await;
     World {
@@ -130,7 +130,7 @@ pub(super) async fn nothing_more_was_asked(kept: &Kept, host: &Connection) {
 
 #[tokio::test]
 async fn a_lost_link_is_made_again_and_the_app_told_how_it_stands() {
-    let world = world(quick()).await;
+    let world = world(&quick()).await;
     let kept = world.phone.keep(&world.host);
     assert_eq!(kept.standing(), Standing::Reaching(None));
     let mut seen = world.takes().await;
@@ -147,7 +147,7 @@ async fn a_lost_link_is_made_again_and_the_app_told_how_it_stands() {
 
 #[tokio::test]
 async fn a_host_that_cannot_say_now_is_tried_again() {
-    let world = world(quick()).await;
+    let world = world(&quick()).await;
     let kept = world.phone.keep(&world.host);
     for _ in 0..3 {
         let code = CloseCode::TryAgain.number();
@@ -160,7 +160,8 @@ async fn a_host_that_cannot_say_now_is_tried_again() {
 
 #[tokio::test]
 async fn only_what_is_certain_ends_it() {
-    let (before, amid, apart) = tokio::join!(world(quick()), world(quick()), world(quick()));
+    let quick = quick();
+    let (before, amid, apart) = tokio::join!(world(&quick), world(&quick), world(&quick));
     let revoked = Standing::Over(ReachError::NotPaired);
     let code = CloseCode::NotPaired;
 
@@ -199,7 +200,7 @@ async fn only_what_is_certain_ends_it() {
 /// host, and an end that nobody meant would leave the user with a page that never comes back.
 #[tokio::test]
 async fn whatever_else_a_host_says_it_is_tried_again() {
-    let world = world(quick()).await;
+    let world = world(&quick()).await;
     let kept = world.phone.keep(&world.host);
     let unpaired = br#"{"hello":"no_longer_paired","version":"0.9.0","speaks":[1]}"#;
     for does in [
@@ -224,7 +225,7 @@ async fn whatever_else_a_host_says_it_is_tried_again() {
 
 #[tokio::test]
 async fn without_a_link_what_only_reads_waits_and_a_call_does_not() {
-    let world = world(quick()).await;
+    let world = world(&quick()).await;
     let kept = world.phone.keep(&world.host);
     let named = call().with_press(press());
     for request in [call(), named] {
@@ -244,11 +245,11 @@ async fn without_a_link_what_only_reads_waits_and_a_call_does_not() {
 
 #[tokio::test]
 async fn what_only_reads_does_not_wait_without_end() {
-    let world = world(Limits {
+    let limits = Limits {
         link: Duration::from_millis(300),
         ..quick()
-    });
-    let world = world.await;
+    };
+    let world = world(&limits).await;
     let kept = world.phone.keep(&world.host);
     let press = press();
     let all = async {
@@ -266,7 +267,7 @@ async fn what_only_reads_does_not_wait_without_end() {
 
 #[tokio::test]
 async fn a_file_is_asked_for_once_more_after_a_lost_link_and_no_more() {
-    let world = world(quick()).await;
+    let world = world(&quick()).await;
     let (kept, first) = world.up().await;
     // Loses the link while the host has the request, and takes the phone again.
     let loses = async |seen: Seen| {
@@ -294,7 +295,7 @@ async fn a_file_is_asked_for_once_more_after_a_lost_link_and_no_more() {
 
 #[tokio::test]
 async fn a_call_without_a_press_is_never_sent_again() {
-    let world = world(quick()).await;
+    let world = world(&quick()).await;
     let (kept, seen) = world.up().await;
     let host = async {
         let asked = asked(&seen.connection).await;
@@ -311,7 +312,7 @@ async fn a_call_without_a_press_is_never_sent_again() {
 /// What the app hears of a press whose link is lost, from a host that answers with these bytes, one
 /// after the other, when it is asked after the press.
 async fn lost_press_hears<const N: usize>(says: [Vec<u8>; N]) -> Result<Answer, AskError> {
-    let world = world(quick()).await;
+    let world = world(&quick()).await;
     let (kept, seen) = world.up().await;
     let host = async {
         let sent = asked(&seen.connection).await;
@@ -375,7 +376,7 @@ async fn a_press_without_an_answer_is_asked_after_and_never_sent_again() {
 /// It says how much it has room for, and gets no more by asking after its press.
 #[tokio::test]
 async fn an_answer_that_was_asked_after_is_no_longer_than_was_allowed_either() {
-    let world = world(quick()).await;
+    let world = world(&quick()).await;
     let (kept, seen) = world.up().await;
     let host = async {
         let _sent = asked(&seen.connection).await;
@@ -394,7 +395,7 @@ async fn an_answer_that_was_asked_after_is_no_longer_than_was_allowed_either() {
 /// The host is as sure of it then, and says so itself: a refusal is an answer like any other.
 #[tokio::test]
 async fn a_press_sent_twice_whose_answer_is_gone_hears_that_from_the_host() {
-    let world = world(quick()).await;
+    let world = world(&quick()).await;
     let (kept, seen) = world.up().await;
     let gone = r#"{"error":"This was done already.","press":"answer_gone"}"#;
     let host = async {
@@ -411,11 +412,11 @@ async fn a_press_sent_twice_whose_answer_is_gone_hears_that_from_the_host() {
 
 #[tokio::test]
 async fn what_came_of_a_press_is_not_looked_for_without_end_and_can_be_asked_later() {
-    let world = world(Limits {
+    let limits = Limits {
         found_out: Duration::from_millis(300),
         ..quick()
-    });
-    let world = world.await;
+    };
+    let world = world(&limits).await;
     let (kept, seen) = world.up().await;
     let host = async {
         let _sent = asked(&seen.connection).await;
@@ -440,7 +441,7 @@ async fn what_came_of_a_press_is_not_looked_for_without_end_and_can_be_asked_lat
 
 #[tokio::test]
 async fn a_request_the_host_answers_itself_is_not_asked_after() {
-    let world = world(quick()).await;
+    let world = world(&quick()).await;
     let (kept, seen) = world.up().await;
     let large = Request::call("session_send", vec![b' '; 8 * 1024 * 1024]);
     let host = async { drop(begun(&seen.connection).await) };
@@ -456,7 +457,7 @@ async fn a_request_the_host_answers_itself_is_not_asked_after() {
 
 #[tokio::test]
 async fn the_events_wait_for_a_link_and_end_with_it() {
-    let world = world(quick()).await;
+    let world = world(&quick()).await;
     let kept = world.phone.keep(&world.host);
     let tells = async || {
         let seen = world.takes().await;
@@ -478,12 +479,12 @@ async fn the_events_wait_for_a_link_and_end_with_it() {
 /// Each link here begins at the relay and goes straight to the host a moment later.
 #[tokio::test]
 async fn a_link_that_goes_another_way_is_told_as_that_and_nothing_else_happens() {
-    let world = world(Limits {
+    let limits = Limits {
         // Long enough for all that is asked before it.
         way_holds: Duration::from_secs(1),
         ..patient()
-    });
-    let world = world.await;
+    };
+    let world = world(&limits).await;
     let (kept, seen) = world.up().await;
     let begins = kept.standing();
     let tells = async {
@@ -521,7 +522,7 @@ async fn a_link_that_goes_another_way_is_told_as_that_and_nothing_else_happens()
 
 #[tokio::test]
 async fn an_app_that_wants_a_try_does_not_wait_out_the_pause() {
-    let world = world(patient()).await;
+    let world = world(&patient()).await;
     let (kept, seen) = world.up().await;
     closes(&seen.connection, CloseCode::Going);
     stands(&kept, &Standing::Reaching(None)).await;
@@ -533,7 +534,7 @@ async fn an_app_that_wants_a_try_does_not_wait_out_the_pause() {
 
 #[tokio::test]
 async fn a_link_that_is_lost_while_the_app_has_it_looked_at_is_made_again_at_once() {
-    let world = world(patient()).await;
+    let world = world(&patient()).await;
     let (kept, seen) = world.up().await;
     kept.try_now();
     let _looks = asked(&seen.connection).await;
@@ -547,7 +548,7 @@ async fn a_link_that_is_lost_while_the_app_has_it_looked_at_is_made_again_at_onc
 async fn a_host_that_is_going_is_tried_again_at_once_and_then_after_a_pause() {
     // Many times what a call takes here, so that one within it did not wait for it.
     let pause = Duration::from_secs(2);
-    let world = world(Limits { pause, ..quick() }).await;
+    let world = world(&Limits { pause, ..quick() }).await;
     let (kept, seen) = world.up().await;
     sleep(pause + Duration::from_millis(100)).await;
     closes(&seen.connection, CloseCode::Going);
@@ -562,7 +563,7 @@ async fn a_host_that_is_going_is_tried_again_at_once_and_then_after_a_pause() {
 async fn a_host_that_goes_right_after_its_welcome_is_called_no_more_often_than_the_pauses_allow() {
     // Much longer than a link lasts here that ends right away.
     let pause = Duration::from_millis(500);
-    let world = world(Limits { pause, ..quick() }).await;
+    let world = world(&Limits { pause, ..quick() }).await;
     let _kept = world.phone.keep(&world.host);
     let mut seen = world.takes().await;
     let since = Instant::now();
@@ -580,7 +581,7 @@ async fn a_host_that_goes_right_after_its_welcome_is_called_no_more_often_than_t
 /// The app came back to the front, and all is well.
 #[tokio::test]
 async fn a_link_that_answers_stays_when_the_app_wants_a_try() {
-    let world = world(patient()).await;
+    let world = world(&patient()).await;
     let (kept, seen) = world.up().await;
     kept.try_now();
     let looks = asked(&seen.connection).await;
@@ -599,7 +600,7 @@ async fn a_link_that_died_unnoticed_is_given_up_and_its_press_asked_after() {
     let started = machine.spawn(endpoint_on(relay.map.clone(), key.clone()));
     let endpoint = started.await.expect("a host");
     let host = found_at(&endpoint, &[&relay]);
-    let phone = phone().with_limits(Limits {
+    let phone = phone().with_limits(&Limits {
         doubt: Duration::from_secs(1),
         ..patient()
     });
@@ -629,7 +630,9 @@ async fn a_link_that_died_unnoticed_is_given_up_and_its_press_asked_after() {
 #[tokio::test]
 async fn the_app_ends_it_in_every_way_it_can() {
     // The last would only find out at its next try, which never comes.
-    let (ends, drops, closing) = tokio::join!(world(quick()), world(quick()), world(patient()));
+    let quick = quick();
+    let patient = patient();
+    let (ends, drops, closing) = tokio::join!(world(&quick), world(&quick), world(&patient));
     let done = CloseCode::Done.number();
 
     let (kept, seen) = ends.up().await;
@@ -653,7 +656,7 @@ async fn the_app_ends_it_in_every_way_it_can() {
 /// It would cut off what the app asked for since, or be cut off by it, again and again.
 #[tokio::test]
 async fn whatever_else_the_app_asks_of_the_phone_stops_it() {
-    let world = world(quick()).await;
+    let world = world(&quick()).await;
     let (first, _seen) = world.up().await;
     let (second, _seen) = world.up().await;
     stands(&first, &Standing::Stopped).await;

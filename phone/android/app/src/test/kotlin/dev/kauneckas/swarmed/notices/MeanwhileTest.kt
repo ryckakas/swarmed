@@ -171,18 +171,21 @@ class MeanwhileTest {
         }
 
     @Test
-    fun `after the host's yes to the one before the new address is told over the same link`() =
+    fun `after the host's yes or no to the one before, the new one is told over the same link`() =
         runTest {
-            val world = World(this)
-            val waits = CompletableDeferred<PushDone?>()
-            world.host.registers = { waits.await() }
-            val app = world.starts().linked().turns(true)
-            val now = world.google.changes("instance 1")
-            app.hears { notesAddress("instance 1", now) }
-            waits.complete(null)
-            assertEquals(on, app.stand)
-            world.assertSetUp()
-            assertEquals(listOf("address 1", now.address), world.host.told.map { it.address })
+            for (answer in listOf(null, refused(NEVER_TAKEN))) {
+                val world = World(this)
+                val waits = CompletableDeferred<PushDone?>()
+                world.host.registers = { waits.await() }
+                val app = world.starts().linked().turns(true)
+                val now = world.google.changes("instance 1")
+                app.hears { notesAddress("instance 1", now) }
+                world.host.registers = { null }
+                waits.complete(answer)
+                assertEquals(on, app.stand)
+                world.assertSetUp("$answer")
+                assertEquals(listOf("address 1", now.address), world.host.told.map { it.address })
+            }
         }
 
     @Test

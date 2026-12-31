@@ -53,7 +53,15 @@ class Notices internal constructor(
             DoesSteps(addresses, disk, app.version)
         }
 
-    internal val hears = HearsPushes(hosts.notices, addresses, rust::pushed, shows, beside)
+    internal val hears =
+        HearsPushes(
+            kept = hosts.notices,
+            addresses = addresses,
+            reads = rust::pushed,
+            shows = shows,
+            follows = HearsPushes.Follows(pages::forgottenGo) { AddressJob.isDue(app) },
+            beside = beside,
+        )
 
     init {
         val atStart = lets.value

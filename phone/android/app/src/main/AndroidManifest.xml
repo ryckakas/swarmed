@@ -78,6 +78,13 @@
             </intent-filter>
         </receiver>
 
+        <!-- Tells a host that the address of its pushes has changed, with the app closed: AddressJob.kt.
+             By this permission only Android itself starts it. -->
+        <service
+            android:name=".notices.AddressJob"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
         <!-- By this a camera app writes the one picture that the app asked it for: TakenPhotos.kt. -->
         <provider
             android:name=".page.TakenPhotosProvider"

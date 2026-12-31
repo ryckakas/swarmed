@@ -3,6 +3,7 @@
 //! relay in this build. The real host is tried in `crates/serve`, whose tests dial with this crate.
 
 mod asking;
+mod at_rest;
 mod coming_back;
 mod gate;
 mod kept;
@@ -325,7 +326,7 @@ async fn what_the_phone_does_not_understand_is_try_again() {
 #[tokio::test]
 async fn a_host_that_says_nothing_is_not_waited_for_without_end() {
     let hasty = || {
-        phone().with_limits(Limits {
+        phone().with_limits(&Limits {
             word: Duration::from_secs(1),
             ..Limits::default()
         })
@@ -346,7 +347,7 @@ async fn a_host_that_is_not_there_is_not_reached() {
     let relay = relay().await;
     let nobody = PhoneKey::generate().public();
     let host = Host::new(&nobody, &[relay.url.to_string()]).expect("a host on loopback");
-    let phone = phone().with_limits(Limits {
+    let phone = phone().with_limits(&Limits {
         connect: Duration::from_secs(1),
         ..Limits::default()
     });

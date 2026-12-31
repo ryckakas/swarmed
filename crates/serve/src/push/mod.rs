@@ -1,11 +1,14 @@
-//! Sends the pushes that tell a phone whose app is closed what waits (#874). Whether there is one,
-//! for whom, and what it says is the core's to decide (`swarmed-core`'s `phone_push.rs`), which hands
-//! it out whole; this takes it to Google's push service and brings the answer back.
+//! Sends the pushes that tell a phone whose app is closed or locked what waits (#874), or that its user
+//! revoked it (#876). Whether there is one, for whom, and what it says is the core's to decide
+//! (`swarmed-core`'s `phone_push.rs`), which hands it out whole; this takes it to Google's push service
+//! and brings the answer back.
 //!
 //! - **Beside the two ways in** ([`follow`]), as a loop of its own. The core is asked whenever something
 //!   happened that could change what waits or who is told of it, when it said to ask again, after each
-//!   answer, and every [`LOOKED_EVERY`]: another Swarmed, or the user by hand, changes the settings
-//!   without a word here. While notices are off it answers from the settings alone.
+//!   answer, and every [`LOOKED_EVERY`]: another Swarmed, or the user by hand, changes the settings or
+//!   revokes a phone without a word here. So it also runs while no phone is paired, and with notices
+//!   off: the last phone may have been revoked before this Swarmed was started. With nobody to tell, the
+//!   core answers from the settings and its list of revoked phones.
 //! - **No phone waits for another's answer.** Each push is a task of its own, and the core hands out
 //!   one at a time for a phone.
 //! - **A store or a key that cannot be read is no reason to hurry:** the core is asked again after
@@ -33,7 +36,7 @@ use crate::next_look;
 
 /// How often the core is asked though nothing happened. What waits has to for five seconds before a
 /// phone is told, so more often would tell nobody sooner.
-const LOOKED_EVERY: Duration = Duration::from_secs(5);
+pub(crate) const LOOKED_EVERY: Duration = Duration::from_secs(5);
 
 /// How long there is between two times at least, however much happens.
 const APART: Duration = Duration::from_millis(100);

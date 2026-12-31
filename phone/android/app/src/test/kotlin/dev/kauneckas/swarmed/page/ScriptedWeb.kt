@@ -22,30 +22,42 @@ class ScriptedWeb(
     var isAskedToDelete = false
         private set
 
-    override fun misfit(): Misfit? = misfit
+    /** Whether it was needed or asked for anything, by which Android loads it. */
+    var isLoaded = false
+        private set
 
-    override suspend fun shutOff(): Boolean = shutsOff
+    /** The profiles that were used since the start. */
+    private val used = mutableSetOf<String>()
+
+    override fun misfit(): Misfit? = misfit.also { isLoaded = true }
+
+    override suspend fun shutOff(): Boolean = shutsOff.also { isLoaded = true }
 
     override fun open(
         screen: Context,
         profile: String,
         loads: PageLoads,
     ): HostView {
+        isLoaded = true
         profiles.putIfAbsent(profile, "")
+        used += profile
         return ScriptedView(screen, profile, loads).also { opened += it }
     }
 
     override fun empty(profile: String) {
+        isLoaded = true
         check(
             opened.none { it.profile == profile && !it.isClosed },
         ) { "a page keeps something again" }
-        profiles.computeIfPresent(profile) { _, _ -> "" }
+        // To empty one is to use it.
+        profiles.computeIfPresent(profile) { _, _ -> "".also { used += profile } }
     }
 
     /** As Android's own, it deletes none that was used since the start. */
     override fun delete(profiles: Set<String>): Set<String> {
+        isLoaded = true
         isAskedToDelete = true
-        this.profiles -= profiles - opened.map { it.profile }.toSet()
+        this.profiles -= profiles - used
         return profiles - this.profiles.keys
     }
 }
