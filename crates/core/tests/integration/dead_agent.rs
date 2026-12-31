@@ -799,11 +799,13 @@ async fn a_message_its_agent_took_in_before_it_died_does_not_wait_again() {
     let said_back = r#"{"type":"user","isReplay":true,"message":{"role":"user","content":[{"type":"text","text":"hello"}]}}"#;
     let reply = piece(r#"{"type":"text_delta","text":"On"}"#);
     let thought = piece(r#"{"type":"thinking_delta","thinking":"First, the tests"}"#);
+    let acp_thought = r#"{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"conversation-1","update":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"First, the tests"}}}}"#;
     let signs = [
         (Agent::Claude, "hello", said_back),
         (Agent::Claude, "hello", &reply),
         (Agent::Claude, "hello", &thought),
         (Agent::Claude, "/compact", COMPACTING),
+        (Agent::Acp, "hello", acp_thought),
     ];
     for (agent, message, sign) in signs {
         let bench = Reading::new().await;

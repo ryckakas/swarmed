@@ -1687,6 +1687,9 @@ async fn drive(
         // Dropping `process` kills the agent too: it was there only for the replay, which is had.
         return;
     }
+    // It may have ended in the middle of its first thought, which is then all that shows that it
+    // had begun on its message.
+    session.flush_text(None);
     session.emit(process.exited().await);
 }
 
