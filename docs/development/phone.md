@@ -72,6 +72,9 @@ How the crates fit together with the core and the server is in
   (`crates/serve/src/phone/requests/mod.rs`).
 - **The doors to files and to documents can run nothing.** They are given what they look a path up
   in, and never the desk or a command. The one off the list can do that one thing.
+- **The door for pushes is the app's own to ask at,** as the one off the list is: it is in no table
+  of commands, so no page and no browser gets there. What a phone registers is its own, by the key
+  it has proven (`crates/serve/src/phone/requests/push.rs`).
 - **A phone takes only itself off a host's list.** Which one goes is said by the key it has proven.
   So the request has nothing in it, and one that brings anything is refused
   (`crates/serve/src/phone/requests/leave.rs`). It is the app's own to ask: no page may
@@ -167,6 +170,9 @@ How the crates fit together with the core and the server is in
   deciding something about it adds that to the core instead, so that every front end pairs alike.
 - **No test keeps the machine it runs on awake.** A core gets a stand-in with
   `Core::set_keep_awake_program` before a test turns `remote_keep_awake` on.
+- **No test and no agent sends a push to Google.** The tests of `swarmed-serve` have a stand-in for
+  its push service on `127.0.0.1` (`push_world.rs`), and in a test build the client looks up no name
+  and reaches this computer alone.
 - **Only a break moves the protocol number.** A break is a change after which something old would be
   misread; a new field, message or request is none. Each side speaks the newest number and the one
   before, so a break never cuts an app off at once. A security hole is the one reason to drop the
@@ -536,7 +542,18 @@ Use these in code, pages and messages, and no others for the same thing.
   and is [kept private all the same](../../SECURITY.md#the-phone-app-not-released).
 - **Request**: one thing a phone asks of the host, on a stream of its own, and the answer to it.
 - **Door**: the part of the host that a request is for: the page's files, agents' documents, what
-  Swarmed does and tells, or the way off the list of paired devices. Each has code of its own.
+  Swarmed does and tells, the way off the list of paired devices, or a phone's pushes. Each has code
+  of its own.
+- **Push**: an encrypted message by which a host tells a phone that is not connected what waits,
+  sent through Google's push service. What the phone shows of it is a **notice**, and pages for
+  users say only that: "notices on a locked phone". A **sample** is a push that says nothing of what
+  waits, sent as the user asks for it in the app. What a push holds, and the rules for changing
+  that, are in
+  [`crates/protocol/recorded/README.md`](../../crates/protocol/recorded/README.md#pushes).
+- **Push address**: where a phone gets its pushes, a web address at Google's push service that its
+  app registers with the host. It is a secret, and says nothing of the network the phone is in.
+- **Signing key**: the key a host signs its pushes with, in `phone-push.key` in the data directory.
+  It is not the host key. A push address is good for one signing key alone.
 - **Press**: what the user pressed on a device elsewhere, with a name by which it is done only once
   and can be asked after. A paired browser may name its own the same way.
 - **Run**: one Swarmed from its start until it quits. It remembers presses for that long, so a press

@@ -6,8 +6,8 @@ use std::sync::Arc;
 use swarmed_core::agent::AgentEvent;
 use swarmed_core::{
     CODE_LENGTH, CODE_LIFETIME, Core, DEVICES_CHANGED, DeviceKind, Error, MAX_TRIES,
-    NewTaskOptions, PairedDevice, PairingStart, PhoneAppMark, PhoneAppSaid, PhoneWay, REMOTE_PORT,
-    SEEN_EVERY, SessionOptions, hooks,
+    NewTaskOptions, PairedDevice, PairingStart, PhoneAppMark, PhoneAppSaid, PhonePush, PhoneWay,
+    REMOTE_PORT, SEEN_EVERY, SessionOptions, hooks,
 };
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
@@ -297,9 +297,10 @@ async fn what_front_ends_read_is_written_with_these_names() {
         last_seen_at: None,
         connected: None,
         app: None,
+        push: None,
     };
-    // How it is connected is left out while it is not, and what its app said until it was heard, as
-    // both always are for a browser.
+    // How it is connected is left out while it is not, what its app said until it was heard, and how
+    // its notices stand while there is nothing to say of them, as all three always are for a browser.
     assert_eq!(
         serde_json::to_value(&device).expect("writes"),
         serde_json::json!({ "id": 3, "name": "Phone", "kind": "browser", "paired_at": 2,
@@ -316,6 +317,19 @@ async fn what_front_ends_read_is_written_with_these_names() {
             serde_json::json!({ "id": 3, "name": "Phone", "kind": "phone_app", "paired_at": 2,
                 "last_seen_at": null, "connected": word })
         );
+    }
+    for (push, word) in [
+        (PhonePush::On, "on"),
+        (PhonePush::Lost, "lost"),
+        (PhonePush::UnusableKey, "unusable_key"),
+    ] {
+        let phone = PairedDevice {
+            kind: DeviceKind::PhoneApp,
+            push: Some(push),
+            ..device.clone()
+        };
+        let written = serde_json::to_value(&phone).expect("writes");
+        assert_eq!(written["push"], word);
     }
     let version = "0.4.41";
     for (mark, app) in [
@@ -493,12 +507,14 @@ async fn an_agent_can_neither_turn_remote_access_or_its_terminals_on_nor_propose
     // Given among the looks, it is not one of them.
     let among = serde_json::json!({ "kind": "appearance", "op": "save",
         "remote_access": true, "remote_port": 80, "remote_shell": true, "remote_phone": true,
-        "remote_keep_awake": true, "remote_relays": ["https://relay.example/"] });
+        "remote_keep_awake": true, "remote_push": true,
+        "remote_relays": ["https://relay.example/"] });
     let (_, said) = configure(&socket, session.id, among).await;
     assert!(!said.contains("remote_access"), "{said}");
     assert!(!said.contains("remote_shell"), "{said}");
     assert!(!said.contains("remote_phone"), "{said}");
     assert!(!said.contains("remote_keep_awake"), "{said}");
+    assert!(!said.contains("remote_push"), "{said}");
     assert!(!said.contains("remote_relays"), "{said}");
 
     // Nor is there a kind of its own, to save, list or propose, and the refusal says why.
@@ -509,6 +525,7 @@ async fn an_agent_can_neither_turn_remote_access_or_its_terminals_on_nor_propose
         "remote_shell",
         "remote_phone",
         "remote_keep_awake",
+        "remote_push",
         "remote_relays",
         "relays",
         "pairing",
@@ -520,6 +537,7 @@ async fn an_agent_can_neither_turn_remote_access_or_its_terminals_on_nor_propose
     {
         let asked = serde_json::json!({ "kind": kind, "op": op, "remote_access": true,
             "remote_shell": true, "remote_phone": true, "remote_keep_awake": true,
+            "remote_push": true,
             "remote_relays": ["https://relay.example/"], "relays": ["https://relay.example/"],
             "on": true, "port": 80, "id": 1 });
         let (ok, said) = configure(&socket, session.id, asked).await;
@@ -548,9 +566,10 @@ async fn an_agent_can_neither_turn_remote_access_or_its_terminals_on_nor_propose
             settings.remote_shell,
             settings.remote_phone,
             settings.remote_keep_awake,
+            settings.remote_push,
             settings.remote_relays
         ),
-        (false, REMOTE_PORT, false, false, false, vec![])
+        (false, REMOTE_PORT, false, false, false, false, vec![])
     );
     // Nothing was put to the user either.
     while let Ok(event) = bus.try_recv() {

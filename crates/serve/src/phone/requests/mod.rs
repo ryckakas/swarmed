@@ -4,12 +4,13 @@
 //! - **A stream for each request,** which the phone opens (`swarmed-protocol`'s `asking.rs`). It may
 //!   open streams only from here on, and its window is raised only here: until it is in it has none
 //!   and little (`endpoint.rs`).
-//! - **Four doors, each with code of its own.** The one for files (`file.rs`) is given the UI's
+//! - **Five doors, each with code of its own.** The one for files (`file.rs`) is given the UI's
 //!   files and nothing else. The one for agents' documents (`view.rs`) is given what reads the
 //!   documents of this very phone, from a core it does not hand on (`views::Own`). Neither has a
 //!   desk or a command in reach, so that no path at them, and no mistake in reading one, can have
 //!   anything done. Only the third (`call.rs`) leads to commands. The fourth (`leave.rs`) takes the
-//!   phone that asks off the list of paired devices, and can do nothing else.
+//!   phone that asks off the list of paired devices, and can do nothing else. At the fifth (`push.rs`)
+//!   a phone says how it gets its notices while the app is closed.
 //! - **Who asks is looked up for each request** ([`Asking::known`]), once all of it has come and
 //!   right before anything is done or given. Getting in is not enough: a phone that was revoked
 //!   while it still sent gets nothing done, also by another Swarmed on the data, which this one
@@ -32,6 +33,7 @@ mod file;
 mod leave;
 mod limits;
 mod listening;
+mod push;
 mod reading;
 mod room;
 mod view;
@@ -108,8 +110,9 @@ fn other_way(taken: &str) -> Stop {
 }
 
 impl Host {
-    /// Answers what `phone`, which is in, asks for, until its connection has ended.
-    pub(super) async fn serves(self: &Arc<Self>, phone: Phone) {
+    /// Answers what `phone`, which is in, asks for, until its connection has ended. Says whether it
+    /// listened to the events, as an app does whose user looks at it.
+    pub(super) async fn serves(self: &Arc<Self>, phone: Phone) -> bool {
         let connection = phone.connection.clone();
         let limits = &self.requests;
         connection.set_receive_window(VarInt::from_u32(limits.window));
@@ -128,16 +131,17 @@ impl Host {
                 // In this order: iroh still gives out the streams of a connection that has ended,
                 // and one after another must not keep those that are done from being let go of.
                 biased;
-                _ = connection.closed() => return,
+                _ = connection.closed() => break,
                 Some(_) = at_work.join_next() => {}
                 stream = connection.accept_bi() => match stream {
                     Ok((to_app, from_app)) => {
                         at_work.spawn(Arc::clone(&asking).asked(to_app, from_app));
                     }
-                    Err(_) => return,
+                    Err(_) => break,
                 },
             }
         }
+        asking.listening.was_there()
     }
 }
 
@@ -201,6 +205,7 @@ impl Asking {
             }
             Door::Call => call::given(self, head, request).await,
             Door::Leave => leave::given(self, &head, request).await,
+            Door::Push => push::given(self, &head, request).await,
             Door::Unknown => Err(nothing_here().into()),
         }
     }

@@ -657,14 +657,17 @@ import type {
 //   `?remote&views=none` leaves them to the Mac (`mockViews.ts`).
 // - The phone app (`mockPhone.ts`), of which the sample shows nothing unless the address asks:
 //   `?phone=` with `off`, `connecting`, `norelay`, `refused` (by the relay), `asks`, `expired`,
-//   `paired`, `versions`, `own` or `unusable` adds its part to Settings → Remote access, standing
-//   so. "Pair the phone app" there goes the same way: under `connecting` and `norelay` it says why
-//   no phone can connect after ten seconds, under `refused` at once; under `asks` a phone scans the
-//   code after a few seconds and asks with the number `0482`, and Pair or Refuse ends it; under
-//   `expired` the code is good for ten seconds; under `paired`, which lists two phones, one
+//   `paired`, `versions`, `notices`, `own` or `unusable` adds its part to Settings → Remote access,
+//   standing so. "Pair the phone app" there goes the same way: under `connecting` and `norelay` it
+//   says why no phone can connect after ten seconds, under `refused` at once; under `asks` a phone
+//   scans the code after a few seconds and asks with the number `0482`, and Pair or Refuse ends it;
+//   under `expired` the code is good for ten seconds; under `paired`, which lists two phones, one
 //   connected directly and one through a relay, it waits for its five minutes, as under `versions`,
-//   which lists phones with apps of every age and says what has to be updated. Under `own` the user
-//   names relays of their own, eight and some with a long address: this Mac moves to the first
+//   which lists phones with apps of every age and says what has to be updated, and under `notices`.
+//   There "Notices on a locked phone" is on, and of three phones one gets them, one has to be
+//   opened since its notices stopped, and one never turned them on; turned off, the list says
+//   nothing of them. Under any other the switch is off, and no phone has them on. Under `own` the
+//   user names relays of their own, eight and some with a long address: this Mac moves to the first
 //   after 15 seconds, which ends a pairing that is open. Under `unusable` none they name can be
 //   used, and no pairing starts. Turned off under `asks` or `expired`, where no phone is paired,
 //   its rows stay until Settings is opened again. `off` turns on as `paired`.

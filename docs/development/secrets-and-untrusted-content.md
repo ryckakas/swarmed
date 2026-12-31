@@ -25,6 +25,13 @@ untrue updates it. These are the rules that keep the promises.
   alone, and is never logged or published, which also takes
   [keeping iroh's log calls out](lints-and-ci.md#dependencies). Of a revoked phone nothing is kept
   but its public key.
+- **What a push to a phone app takes** (`phone_push.rs` in the core): the signing key, in a file
+  kept as the host key's is (`key_file.rs`), and, in the phone's row of the store, its push address,
+  its public key and its secret. With all of them anybody could show notices on that phone. So none
+  is in a log, an event, an answer to a phone, an error or a `Debug`, or told to an agent or a page.
+  A front end hears of a phone only whether it gets notices, or why they stopped (`PhonePush`). The
+  public half of the signing key alone goes out: to a phone that asks for it, and to Google with
+  each push.
 - **A phone app's pairing code** (`phone_pairing.rs` in the core) is shown to the user and goes
   nowhere else: never logged, handed to an agent or stored. The store keeps the public half of its
   key, and `Debug` shows neither the code nor its QR code. A window has it from the reply to its
@@ -76,6 +83,13 @@ untrue updates it. These are the rules that keep the promises.
   alone, and nothing of either is logged.
 - **How a phone app is connected is kept without an address** (`phone_app.rs` in the core): directly
   or through a relay, and no more.
+- **A push to a phone app holds names, a kind and a time, and nothing that was said**
+  (`phone_push/waiting.rs`), since it can show on a locked phone. The one exception is the title of
+  a session that has none of its own: the beginning of the user's first message. A title or a task's
+  name may be an agent's choice, so each is cut to one short line, and is text and nothing else. No
+  later field may bring words of a conversation, a tool's name or what a tool was given. Two tests
+  put marked words in all of those places and look for them in every push: `phone_push/said.rs` in
+  the core's, and `push_told.rs` in `swarmed-serve`'s.
 - **The yes to a phone app is the user's** (`phone_pairing.rs` in the core and in the command,
   `phone_settings.rs` for the window): no tool of an agent's gives it, `configure` does not propose
   it, no paired device can give it, and the command that asks for it is refused in an agent's shell.

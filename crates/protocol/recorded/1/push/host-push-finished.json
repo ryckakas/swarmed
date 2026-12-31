@@ -1,0 +1,15 @@
+{
+  "push": "waits",
+  "protocol": 1,
+  "number": 1798279207000,
+  "waits": [
+    {
+      "session": 9,
+      "title": "Paint the fence",
+      "repository": "garden",
+      "task": "fence",
+      "kind": "finished",
+      "since": 1798275600
+    }
+  ]
+}

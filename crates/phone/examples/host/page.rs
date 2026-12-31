@@ -435,7 +435,7 @@ impl Visit {
                 let view = self.page.views.given(&self.phone, &head.path);
                 view.map(Given::Whole).ok_or_else(Reply::nothing_here)
             }
-            (Door::Unknown, _) => Err(Reply::nothing_here()),
+            (Door::Push | Door::Unknown, _) => Err(Reply::nothing_here()),
         }
     }
 

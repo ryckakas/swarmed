@@ -67,6 +67,9 @@
 //!   the house and the paired devices anyway: a third loop, with the same looks. What it does, and
 //!   whether, is the core's to say (`Core::keep_awake_look`). It is a task of its own, which goes
 //!   on for as long as the core is there, however the ways in end.
+//! - **What waits is told to a phone whose app is closed** (`push/`, #874), through Google's push
+//!   service: a fourth loop, for as long as the ways in are looked at. The core decides whether
+//!   anything is sent, and by default nothing is.
 //! - **What passes is the user's alone.** A paired device is the user's eyes; the server is
 //!   not: it logs nothing of what passes through it, no request or answer body and no token.
 
@@ -81,6 +84,7 @@ mod ordered;
 mod pair;
 mod phone;
 mod presses;
+mod push;
 mod server;
 mod table;
 #[cfg(test)]
@@ -158,13 +162,14 @@ enum Serving {
 /// It follows for as long as the core is there: starts, stops, and listens elsewhere as the
 /// settings, the house and the Tailscale address change. Beside the server for browsers it keeps
 /// the way in for the phone app, while the user has that on too (`phone/`), and the Mac awake for
-/// it where they asked for that.
+/// it where they asked for that. And it sends phones whose app is closed their notices (`push/`).
 pub async fn follow_remote(core: Weak<Core>, assets: Arc<dyn Assets>) {
     follow_both(core, assets, Ways::default()).await;
 }
 
 /// The two ways in, side by side: neither waits for the other or ends it. What they share is made
-/// here, once, and what it remembers is looked after for as long.
+/// here, once, and what it remembers is looked after for as long. So are the pushes to phones that are
+/// in by neither.
 ///
 /// What keeps the Mac awake is started here too, and does not end with them.
 async fn follow_both(core: Weak<Core>, assets: Arc<dyn Assets>, ways: Ways) {
@@ -174,11 +179,14 @@ async fn follow_both(core: Weak<Core>, assets: Arc<dyn Assets>, ways: Ways) {
     // the Mac awake after that, with nobody left to end it. It ends by itself once the core has
     // gone.
     drop(tokio::spawn(keep_awake(Weak::clone(&core))));
+    let pushes = push::follow(Weak::clone(&core), ways.pushes.clone());
     let desk = Arc::new(Desk::new(core, assets));
-    let phones = phone::follow(Arc::clone(&desk), ways);
+    // On the heap: opening the endpoint makes it larger than all the others together.
+    let phones = Box::pin(phone::follow(Arc::clone(&desk), ways));
     tokio::join!(
         follow_browsers(Arc::clone(&desk)),
         phones,
+        pushes,
         desk::forget(&desk)
     );
 }
@@ -228,7 +236,7 @@ async fn follow_browsers(desk: Arc<Desk>) {
 async fn next_look(
     looks: &mut Interval,
     heard: &mut Receiver<SessionEvent>,
-    matters: fn(&AgentEvent) -> bool,
+    matters: fn(&SessionEvent) -> bool,
 ) -> bool {
     loop {
         let event = tokio::select! {
@@ -236,7 +244,7 @@ async fn next_look(
             event = heard.recv() => event,
         };
         match event {
-            Ok(event) if !matters(&event.event) => {}
+            Ok(event) if !matters(&event) => {}
             Err(RecvError::Closed) => return false,
             Ok(_) | Err(RecvError::Lagged(_)) => return true,
         }
@@ -245,9 +253,9 @@ async fn next_look(
 
 /// Whether `event` could change whether or where the server listens: a configuration changed,
 /// here or in another process, or the tree, which a process taking the house says.
-fn may_change_serving(event: &AgentEvent) -> bool {
+fn may_change_serving(event: &SessionEvent) -> bool {
     matches!(
-        event,
+        event.event,
         AgentEvent::ConfigChanged { .. } | AgentEvent::TreeChanged
     )
 }

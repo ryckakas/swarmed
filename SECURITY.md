@@ -207,7 +207,8 @@ advisory is published with credit to you, unless you'd rather not be named.
   declared. When one of those programs reaches a device on your local network, macOS may ask you to
   allow it in Swarmed's name. One more part connects out, and listens beyond this Mac and your
   tailnet: the way in for the phone app, which stays closed unless you turned it on and paired a
-  phone, or are pairing one. Swarmed listens on no address another machine can reach unless you turn
+  phone, or are pairing one. If you turn on notices on a locked phone as well, those go to Google's
+  push service, encrypted. Swarmed listens on no address another machine can reach unless you turn
   on remote access.
 - **The agents you installed are updated by themselves unless you turn that off.** Once a day
   Swarmed runs the agent's own update command (`claude update`, `agy update`, `grok update`,
@@ -448,8 +449,9 @@ paired again.
 
 **Agents cannot reach it through Swarmed.** The `configure` tool cannot turn remote access on,
 change its port, turn on terminals and the task's browser (`remote_shell`), the phone app
-(`remote_phone`) or keeping the Mac awake for it (`remote_keep_awake`), choose the relays phones
-find it at (`remote_relays`), or pair a device, not even as a proposal, and `swarmed device pair`,
+(`remote_phone`), notices on a locked phone (`remote_push`) or keeping the Mac awake for the app
+(`remote_keep_awake`), choose the relays phones find it at (`remote_relays`), or pair a device, not
+even as a proposal, and `swarmed device pair`,
 `revoke` and `swarmed serve` refuse to run in an agent's shell. The yes that lets a phone app in is
 pressed in Swarmed's window or typed into that same command, and no tool of Swarmed's gives it. A
 device an agent paired would answer that agent's own permission requests. These are rails, not
@@ -466,7 +468,8 @@ A phone app that reaches Swarmed from any network, without Tailscale, is being b
 released. The part of it that runs on this Mac is in every release, so what it does is told here,
 for whoever never turns it on and for whoever does. The app itself is in no release: there is only
 its source, to [build yourself](phone/README.md). Whose code it runs, what it keeps on the phone,
-and what Google's scanner in it sends, is at the end of this section.
+and what Google's scanner in it sends, is further below, and at the end what Google learns of
+[notices on a locked phone](#notices-on-a-locked-phone).
 
 **Off, nothing of it runs.** It is off by default, and Settings and the command line show nothing of
 it until it is turned on by hand or a phone is paired. From then on, Settings → Remote access has a
@@ -481,12 +484,17 @@ protection is that Swarmed opens its way in for phones only while all of these a
 - this Swarmed keeps house on the data directory.
 
 Settings that cannot be read count as off. Until then it opens no connection for phones, listens on
-no port for them and asks no relay: tests hold this with each of the four missing in turn. It asks
-no name server for them either, since the only names it looks up are the relays'.
+no port for them and asks no relay: tests hold this with each of the four missing in turn. It sends
+them no notice then, and asks no name server for them either: the only names it looks up for phones
+are the relays' and, to send a notice, that of Google's push service.
 
 A setting of its own, `remote_keep_awake`, off by default too, has Swarmed run macOS's own
 `/usr/bin/caffeinate` while it is on, the switches above are on and a phone app is paired, which
 keeps this Mac from going to sleep by itself on its power adapter and does nothing else.
+
+Another, `remote_push`, off by default too, lets Swarmed tell a phone that sessions wait for you
+while the app on it is closed. That goes through Google's push service. What Google learns by it,
+and what it cannot, is told [below](#notices-on-a-locked-phone).
 
 **What it connects to, once it is open.** It is built on [iroh](https://www.iroh.computer), which
 connects two devices by their keys: directly where the network allows it, and through a relay, a
@@ -496,8 +504,9 @@ server that passes on what it cannot read, where it does not.
 | --- | --- | --- |
 | HTTPS and a WebSocket, TCP port 443, or the one an address of yours names | the relays in the list: four public ones run by n0, who make iroh, unless you name others | finding the nearest relay, where every connection from a phone begins, and what cannot go directly |
 | Address discovery, UDP port 7842 | the same relays | learning this Mac's own public address |
-| Name lookups | the name servers your system uses | the relays' addresses |
+| Name lookups | the name servers your system uses | the relays' addresses, and with notices on that of Google's push service |
 | UDP | the addresses named by a phone that you paired, or by whoever has a pairing code while it is known, also on the local network | the direct way |
+| HTTPS, TCP port 443 | Google's push service, `fcm.googleapis.com`, only with [notices on a locked phone](#notices-on-a-locked-phone) turned on, here and on the phone | telling a phone that sessions wait |
 
 **Which relays.** Those that Settings → Remote access → Phone app lists: n0's four, or the ones you
 name in `settings.toml` (`remote_relays`), which take their place. Swarmed takes `https` addresses
@@ -683,7 +692,7 @@ keys, secrets, sign-ins and the list of paired devices. Of that list it can do o
 itself off, as told below. As with a browser, what you ran in a terminal goes to the agent with your
 next message, and from then on a phone reads it in the conversation.
 
-**How a phone asks.** At one of four doors, each with code of its own. One gives the files of
+**How a phone asks.** At one of five doors, each with code of its own. One gives the files of
 Swarmed's page, which hold nothing of yours. One gives agents' views and MCP servers' apps, only
 those handed to that very phone, and under the policy they have in a paired browser, with the
 [second header](#remote-access) that goes with it there. What it refuses may connect to nothing
@@ -691,6 +700,11 @@ either. One takes the phone that asks off the list of paired devices, and does n
 these three has a way to a command. Only the fourth does. At each of them a request that says which
 web page it comes from (`Origin`), or brings a cookie or a token, is refused before anything of it
 is acted on: a phone is known by its key, and by nothing a page could add.
+
+**The fifth door is for notices.** There a phone asks how they stand, says where it gets its own,
+ends that, or asks for a sample. All of it is about the phone that asks, by the key it has proven,
+and it has no way to a command either. No answer repeats what the phone said of itself there. It is
+the app's own to ask: the page in it cannot, and a paired browser has no such way.
 
 **A phone can take only itself off the list.** Which one goes is said by the key it has proven, and
 by nothing else: a request at that door that brings anything with it, such as a text or a header, is
@@ -737,6 +751,11 @@ nothing else. As that connection is made the phone can learn this Mac's network 
 Swarmed keeps the public key of each revoked phone, without its name or a time, until that phone is
 paired again or there is a new host key. The key lets nobody in.
 
+**A revoked phone is sent no more notices.** What it takes to send them is deleted at once, with the
+phone. One that Google already has can still arrive, up to a day later if the phone was off, and
+those on its screen stay there. If an older copy of the data directory pairs the phone again, it can
+get notices again too.
+
 **Unpairing on the phone.** The app can end the pairing too, from its list of hosts. It first
 deletes what it holds of this Mac, as told further below, and then asks this Mac once, for about ten
 seconds, to take the phone off its list. Once that is done, Swarmed keeps nothing of the phone, not
@@ -763,8 +782,8 @@ which numbers of the phone app's protocol it speaks. Those two are kept also of 
 is turned away because its version does not fit, so that Settings and `swarmed device list` can say
 [which of the two has to be updated](docs/configuration.md#whether-a-phone-app-and-swarmed-fit). The
 next connection puts others in their place, and they go once the phone is off the list. Of a phone
-that is only being paired, was revoked or is a stranger, they are not kept. No address is kept,
-neither the phone's nor this Mac's.
+that is only being paired, was revoked or is a stranger, they are not kept. No network address is
+kept, neither the phone's nor this Mac's.
 
 **Nothing is logged,** here or by the app on the phone: no key, no pairing code, no number, no
 address and nothing of what passes, be it a request, its answer or the name it was given.
@@ -1127,6 +1146,70 @@ clear it: the code stays there until something else is copied or Android clears 
 used up, or it is void within minutes. As long as it is there, your keyboard may show the beginning
 of it above the keys.
 
+### Notices on a locked phone
+
+The app has no connection while it is closed. To tell the phone then that sessions wait for you,
+this Mac sends it an encrypted message, a push, by way of Google's push service, which is what wakes
+an app on Android.
+
+**Off, none is sent.** That takes all of these: remote access, `remote_phone` and `remote_push` are
+on, a paired phone has asked for notices, and this Swarmed keeps house on the data directory. Tests
+hold this with each of them missing in turn. So far the app cannot ask for them. The key they are
+signed with is made only once a paired phone asks how notices stand while all three settings are on.
+
+**Where they go:** to `https://fcm.googleapis.com/` and nowhere else, whatever address a phone
+names, and only once the other end has proven to be that host by a certificate that this Mac trusts.
+Swarmed follows no redirect from there, and uses no proxy, which would learn when each is sent. It
+is Web Push, an open standard ([RFC
+8030](https://www.rfc-editor.org/rfc/rfc8030), [8291](https://www.rfc-editor.org/rfc/rfc8291),
+[8292](https://www.rfc-editor.org/rfc/rfc8292)), signed with a key of this Mac's own: neither you
+nor Swarmed has an account with Google for it, and no server of Swarmed's is part of it. The
+standard wants a contact in the signature. It is `https://example.com`, so it names nobody.
+
+**What Google learns:**
+
+- that the phone has the app;
+- this Mac's IP address;
+- the public half of the signing key. It stays the same, so Google can tell which pushes come from
+  the same Mac;
+- when one is sent, and whether it is urgent. It is if it tells the phone of a request or an error
+  that is new to it, or is a sample.
+
+Google can also delay one, hold it back or drop it. **It cannot read one,** nor tell by its size how
+much waits: it is encrypted for that phone, and each is 2,151 bytes long. Nor can it make one up,
+since that takes a secret that only the phone and this Mac have.
+
+**What one says** is all that waits for you on this Mac at that moment: of each session its title,
+its repository and its task, whether it needs you, stopped with an error or has finished, and since
+when. With it go how many more did not fit, and a number by which the phone knows the newest. So
+when you answer on the Mac, the next push takes the notice off the phone. Nothing from a
+conversation is in it, no tool's name and nothing that a tool was given, but for what stands in a
+name. **A session without a title of its own is called by the beginning of your first message,** and
+an agent may have chosen the title of a session or the name of a task. Each name is one line of 60
+characters at most. The phone may show them while it is locked, as its own settings say, and so to
+whoever holds it.
+
+**What is kept for it.** The signing key, in `phone-push.key` in the data directory, readable by you
+alone, as the host key beside it is. And in `swarmed.db`, with the phone: the address at Google's
+push service that is this phone's, the public key and the secret that its pushes are encrypted with,
+the kinds that are turned off on it, the number of its last push, and what it was last told, by
+numbers, kinds and times and without a name. All of it goes with the phone as it leaves the list,
+and all but that number when notices are turned off on the phone. Once Google no longer takes the
+address, that goes too, with the key and the secret. Turning `remote_push` off sends nothing more
+and keeps it all, so that turning it on again needs nothing on the phone.
+
+One case is different: if you delete `phone-host.key`, every phone is off the list at once and is
+sent nothing more, but what is kept for it stays in `swarmed.db` until Swarmed makes a new host key,
+as you next pair a phone. To have it gone at once, revoke the phones before you delete the file.
+
+**Who else could send one.** Agents can neither turn notices on nor get the key or a phone's address
+from Swarmed. Nor does Swarmed's page get them, wherever it is shown, nor a view of an agent's in
+it. But a program that runs as you, an agent's command included, can read the key and the database,
+as it can the host key, and so can whoever has a backup of the data directory. With both they could
+send notices of their own to your phone. The database alone is not enough, since an address takes
+only what is signed with the key it was made for. They could not read the ones that Swarmed sends:
+only the phone has the key for that.
+
 ## What counts
 
 Anything that breaks one of the promises above is in scope, for example:
@@ -1150,7 +1233,11 @@ Anything that breaks one of the promises above is in scope, for example:
 - A paired phone reaching a terminal, a Claude Code screen, a task's browser or its devices,
   whichever way `remote_shell` is; a request for a file or a view having anything done; a view or an
   app handed to a phone reaching another device; a phone taking another device off the list of
-  paired ones; or a phone's address being kept.
+  paired ones; or a phone's network address being kept.
+- A notice for a locked phone being sent while they are off, to a phone after it was revoked, or to
+  anywhere but Google's push service; holding more than the names, kinds, times and numbers told
+  above; or the signing key, or what a phone's pushes go to and are encrypted with, reaching a log,
+  an agent or a page.
 - The phone app keeping a key, or text that you have not sent, where a copy of its files gives it
   away, logging either, a pairing code or an address, reading the clipboard before you press **Paste
   a code**, starting anything of Google's scanner before you press **Scan a code**, connecting to a

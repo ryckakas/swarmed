@@ -158,7 +158,11 @@ pub(crate) async fn forget(desk: &Desk) {
     };
     let mut looks = tokio::time::interval(PING_EVERY);
     looks.set_missed_tick_behavior(MissedTickBehavior::Delay);
-    while next_look(&mut looks, &mut heard, devices_changed).await {
+    while next_look(&mut looks, &mut heard, |event| {
+        devices_changed(&event.event)
+    })
+    .await
+    {
         let mut gone = desk.presses().aged(Instant::now());
         gone.extend(desk.documents().devices());
         if gone.is_empty() {

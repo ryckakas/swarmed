@@ -213,6 +213,12 @@ impl Paths {
         self.data_dir.join("phone-host.key")
     }
 
+    /// The file with the key that pushes to phone apps are signed with (`phone_push.rs`).
+    #[must_use]
+    pub fn phone_push_key(&self) -> PathBuf {
+        self.data_dir.join("phone-push.key")
+    }
+
     /// The file that lists the ACP agents sessions can run on, besides Claude Code.
     #[must_use]
     pub fn agents_config(&self) -> PathBuf {

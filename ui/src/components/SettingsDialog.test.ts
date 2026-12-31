@@ -35,7 +35,8 @@ const initial = useStore.getInitialState();
 const before = { ...initial };
 
 /** Whatever could tell of the phone app: its name, its rows, what reaches it and how it is paired. */
-const OF_THE_PHONE_APP = /phone app|phones? reach|pair a browser|relay|iroh|n0\b|mac awake/i;
+const OF_THE_PHONE_APP =
+    /phone app|phones? reach|pair a browser|relay|iroh|n0\b|mac awake|locked phone|googleapis/i;
 
 const RELAYS = ["https://one.example/", "https://two.example/"];
 
@@ -184,6 +185,7 @@ describe("once the phone app is on or a phone is paired", () => {
             "Phone app",
             "How phones reach this Mac",
             "Pair the phone app",
+            "Notices on a locked phone",
             "Keep this Mac awake for the phone app",
             "Paired phones",
         ]);
@@ -315,34 +317,60 @@ describe("once the phone app is on or a phone is paired", () => {
         expect(stands(true, true)).toEqual({ locked: free, pair: free });
     });
 
-    it("has the Mac kept awake only with both on, and lets that be turned off at any time", () => {
+    it.each([
+        ["remote_push", "Notices on a locked phone"],
+        ["remote_keep_awake", "Keep this Mac awake for the phone app"],
+    ] as const)("has %s off, turned on only with both on, and off at any time", (which, label) => {
         const change = vi.fn(async () => undefined);
         initial.changeSettings = change;
-        const awake = (stands: Partial<Settings>) => {
+        const drawnWith = (stands: Partial<Settings>) => {
             initial.settings = { ...settings, ...stands };
             opened("remote", "phone");
             const { checked, disabled, title, onChange } =
-                parts.drawn.find(
-                    ({ does }) =>
-                        does.label === "Keep this Mac awake for the phone app" && "checked" in does,
-                )?.does ?? {};
+                parts.drawn.find(({ does }) => does.label === label && "checked" in does)?.does ??
+                {};
             return { stands: [checked, disabled, title], onChange };
         };
         const both = { remote_access: true, remote_phone: true };
         const remoteFirst = [false, true, "Turn remote access on first"];
-        expect(awake({ ...both, remote_access: false }).stands).toEqual(remoteFirst);
+        expect(drawnWith({ ...both, remote_access: false }).stands).toEqual(remoteFirst);
         const phoneFirst = [false, true, "Turn the phone app on first"];
-        expect(awake({ ...both, remote_phone: false }).stands).toEqual(phoneFirst);
-        expect(awake(both).stands).toEqual([false, false, undefined]);
-        const left = { remote_access: false, remote_phone: false, remote_keep_awake: true };
-        expect(awake(left).stands).toEqual([true, false, undefined]);
+        expect(drawnWith({ ...both, remote_phone: false }).stands).toEqual(phoneFirst);
+        expect(drawnWith(both).stands).toEqual([false, false, undefined]);
+        const left = { remote_access: false, remote_phone: false, [which]: true };
+        expect(drawnWith(left).stands).toEqual([true, false, undefined]);
 
-        const { onChange } = awake(both);
-        if (typeof onChange !== "function") {
-            throw new Error("the switch takes no press");
+        const pressed = (stands: Partial<Settings>, on: boolean) => {
+            const { onChange } = drawnWith(stands);
+            if (typeof onChange !== "function") {
+                throw new Error("the switch takes no press");
+            }
+            onChange(on);
+            expect(change).toHaveBeenLastCalledWith(expect.anything(), { [which]: on });
+        };
+        pressed(both, true);
+        pressed({ ...both, [which]: true }, false);
+    });
+
+    it("says what of notices goes to Google and what the phone may show, and what is not sent", () => {
+        const [, from = ""] = opened("remote", "phone").split(
+            'settings-label">Notices on a locked phone',
+        );
+        const row = from.slice(0, from.indexOf("Keep this Mac awake"));
+        const said = drawnWords(row).replaceAll("&#x27;", "'");
+        for (const words of [
+            "one that needs you, stopped with an error, or finished. Each phone turns it on in the app too.",
+            "Notices go to Google's push service, fcm.googleapis.com, and nowhere else.",
+            "Google cannot read them. It learns that the phone has the app, this Mac's IP address, a key that stands for this Mac, when a notice is sent, and whether it is urgent.",
+            "An agent may have chosen such a name. Nothing else that an agent said is in it, nor which tool it asks about.",
+            "is called by the beginning of your first message.",
+            "The phone may show those names while it is locked",
+            "What is quiet, off, muted or snoozed here is not sent",
+            "While this Mac sleeps, nothing is sent.",
+            "Agents cannot turn it on.",
+        ]) {
+            expect(said).toContain(words);
         }
-        onChange(true);
-        expect(change).toHaveBeenCalledWith(expect.anything(), { remote_keep_awake: true });
     });
 
     it("says when the Mac still sleeps, with the lid closed among it", () => {

@@ -27,14 +27,15 @@ swarmed-protocol = { workspace = true }
 flate2 = { workspace = true }
 iroh = { workspace = true }
 log = { workspace = true }
+# Writes where the phone gets its pushes, as the host reads it.
+serde_json = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt", "sync", "time"] }
 tokio-stream = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
-# What the stand-in host in `examples/host` answers, and the folders its tests make for it.
-serde_json = { workspace = true }
+# The folders that the tests of the stand-in host in `examples/host` make for it.
 tempfile = { workspace = true }
 # `io-util` and `net` are for the way to the relay that the tests can shut.
 tokio = { workspace = true, features = ["io-util", "net", "rt-multi-thread"] }

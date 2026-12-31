@@ -75,9 +75,36 @@ describe("the list of paired devices", () => {
         expect(html).not.toMatch(/aria-live|role="(status|alert)"/);
     });
 
-    it("has nothing below it while nothing has to be updated", () => {
+    it("names each phone whose notices stopped below it, and only marks one that has them on", () => {
+        const html = drawn([
+            { ...PHONE, id: 3, name: "Told", push: "on" },
+            { ...PHONE, id: 4, name: "Lost", push: "lost" },
+            { ...PHONE, id: 5, name: "Unsigned", push: "unusable_key" },
+            PHONE,
+        ]);
+        const said = sentences(html);
+        expect([...said.values()]).toEqual([
+            `${NAME}Lost</bdi>: Notices stopped: open the app on this phone once.`,
+            `${NAME}Unsigned</bdi>: Notices stopped: phone-push.key cannot be used. Delete it in the data directory, then open the app on this phone once.`,
+        ]);
+        const [told = "", lost = "", unsigned = "", neither = ""] = html.split("<li").slice(1);
+        expect(told).toContain("Phone app · Notices on · Paired ");
+        expect(told).not.toMatch(/data-mark|aria-describedby/);
+        const ids = [...said.keys()];
+        for (const [index, row] of [lost, unsigned].entries()) {
+            expect(row).toContain(
+                '<span class="remote-device-mark" data-mark="notices_stopped">Notices stopped</span>',
+            );
+            expect(row.split(`aria-describedby="${ids[index]}"`)).toHaveLength(3);
+        }
+        expect(neither.slice(0, neither.indexOf("</li>"))).not.toMatch(/notices|aria-describedby/i);
+        expect(html.indexOf("<p id=")).toBeGreaterThan(html.lastIndexOf("</button>"));
+    });
+
+    it("has nothing below it while nothing is to be done", () => {
         const fits = { ...PHONE, app: { version: "0.4.41" } };
-        for (const devices of [null, [], [BROWSER], [BROWSER, PHONE, fits]]) {
+        const told = { ...fits, push: "on" as const };
+        for (const devices of [null, [], [BROWSER], [BROWSER, PHONE, fits, told]]) {
             expect(drawn(devices)).toMatch(/<\/ul><\/div>$/);
         }
     });
