@@ -96,7 +96,7 @@ internal fun LockRow(
 private val cameToNothing = setOf(Says.NotKept, Says.CannotAsk)
 
 @Composable
-private fun Words(
+internal fun Words(
     text: String,
     modifier: Modifier = Modifier,
 ) {
@@ -110,7 +110,7 @@ private fun Words(
 
 /** Off it would be drawn in the colour of a thin line, which is too faint for what can be pressed. */
 @Composable
-private fun switchColours(): SwitchColors =
+internal fun switchColours(): SwitchColors =
     with(MaterialTheme.colorScheme) {
         SwitchDefaults.colors(
             uncheckedThumbColor = onSurfaceVariant,

@@ -54,7 +54,8 @@ class KeptHostsTest : StartsHosts() {
     fun `shows that it loads until it knows better`() =
         runTest {
             val rust = MadeUpRust()
-            val hosts = KeptHosts(folder, Phones(rust, safe, "1"), { now }, backgroundScope, wanted)
+            val phones = Phones(rust, safe, "1")
+            val hosts = KeptHosts(folder, phones, { now }, backgroundScope, wanted, forNotices)
             assertSame(Shown.Loading, hosts.shown.value)
             runCurrent()
             assertSame(Shown.Nobody, hosts.shown.value)

@@ -11,6 +11,9 @@
 //! - **No relay named for long is none reached** (`Limits::named`). iroh looks for the nearest one
 //!   when it starts, for 5 seconds at most, and names none if none answers. So on a phone that has
 //!   no network a new endpoint never says that anything failed.
+//! - **A refusal or a failure may show late.** iroh drops what a dial came to before it has named the
+//!   relay, so it may show only with the next dial, up to about ten seconds after the first.
+//!   `Limits::connect` has to be long enough for that.
 //! - **Only what kind of failure it is counts.** iroh's words for it name addresses, and a relay's
 //!   reason for turning somebody away is a stranger's text.
 

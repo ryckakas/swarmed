@@ -34,7 +34,8 @@ import org.robolectric.annotation.Config
 
 /** Behind the three dots of a host: which of the two has to be updated, why, and how that is done. */
 @RunWith(RobolectricTestRunner::class)
-@Config(application = ScriptedApp::class, qualifiers = "w411dp-h891dp-port-notnight")
+// High enough for all of the words, which are told from the buttons by being above them.
+@Config(application = ScriptedApp::class, qualifiers = "w411dp-h1400dp-port-notnight")
 class OneHostUpdateTest : ShowsHosts() {
     private val behind = listOf(Fit.Behind(Side.App), Fit.Behind(Side.Host))
     private val apart = listOf(Fit.Apart(Side.App), Fit.Apart(Side.Host))

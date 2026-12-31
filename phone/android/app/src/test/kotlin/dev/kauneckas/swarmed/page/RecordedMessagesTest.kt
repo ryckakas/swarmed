@@ -56,6 +56,8 @@ class RecordedMessagesTest {
                 "stop" to "stop 3",
                 "took" to "took 1 1",
                 "try" to "try",
+                "waiting" to "waiting [12, 15]",
+                "waiting-none" to "waiting []",
             ),
             read.toSortedMap().toMap(),
         )
@@ -134,7 +136,10 @@ class RecordedMessagesTest {
                 "hello-with-drafts" to AppSays.ThisApp("0.1.0", FOUR).hello(drafts = drafts()),
                 "hello-with-a-clock" to
                     AppSays.ThisApp("0.1.0", FOUR, clock = PhoneClock.Of24).hello(),
-                "hello-with-views" to AppSays.ThisApp("0.1.0", clock = PhoneClock.Of24).hello(),
+                "hello-with-views" to
+                    AppSays.ThisApp("0.1.0", FOUR + "views", clock = PhoneClock.Of24).hello(),
+                "hello-with-notices" to AppSays.ThisApp("0.1.0", clock = PhoneClock.Of24).hello(),
+                "open" to AppSays.open(12),
                 "hello-without-a-number" to first.hello(picked = null),
                 "standing-up" to AppSays.UP,
                 "standing-down" to AppSays.DOWN,
@@ -181,6 +186,12 @@ class RecordedMessagesTest {
             is PageSays.OwnScreen -> "own-screen"
             is PageSays.Try -> "try"
             is PageSays.Choosing -> "choosing"
+            is PageSays.Waiting -> "waiting $sessions"
+            is PageSays.OfAnAsk -> told()
+        }
+
+    private fun PageSays.OfAnAsk.told(): String =
+        when (this) {
             is PageSays.Ask -> "ask $id $method $path $pieces ${headers.told()}"
             is PageSays.Piece -> "piece $id $last $text"
             is PageSays.Took -> "took $id $pieces"

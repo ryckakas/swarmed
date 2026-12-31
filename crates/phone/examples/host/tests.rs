@@ -4,7 +4,7 @@
 use std::net::Ipv4Addr;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use iroh::Endpoint;
 use iroh::test_utils::run_relay_server;
@@ -22,11 +22,13 @@ use crate::known::Known;
 use crate::lots::{AT_ONCE, past};
 use crate::made_up::MadeUp;
 use crate::moods::Mood;
-use crate::page::Page;
+use crate::page::{PING_EVERY, Page};
 use crate::reply::HUGE;
 use crate::ui::Ui;
 use crate::views::VIEW_POLICY;
 use crate::{NAME, StandIn, bound, endpoint_on, named, takes_calls};
+
+mod pushes;
 
 /// Longer than anything here takes, so that a test that hangs fails.
 const PATIENCE: Duration = Duration::from_secs(20);
@@ -141,11 +143,15 @@ async fn waits(link: &Link, id: i64) -> Value {
     history["events"].clone()
 }
 
+async fn next_line(events: &mut Events) -> Value {
+    let line = within(events.next()).await.expect("a line");
+    serde_json::from_str(&line).expect("JSON")
+}
+
 /// The next line about the session `id`, whatever comes of the others.
 async fn next_of(events: &mut Events, id: i64) -> Value {
     loop {
-        let line = within(events.next()).await.expect("a line");
-        let line: Value = serde_json::from_str(&line).expect("JSON");
+        let line = next_line(events).await;
         if line["session"]["session_id"] == id {
             return line["session"].clone();
         }
@@ -658,14 +664,29 @@ async fn the_pictures_of_a_message_are_taken() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
+async fn a_ping_comes_at_once() {
+    let paired = Paired::with(Some(page())).await;
+    let link = paired.link().await;
+    let mut events = within(link.events()).await.expect("events");
+    let begun = Instant::now();
+    while !next_line(&mut events).await["ping"].is_u64() {}
+    assert!(begun.elapsed() < PING_EVERY / 2, "it was the next one");
+}
+
+/// The first piece may come before the ping, as an event may at a real host: the timer of the pings
+/// is not up yet as the phone begins to listen, and what waits by then goes first.
+#[tokio::test(flavor = "multi_thread")]
 async fn a_conversation_goes_on_in_small_pieces() {
     let paired = Paired::with(Some(page())).await;
     let link = paired.link().await;
     let mut events = within(link.events()).await.expect("events");
-    let first = within(events.next()).await.expect("a line");
-    assert!(first.starts_with("{\"ping\":"), "{first}");
+    let first = next_line(&mut events).await;
+    let mut said = if first["ping"].is_u64() {
+        next_of(&mut events, WORKS).await
+    } else {
+        first["session"].clone()
+    };
     let mut written = String::new();
-    let mut said = next_of(&mut events, WORKS).await;
     while said["event"]["type"] == "text_delta" {
         assert_eq!(said["event_id"], Value::Null);
         written.push_str(said["event"]["text"].as_str().expect("a text"));

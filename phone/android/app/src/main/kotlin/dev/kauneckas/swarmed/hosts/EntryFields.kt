@@ -21,6 +21,9 @@ internal object EntryFields {
     const val LEFT = "left"
     const val REMOVED = "removed"
     const val SAID = "said"
+
+    /** All that is kept for the notices of the host: see [noticesIn]. */
+    const val NOTICES = "notices"
 }
 
 internal fun JSONObject.bytes(name: String): ByteArray? =

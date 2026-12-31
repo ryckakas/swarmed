@@ -19,6 +19,14 @@ internal class Entries(
 
     val forScreens = AllHosts()
 
+    /** Told of all entries whenever one of them has changed, beside [forScreens]. */
+    private val told = mutableListOf<(Collection<Entry>) -> Unit>()
+
+    /** Has [who] be told from now on. It is for before they are [loaded][load]. */
+    fun tells(who: (Collection<Entry>) -> Unit) {
+        told += who
+    }
+
     /**
      * Reads the files, and ends each try to pair that began more than a week before [now]: the yes
      * it waited for would have been found out about by then.
@@ -29,7 +37,7 @@ internal class Entries(
         old.forEach { endTry(it.id) }
         // An older app deletes no file, whatever is left in it.
         all.values.filter { it.isOver }.forEach(::save)
-        forScreens.are(all.values)
+        haveChanged()
     }
 
     operator fun get(id: HostId): Entry? = all[id]
@@ -45,7 +53,7 @@ internal class Entries(
         if (isDone) {
             if (entry.isOver) all.remove(entry.id) else all[entry.id] = entry
             unsaved -= entry.id
-            forScreens.are(all.values)
+            haveChanged()
         }
         return isDone
     }
@@ -57,7 +65,7 @@ internal class Entries(
     fun hold(entry: Entry) {
         all[entry.id] = entry
         unsaved += entry.id
-        forScreens.are(all.values)
+        haveChanged()
         if (!save(entry)) isHeld()
     }
 
@@ -82,9 +90,19 @@ internal class Entries(
      */
     fun othersMayHaveKey(id: HostId): Boolean {
         val others = all.values.filter { it.id != id }
+        val isAnyRead = others.any { it.key != null || it.askedKey != null }
+        return isAnyRead || !unread().without(id).isNone
+    }
+
+    /** The hosts that have a file of which nothing is in here. */
+    fun unread(): UnreadHosts {
         val read = all.keys.map { it.hashed() }.toSet()
-        val unread = files.names()?.minus(read + id.hashed())
-        return others.any { it.key != null || it.askedKey != null } || unread?.isEmpty() != true
+        return UnreadHosts(files.unread(read), read)
+    }
+
+    private fun haveChanged() {
+        forScreens.are(all.values)
+        told.forEach { it(all.values) }
     }
 
     private companion object {

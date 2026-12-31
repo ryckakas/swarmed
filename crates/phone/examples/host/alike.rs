@@ -13,6 +13,7 @@ use crate::life::{Life, WAITING};
 use crate::made_up::{MadeUp, by_argument};
 use crate::page::ORDERED;
 use crate::views::{self, VIEW_POLICY};
+use crate::{push_door, pushes};
 
 /// The source file at `path` within `crates`.
 pub(crate) fn source(path: &str) -> String {
@@ -78,6 +79,51 @@ fn text_of(source: &str, constant: &str) -> String {
     let (text, _) = text.split_once("\";").expect("its end");
     let lines: Vec<&str> = text.split("\\\n").map(str::trim_start).collect();
     lines.concat()
+}
+
+/// So that the app is tried with what it hears from a real host about its notices.
+#[test]
+fn notices_are_refused_in_the_words_of_the_real_host_and_by_its_limits() {
+    let errors = source("core/src/error.rs");
+    let errors: String = errors.split("\\\n").map(str::trim_start).collect();
+    let ends = |words: &str| words.rsplit(": ").next().map(str::to_owned);
+    for words in [
+        pushes::OFF,
+        pushes::ANOTHER_KEY,
+        pushes::NOT_REGISTERED,
+        pushes::TOO_SOON,
+    ] {
+        assert!(errors.contains(&format!("\"{words}\"")), "{words}");
+    }
+    let judges = source("core/src/phone_push.rs");
+    for words in [pushes::NO_ADDRESS, pushes::NO_KEY] {
+        let end = ends(words).expect("why");
+        assert_eq!(words, format!("this phone cannot get notices: {end}"));
+        assert!(judges.contains(&format!("\"{end}\"")), "{end}");
+    }
+    assert!(errors.contains("\"this phone cannot get notices: {0}\""));
+
+    let door = source("serve/src/phone/requests/push.rs");
+    assert!(door.contains(pushes::COULD_NOT));
+    for (source, limit) in [
+        (
+            door,
+            format!("LONGEST: usize = {} * 1024;", push_door::LONGEST / 1024),
+        ),
+        (
+            source("core/src/phone_push/address.rs"),
+            format!("LONGEST: usize = {};", pushes::LONGEST_ADDRESS),
+        ),
+        (
+            source("core/src/phone_push/due.rs"),
+            format!(
+                "SAMPLE_EVERY: Duration = Duration::from_secs({});",
+                pushes::SAMPLE_EVERY.as_secs()
+            ),
+        ),
+    ] {
+        assert!(source.contains(&limit), "{limit}");
+    }
 }
 
 /// So that a view and an app can do here what they can with a real host, and no more.

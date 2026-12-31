@@ -30,14 +30,29 @@ internal class HostFiles(
      * The names of all hosts that have a file, whatever is in it, or null if they cannot be listed. One
      * that is set aside, or was not written to its end, counts too.
      */
-    fun names(): Set<String>? =
+    fun names(): Set<String>? = listed()?.map(::hostOf)?.toSet()
+
+    /**
+     * Those of the [names] that have a file which nobody has read, where these are the ones that were
+     * [read]. A try to pair sets aside what it cannot read, and what is read then is only the try's own.
+     */
+    fun unread(read: Set<String>): Set<String>? =
+        listed()
+            ?.filter { it.endsWith(ASIDE) || hostOf(it) !in read }
+            ?.map(::hostOf)
+            ?.toSet()
+
+    private fun hostOf(file: String): String = file.substringBefore('.')
+
+    /** Every file there is, or null if nobody can say. */
+    private fun listed(): List<String>? =
         try {
             Files.newDirectoryStream(folder.toPath()).use { files ->
-                files.map { it.fileName.toString().substringBefore('.') }.toSet()
+                files.map { it.fileName.toString() }
             }
         } catch (_: NoSuchFileException) {
             // Nobody was ever asked.
-            emptySet()
+            emptyList()
         } catch (error: IOException) {
             notListed(error)
         } catch (error: DirectoryIteratorException) {
@@ -45,7 +60,7 @@ internal class HostFiles(
         }
 
     /** By its kind alone, since the words of an exception may name a file. */
-    private fun notListed(why: Exception): Set<String>? {
+    private fun notListed(why: Exception): List<String>? {
         Log.w("Swarmed", "The hosts' files cannot be listed: ${why.javaClass.simpleName}")
         return null
     }

@@ -142,7 +142,7 @@ export function Dialog(props: Props) {
     const dismissDisabled = busy && props.keepOpenWhileBusy === true;
     const dialog = useModalDialog();
     const titleId = useId();
-    useClosedByBack(dismissDisabled ? null : onClose);
+    useClosedByBack(dismissDisabled ? null : onClose, true);
     useCovering("dialog");
     const beside = useClickBeside({ closeOnBackdrop, busy, onClose });
 

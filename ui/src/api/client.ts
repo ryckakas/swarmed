@@ -316,7 +316,7 @@ export interface RemoteLink {
  * What the phone app can bring to a page beyond the link to the host, by the name it says it with.
  * One more that a user would miss has its words for `newer` too (`bridge.ts`).
  */
-export type AppOffer = "views" | "photos" | "look" | "own-screen" | "drafts";
+export type AppOffer = "views" | "photos" | "look" | "own-screen" | "drafts" | "notices";
 
 /** The colours a user can tell a host by in the phone app, by the words the app keeps them by. */
 export type HostColour = "blue" | "green" | "violet" | "berry" | "grey";
@@ -407,6 +407,16 @@ export interface PhoneApp {
      * not come into its frame.
      */
     onViewFailed(listener: (view: string) => void): Unsubscribe;
+    /**
+     * Tells the app that these sessions wait for the user and no other does, by which it takes away
+     * its notices of all others. Nothing where the app does not offer `notices`.
+     */
+    waiting(sessions: readonly number[]): void;
+    /**
+     * Calls `listener` with each session whose notice the user pressed, and so wants to see. The last
+     * one pressed while nobody listened is kept, and is the first that the next listener hears of.
+     */
+    onOpen(listener: (session: number) => void): Unsubscribe;
 }
 
 /** Everything the UI asks of the app. The Tauri shell implements it; so does the mock. */

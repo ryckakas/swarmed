@@ -1,9 +1,11 @@
 package dev.kauneckas.swarmed.hosts
 
+import dev.kauneckas.swarmed.notices.NoticesOfHosts
 import dev.kauneckas.swarmed.rust.Broke
 import dev.kauneckas.swarmed.rust.Code
 import dev.kauneckas.swarmed.rust.PairFailed
 import dev.kauneckas.swarmed.rust.Phone
+import dev.kauneckas.swarmed.rust.Pushes
 import dev.kauneckas.swarmed.rust.Standing
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -77,6 +79,12 @@ interface Hosts {
     /** The hosts that the user removed, as long as there is something to tell of them. */
     val removed: RemovedHosts
 
+    /**
+     * What is kept for the notices of the hosts. It goes with the rest of a host that is forgotten, but
+     * for what the push service has still to hear of it.
+     */
+    val notices: NoticesOfHosts
+
     /** Gives a host that the phone knows the [name] and the [colour] that the user chose. */
     suspend fun describe(
         host: HostId,
@@ -141,6 +149,8 @@ sealed interface Shown {
         val asks: MayAsk = NoLink,
         /** When a link to the host was last seen to be up, in milliseconds since 1970, or null. */
         val answered: StateFlow<Long?> = MutableStateFlow(null),
+        /** What the app itself asks of the host about notices over this link, or null without one. */
+        val pushes: Pushes? = null,
     ) : Shown
 
     /** One host, whose key cannot be read. Nothing was deleted: it may be read later, or never. */

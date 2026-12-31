@@ -7,7 +7,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import dev.kauneckas.swarmed.Network
 import dev.kauneckas.swarmed.PageBehind
-import dev.kauneckas.swarmed.Running
 import dev.kauneckas.swarmed.ScriptedApp
 import dev.kauneckas.swarmed.ShowsHosts
 import dev.kauneckas.swarmed.app
@@ -121,10 +120,9 @@ class LockInListTest : ShowsHosts() {
         hosts.all.value = listOf(mac, studio)
         hosts.gone.value = listOf(gone)
         val app = compose.app
-        val running = Running(app.hosts, app.pairer, app.pages, app.list, app.lock)
         compose.draw {
             val page = PageBehind(host = studio.id, newer = listOf("Photos in a message"))
-            ListScreens(running, on(studio), Network.There(1), page)
+            ListScreens(app.now, on(studio), Network.There(1), page)
         }
 
         fun places() =

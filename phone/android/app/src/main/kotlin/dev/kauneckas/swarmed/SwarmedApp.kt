@@ -11,6 +11,10 @@ import dev.kauneckas.swarmed.hosts.KeptHosts
 import dev.kauneckas.swarmed.hosts.Phones
 import dev.kauneckas.swarmed.list.HostList
 import dev.kauneckas.swarmed.lock.AppLock
+import dev.kauneckas.swarmed.notices.Notices
+import dev.kauneckas.swarmed.notices.PushLibrary
+import dev.kauneckas.swarmed.notices.Tapped
+import dev.kauneckas.swarmed.notices.UnifiedPushLibrary
 import dev.kauneckas.swarmed.page.AndroidWeb
 import dev.kauneckas.swarmed.page.Bridge
 import dev.kauneckas.swarmed.page.HostPages
@@ -34,8 +38,8 @@ import kotlinx.coroutines.launch
 import java.io.File
 
 /**
- * What the app has once Rust is there: the hosts, what pairs with one, their pages and their list. The
- * lock is there before that, and is among them for the screens that say how it stands.
+ * What the app has once Rust is there: the hosts, what pairs with one, their pages, their list and their
+ * notices. The lock is there before that, and is among them for the screens that say how it stands.
  */
 class Running(
     val hosts: Hosts,
@@ -43,6 +47,7 @@ class Running(
     val pages: HostPages,
     val list: HostList,
     val lock: AppLock,
+    val notices: Notices,
 )
 
 /**
@@ -72,6 +77,17 @@ open class SwarmedApp(
 
     /** Android's WebView, for the hosts' pages. */
     open val web: Web by lazy { AndroidWeb(this) }
+
+    /**
+     * What gets this phone's addresses for pushes from Google. A test has another in its place, before any
+     * host has notices on.
+     */
+    internal var pushes: PushLibrary = UnifiedPushLibrary(this)
+
+    private val lastPressed = MutableStateFlow<Tapped?>(null)
+
+    /** The notice that the user pressed last since the app started. */
+    internal val pressed: StateFlow<Tapped?> = lastPressed.asStateFlow()
 
     /** Whether whoever holds the phone may see and use the app. */
     val lock: AppLock by lazy { locks(this) }
@@ -107,6 +123,11 @@ open class SwarmedApp(
     /** Told by each screen as it goes. */
     fun leaves() = lock.leaves()
 
+    /** The user pressed one of the app's notices, which leads somewhere once the app is open. */
+    internal fun tapped(what: Tapped) {
+        lastPressed.value = what
+    }
+
     private fun run(rust: Rust): Running {
         val kept = hosts(this, rust)
         val pairer =
@@ -120,7 +141,8 @@ open class SwarmedApp(
             )
         val pages = pagesOf(kept)
         val list = HostList(kept, pages, onTheScreen(), rust::fit)
-        return Running(kept, pairer, pages, list, lock)
+        val notices = Notices(this, kept, pages, rust, besideTheScreen, onTheScreen())
+        return Running(kept, pairer, pages, list, lock, notices)
     }
 
     private fun pagesOf(hosts: Hosts) =
@@ -155,5 +177,6 @@ open class SwarmedApp(
             clock = System::currentTimeMillis,
             scope = CoroutineScope(SupervisorJob() + besideTheScreen),
             wanted = watch.wanted,
+            forNotices = AndroidKeySafe(AndroidKeySafe.Key.Notices),
         )
 }

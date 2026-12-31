@@ -16,7 +16,7 @@ use crate::values::{self, Answer, AskError, CameOf, CameOfError, Press, Request,
 /// What is asked after that still gets its answer: [`AskError::NotSent`].
 #[derive(uniffi::Object)]
 pub struct Kept {
-    link: Held<swarmed_phone::Kept>,
+    pub(crate) link: Held<swarmed_phone::Kept>,
     /// The host as [`Phone::keep`](crate::Phone::keep) was given it.
     given: swarmed_phone::Host,
     /// Whether any [`Relays`] of this link has told a change. From then on the app may know the host

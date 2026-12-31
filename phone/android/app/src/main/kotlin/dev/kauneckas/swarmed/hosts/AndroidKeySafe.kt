@@ -58,6 +58,12 @@ class AndroidKeySafe(
          * from then on, which is worse than to lose those that lie there.
          */
         Drafts("drafts", isReplaceable = true),
+
+        /**
+         * For where the hosts' pushes go, and what those are encrypted with. The push service gives out
+         * another address over the next link, in place of one that cannot be read any more.
+         */
+        Notices("notices", isReplaceable = true),
         ;
 
         /**

@@ -45,7 +45,7 @@ class PageCallsTest : StartsPages() {
             assertEquals(listOf("hello", "standing"), page.log.map { it["type"] })
             val expected =
                 """{"type":"hello","picked":1,"version":"0.1.0","ui":"${one.fingerprint}",""" +
-                    """"offers":["drafts","look","own-screen","photos","views"],""" +
+                    """"offers":["drafts","look","notices","own-screen","photos","views"],""" +
                     """"host":{"name":"Studio","colour":"blue"},"clock":24}"""
             assertEquals(JSONObject(expected).plain(), page.log.first().plain())
             assertFalse(page.log.last().getBoolean("up"))
@@ -227,6 +227,53 @@ class PageCallsTest : StartsPages() {
             }
             assertEquals(emptyList<Any>(), page.log)
             assertEquals(emptyList<Any>(), app.link.asked)
+        }
+
+    @Test
+    fun `a page is told once which session to open, and only the last that the user pressed`() =
+        bridged { app ->
+            app.notices.opens(9)
+            app.notices.opens(12)
+            val page = app.loads()
+            assertEquals("not before its hello", emptyList<Any>(), page.log)
+            page.says(hello)
+            assertEquals(listOf("hello", "standing", "open"), page.log.map { it["type"] })
+            assertEquals(12, page.log.last()["session"])
+            page.log.clear()
+            page.says(hello)
+            assertEquals("a new page", emptyList<Any>(), page.told("open"))
+            repeat(2) {
+                app.notices.opens(12)
+                runCurrent()
+            }
+            assertEquals("each press is another", 2, page.told("open").size)
+        }
+
+    @Test
+    fun `a page without a common number is told of no session, and the next one is`() =
+        bridged { app ->
+            val page = app.loads()
+            page.says("""{"type":"hello","speaks":[2]}""")
+            app.notices.opens(12)
+            runCurrent()
+            assertEquals(emptyList<Any>(), page.told("open"))
+            page.says(hello)
+            assertEquals(12, page.told("open").single()["session"])
+        }
+
+    @Test
+    fun `a page says which sessions wait after its hello, each time that it does`() =
+        bridged { app ->
+            val page = app.loads()
+            val waiting = """{"type":"waiting","sessions":[12,15]}"""
+            page.says(waiting)
+            assertEquals(emptyList<Any>(), app.waiting)
+            page.says(hello)
+            page.log.clear()
+            repeat(2) { page.says(waiting) }
+            page.says("""{"type":"waiting","sessions":[]}""")
+            assertEquals(listOf(setOf(12L, 15L), setOf(12L, 15L), emptySet()), app.waiting)
+            assertEquals("it is no ask", emptyList<Any>(), page.log)
         }
 
     @Test

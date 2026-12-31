@@ -51,6 +51,17 @@ internal sealed interface PageSays {
     /** The page is about to open a field for photos, and waits for the word for it. */
     data object Choosing : PageSays
 
+    /**
+     * These [sessions] of the host wait for the user, and no other does.
+     *
+     * It gets the page nothing, and can only take away notices of the page's own host: none but the
+     * page of the host that is shown has a say ([HostPages.waits]), and a list never has a notice
+     * posted (`LastTold.heldTo`).
+     */
+    class Waiting(
+        val sessions: Set<Long>,
+    ) : PageSays
+
     /** Something about the ask that the page counts as [id]. */
     sealed interface OfAnAsk : PageSays {
         val id: Long
@@ -112,6 +123,7 @@ internal fun readPage(text: String): PageSays? {
         "own-screen" -> PageSays.OwnScreen
         "try" -> PageSays.Try
         "choosing" -> PageSays.Choosing
+        "waiting" -> said.onlyNumbers("sessions")?.let { PageSays.Waiting(it.toSet()) }
         else -> said?.ofAnAsk(type)
     }
 }
@@ -169,12 +181,17 @@ private class Fields(
 
     fun numbers(name: String) = (all[name] as? Numbers)?.all
 
+    /** Null if there is anything else among them, for a list that says something by what it lacks. */
+    fun onlyNumbers(name: String) = (all[name] as? Numbers)?.takeIf { it.isAll }?.all
+
     private class Texts(
         val all: Map<String, String>,
     )
 
     private class Numbers(
         val all: List<Long>,
+        /** Whether there was nothing else among them. */
+        val isAll: Boolean,
     )
 
     companion object {
@@ -192,6 +209,7 @@ private class Fields(
                 "open",
                 "background",
                 "place",
+                "sessions",
             )
 
         /** The fields of the message [text], or null if it is no object in JSON, or more than one. */
@@ -242,14 +260,11 @@ private class Fields(
 
         /** Its whole numbers. Anything else in it is something that the app does not know. */
         private fun JsonReader.nextNumbers(): Numbers {
-            val all = mutableListOf<Long>()
+            val all = mutableListOf<Long?>()
             beginArray()
-            while (hasNext()) {
-                val number = if (peek() == JsonToken.NUMBER) nextWhole() else skipped()
-                if (number != null) all += number
-            }
+            while (hasNext()) all += if (peek() == JsonToken.NUMBER) nextWhole() else skipped()
             endArray()
-            return Numbers(all)
+            return Numbers(all.filterNotNull(), isAll = null !in all)
         }
 
         private fun JsonReader.eachField(does: (String) -> Unit) {

@@ -66,7 +66,14 @@ open class StartsApp : StartsHosts() {
         val rust = MadeUpRust()
         val web = ScriptedWeb(phone.profiles)
         val hosts =
-            KeptHosts(File(root, "hosts"), Phones(rust, safe, "1"), { now }, scope(), wanted)
+            KeptHosts(
+                File(root, "hosts"),
+                Phones(rust, safe, "1"),
+                { now },
+                scope(),
+                wanted,
+                forNotices,
+            )
         val pages =
             HostPages(
                 hosts,

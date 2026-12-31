@@ -17,15 +17,15 @@ notice adds its line under Unreleased.
 
 ### Added
 
-- **A switch for notices on a locked phone, which bring none yet.** The phone app is not released
-  yet. If you built it yourself, Settings → Remote access → Phone app now has **Notices on a locked
-  phone**: with it on, this Mac can tell a phone whose app is closed that a session needs you,
-  stopped with an error or has finished, in an encrypted message through Google's push service. But
-  each phone has to turn notices on in the app too, and the app cannot do that yet, so the switch
-  alone brings none. It is off by default, and nothing goes to Google while it is off. For a phone
-  that has notices, `swarmed device list` says in a new last field of its line whether they are on
-  or stopped, and what to do then. See
-  [Notices on a locked phone](docs/configuration.md#notices-on-a-locked-phone).
+- **Notices on a locked phone.** The phone app is not released yet. If you built it yourself,
+  Settings → Remote access → Phone app now has **Notices on a locked phone**: with it on, this Mac
+  can tell a phone whose app is closed or locked that a session needs you, stopped with an error or
+  has finished, in an encrypted message through Google's push service. Each phone has to turn them
+  on in the app too, which takes [an app](phone/CHANGELOG.md) built from this version or a newer
+  one. The switch is off by default, and nothing goes to Google while it is off. For a phone that
+  has notices, `swarmed device list` says in a new last field of its line whether they are on or
+  stopped, and what to do then. See [Notices on a locked
+  phone](docs/configuration.md#notices-on-a-locked-phone).
 - **Keep this Mac awake while Swarmed runs.** Turn on **Keep this Mac awake** in Settings → Sessions →
   General, and the Mac no longer goes to sleep by itself for as long as Swarmed runs, on battery too,
   whether or not an agent works. Its display still goes to sleep. With the lid closed the Mac goes to
@@ -43,6 +43,12 @@ notice adds its line under Unreleased.
 
 ### Fixed
 
+- **The phone screens no longer go on saying that the Mac is away once it is back.** If the Mac
+  offered other things than before as the link to it came back, such as after an update or after
+  **Terminals and the task's browser** was switched, the line about the lost link stayed, and all
+  that needs the Mac stayed off, until the link was lost once more or the page was loaded again.
+  This was so in a phone's browser and in the phone app. Now all of it is there again as soon as
+  your sessions are read.
 - **Swarmed can read Cursor's models again.** Cursor could refuse to open a session in the
   temporary folder with “Workspace Trust Required” even when you were signed in. Swarmed now
   asks Cursor for the list without opening a session.
