@@ -9,6 +9,7 @@ import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.webkit.ProfileStore
+import androidx.webkit.WebViewFeature
 import dev.kauneckas.swarmed.SwarmedApp
 import dev.kauneckas.swarmed.hosts.AndroidKeySafe
 import dev.kauneckas.swarmed.hosts.CodeOfNobody
@@ -136,7 +137,11 @@ class NoticesToLookAtTest {
         val text = Draft("1/message", "Water the roses", changedAt = System.currentTimeMillis())
         folder.mkdirs()
         check(drafts.put(listOf(text))) { "the text is not kept" }
-        onMain { ProfileStore.getInstance().getOrCreateProfile(host.profile) }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+            onMain { ProfileStore.getInstance().getOrCreateProfile(host.profile) }
+        } else {
+            error("this WebView has no profiles")
+        }
     }
 
     /** Android keeps an alarm, and what it brings, when the app ends. */
