@@ -5,7 +5,7 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use iroh::Watcher;
-use iroh::endpoint::Connection;
+use iroh::endpoint::{Connection, RelayStatus};
 use swarmed_protocol::{CloseCode, PRESS_PATH};
 use tokio::time::{Instant, sleep, timeout};
 
@@ -526,20 +526,35 @@ async fn a_host_is_not_blamed_where_no_relay_was_reached() {
 }
 
 /// Such a relay runs without TLS here, where no [`crate::Host`] may be: so the phone's endpoint alone
-/// calls.
+/// calls. It has the time that a try has, since iroh may say so only with a later dial (`relay.rs`).
 #[tokio::test]
 async fn a_relay_that_takes_no_version_of_this_iroh_is_told_apart() {
     let url = refusing_relay().await;
     let endpoint = phones_endpoint(&url, &LooksUp::Iroh).await;
     let nobody = iroh::EndpointId::from_bytes(&PhoneKey::generate().public()).expect("a key");
     let at = iroh::EndpointAddr::new(nobody).with_relay_url(url);
+    let calls = async {
+        tokio::select! {
+            called = endpoint.connect(at, swarmed_protocol::ALPN) => {
+                panic!("nobody is there: {called:?}")
+            }
+            () = is_refused(endpoint.home_relay_status()) => {}
+        }
+    };
+    let limits = Limits::default();
     let mut way = Way::default();
-    let status = endpoint.home_relay_status();
-    let calls = endpoint.connect(at, swarmed_protocol::ALPN);
-    let calls = way.beside((status, Limits::default().named), calls);
-    let called = timeout(Duration::from_secs(5), calls).await;
-    assert!(called.is_err(), "nobody is there");
+    let calls = way.beside((endpoint.home_relay_status(), limits.named), calls);
+    let said = timeout(limits.connect, calls).await;
+    said.expect("iroh says it before a try is over");
     let nobody = ReachError::NotReached(Unreached::NoAnswer);
     let refuses = ReachError::NotReached(Unreached::RelayRefuses);
     assert_eq!(way.explains(nobody), refuses);
+}
+
+/// Waits until iroh says that the relay takes none of its versions.
+async fn is_refused(mut status: impl Watcher<Value = Vec<RelayStatus>>) {
+    let refuses = |now: Vec<RelayStatus>| now.iter().any(RelayStatus::is_protocol_incompatible);
+    while !refuses(status.get()) {
+        status.updated().await.expect("the endpoint is open");
+    }
 }
