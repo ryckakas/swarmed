@@ -230,6 +230,28 @@ class KeptOfHostsTest : StartsApp() {
             assertEquals(setOf("on", "left"), app.phone.notices().fields())
         }
 
+    /** Whoever calls their computer the same gets nothing by it. */
+    @Test
+    fun `it is the same host by its own key alone, and not by its name or its place`() =
+        runTest {
+            val phone = paired().setUp().phone
+            safe.replacesKey()
+            val app = start(phone)
+            app.pairs(mac, name = "Studio")
+            val names =
+                app.hosts.all.value
+                    .map { it.name }
+            assertEquals(listOf("Studio", "Studio"), names)
+            assertFalse("another host", app.kept(mac).isOn)
+            assertNull(app.kept(mac).place)
+            assertTrue("this one waits for its own", app.kept().isFor("one"))
+
+            app.pairs(studio, name = "Another name")
+            assertTrue("the same host", app.kept().isOn)
+            app.assertBeginsAnew()
+            assertFalse(app.kept(mac).isOn)
+        }
+
     @Test
     fun `one that was forgotten has nothing of before, and has them off`() =
         runTest {

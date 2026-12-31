@@ -75,7 +75,7 @@ class MadeUpRust : Rust {
 
     override fun code(text: String): CodeRead = error(NOT_HERE)
 
-    override fun fit(speaks: List<UInt>): Fit = error(NOT_HERE)
+    override fun fit(speaks: List<UInt>): Fit = madeUpFit(speaks)
 
     /** What it reads in a push. */
     var reads: (ByteArray) -> Pushed = { error(NOT_HERE) }

@@ -95,7 +95,7 @@ class MeanwhileTest {
         }
 
     @Test
-    fun `a forgotten host is not turned on, and one paired anew begins with nothing`() =
+    fun `a forgotten host is not turned on, and paired anew it begins with them off`() =
         runTest {
             val world = World(this)
             val app = world.setUp()
