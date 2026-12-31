@@ -3,24 +3,24 @@
 //!
 //! - **`keep_awake`: for as long as Swarmed runs,** on battery too, whether or not an agent works.
 //!   It asks for nothing else to be on.
-//! - **`remote_keep_awake`: for the phone app** (#862), on the power adapter alone, while a phone is
-//!   paired and `remote_access` and `remote_phone` are on too, without which no phone gets in. A
-//!   pairing code that waits is not enough, unlike for the endpoint (`Core::phone_endpoint_wanted`):
-//!   whoever pairs is at the Mac.
+//! - **`remote_keep_awake`: for the phone app** (#862), on the power adapter alone, while a phone
+//!   is paired and `remote_access` and `remote_phone` are on too, without which no phone gets in. A
+//!   pairing code that waits is not enough, unlike for the endpoint
+//!   (`Core::phone_endpoint_wanted`): whoever pairs is at the Mac.
 //!
 //! How it is done:
 //!
-//! - **macOS does it, with its own `caffeinate`,** started as `caffeinate <flag> -w <our process id>`
-//!   and ended here. Nothing of the user's energy settings is changed, so nothing has to be put
-//!   back. On any other system nothing ever runs.
+//! - **macOS does it, with its own `caffeinate`,** started as
+//!   `caffeinate <flag> -w <our process id>` and ended here. Nothing of the user's energy settings
+//!   is changed, so nothing has to be put back. On any other system nothing ever runs.
 //! - **One process for all of Swarmed,** never one for each session: sessions come and go, and this
 //!   is to hold while none works. The process has to keep house (`presence.rs`), so that one runs
 //!   for a data directory.
 //! - **`-s` for the phone app, `-is` for as long as Swarmed runs** ([`Power`]). `-s` counts only on
-//!   the power adapter: macOS ignores it on battery, and heeds it again once the adapter is back, so
-//!   nothing of ours watches the adapter. `-i` holds on battery too. `-is` holds all that `-s` does,
-//!   so with both settings on it is enough by itself. Neither touches the display's sleep, as `-d`
-//!   and `-u` would.
+//!   the power adapter: macOS ignores it on battery, and heeds it again once the adapter is back,
+//!   so nothing of ours watches the adapter. `-i` holds on battery too. `-is` holds all that `-s`
+//!   does, so with both settings on it is enough by itself. Neither touches the display's sleep, as
+//!   `-d` and `-u` would.
 //! - **One that is to hold otherwise from now on is replaced,** the new one started before the old
 //!   one ends: a Mac that has been idle for long could fall asleep between the two.
 //! - **It ends with Swarmed, however that ends.** [`Core::leave`] ends it first, and no look starts
@@ -259,7 +259,8 @@ impl Core {
 
     /// Whether this Mac is to be kept awake, and on which power: the one decision. Whether it is on
     /// its power adapter now is not in it, which macOS sees to (see the module's doc). An error is
-    /// for the host key and the store alone, which only the phone app's setting asks, and is no yes.
+    /// for the host key and the store alone, which only the phone app's setting asks, and is no
+    /// yes.
     fn keep_awake_wanted(&self) -> Result<Wanted> {
         if !self.house_here() {
             return Ok(Wanted::No);

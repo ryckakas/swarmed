@@ -133,8 +133,8 @@ fn set_while_running(core: &Core, on: bool) {
     core.set_settings(&settings).expect("saves");
 }
 
-/// A Swarmed that keeps house with all of the phone app's on and a phone paired, whose Mac is kept awake, and
-/// the phone's id.
+/// A Swarmed that keeps house with all of the phone app's on and a phone paired, whose Mac is kept
+/// awake, and the phone's id.
 fn kept_awake(fx: &Fixture, stand_in: &StandIn) -> (Core, i64) {
     let core = core_on(fx, stand_in);
     core.arrive().expect("arrives");
