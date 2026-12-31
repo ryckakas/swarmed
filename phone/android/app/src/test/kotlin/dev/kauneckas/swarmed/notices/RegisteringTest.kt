@@ -11,6 +11,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -393,28 +394,65 @@ class RegisteringTest {
         }
 
     @Test
-    fun `so does an address that the push service changed or ended, and the same one does not`() =
+    fun `so does an address that the push service ended, and the same one again does not`() =
         runTest {
-            val another = PushAddress("address of its own", "key 1", "secret 1")
-            for (now in listOf(another, null)) {
+            val world = World(this)
+            val app = world.setUp()
+            val same = PushAddress("address 1", "key 1", "secret 1")
+            app.hears { notesAddress("instance 1", same) }
+            assertEquals(on, app.stand)
+            app.hears { notesAddress("another instance", null) }
+            assertEquals(on, app.stand)
+            app.hears { notesAddress("instance 1", null) }
+            assertEquals(NoticesStand.NotConnected, app.stand)
+            assertEquals(on, app.linked().stand)
+            world.assertSetUp()
+            assertEquals(setOf("instance 2"), world.google.works.keys)
+        }
+
+    @Test
+    fun `another address that the push service says is told, and it is not asked again`() =
+        runTest {
+            for (isFound in listOf(false, true)) {
                 val world = World(this)
                 val app = world.setUp()
-                app.hears {
-                    notesAddress(
-                        "instance 1",
-                        PushAddress("address 1", "key 1", "secret 1"),
-                    )
-                }
-                assertEquals(on, app.stand)
-                app.hears { notesAddress("another instance", now) }
-                assertEquals(on, app.stand)
+                val now = world.google.changes("instance 1")
                 app.hears { notesAddress("instance 1", now) }
-                assertEquals(NoticesStand.NotConnected, app.stand)
+                assertEquals("the host has none that works", NoticesStand.NotConnected, app.stand)
+                assertTrue("what still comes is shown", world.kept.isFor("instance 1"))
+                if (isFound) world.host.findsItDead()
                 assertEquals(on, app.linked().stand)
-                world.assertSetUp()
-                assertEquals(setOf("instance 2"), world.google.works.keys)
+                world.assertSetUp("the host found the one before dead: $isFound")
+                assertEquals(now.address, world.host.registered?.address)
+                assertEquals(1, world.google.asked)
+                assertEquals(setOf("address 1"), world.google.dead)
+                assertEquals(2, world.host.told.size)
             }
         }
+
+    @Test
+    fun `after a push that could not be opened another address changes nothing`() =
+        runTest {
+            val world = World(this)
+            val app = world.setUp()
+            app.hears { notesSpent("instance 1") }
+            val now = world.google.changes("instance 1")
+            app.hears { notesAddress("instance 1", now) }
+            assertEquals(on, app.linked().stand)
+            world.assertSetUp()
+            assertEquals(setOf("instance 2"), world.google.works.keys)
+        }
+
+    /** The one that somebody waited for is written a moment after it came, and another may come between. */
+    @Test
+    fun `of two addresses that come one after the other the last one counts`() {
+        val first = PushAddress("the first", "key", "secret")
+        val last = PushAddress("the last", "key", "secret")
+        val place = Place(Instance("one", A_KEY))
+        assertSame(first, place.with(first).address)
+        assertSame(last, place.with(first).hearsOf(last).address)
+        assertSame(last, place.hearsOf(last).with(first).address)
+    }
 
     /** The push service says so between the two steps, for which only the rule itself is quick enough. */
     @Test

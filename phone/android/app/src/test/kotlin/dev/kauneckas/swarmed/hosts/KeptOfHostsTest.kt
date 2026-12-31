@@ -124,6 +124,25 @@ class KeptOfHostsTest : StartsApp() {
         }
 
     @Test
+    fun `another address of the same instance is there at the next start, still to be told`() =
+        runTest {
+            val app = paired().setUp()
+            val another = PushAddress("another way here", address.key, address.secret)
+            assertTrue(app.disk().change { kept -> kept.at("one") { hearsOf(another) } })
+            val place = start(app.phone).kept().place
+            assertEquals(true, place?.address?.isSameAs(another))
+            assertEquals(HostHas.No, place?.hostHas)
+            assertNull(place?.toldOff)
+            assertEquals(false, place?.isSpent)
+            assertFalse(
+                app.phone
+                    .all()
+                    .values
+                    .any { another.address in it },
+            )
+        }
+
+    @Test
     fun `what the disk does not take, or cannot be encrypted, is not kept`() =
         runTest {
             val app = paired().setUp()

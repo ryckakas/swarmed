@@ -136,6 +136,25 @@ class KilledAnywhereTest {
         }
 
     @Test
+    fun `as the push service says another address`() =
+        runTest {
+            eachDeath(
+                before = {
+                    setUp()
+                    google.changes("instance 1")
+                },
+                happens = {
+                    val now = google.works.getValue("instance 1")
+                    it.hears { notesAddress("instance 1", now) }.linked()
+                },
+                isRight = {
+                    assertSetUp(it)
+                    assertEquals(it, setOf("instance 1"), google.works.keys)
+                },
+            )
+        }
+
+    @Test
     fun `as a sample finds the address gone`() =
         runTest {
             eachDeath(

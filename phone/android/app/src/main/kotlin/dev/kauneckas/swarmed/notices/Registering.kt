@@ -71,21 +71,18 @@ internal class Registering(
     /** Has the host send a sample, as the user asked for, and says what came of it. */
     suspend fun tries(): SampleCame {
         val host = alone { link?.host }
-        val name =
-            disk.now.value.place
-                ?.instance
-                ?.name
-        if (host == null || name == null) return SampleCame.NotAsked
+        val place = disk.now.value.place
+        if (host == null || place == null) return SampleCame.NotAsked
         val tried = host.pushTry()
-        return tried.came() ?: anew(isGone = tried is PushTried.Gone, name)
+        return tried.came() ?: anew(gone = place.takeIf { tried is PushTried.Gone })
     }
 
-    /** Asks the host again how notices stand, and says what the user can do after that. */
-    private suspend fun anew(
-        isGone: Boolean,
-        name: String,
-    ): SampleCame {
-        begins { if (isGone) disk.notesSpent(name) }
+    /**
+     * Asks the host again how notices stand, and says what the user can do after that. Nothing comes through
+     * to where the one that is [gone] was, if any is.
+     */
+    private suspend fun anew(gone: Place?): SampleCame {
+        begins { if (gone != null) disk.notesGone(gone) }
         isDone()
         val isOn = standsNow is NoticesStand.On
         return if (isOn) SampleCame.SetUpAnew else SampleCame.SeeSwitch

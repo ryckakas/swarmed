@@ -1,7 +1,10 @@
 package dev.kauneckas.swarmed.notices
 
+import dev.kauneckas.swarmed.rust.AskFailed
+import dev.kauneckas.swarmed.rust.PushDone
 import dev.kauneckas.swarmed.rust.PushFailed
 import dev.kauneckas.swarmed.rust.PushTried
+import dev.kauneckas.swarmed.rust.WaitingKind
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.runCurrent
@@ -9,6 +12,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -16,6 +20,7 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class MeanwhileTest {
     private val on = NoticesStand.On(emptySet())
+    private val off = setOf(WaitingKind.Failed)
 
     @Test
     fun `an address that comes after they were turned off is neither kept nor told`() =
@@ -129,6 +134,74 @@ class MeanwhileTest {
             runCurrent()
             assertEquals(SampleCame.SeeSwitch, came)
             world.assertNothingLeft()
+        }
+
+    /** What came of the call is about the one before, which the host may have now. */
+    @Test
+    fun `an address that changes while the host is told the one before is told next`() =
+        runTest {
+            val each =
+                listOf(
+                    null,
+                    refused(NEVER_TAKEN),
+                    refused(STANDS_OTHERWISE),
+                    refused(500),
+                    PushFailed.Asked(AskFailed.NoAnswer),
+                )
+            for (answer in each) {
+                val why = "$answer"
+                val world = World(this)
+                val app = world.setUp()
+                val waits = CompletableDeferred<PushDone?>()
+                world.host.registers = { waits.await() }
+                app.does { lets(AndroidLets(showAny = true, off = off)) }
+                assertEquals(why, 2, world.host.told.size)
+                val now = world.google.changes("instance 1")
+                app.hears { notesAddress("instance 1", now) }
+                world.host.registers = { null }
+                waits.complete(answer)
+                runCurrent()
+                assertSame(why, now, world.kept.place?.address)
+
+                assertEquals(why, NoticesStand.On(off), app.linked().stand)
+                world.assertSetUp(why)
+                assertEquals(why, now.address, world.host.registered?.address)
+                assertEquals(why, 1, world.google.asked)
+            }
+        }
+
+    @Test
+    fun `after the host's yes to the one before the new address is told over the same link`() =
+        runTest {
+            val world = World(this)
+            val waits = CompletableDeferred<PushDone?>()
+            world.host.registers = { waits.await() }
+            val app = world.starts().linked().turns(true)
+            val now = world.google.changes("instance 1")
+            app.hears { notesAddress("instance 1", now) }
+            waits.complete(null)
+            assertEquals(on, app.stand)
+            world.assertSetUp()
+            assertEquals(listOf("address 1", now.address), world.host.told.map { it.address })
+        }
+
+    @Test
+    fun `a sample that finds the address gone says nothing of one that came meanwhile`() =
+        runTest {
+            val world = World(this)
+            val waits = CompletableDeferred<PushTried>()
+            world.host.tried = { waits.await() }
+            val app = world.setUp()
+            var came: SampleCame? = null
+            app.does { came = tries() }
+            val now = world.google.changes("instance 1")
+            app.hears { notesAddress("instance 1", now) }
+            world.host.findsItDead()
+            waits.complete(PushTried.Gone)
+            runCurrent()
+            assertEquals(SampleCame.SetUpAnew, came)
+            world.assertSetUp()
+            assertEquals(1, world.google.asked)
         }
 
     @Test

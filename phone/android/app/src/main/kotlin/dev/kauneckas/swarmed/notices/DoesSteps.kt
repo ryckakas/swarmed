@@ -131,10 +131,12 @@ internal class DoesSteps(
         val isKept =
             disk.change { kept ->
                 kept.at(name) {
-                    when {
-                        came is PushDone.Done -> taken(off)
-                        came.isNotDone() -> asBefore(step.before, refused)
-                        else -> this
+                    ifAsIn(step.before) {
+                        when {
+                            came is PushDone.Done -> taken(off)
+                            came.isNotDone() -> asBefore(step.before, refused)
+                            else -> this
+                        }
                     }
                 }
             }

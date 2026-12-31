@@ -23,6 +23,10 @@ interface NoticesDisk {
 internal suspend fun NoticesDisk.notesSpent(name: String): Boolean =
     change { kept -> kept.at(name) { spent() } }
 
+/** The host found that nothing comes to where this [place] was. */
+internal suspend fun NoticesDisk.notesGone(place: Place): Boolean =
+    change { kept -> kept.at(place.instance.name) { ifAsIn(place) { spent() } } }
+
 /**
  * The push service said by itself that this is the address of the instance of this [name] now, or that it
  * has none any more. It may say the one again that is kept.

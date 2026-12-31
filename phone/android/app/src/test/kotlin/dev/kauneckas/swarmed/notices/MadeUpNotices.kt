@@ -91,6 +91,15 @@ internal class MadeUpGoogle {
         dead += address
     }
 
+    /** Gives the instance of this [name] another address by itself. The one before is dead then. */
+    fun changes(name: String): PushAddress {
+        val before = works.getValue(name).address
+        val now = gives(Instance(name, signers.getValue(before)))
+        dies(before)
+        works[name] = now
+        return now
+    }
+
     private fun gives(instance: Instance): PushAddress {
         val number = signers.size + 1
         signers["address $number"] = instance.signer

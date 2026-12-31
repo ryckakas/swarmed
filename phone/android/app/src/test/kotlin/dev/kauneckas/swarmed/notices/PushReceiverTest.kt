@@ -264,13 +264,13 @@ internal class PushReceiverTest : StartsApp() {
             brings("NEW_ENDPOINT", token) { putExtra("endpoint", address.address) }
             allIsDone(token)
             assertEquals(false, kept().place?.isSpent)
-            brings("NEW_ENDPOINT", token) { putExtra("endpoint", "https://push.example/two") }
-            until { kept().place?.isSpent == true }
-            assertEquals(
-                "the host has that one still",
-                address.address,
-                kept().place?.address?.address,
-            )
+            assertEquals(HostHas.Yes, kept().place?.hostHas)
+            val another = "https://push.example/two"
+            brings("NEW_ENDPOINT", token) { putExtra("endpoint", another) }
+            until { kept().place?.address?.address == another }
+            assertEquals("the host is still to be told", HostHas.No, kept().place?.hostHas)
+            assertTrue("with the same keys", kept().place?.address?.key == address.key)
+            assertEquals(false, kept().place?.isSpent)
         }
 
     @Test

@@ -17,7 +17,7 @@ class Place(
     /** The kinds that are off as the host has them, or null where that is not certain. */
     val toldOff: Set<WaitingKind>? = null,
     val refused: Refused? = null,
-    /** Whether a push to it could not be opened, or the push service has another address by now. */
+    /** Whether a push to it could not be opened, or the push service has no address for it any more. */
     val isSpent: Boolean = false,
 ) {
     /** Whether the host knows all that there is to tell it. */
@@ -42,7 +42,9 @@ class Place(
         return isSpent || isDead || isOfAnother || instance.signer != key
     }
 
-    fun with(address: PushAddress): Place = Place(instance, address, isSpent = isSpent)
+    /** With the one that the push service was asked for, unless that said another since. */
+    fun with(address: PushAddress): Place =
+        if (this.address == null) Place(instance, address, isSpent = isSpent) else this
 
     /** As it is before the host is told: from then on the host may have it. */
     fun beingTold(): Place =
@@ -59,11 +61,22 @@ class Place(
     /** Nothing can come of it any more. It goes once the host says again how notices stand. */
     fun spent(): Place = with(isSpent = true)
 
-    /** With what the push service says by itself: the address [now], or null if there is none. */
-    fun hearsOf(now: PushAddress?): Place {
-        val isTheSame = address == null || now?.isSameAs(address) == true
-        return if (isTheSame) this else spent()
-    }
+    /**
+     * With what the push service says by itself: the address [now], or null if there is none. Another one is
+     * for the same instance, so nobody asks for one again, and the host is only told where that is now. It
+     * never had this one, so it is not dead, whatever became of the one before.
+     */
+    fun hearsOf(now: PushAddress?): Place =
+        when {
+            // What could not be opened says something of the keys, and those are the same.
+            isSpent -> this
+
+            now == null -> if (address == null) this else spent()
+
+            address?.isSameAs(now) == true -> this
+
+            else -> Place(instance, now)
+        }
 
     override fun toString(): String = "Place($hostHas)"
 
@@ -74,6 +87,15 @@ class Place(
         isSpent: Boolean = this.isSpent,
     ): Place = Place(instance, address, hostHas, toldOff, refused, isSpent)
 }
+
+/**
+ * What [became] of this place where its address is still the one of [before], which that is about. The push
+ * service may have said another meanwhile, and of that nothing is known yet.
+ */
+internal fun Place.ifAsIn(
+    before: Place,
+    became: Place.() -> Place,
+): Place = if (before.address?.let { address?.isSameAs(it) } == true) became() else this
 
 /** Whether a host has an address, as far as the phone knows. */
 enum class HostHas {
