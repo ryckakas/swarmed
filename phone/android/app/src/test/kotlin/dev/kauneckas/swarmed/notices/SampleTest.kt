@@ -20,6 +20,9 @@ class SampleTest {
                     PushTried.Unknown to SampleCame.NobodyKnows,
                     refused(429) to SampleCame.TooSoon,
                     refused(500) to SampleCame.HostAtFault,
+                    refused(503) to SampleCame.HostAtFault,
+                    refused(400) to SampleCame.NobodyKnows,
+                    refused(404) to SampleCame.NobodyKnows,
                     PushFailed.Asked(AskFailed.NotSent) to SampleCame.NotAsked,
                     PushFailed.Asked(AskFailed.NoAnswer) to SampleCame.NobodyKnows,
                 )
@@ -127,7 +130,7 @@ class SampleTest {
                     checkNotNull(app.tries())
                 }
             assertEquals(
-                setOf(SampleCame.NotAsked, SampleCame.NobodyKnows, SampleCame.HostAtFault),
+                setOf(SampleCame.NotAsked, SampleCame.NobodyKnows),
                 said.toSet(),
             )
         }
