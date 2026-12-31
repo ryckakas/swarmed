@@ -18,6 +18,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -43,10 +44,12 @@ import kotlin.time.Duration.Companion.seconds
  * What it goes by is in Android's documentation of `JobScheduler`, `JobService` and Doze:
  *
  * - **To plan a job takes the place of one with the same number that waits, and stops one that runs.** A
- *   stopped one would no longer hear what a host answers, and Google may change the addresses of several
- *   hosts one after the other. So an address that comes meanwhile has the job planned once it is over.
+ *   stopped one gives up its calls, and Google may change the addresses of several hosts one after the
+ *   other. So an address that comes meanwhile has the job planned once it is over, if it was not told by
+ *   then. If the app is killed before that, the address is on the disk, and the next link settles it.
  * - **One that is to come again keeps what it was planned with,** so the end of its time is among that. The
- *   pauses begin with 30 seconds, and each is twice as long as the one before, up to five hours.
+ *   pauses begin with 30 seconds, and each is twice as long as the one before, up to five hours. With
+ *   one that is planned anew they begin anew.
  * - **After it is stopped it has to end, and need not say so.** Android stops it when the network goes, and
  *   takes from the answer whether it is to come again. What came of a call is not known by then. So it does
  *   come again, and finds out from the disk whether there is anything left to do.
@@ -71,10 +74,15 @@ internal open class AddressJob(
         this.stop = stop
         waits =
             scope.launch {
+                val late =
+                    launch {
+                        delay(CALLS_FOR)
+                        stop.complete()
+                    }
                 // Too slow is as good as stopped: the disk says the next time what is left.
                 val isWorthIt = withTimeoutOrNull(LONGEST) { goes(stop) } ?: true
-                stop.complete()
-                val isAnew = isOver()
+                late.cancel()
+                val isAnew = isToComeAnew()
                 jobFinished(params, isWorthIt && !isAnew && params.hasTime())
                 // Android may not have heard yet that this one is over. It then stops what has ended.
                 if (isAnew) plans(this@AddressJob)
@@ -84,15 +92,25 @@ internal open class AddressJob(
 
     override fun onStopJob(params: JobParameters): Boolean {
         waits?.cancel()
+        // What comes of the calls is still written, with nobody waiting for it.
         stop.complete()
-        val isAnew = isOver()
+        val isAnew = isToComeAnew()
         if (isAnew) plans(this)
         return !isAnew && params.hasTime()
     }
 
+    /** That it is over. It says whether an address came meanwhile that is still to be told. */
+    private fun isToComeAnew(): Boolean = isOver() && isAnyOwed()
+
+    private fun isAnyOwed(): Boolean {
+        val hosts = swarmed().running.value?.hosts ?: return true
+        return hosts.notices.hosts.value.values
+            .any { it.now.value.owed() != null }
+    }
+
     /** One go, beside the main thread. Whoever waits for it may go. It says whether another may help. */
     private suspend fun goes(stop: Job): Boolean {
-        val app = applicationContext as SwarmedApp
+        val app = swarmed()
         app.rust.first { it != null }
         // Without Rust there is nobody to call, now or later.
         val running = app.running.value ?: return false
@@ -113,11 +131,16 @@ internal open class AddressJob(
         Log.w("Swarmed", "No host was told of an address: ${why.javaClass.simpleName}")
     }
 
+    private fun swarmed() = applicationContext as SwarmedApp
+
     private fun JobParameters.hasTime(): Boolean =
         SystemClock.elapsedRealtime() < extras.getLong(END)
 
     companion object {
         /** More than the 20 seconds that a call may take, with some for the start of the app. */
+        private val CALLS_FOR = 23.seconds
+
+        /** With some for what came of the calls to be on the disk, as long as the phone is kept awake. */
         private val LONGEST = 25.seconds
         private val TRIES_FOR = 3.days
 
@@ -135,18 +158,18 @@ internal open class AddressJob(
 
         /** Whether it runs, and whether an address came meanwhile. Both are the main thread's alone. */
         private var runs = false
-        private var isToComeAnew = false
+        private var cameMeanwhile = false
 
         /** The push service gave out another address, which is on the disk by now. */
         suspend fun isDue(context: Context) =
             withContext(Dispatchers.Main.immediate) {
-                if (runs) isToComeAnew = true else plans(context)
+                if (runs) cameMeanwhile = true else plans(context)
             }
 
         private fun isOver(): Boolean =
-            isToComeAnew.also {
+            cameMeanwhile.also {
                 runs = false
-                isToComeAnew = false
+                cameMeanwhile = false
             }
 
         private fun plans(context: Context) {

@@ -10,6 +10,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.selects.select
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * The one call that the app makes to a host while nobody has it open. Only [AddressJob] may use it, and
@@ -53,7 +56,8 @@ internal class TellsAddresses(
      * Tells each of them once, one beside the other, so that none waits for one that does not answer. It
      * says whether another go may do what this one could not.
      *
-     * It is not to be cancelled, but ends soon after [stop] is completed: see [CallsAtRest].
+     * It is not to be cancelled, but ends at most [A_MOMENT] after [stop] is completed. What came of the
+     * calls is on the disk by then.
      */
     suspend fun all(stop: Job): Boolean {
         val off = off()
@@ -90,10 +94,31 @@ internal class TellsAddresses(
             }
 
             else -> {
-                val came = calls.tells(host, registration, stop)
+                val came = cameOf(host, registration, stop)
                 disk.notesAnswer(came, before, off, version) && came.mayGoLater()
             }
         }
+    }
+
+    /** What the call says. If it does not say it soon after [stop] either, nobody can tell. */
+    private suspend fun cameOf(
+        host: HostId,
+        to: PushRegistration,
+        stop: Job,
+    ): PushDone =
+        coroutineScope {
+            val call = async { calls.tells(host, to, stop) }
+            val came =
+                select {
+                    call.onAwait { it }
+                    stop.onJoin { withTimeoutOrNull(A_MOMENT) { call.await() } }
+                }
+            call.cancel()
+            came ?: PushFailed.Asked(AskFailed.NoAnswer)
+        }
+
+    private companion object {
+        val A_MOMENT = 1.seconds
     }
 }
 

@@ -20,8 +20,11 @@ import dev.kauneckas.swarmed.rust.PushDone
 import dev.kauneckas.swarmed.rust.PushFailed
 import dev.kauneckas.swarmed.rust.PushRegistration
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -46,11 +49,15 @@ import kotlin.time.TimeSource
  * The job as Android runs it, in an app that is only started for it, over what an earlier start left on
  * the phone: the lock is on, and nobody opens the app.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 @Config(application = StartsAgain::class)
 internal class AddressJobTest : StartsApp() {
     private val app by lazy { ApplicationProvider.getApplicationContext<StartsAgain>() }
     private val address = PushAddress("https://push.example/two", "a key", "a secret")
+
+    /** What the job does beside the main thread, by a clock that goes on with that of the phone. */
+    private val beside = StandardTestDispatcher()
     private val told = Collections.synchronizedList(mutableListOf<PushRegistration>())
 
     /** What comes of a call. It is given what tells it to stop. */
@@ -70,14 +77,17 @@ internal class AddressJobTest : StartsApp() {
             assertTrue(disk.change { KeptNotices(isOn = true, place = place) })
         }
 
-    private fun hostHas(): HostHas? =
+    private fun disk(): NoticesDisk =
         runBlocking {
             app.hosts.notices
                 .all()
                 .getValue(HostId(studio.host.id))
-                .now.value.place
-                ?.hostHas
         }
+
+    private fun hostHas(): HostHas? =
+        disk()
+            .now.value.place
+            ?.hostHas
 
     private fun planned(on: SwarmedApp = app): List<JobInfo> =
         on.getSystemService(JobScheduler::class.java).allPendingJobs
@@ -101,7 +111,7 @@ internal class AddressJobTest : StartsApp() {
                 answers(stop)
             }
         private val job: JobService =
-            ServiceController.of(object : AddressJob({ calls }) {}, null).create().get()
+            ServiceController.of(object : AddressJob({ calls }, beside) {}, null).create().get()
         private val params =
             Shadow.newInstanceOf(JobParameters::class.java).also {
                 ReflectionHelpers.setField(it, "extras", extras)
@@ -119,17 +129,32 @@ internal class AddressJobTest : StartsApp() {
         fun isStopped(): Boolean = job.onStopJob(params)
     }
 
-    /** The job works beside the main thread, and comes back to it. */
+    /** Rust loads beside the main thread, and so does the job tell the hosts. Both come back to it. */
     private fun until(isSo: () -> Boolean) {
         val from = TimeSource.Monotonic.markNow()
         while (!isSo()) {
             check(from.elapsedNow() < 10.seconds) { "it did not come" }
-            shadowOf(Looper.getMainLooper()).idle()
+            passes(Duration.ZERO)
             Thread.sleep(2)
         }
     }
 
-    private fun passes(time: Duration) = shadowOf(Looper.getMainLooper()).idleFor(time)
+    /** Both clocks go on by this [time], a step of one and then of the other. */
+    private fun passes(time: Duration) {
+        settles()
+        repeat((time.toMillis() / STEP).toInt()) {
+            beside.scheduler.advanceTimeBy(STEP)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(STEP))
+            settles()
+        }
+    }
+
+    /** What the one has for the other is done, there and back. */
+    private fun settles() =
+        repeat(2) {
+            beside.scheduler.runCurrent()
+            shadowOf(Looper.getMainLooper()).idle()
+        }
 
     @Test
     fun `it is planned once for all hosts, for a phone with a network, and not over a restart`() {
@@ -211,7 +236,7 @@ internal class AddressJobTest : StartsApp() {
     }
 
     @Test
-    fun `it is over after 25 seconds, and has the call say what came of it by then`() {
+    fun `it stops the call after 23 seconds, and says itself what came of that`() {
         ranBefore()
         app.starts()
         answers = { stop ->
@@ -220,34 +245,40 @@ internal class AddressJobTest : StartsApp() {
         }
         val run = Run(extras())
         until { told.size == 1 }
-        passes(Duration.ofMillis(24_900))
+        passes(Duration.ofMillis(22_900))
         assertFalse(run.isOver)
         assertEquals(HostHas.Perhaps, hostHas())
         passes(Duration.ofMillis(100))
         assertTrue(run.isOver)
         assertTrue(run.comesAgain)
-        until { hostHas() == HostHas.No }
+        assertEquals(HostHas.No, hostHas())
     }
 
     @Test
-    fun `it is over by then too if the call does not stop, or if Rust does not load`() {
+    fun `a call that does not stop either is given up, and what came of it stays uncertain`() {
         ranBefore()
-        val early = Run(extras())
-        passes(Duration.ofSeconds(25))
-        assertTrue(early.isOver)
-        assertTrue(early.comesAgain)
-        assertEquals(0, told.size)
-
         app.starts()
-        val isSlow = CompletableDeferred<PushDone>()
-        answers = { isSlow.await() }
-        val slow = Run(extras())
+        answers = { awaitCancellation() }
+        val run = Run(extras())
         until { told.size == 1 }
-        passes(Duration.ofSeconds(25))
-        assertTrue(slow.isOver)
-        assertTrue(slow.comesAgain)
-        isSlow.complete(PushDone.Done)
-        until { hostHas() == HostHas.Yes }
+        passes(Duration.ofMillis(23_900))
+        assertFalse(run.isOver)
+        passes(Duration.ofMillis(100))
+        assertTrue(run.isOver)
+        assertFalse(run.comesAgain)
+        assertEquals(HostHas.Perhaps, hostHas())
+    }
+
+    @Test
+    fun `it is over after 25 seconds though Rust does not load, and comes again`() {
+        ranBefore()
+        val run = Run(extras())
+        passes(Duration.ofMillis(24_900))
+        assertFalse(run.isOver)
+        passes(Duration.ofMillis(100))
+        assertTrue(run.isOver)
+        assertTrue(run.comesAgain)
+        assertEquals(0, told.size)
     }
 
     @Test
@@ -297,7 +328,7 @@ internal class AddressJobTest : StartsApp() {
         assertTrue(first.isStopped())
 
         val second = Run(extras())
-        passes(Duration.ofSeconds(1))
+        passes(Duration.ofMillis(900))
         assertFalse(second.isOver)
         assertEquals(1, told.size)
         answers = { PushDone.Done }
@@ -306,6 +337,13 @@ internal class AddressJobTest : StartsApp() {
         assertEquals(2, told.size)
         assertFalse(second.comesAgain)
         assertEquals(HostHas.Yes, hostHas())
+    }
+
+    /** The push service gives out another address, and the app notes it before it plans the job. */
+    private fun changes(to: String) {
+        val now = PushAddress(to, address.key, address.secret)
+        runBlocking { disk().notesAddress("an instance", now) }
+        isDue()
     }
 
     /** To plan it at once would have Android stop the one that runs, and with it the call. */
@@ -321,17 +359,34 @@ internal class AddressJobTest : StartsApp() {
             answers = { waits.await() }
             val run = Run(extras)
             until { told.size == 1 }
-            isDue()
+            changes("https://push.example/$isStopped")
             passes(Duration.ofSeconds(1))
             assertEquals("not yet", 0, planned().size)
             if (isStopped) assertFalse("it is planned instead", run.isStopped())
-            waits.complete(notSent)
+            waits.complete(PushDone.Done)
             until { planned().isNotEmpty() }
             assertFalse(run.comesAgain)
             val end = planned().single().extras.getLong("end")
             assertEquals(SystemClock.elapsedRealtime() + THREE_DAYS.toMillis(), end)
-            until { hostHas() == HostHas.No }
+            passes(Duration.ofSeconds(1))
+            assertEquals("this one is still to be told", HostHas.No, hostHas())
         }
+    }
+
+    @Test
+    fun `an address that comes while it runs, and that it tells, has nothing planned`() {
+        ranBefore()
+        app.starts()
+        val extras = extras()
+        app.getSystemService(JobScheduler::class.java).cancelAll()
+        val run = Run(extras)
+        isDue()
+        until { run.isOver }
+        assertEquals(HostHas.Yes, hostHas())
+        assertFalse(run.comesAgain)
+        assertEquals(0, planned().size)
+        isDue()
+        assertEquals("the next one is no part of it", 1, planned().size)
     }
 
     @Test
@@ -353,5 +408,8 @@ internal class AddressJobTest : StartsApp() {
 
     private companion object {
         val THREE_DAYS: Duration = Duration.ofDays(3)
+
+        /** In milliseconds. */
+        const val STEP = 100L
     }
 }

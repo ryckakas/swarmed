@@ -7,6 +7,8 @@ import dev.kauneckas.swarmed.rust.PushFailed
 import dev.kauneckas.swarmed.rust.WaitingKind
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -15,6 +17,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.time.Duration.Companion.seconds
 
 /** Which hosts are told of another address while the app is closed, and what each answer makes of it. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -244,6 +247,36 @@ class TellsAddressesTest {
         assertEquals(place.address?.address, host.registered?.address)
         assertEquals(HostHas.Yes, place.hostHas)
     }
+
+    @Test
+    fun `stopped, a call that says at once what came of it counts as ever`() =
+        runTest {
+            val hosts = OwedHosts(this).allChange()
+            val says = CompletableDeferred<PushDone>()
+            hosts.world.host.registers = { says.await() }
+            val go = hosts.Go()
+            go.stop.complete()
+            says.complete(asked(AskFailed.NotSent))
+            runCurrent()
+            assertEquals(true, go.isWorthAnother)
+            assertEquals(HostHas.No, hosts.world.place.hostHas)
+        }
+
+    @Test
+    fun `stopped, a call that says nothing for a moment leaves it uncertain`() =
+        runTest {
+            val hosts = OwedHosts(this).allChange()
+            hosts.world.host.registers = { awaitCancellation() }
+            val go = hosts.Go()
+            advanceTimeBy(60.seconds)
+            assertNull("nobody but the call and the job have a limit", go.isWorthAnother)
+            go.stop.complete()
+            advanceTimeBy(1.seconds)
+            assertNull(go.isWorthAnother)
+            runCurrent()
+            assertEquals(false, go.isWorthAnother)
+            assertEquals(HostHas.Perhaps, hosts.world.place.hostHas)
+        }
 
     /**
      * The user opens the app while the host is told: the call gives up, but the link that comes up instead
