@@ -10,7 +10,6 @@ use std::time::Duration;
 use serde_json::json;
 use swarmed_core::{BrowserEvent, BrowserState, DeviceEvent};
 
-use super::client::Next;
 use super::shell::stream;
 use super::{Served, polled, served};
 use crate::events::{Line, wanted};
@@ -122,11 +121,7 @@ fn the_last_stream_of_a_device_ending_hides_what_it_showed_and_a_second_keeps_it
     let mut first = stream(&served, &token);
     let mut second = stream(&served, &token);
     for lines in [&mut first, &mut second] {
-        let pinged = lines.next(Duration::from_secs(5));
-        assert!(
-            matches!(&pinged, Next::Line(line) if line["ping"].is_u64()),
-            "{pinged:?}"
-        );
+        lines.pinged();
     }
     assert_eq!(served.watched().streams(device), 2);
     served.watched().noted(device, Pane::Browser, 7, || true);

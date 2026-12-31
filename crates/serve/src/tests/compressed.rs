@@ -4,13 +4,12 @@
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use flate2::read::GzDecoder;
 use serde_json::{Value, json};
 use swarmed_core::Environment;
 
-use super::client::{Answer, Asked, Next};
+use super::client::{Answer, Asked};
 use super::{INDEX, Served, polled, served, served_with};
 use crate::Assets;
 use crate::server::ui_policy;
@@ -285,11 +284,8 @@ fn the_event_stream_the_listing_and_a_pairing_are_never_compressed() {
     let events = events.header("Accept-Encoding", GZIP);
     let (answer, mut lines) = events.stream(served.address);
     assert_plain(&answer);
-    // Its first line is there at once, not once a compressor has enough of them.
-    let Next::Line(first) = lines.next(Duration::from_secs(5)) else {
-        panic!("no line came");
-    };
-    assert!(first["ping"].is_i64(), "{first}");
+    // Its first lines are there at once, not once a compressor has enough of them.
+    lines.pinged();
 }
 
 /// `answer` succeeded, and says nothing of being compressed or of what decides it.
