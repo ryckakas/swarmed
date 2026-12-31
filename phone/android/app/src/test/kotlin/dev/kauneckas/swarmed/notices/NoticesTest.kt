@@ -1,5 +1,6 @@
 package dev.kauneckas.swarmed.notices
 
+import android.app.NotificationManager.IMPORTANCE_DEFAULT
 import android.app.NotificationManager.IMPORTANCE_NONE
 import dev.kauneckas.swarmed.ScriptedApp
 import dev.kauneckas.swarmed.app
@@ -73,6 +74,49 @@ internal class NoticesTest : HasNotices() {
         inSettings { shadowOf(screen.android).setNotificationsEnabled(false) }
         assertEquals(NoticesStand.NoPermission, stand())
         assertEquals("it sends nothing then", WaitingKind.entries.toSet(), host.registered?.off)
+    }
+
+    /** Android takes its notices away then, and shows none of what the app posts of it. */
+    @Test
+    fun `what a kind had while it was off is told once it is on again`() {
+        isLinked(studio)
+        val later = screen.waiting(30, WaitingKind.Finished, "Sweep the path", null to "sweep")
+        pushes(screen.list(1, screen.roses, screen.hedge, screen.fence))
+        inSettings {
+            screen.android.getNotificationChannel("finished").importance = IMPORTANCE_NONE
+            screen.isTakenAway("Paint the fence")
+        }
+        pushes(screen.list(2, screen.roses, screen.hedge, screen.fence, later))
+        screen.isTakenAway("Paint the fence")
+        screen.isTakenAway("Sweep the path")
+        inSettings {
+            screen.android.getNotificationChannel("finished").importance = IMPORTANCE_DEFAULT
+        }
+        pushes(screen.list(2, screen.fence))
+        assertEquals("one that comes late is still late", 3, screen.onScreen(studio).size)
+        pushes(screen.list(3, screen.roses, screen.hedge, screen.fence, later))
+        val titles = screen.said(studio).map { it.substringBefore(" | ") }
+        val all = listOf("Water the roses", "Trim the hedge", "Paint the fence", "Sweep the path")
+        assertEquals(all.toSet(), titles.drop(1).toSet())
+    }
+
+    @Test
+    fun `one that was swiped away comes back once by that, and by nothing else`() {
+        isLinked(studio)
+        pushes(screen.list(1, screen.roses, screen.hedge))
+        screen.isTakenAway("Trim the hedge")
+        inSettings {}
+        pushes(screen.list(2, screen.roses, screen.hedge))
+        assertTrue(screen.said(studio).none { "Trim the hedge" in it })
+        inSettings {
+            screen.android.getNotificationChannel("finished").importance = IMPORTANCE_NONE
+        }
+        pushes(screen.list(3, screen.roses, screen.hedge))
+        assertTrue(screen.said(studio).any { "Trim the hedge" in it })
+        screen.isTakenAway("Trim the hedge")
+        inSettings {}
+        pushes(screen.list(4, screen.roses, screen.hedge))
+        assertTrue(screen.said(studio).none { "Trim the hedge" in it })
     }
 
     @Test

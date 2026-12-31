@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
@@ -55,11 +56,13 @@ class Notices internal constructor(
     internal val hears = HearsPushes(hosts.notices, addresses, rust::pushed, shows, beside)
 
     init {
+        val atStart = lets.value
         scope.launch {
             // First, since it takes away what is of none of the hosts there are now.
             leftoversGo()
             launch { registering.follows(hosts.shown) }
             launch { on().collect { shows.othersGo() } }
+            launch { lets.dropWhile { it == atStart }.collect { shows.letsChanged() } }
             launch { inUse.collect { if (it) looksAnew() } }
             launch { onPage.now.filterNotNull().collectLatest { held(it.host, it.sessions) } }
             launch { seen().filterNotNull().collect(shows::isSeen) }

@@ -117,6 +117,15 @@ class ToShowTest {
     }
 
     @Test
+    fun `where only what is on the screen still counts, the next list has all others anew`() {
+        val rest = told(roses, hedge).onlyOf(setOf(12, 99))
+        assertEquals(told(roses), rest)
+        val next = rest.after(list(2, roses, hedge), there = setOf(12))
+        next.assertIs(loud = listOf(hedge), leaves = setOf(12))
+        assertSame("a late one is late", rest, rest.after(list(1, hedge)).told)
+    }
+
+    @Test
     fun `a push that comes late is held to the page's list`() {
         val next = told(roses, hedge).after(list(2, roses, hedge, fence), onPage = setOf(15))
         next.assertIs(leaves = setOf(15), takesAway = setOf(12))

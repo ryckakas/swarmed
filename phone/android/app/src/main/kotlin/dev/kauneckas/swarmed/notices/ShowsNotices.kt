@@ -83,6 +83,18 @@ internal class ShowsNotices(
     suspend fun isSeen(id: HostId) = alone { tray.somethingGoes(id.hashed()) }
 
     /**
+     * Android lets the app show something else than before. It took away the notices of what was turned off,
+     * and showed none of what came for it since. So whatever has no notice now is posted by the next push.
+     */
+    suspend fun letsChanged() =
+        alone {
+            hosts.notices.all().forEach { (id, disk) ->
+                val there = hosted(id)?.let(tray::sessions).orEmpty()
+                disk.change { it.with(told = it.told.onlyOf(there)) }
+            }
+        }
+
+    /**
      * Takes away what no push ever would: all of the hosts whose notices are not on, or that are gone, and
      * the sessions of which nothing is kept, as of before a host was paired anew.
      */
