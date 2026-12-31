@@ -1,4 +1,4 @@
-//! The door for pushes, by which a phone gets its notices while its app is closed
+//! The door for pushes, by which a phone gets its notices while its app is closed or locked
 //! (`crates/serve/src/phone/requests/push.rs`). What is said of them there is judged in `pushes.rs`.
 //!
 //! **It says on the screen that a phone registered,** ended that or asked for a sample, and what it was

@@ -19,11 +19,11 @@ notice adds its line under Unreleased.
 
 - **Notices on a locked phone.** The phone app is not released yet. If you built it yourself,
   Settings → Remote access → Phone app now has **Notices on a locked phone**: with it on, this Mac
-  can tell a phone whose app is closed that a session needs you, stopped with an error or has
-  finished, in an encrypted message through Google's push service. Each phone has to turn them on in
-  the app too, which takes [an app](phone/CHANGELOG.md) built from this version or a newer one. The
-  switch is off by default, and nothing goes to Google while it is off. For a phone that has
-  notices, `swarmed device list` says in a new last field of its line whether they are on or
+  can tell a phone whose app is closed or locked that a session needs you, stopped with an error or
+  has finished, in an encrypted message through Google's push service. Each phone has to turn them
+  on in the app too, which takes [an app](phone/CHANGELOG.md) built from this version or a newer
+  one. The switch is off by default, and nothing goes to Google while it is off. For a phone that
+  has notices, `swarmed device list` says in a new last field of its line whether they are on or
   stopped, and what to do then. See [Notices on a locked
   phone](docs/configuration.md#notices-on-a-locked-phone).
 

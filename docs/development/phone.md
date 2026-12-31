@@ -222,7 +222,8 @@ it works is in the comments of `lock/`. The rules:
   app but the activity's own before it tells the app that they are back. So every other one is
   hidden from when the user leaves until the app is open (`OtherWindows.kt`). A dialog, a menu or a
   popup needs nothing for that: they are found by themselves, those of WebView's among them.
-- **The locked screen names no host,** nor anything else of the user's.
+- **The locked app names no host on its screen,** nor anything else of the user's. A
+  [notice](#notices) does, outside the app: whether the app is locked is nothing to it.
 - **Nobody but the user turns the lock off.** Tests do so in code of their own, `LockedPhone` in the
   unit tests and `LockIsOff` on a device. No extra of an intent, no flag of a build and nothing else
   in the app does it for them.

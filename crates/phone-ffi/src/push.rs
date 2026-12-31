@@ -1,5 +1,5 @@
-//! Notices for a phone whose app is closed (#875): what the app asks a host about them over a
-//! [`Kept`] link, and what a push says once the app has decrypted it.
+//! Notices for a phone whose app is closed or locked (#875): what the app asks a host about them over
+//! a [`Kept`] link, and what a push says once the app has decrypted it.
 //!
 //! - **The types are here and not in `values.rs`,** by the same rules: each is taken apart case by
 //!   case and field by field, so that a case that `crates/phone` adds does not compile.

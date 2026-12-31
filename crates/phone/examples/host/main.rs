@@ -32,9 +32,9 @@
 //!   without their list.
 //! - **It hands out views, the check and one MCP app** (`views.rs`), with the headers of a real host.
 //! - **It says when a phone took itself off the list** (`way_out.rs`), as its user can in the app.
-//! - **A phone can register for notices** while its app is closed, end that and ask for a sample
-//!   (`pushes.rs`). It hears what a real host would say, and never gets one: nothing goes to Google
-//!   from here, and nothing that a phone registered with is shown.
+//! - **A phone can register for notices** while its app is closed or locked, end that and ask for a
+//!   sample (`pushes.rs`). It hears what a real host would say, and never gets one: nothing goes to
+//!   Google from here, and nothing that a phone registered with is shown.
 //! - **It says which commands were pressed,** which came again and were not done twice
 //!   (`presses.rs`), and how many pictures a message had and how large each was (`pictures.rs`), but
 //!   nothing else of what they were called with.

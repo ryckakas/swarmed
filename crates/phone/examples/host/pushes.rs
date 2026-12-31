@@ -1,5 +1,5 @@
-//! How notices stand on this host for a phone whose app is closed, judged as a real host does
-//! (`crates/core/src/phone_push.rs`), whose words these are too.
+//! How notices stand on this host for a phone whose app is closed or locked, judged as a real host
+//! does (`crates/core/src/phone_push.rs`), whose words these are too.
 //!
 //! - **It sends nothing to anybody.** What comes of a sample is made up: a phone that hears that
 //!   Google took it gets none all the same.

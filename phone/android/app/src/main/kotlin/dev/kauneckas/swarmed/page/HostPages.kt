@@ -42,8 +42,9 @@ import kotlin.time.Duration.Companion.seconds
  * key is gone already (`KeptHosts`), and what is not done when the app is killed the next start finds
  * and does.
  *
- * **There is no page before the user has the app before them.** Android also starts the app for a push,
- * without any screen. Neither a page nor WebView is of any use then, and both take time and memory.
+ * **There is no page before the user has the app before them, and it is open.** Android also starts the
+ * app for a push, without any screen. Neither a page nor WebView is of any use then, and both take time
+ * and memory.
  */
 class HostPages(
     private val hosts: Hosts,

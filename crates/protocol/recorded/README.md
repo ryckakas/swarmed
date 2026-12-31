@@ -240,8 +240,8 @@ Both sides keep to these rules:
   lost, the host took too long or has it no more, or it is too large. `view` is the id that the frame
   asked for. The page passes over one that it does not know.
 - **An app that offers `notices` shows one for each session that waits for the user,** as the host
-  sends them to it while it is closed (see "Pushes" above). Over the bridge go the sessions' numbers
-  alone, and no name and no text.
+  sends them to it while it is closed or locked (see "Pushes" above). Over the bridge go the
+  sessions' numbers alone, and no name and no text.
 - **`waiting` says which `sessions` wait for the user and that no other does,** so that the app takes
   away the notices of all others. One that the user has open on the page is not among them. It goes out
   only to an app that offers `notices`, and only while the link is up and the page has read the

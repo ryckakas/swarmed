@@ -2138,7 +2138,7 @@ the codes waiting. The server logs nothing of what passes through it, and no tok
 A phone app that reaches Swarmed from any network, without Tailscale, is being built. It is not
 released and not supported. **So far it pairs with one Mac or [several](#several-hosts), connects to
 the one you choose and shows its [phone screens](#on-a-phone)**, [without all of what they have in a
-browser](#in-the-app). While it is closed it can [tell you that sessions
+browser](#in-the-app). While it is closed or locked it can [tell you that sessions
 wait](#notices-on-a-locked-phone). There is no download of it, only its source, to [build
 yourself](../phone/README.md). What is in every release is the Mac's side: its way in, off and shown
 nowhere until it is turned on by hand, and pairing a phone, in Settings or with a command. What the
@@ -2164,7 +2164,7 @@ Phone app are:
 | Phone app | the switch, with all it opens listed beside it. It can be turned on only while remote access is on, and off at any time |
 | How phones reach this Mac | the relay they reach it by, or since when none can and why. Under it [the relays](#the-relays) they look for it at, with a mark at the one in use |
 | Pair the phone app | [pairing one](#pairing-a-phone-app), while remote access and the phone app are on |
-| Notices on a locked phone | [tells a paired phone that sessions wait for you](#notices-on-a-locked-phone), also while its app is closed, once they are turned on in the app too. It can be turned on only while remote access and the phone app are on, and off at any time |
+| Notices on a locked phone | [tells a paired phone that sessions wait for you](#notices-on-a-locked-phone), also while its app is closed or locked, once they are turned on in the app too. It can be turned on only while remote access and the phone app are on, and off at any time |
 | Keep this Mac awake for the phone app | [keeps it from going to sleep by itself](#keeping-this-mac-awake), so that a phone reaches it. It can be turned on only while remote access and the phone app are on, and off at any time |
 | Paired phones | the phones, how each is connected, [whether its app or Swarmed has to be updated](#whether-a-phone-app-and-swarmed-fit), whether it gets [notices](#notices-on-a-locked-phone), and Revoke. The browsers stay under General, as Paired browsers |
 
@@ -2381,7 +2381,9 @@ Mac's app. Where the keyboard sends what it hears is for its settings to say.
 
 **Before the app opens, Android asks who you are,** by your fingerprint, your face, or the phone's
 PIN, pattern or password. Until then the app says "Swarmed is locked", shows nothing of your hosts
-and connects to none. The lock is for the whole app, and is on unless you turn it off.
+on its screen and connects to none. [Notices](#notices-on-a-locked-phone) come all the same, if you
+turned them on, and can name a host and its sessions. The lock is for the whole app, and is on
+unless you turn it off.
 
 | When | What the app does |
 | --- | --- |

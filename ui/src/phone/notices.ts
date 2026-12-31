@@ -9,7 +9,8 @@ import { onScreen } from "../windows";
 import { TABS, tabShown } from "./tabs";
 
 // What the phone screens do for the notices of the phone app around them (`PhoneApp.waiting`,
-// `PhoneApp.onOpen`). The host sends the app those while it is closed; the page never adds one.
+// `PhoneApp.onOpen`). The host sends the app those while it is closed or locked; the page never
+// adds one.
 //
 // - Which sessions still wait is said by what was read over the link there is, and by nothing older:
 //   the app takes away the notices of all others, and one that came meanwhile must not go for what the

@@ -494,9 +494,9 @@ A setting of its own, `remote_keep_awake`, off by default too, has Swarmed run m
 keeps this Mac from going to sleep by itself on its power adapter and does nothing else.
 
 Another, `remote_push`, off by default too, lets Swarmed tell a phone that sessions wait for you
-while the app on it is closed. The app has a switch of its own for that, which is off as well until
-you turn it on. It goes through Google's push service. What Google learns by it, and what it cannot,
-is told [below](#notices-on-a-locked-phone).
+while the app on it is closed or locked. The app has a switch of its own for that, which is off as
+well until you turn it on. It goes through Google's push service. What Google learns by it, and what
+it cannot, is told [below](#notices-on-a-locked-phone).
 
 **What it connects to, once it is open.** It is built on [iroh](https://www.iroh.computer), which
 connects two devices by their keys: directly where the network allows it, and through a relay, a
@@ -795,15 +795,19 @@ library that brings the app its notices writes into Android's log is told
 **The app has a lock of its own,** which is on unless you turn it off. Before the app opens, Android
 asks for your fingerprint, your face or the phone's PIN, pattern or password. The dialog is
 Android's: the app hears only whether it was you. Until then the app loads no page, connects to no
-host and names none on the screen. It does not ask within five minutes of the phone's last unlock or
-of the last such proof, nor as you come back within five minutes. When it asks and how to turn it
-off, which takes the same proof, is in [Projects and
+host and names none on its screen. The [notices](#notices-on-a-locked-phone) that you turned on for
+a host are outside the app, and the lock keeps none of them back. It does not ask within five
+minutes of the phone's last unlock or of the last such proof, nor as you come back within five
+minutes. When it asks and how to turn it off, which takes the same proof, is in [Projects and
 configuration](docs/configuration.md#the-apps-lock).
 
 - **What it stops:** somebody who gets hold of the phone while it is unlocked, once those five
-  minutes are over. As long as the app is locked, nothing of a host is to be had from it: not on the
-  screen, not by a screenshot and not by the phone's assistant.
+  minutes are over. As long as the app is locked, nothing of a host is to be had from its screens:
+  not by looking at them, not by a screenshot and not by the phone's assistant.
 - **What it does not stop:**
+  - somebody who reads a notice. It shows the title of a session, its repository, its task and what
+    you call the host to whoever has the unlocked phone, and on a locked one as far as [the phone's
+    own settings](#notices-on-a-locked-phone) let it;
   - somebody who knows the phone's PIN, or whose finger or face the phone knows: what unlocks the
     phone unlocks the app;
   - whoever takes the phone within five minutes of its last unlock, or of when the app was last
@@ -836,13 +840,14 @@ configuration](docs/configuration.md#the-apps-lock).
   screen lock, Android does keep a picture. The one from then stays in that list after you set a
   screen lock, until you open the app again.
 - **What goes on behind the lock** is what goes on while you use another app: a pairing that waits
-  for your yes, and what an MCP server's app has open to an address that you pressed **Show** for,
-  both told below. The page that you had open stays in the phone's memory, so that it is as you left
-  it. If you left the app while you were choosing a photo for a message or taking one, the photo goes
-  to that page as you return, also before the proof. Nobody sees it there, and nothing is sent, as
-  the app has no connection until it is open. So whoever holds the phone then could add a photo to
-  the message that you had open, but could neither see that message nor send it. You find the photo
-  in it once you have unlocked the app.
+  for your yes, what an MCP server's app has open to an address that you pressed **Show** for, and a
+  push, which shows its notice and has the app load no page and connect to no host. All three are
+  told below. The page that you had open stays in the phone's memory, so that it is as you left it.
+  If you left the app while you were choosing a photo for a message or taking one, the photo goes to
+  that page as you return, also before the proof. Nobody sees it there, and nothing is sent, as the
+  app has no connection until it is open. So whoever holds the phone then could add a photo to the
+  message that you had open, but could neither see that message nor send it. You find the photo in
+  it once you have unlocked the app.
 - **One case is known in which a little of a page can be seen first.** For some seconds after your
   last touch a page can open a small window by itself, such as the calendar of a date. It could be
   seen for a moment if the phone falls asleep right after you left the app and you come back as it
@@ -1398,7 +1403,8 @@ Anything that breaks one of the promises above is in scope, for example:
   host that it does not show, but to pair with it or unpair from it, telling a host or its page of
   another, or giving one host's page what is for another's.
 - The phone app, with its lock on and on a phone with a screen lock, opening without the proof when
-  it should ask; showing anything of a host, loading its page or connecting to it before that; or
+  it should ask; loading a host's page or connecting to it before that; showing anything of a host
+  before that, but for the [notices](#notices-on-a-locked-phone) that you turned on for it; or
   letting somebody turn the lock off without the proof.
 - A view or an MCP server's app in the phone app speaking to the app around the page, reading what
   the page or the phone keeps, or getting a photo.

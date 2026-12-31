@@ -16,7 +16,7 @@ Swarmed it was built from. Each entry begins with one of these:
 **New APK worth installing**: the app tells you on a locked phone that a session waits.
 
 - **A notice comes when a session needs you, stopped with an error or has finished,** while the app
-  is closed or shows another host. Press it, and the app opens at that session.
+  is closed or locked, or shows another host. Press it, and the app opens at that session.
 - **It is off until you turn it on, in two places:** on the Mac, in Settings → Remote access → Phone
   app, and in the app for each host, behind the three dots beside it in **Your hosts**. Both are
   called **Notices on a locked phone**. The Mac needs a Swarmed that has that switch. **Try** in the

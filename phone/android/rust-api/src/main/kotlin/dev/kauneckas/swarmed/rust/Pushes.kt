@@ -2,7 +2,8 @@ package dev.kauneckas.swarmed.rust
 
 /**
  * What the app asks one host about its notices, over the link that is kept to it. The host sends them
- * as **pushes**: messages that Google's push service hands to the phone while the app is closed.
+ * as **pushes**: messages that Google's push service hands to the phone while the app is closed or
+ * locked.
  *
  * All of it may be asked again: the same registration changes nothing, and what has ended is ended.
  * Only [pushStanding] waits up to half a minute for a link. The others are [AskFailed.NotSent] at once
