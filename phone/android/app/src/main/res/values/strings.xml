@@ -346,9 +346,9 @@
     <string name="share_missed_large">Images left out, since one may have 32 MB at most and all together 200 MB: %1$d.</string>
     <string name="share_missed_unread">Images that could not be read: %1$d.</string>
     <string name="share_not_kept_heading">This phone could not keep it</string>
-    <string name="share_not_kept_body">Nothing of it is here. Check that the phone has free storage, then share it again.</string>
+    <string name="share_not_kept_body">Nothing of it is here. Check that the phone has free storage. Then it can be shared again.</string>
     <string name="share_lost_heading">What waited is gone</string>
-    <string name="share_lost_body">This phone can no longer read it. Share it again if you still need it.</string>
+    <string name="share_lost_body">This phone can no longer read it. If it is still needed, it can be shared again.</string>
 
     <!-- A notice of a session that waits, on the unlocked phone. Its title is the session's own, and one
          of these stands below it, with the repository and the task after a comma. -->

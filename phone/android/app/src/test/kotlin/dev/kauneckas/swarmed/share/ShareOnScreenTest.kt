@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithText
 import androidx.lifecycle.Lifecycle
 import dev.kauneckas.swarmed.A_CODE
+import dev.kauneckas.swarmed.R
 import dev.kauneckas.swarmed.ScriptedApp
 import dev.kauneckas.swarmed.ShowsHosts
 import dev.kauneckas.swarmed.app
@@ -174,6 +175,19 @@ internal class ShareOnScreenTest : ShowsHosts() {
         val waits = compose.paragraphs()
         assertTrue("$waits", waits.any { "If that was not you, drop it" in it })
         assertTrue((asked + waits).none { "you shared" in it.lowercase() })
+    }
+
+    /** Also those that only a phone without room, or without its key, shows. */
+    @Test
+    fun `no text about a share takes it for the user's own doing`() {
+        val texts =
+            R.string::class.java.fields
+                .filter { it.name.startsWith("share_") }
+                .map { compose.app.getString(it.getInt(null)) }
+        assertTrue("${texts.size}", texts.size > 20)
+        val theirs =
+            Regex("""you(\S* \S+)? shared?|(^|\. |, )(then )?share it""", RegexOption.IGNORE_CASE)
+        assertEquals(emptyList<String>(), texts.filter { theirs in it })
     }
 
     @Test

@@ -2529,7 +2529,7 @@ is. Swarmed takes text, links and images, and no other files.
   What that can do and what not is in
   [SECURITY.md](../SECURITY.md#what-other-apps-share-into-the-phone-app).
 - **It takes a Swarmed on the Mac that knows of it.** With an older one the app says "This host's
-  Swarmed does not know sharing. Update Swarmed there.", and what you shared goes on to wait.
+  Swarmed does not know sharing. Update Swarmed there.", and what was shared goes on waiting.
 
 #### Several hosts
 
