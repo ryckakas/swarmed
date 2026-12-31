@@ -592,9 +592,14 @@ mod tests {
 
     #[tokio::test]
     async fn nothing_listening_is_said() {
+        // The port of this end of a connection: nothing listens on it, and nobody else is given it
+        // while the connection is there. One that was listened on and let go of will not do: on
+        // macOS a program that another test starts at that moment has the listener too, and with it
+        // the port, until it ends. Nor will one that is only bound, where macOS answers nothing.
         let listener = TcpListener::bind(("127.0.0.1", 0)).await.expect("binds");
-        let port = listener.local_addr().expect("has an address").port();
-        drop(listener);
+        let there = listener.local_addr().expect("has an address");
+        let held = TcpStream::connect(there).await.expect("connects");
+        let port = held.local_addr().expect("has an address").port();
         let failed = connect(port, TOKEN, Duration::from_secs(5))
             .await
             .expect_err("nothing there");

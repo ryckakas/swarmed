@@ -3,7 +3,8 @@
 //! the next Swarmed, never shared between tasks, refused past the settings' count, and stopped
 //! with their task, on quitting and when unused.
 
-use std::fs::File;
+use std::fs::{File, TryLockError};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -76,16 +77,39 @@ fn pid_in(entry: &std::fs::DirEntry) -> Option<String> {
     Some(said["pid"].as_u64()?.to_string())
 }
 
-/// One emulator start at a time across the tests of this binary, which every test that starts
-/// one takes ([`open`]). Each fixture has data of its own, so nothing in the core keeps two of
+/// One emulator start at a time on this computer, which every test that starts one takes
+/// ([`open`]). Each fixture has data of its own, so nothing in the core keeps two of
 /// them from picking the same free port at once, as nothing would two Swarmeds on two data
 /// directories: the emulator that loses runs unseen, and is started again on another port,
 /// which a test counting starts does not expect.
+pub(crate) struct OneStart {
+    /// Locked for as long as it is open: runs of the tests side by side, as in two worktrees, share
+    /// the ports too. Let go of first, so that the next test of this run finds it free.
+    _on_this_computer: File,
+    _in_this_run: tokio::sync::MutexGuard<'static, ()>,
+}
+
 static EMULATOR_STARTS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-/// Lets this test start an emulator, once no other test is starting one.
-pub(crate) async fn one_emulator_start() -> tokio::sync::MutexGuard<'static, ()> {
-    EMULATOR_STARTS.lock().await
+/// Lets this test start an emulator, once no other test is starting one, in this run or another.
+pub(crate) async fn one_emulator_start() -> OneStart {
+    let in_this_run = EMULATOR_STARTS.lock().await;
+    let path = std::env::temp_dir().join("swarmed-tests-emulator-start.lock");
+    let file = File::options()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(&path)
+        .expect("opens the lock");
+    while let Err(refused) = file.try_lock() {
+        let held = matches!(refused, TryLockError::WouldBlock);
+        assert!(held, "{}: {refused}", path.display());
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    OneStart {
+        _on_this_computer: file,
+        _in_this_run: in_this_run,
+    }
 }
 
 /// Opens the task's device; an emulator once no other test is starting one.
@@ -253,6 +277,23 @@ fn adb_calls(kit: &Kit) -> Vec<serde_json::Value> {
 
 fn told_to_close(serial: &str) -> serde_json::Value {
     serde_json::json!(["-s", serial, "emu", "kill"])
+}
+
+/// Whether nothing answers on `port`, on either address where Swarmed looks. It is connected to and
+/// never bound: on macOS a program that another test starts at that moment could have a socket bound
+/// here too, and Swarmed would find the port taken until that program ends.
+fn nothing_answers(port: u16) -> bool {
+    [
+        IpAddr::V4(Ipv4Addr::LOCALHOST),
+        IpAddr::V6(Ipv6Addr::LOCALHOST),
+    ]
+    .into_iter()
+    .all(|address| {
+        let address = SocketAddr::new(address, port);
+        let tried = TcpStream::connect_timeout(&address, Duration::from_millis(200));
+        // No answer at all, neither yes nor no, is what a port gives on macOS that is only bound.
+        tried.is_err_and(|refused| refused.kind() != std::io::ErrorKind::TimedOut)
+    })
 }
 
 /// The process group of `pid`.
@@ -959,11 +1000,13 @@ async fn an_emulator_a_start_left_booting_as_it_went_is_waited_for_by_the_next_s
     let next = another_core(&fx, &kit);
     let before = next.device_state(task, ANDROID).expect("reads");
     assert!(before.running && !before.ready, "{before:?}");
+    // The first start may have needed more than one: a pair of ports can be lost to another program.
+    let starts = started(&kit).len();
 
     let state = open(&next, task, ANDROID).await.expect("opens");
     assert!(state.ready, "never left booting: {state:?}");
     assert_eq!(state.id, before.id, "the same emulator");
-    assert_eq!(started(&kit).len(), 1, "none started again");
+    assert_eq!(started(&kit).len(), starts, "none started again");
     assert_eq!(core.device_state(task, ANDROID).expect("reads"), state);
     next.device_stop(task, ANDROID).await.expect("stops");
 }
@@ -1132,11 +1175,7 @@ async fn an_emulator_whose_ports_are_taken_as_it_starts_runs_unseen_so_it_is_end
     let port = (5554..=5682)
         .rev()
         .step_by(2)
-        .find(|port| {
-            [*port, port + 1]
-                .into_iter()
-                .all(|one| std::net::TcpListener::bind(("127.0.0.1", one)).is_ok())
-        })
+        .find(|port| [*port, port + 1].into_iter().all(nothing_answers))
         .expect("a free pair");
     let file = fx.paths.device(task).join("android/port");
     std::fs::create_dir_all(file.parent().expect("has a parent")).expect("test setup");
@@ -1453,11 +1492,7 @@ async fn a_pair_whose_grpc_port_something_else_took_is_kept_in_a_window_and_left
     // The pair the task had is free but for its gRPC port, taken since by another program.
     let (port, taken) = (5554..=5682)
         .step_by(2)
-        .filter(|port| {
-            [*port, port + 1]
-                .into_iter()
-                .all(|one| std::net::TcpListener::bind(("127.0.0.1", one)).is_ok())
-        })
+        .filter(|port| [*port, port + 1].into_iter().all(nothing_answers))
         .find_map(|port| {
             let held = std::net::TcpListener::bind(("127.0.0.1", port + 3000)).ok()?;
             Some((port, held))
