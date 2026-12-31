@@ -1,0 +1,102 @@
+package dev.kauneckas.swarmed.notices
+
+import dev.kauneckas.swarmed.hosts.HostId
+import dev.kauneckas.swarmed.hosts.Hosts
+import dev.kauneckas.swarmed.rust.Pushed
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+
+/**
+ * Has the notices on the screen be as a host, its page and the user want them.
+ *
+ * - **One thing at a time,** for all hosts. So nothing is posted for a host whose notices the user turned
+ *   off, or that they removed, just before: whoever posts looks first, and whoever turned them off takes
+ *   away after that what is there.
+ * - **First the screen, then the disk.** If the app is killed between the two, the next push posts the
+ *   same once more, which is better than never.
+ */
+internal class ShowsNotices(
+    private val hosts: Hosts,
+    private val tray: Tray,
+    /** Which sessions of a host still wait by its page, or null while that does not count. */
+    private val onPage: (HostId) -> Set<Long>?,
+    /** Which start of the phone this is. */
+    private val start: () -> Long,
+    private val beside: CoroutineDispatcher,
+) {
+    private val one = Mutex()
+
+    /** A push for this [instance] of the host [id] has [said] this. */
+    suspend fun says(
+        id: HostId,
+        disk: NoticesDisk,
+        instance: String,
+        said: Pushed,
+    ) = alone {
+        val kept = disk.now.value
+        val host = hosted(id)
+        if (host != null && kept.isFor(instance)) {
+            when (said) {
+                is Pushed.Waits -> disk.shows(host, instance, kept.told, said)
+                is Pushed.Sample -> tray.sample(host)
+                is Pushed.SomethingWaits -> if (onPage(id) == null) tray.something(host)
+                is Pushed.Unknown -> Unit
+            }
+        }
+    }
+
+    private suspend fun NoticesDisk.shows(
+        host: NoticeHost,
+        instance: String,
+        before: LastTold,
+        list: Pushed.Waits,
+    ) {
+        val waits = onPage(host.id)
+        val show = before.after(list, start(), waits)
+        if (show.told === before) return
+        tray.shows(host, show) { _, onScreen -> waits.atMost(list.more, onScreen) }
+        tray.somethingGoes(host.hash)
+        change { it.told(instance, show.told) }
+    }
+
+    /** The page of the host [id] says that these [sessions] still wait. */
+    suspend fun heldTo(
+        id: HostId,
+        disk: NoticesDisk,
+        sessions: Set<Long>,
+    ) = alone {
+        val kept = disk.now.value
+        val host = hosted(id)
+        if (host != null && kept.isOn) {
+            val show = kept.told.heldTo(sessions)
+            tray.shows(host, show) { before, onScreen -> sessions.atMost(before, onScreen) }
+            tray.somethingGoes(host.hash)
+        }
+    }
+
+    /** The user has the host [id] before them, and sees what waits there. */
+    suspend fun isSeen(id: HostId) = alone { tray.somethingGoes(id.hashed()) }
+
+    /** Takes away all of the hosts whose notices are not on, or that are gone. */
+    suspend fun othersGo() =
+        alone {
+            val on = hosts.notices.all().filterValues { it.now.value.isOn }
+            tray.keepsOnly(on.keys.map { it.hashed() }.toSet())
+        }
+
+    /** Of so [many] more that wait, only what the page has too and what has no notice. */
+    private fun Set<Long>?.atMost(
+        many: Long,
+        onScreen: Set<Long>,
+    ): Long = if (this == null) many else minOf(many, (this - onScreen).size.toLong())
+
+    private fun hosted(id: HostId): NoticeHost? =
+        hosts.all.value
+            .find { it.id == id }
+            ?.let { NoticeHost(id, it.name) }
+
+    private suspend fun alone(does: suspend () -> Unit) =
+        withContext(beside) { one.withLock { does() } }
+}

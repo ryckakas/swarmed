@@ -1,0 +1,302 @@
+package dev.kauneckas.swarmed.notices
+
+import android.app.NotificationManager
+import android.content.Intent
+import android.os.Looper
+import androidx.test.core.app.ApplicationProvider
+import dev.kauneckas.swarmed.StartsApp
+import dev.kauneckas.swarmed.hosts.HostId
+import dev.kauneckas.swarmed.lock.StartsAgain
+import dev.kauneckas.swarmed.rust.Pushed
+import dev.kauneckas.swarmed.rust.Wait
+import dev.kauneckas.swarmed.rust.Waiting
+import dev.kauneckas.swarmed.rust.WaitingKind
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
+
+/**
+ * What the push library brings, as its broadcasts reach the app: one that Android has only just started
+ * for it, over what an earlier start left on the phone, and that nobody opens.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(application = StartsAgain::class)
+internal class PushReceiverTest : StartsApp() {
+    @get:Rule
+    val phone = LibraryAlone()
+
+    private val app = ApplicationProvider.getApplicationContext<StartsAgain>()
+    private val instance = Instance("an instance", A_REAL_KEY)
+    private val address by lazy {
+        val (key, secret) = phone.keysOf(instance)
+        PushAddress("https://push.example/one", key, secret)
+    }
+    private val read = mutableListOf<ByteArray>()
+
+    /** The app pairs with a host whose notices are on then, and is ended. */
+    private fun ranBefore(kept: () -> KeptNotices = ::on) =
+        runTest {
+            val before = start(Phone(app.noBackupFilesDir, app.web.profiles))
+            before.pairs(name = "Studio")
+            val disk =
+                before.hosts.notices
+                    .all()
+                    .getValue(studio.id())
+            assertTrue(disk.change { kept() })
+        }
+
+    private fun on() =
+        KeptNotices(isOn = true, place = Place(instance, address, HostHas.Yes, emptySet()))
+
+    /** Has [does] done with a phone that knows [instance] by the token it is given. */
+    private fun onPhone(does: (String) -> Unit) =
+        phone.keystore.isThere { does(phone.registers(instance)) }
+
+    private fun brings(
+        what: String,
+        token: String,
+        with: Intent.() -> Unit = {},
+    ) {
+        val intent = Intent("org.unifiedpush.android.connector.$what").setPackage(app.packageName)
+        app.sendBroadcast(intent.putExtra("token", token).apply(with))
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    private fun pushes(
+        token: String,
+        bytes: ByteArray =
+            encryptedAsAHost("what waits".toByteArray(), address.key, address.secret),
+    ) = brings("MESSAGE", token) { putExtra("bytesMessage", bytes) }
+
+    /** The receiver works beside the main thread, and what it does may need that. */
+    private fun until(isSo: () -> Boolean) {
+        val from = TimeSource.Monotonic.markNow()
+        while (!isSo()) {
+            check(from.elapsedNow() < 10.seconds) { "it did not come" }
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(2)
+        }
+    }
+
+    private fun titles(): List<String> =
+        app
+            .getSystemService(NotificationManager::class.java)
+            .activeNotifications
+            .map {
+                it.notification.extras
+                    .getString("android.title")
+                    .orEmpty()
+            }
+
+    private fun kept(): KeptNotices =
+        runBlocking {
+            app.hosts.notices
+                .all()
+                .getValue(HostId(studio.host.id))
+                .now.value
+        }
+
+    private fun says(pushed: Pushed) {
+        app.madeUp.reads = { bytes ->
+            read += bytes
+            pushed
+        }
+    }
+
+    private fun waits(number: Long = 1): Pushed {
+        val wait = Wait(12, WaitingKind.NeedsYou, 100)
+        val waiting = Waiting(wait, "Water the roses", "garden", "water", quiet = false)
+        return Pushed.Waits(number, listOf(waiting), more = 0)
+    }
+
+    /** One comes after the other. So once a push is shown that came last, all before it is done. */
+    private fun allIsDone(token: String) {
+        says(Pushed.Sample)
+        pushes(token)
+        until { titlesAndTexts().any { "reach this phone" in it } }
+    }
+
+    private fun titlesAndTexts(): List<String> =
+        app
+            .getSystemService(NotificationManager::class.java)
+            .activeNotifications
+            .flatMap {
+                val extras = it.notification.extras
+                listOf(extras.getString("android.title"), extras.getString("android.text"))
+            }.filterNotNull()
+
+    @Test
+    fun `an app that is only started for a push shows it, and does nothing else`() =
+        onPhone { token ->
+            ranBefore()
+            says(waits())
+            pushes(token)
+            assertEquals("before it has loaded", emptyList<String>(), titles())
+            app.starts()
+            until { titles().isNotEmpty() }
+            assertEquals(listOf("Water the roses"), titles())
+            assertArrayEquals("what waits".toByteArray(), read.single())
+            until { kept().told.number == 1L }
+            assertEquals("keeps only [$A_REAL_KEY]", app.google.log.first())
+
+            assertEquals("a WebView", 0, app.web.opened.size)
+            assertFalse("a link", app.madeUp.phones.any { it.isOpen })
+            assertEquals("a link", emptyList<String>(), app.madeUp.links.flatMap { it.looks })
+            assertEquals("the network", 0, app.networksWatched)
+            assertEquals("the key of the lock", 0, app.locked.looksAtKey)
+            assertFalse(app.lock.inUse.value)
+        }
+
+    @Test
+    fun `what the phone cannot decrypt is not shown, and the address is not used again`() =
+        onPhone { token ->
+            ranBefore()
+            says(waits())
+            app.starts()
+            val broken = encryptedAsAHost("what waits".toByteArray(), address.key, address.secret)
+            broken[broken.lastIndex] = (broken.last() + 1).toByte()
+            pushes(token, broken)
+            until { kept().place?.isSpent == true }
+            pushes(token, "what waits".toByteArray())
+            allIsDone(token)
+            assertEquals("nobody reads it", 1, read.size)
+            assertEquals(1, titles().size)
+        }
+
+    @Test
+    fun `an address that is new or over is noted, and the one that is kept already is not`() =
+        onPhone { token ->
+            ranBefore()
+            says(waits())
+            app.starts()
+            brings("NEW_ENDPOINT", token) { putExtra("endpoint", address.address) }
+            allIsDone(token)
+            assertEquals(false, kept().place?.isSpent)
+            brings("NEW_ENDPOINT", token) { putExtra("endpoint", "https://push.example/two") }
+            until { kept().place?.isSpent == true }
+            assertEquals(
+                "the host has that one still",
+                address.address,
+                kept().place?.address?.address,
+            )
+        }
+
+    @Test
+    fun `an end that the push service says is noted, and what is left of it goes with the next`() =
+        onPhone { token ->
+            ranBefore()
+            app.starts()
+            brings("UNREGISTERED", token)
+            until { kept().place?.isSpent == true }
+            assertFalse("$token is over" in app.google.log)
+            brings("UNREGISTERED", token)
+            until { "$token is over" in app.google.log }
+        }
+
+    @Test
+    fun `what comes for a host whose notices are off is not shown, and is given up`() =
+        onPhone { token ->
+            ranBefore { KeptNotices() }
+            says(waits())
+            app.starts()
+            pushes(token)
+            until { "unregister an instance" in app.google.log }
+            assertEquals(emptyList<String>(), titles())
+            assertEquals("nobody reads it", 0, read.size)
+        }
+
+    @Test
+    fun `a push that was sent to no instance at all changes nothing`() =
+        onPhone { token ->
+            ranBefore()
+            says(waits())
+            app.starts()
+            pushes("another token")
+            brings(
+                "NEW_ENDPOINT",
+                "another token",
+            ) { putExtra("endpoint", "https://push.example/") }
+            allIsDone(token)
+            assertEquals("nobody reads it", 1, read.size)
+            assertEquals(false, kept().place?.isSpent)
+        }
+
+    private fun stand(): NoticesStand =
+        runBlocking { checkNotNull(app.running.value).notices.stand(studio.id()).first() }
+
+    /** The host's link comes up, and asks how notices stand. */
+    private fun isLinked(host: MadeUpHost) {
+        val link = app.madeUp.links.single()
+        link.notices = host.by(Life())
+        link.says(up)
+        until { app.google.log.any { it.startsWith("register") } }
+    }
+
+    private fun lastAsked(): Instance {
+        val (_, name, _, key) =
+            app.google.log
+                .last { it.startsWith("register") }
+                .split(' ')
+        return Instance(name, key)
+    }
+
+    @Test
+    fun `the address that comes is the one that the host is told, with the phone's own keys`() =
+        onPhone {
+            ranBefore { KeptNotices(isOn = true) }
+            app.starts()
+            val host = MadeUpHost(MadeUpGoogle()).apply { key = A_REAL_KEY }
+            isLinked(host)
+            val asked = lastAsked()
+            assertEquals(A_REAL_KEY, asked.signer)
+            brings("NEW_ENDPOINT", phone.registers(asked)) {
+                putExtra("endpoint", "https://push.example/three")
+            }
+            until { stand() is NoticesStand.On }
+            val (key, secret) = phone.keysOf(asked)
+            val told = checkNotNull(host.registered)
+            assertEquals("https://push.example/three", told.address)
+            assertEquals(listOf(key, secret), listOf(told.key, told.secret))
+        }
+
+    @Test
+    fun `a phone without Google Play services says so, and one that Google does not answer too`() =
+        onPhone {
+            ranBefore { KeptNotices(isOn = true) }
+            app.starts()
+            val host = MadeUpHost(MadeUpGoogle()).apply { key = A_REAL_KEY }
+            val expected =
+                mapOf(
+                    "ACTION_REQUIRED" to NoticesStand.NoPlayServices,
+                    "NETWORK" to NoticesStand.GoogleNotReached,
+                    "INTERNAL_ERROR" to NoticesStand.GoogleNotReached,
+                )
+            for ((reason, stand) in expected) {
+                app.google.log.clear()
+                isLinked(host)
+                brings("REGISTRATION_FAILED", phone.registers(lastAsked())) {
+                    putExtra("reason", reason)
+                }
+                until { stand() == stand }
+                app.madeUp.links
+                    .single()
+                    .rest()
+                until { stand() == NoticesStand.NotConnected || stand() == stand }
+            }
+            assertEquals(emptyList<Any>(), host.told)
+        }
+}

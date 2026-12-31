@@ -301,4 +301,36 @@
     <string name="line_text_lost">Text that you had typed and not sent can no longer be read on this phone, and is gone. The pairing is not affected.</string>
     <string name="line_text_not_kept">The phone cannot keep what you type for now, as when it is full. Text that you have not sent is gone if Android ends the app.</string>
     <string name="line_text_held_back">Text you typed before is not shown now. It is back the next time the app starts, except where you type something else.</string>
+
+    <!-- A notice of a session that waits, on the unlocked phone. Its title is the session's own, and one
+         of these stands below it, with the repository and the task after a comma. -->
+    <string name="notice_needs_you">Needs you</string>
+    <string name="notice_failed">Stopped with an error</string>
+    <string name="notice_finished">Finished</string>
+    <!-- The same on a locked phone, with no name at all. -->
+    <string name="notice_needs_you_alone">A session needs you</string>
+    <string name="notice_failed_alone">A session failed</string>
+    <string name="notice_finished_alone">A session finished</string>
+    <!-- The line over all notices of one host, whose name is %2$s. The second may follow after a comma. -->
+    <plurals name="notices_wait">
+        <item quantity="one">%1$d session waits on %2$s</item>
+        <item quantity="other">%1$d sessions wait on %2$s</item>
+    </plurals>
+    <plurals name="notices_more">
+        <item quantity="one">and %1$d more</item>
+        <item quantity="other">and %1$d more</item>
+    </plurals>
+    <string name="notices_wait_alone">Sessions wait for you</string>
+    <!-- Where the push cannot be read. -->
+    <string name="notices_something">Something waits on %1$s</string>
+    <string name="notices_something_alone">Something waits for you</string>
+    <!-- What comes after “Try”. -->
+    <string name="notices_sample">Notices from %1$s reach this phone.</string>
+    <string name="notices_sample_alone">Notices reach this phone.</string>
+    <!-- In place of a host's name, in the four above that have one. -->
+    <string name="notices_unnamed_host">a host without a name</string>
+    <!-- The kinds of notices, as Android's own settings list them. -->
+    <string name="notices_needs_you">Needs you</string>
+    <string name="notices_failed">Failed</string>
+    <string name="notices_finished">Finished</string>
 </resources>

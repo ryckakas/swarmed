@@ -55,6 +55,29 @@
             </intent-filter>
         </activity>
 
+        <!-- Where a pressed notice leads, and nobody else: NoticeTapped.kt. It has no picture, and a task
+             of its own, so that it is in no list of the phone's. -->
+        <activity
+            android:name=".notices.NoticeTapped"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay" />
+
+        <!-- What the push library has for the app: PushReceiver.kt. -->
+        <receiver
+            android:name=".notices.PushReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="org.unifiedpush.android.connector.MESSAGE" />
+                <action android:name="org.unifiedpush.android.connector.NEW_ENDPOINT" />
+                <action android:name="org.unifiedpush.android.connector.REGISTRATION_FAILED" />
+                <action android:name="org.unifiedpush.android.connector.TEMP_UNAVAILABLE" />
+                <action android:name="org.unifiedpush.android.connector.UNREGISTERED" />
+            </intent-filter>
+        </receiver>
+
         <!-- By this a camera app writes the one picture that the app asked it for: TakenPhotos.kt. -->
         <provider
             android:name=".page.TakenPhotosProvider"

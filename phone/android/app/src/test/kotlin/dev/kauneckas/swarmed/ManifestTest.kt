@@ -55,7 +55,7 @@ class ManifestTest {
      * push library has for other apps that deliver pushes.
      */
     @Test
-    fun `is made of its one screen and of what androidx, Google's code scanner and pushes need`() {
+    fun `is made of its screen, its notices and what androidx, Google's scanner and pushes need`() {
         val expected =
             setOf(
                 MAIN,
@@ -68,6 +68,8 @@ class ManifestTest {
                 "com.google.mlkit.common.internal.MlKitComponentDiscoveryService",
                 "com.google.mlkit.vision.codescanner.internal.GmsBarcodeScanningDelegateActivity",
                 "$DISTRIBUTOR.UnifiedPushReceiver",
+                "$NOTICES.NoticeTapped",
+                "$NOTICES.PushReceiver",
                 PUSHES,
                 PHOTOS,
             )
@@ -207,6 +209,7 @@ class ManifestTest {
         const val FONT_WEIGHT = 0x10000000
         const val MAIN = "dev.kauneckas.swarmed.MainActivity"
         const val PHOTOS = "dev.kauneckas.swarmed.page.TakenPhotosProvider"
+        const val NOTICES = "dev.kauneckas.swarmed.notices"
         const val ANDROID = "http://schemas.android.com/apk/res/android"
         const val PATHS = "android.support.FILE_PROVIDER_PATHS"
         const val META = PackageManager.GET_META_DATA

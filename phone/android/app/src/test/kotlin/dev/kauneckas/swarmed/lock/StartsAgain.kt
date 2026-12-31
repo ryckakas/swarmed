@@ -8,6 +8,7 @@ import dev.kauneckas.swarmed.hosts.KeptHosts
 import dev.kauneckas.swarmed.hosts.MadeUpRust
 import dev.kauneckas.swarmed.hosts.MadeUpSafe
 import dev.kauneckas.swarmed.hosts.Phones
+import dev.kauneckas.swarmed.notices.ScriptedPushes
 import dev.kauneckas.swarmed.page.ScriptedWeb
 import dev.kauneckas.swarmed.rust.Loaded
 import kotlinx.coroutines.CoroutineScope
@@ -50,6 +51,11 @@ internal class StartsAgain(
     val networksWatched get() = networks.count
 
     val hosts get() = checkNotNull(running.value).hosts
+    val google = ScriptedPushes()
+
+    init {
+        pushes = google
+    }
 
     fun starts() {
         beside.isHeldUp = false
