@@ -67,7 +67,7 @@ internal fun LockRow(
                     enabled = canTurn,
                     role = Role.Switch,
                     onValueChange = onTurn,
-                ).semantics { if (stands.says == Says.NotKept) liveRegion = LiveRegionMode.Polite }
+                ).semantics { if (stands.says in cameToNothing) liveRegion = LiveRegionMode.Polite }
                 .padding(vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -92,6 +92,8 @@ internal fun LockRow(
         }
     }
 }
+
+private val cameToNothing = setOf(Says.NotKept, Says.CannotAsk)
 
 @Composable
 private fun Words(

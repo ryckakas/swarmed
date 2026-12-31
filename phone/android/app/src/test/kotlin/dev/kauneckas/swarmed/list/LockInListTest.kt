@@ -138,6 +138,7 @@ class LockInListTest : ShowsHosts() {
         val states =
             listOf<Pair<SwitchStands, AppLock.() -> Unit>>(
                 SwitchStands(isOn = true, Says.On) to { switch.turns(isOn = true) },
+                SwitchStands(isOn = true, Says.CannotAsk) to { switch.asked(couldAsk = false) },
                 SwitchStands(isOn = true, Says.NotKept) to {
                     check(File(inTheWay, "x").mkdirs())
                     switch.turns(isOn = false)

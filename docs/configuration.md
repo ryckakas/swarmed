@@ -2399,9 +2399,10 @@ and connects to none. The lock is for the whole app, and is on unless you turn i
   comes once each time you come to the app. If Android could not ask, the app says why, where Android
   gave a reason, and **Unlock** tries again.
 - **To turn the lock off,** press **App lock** in [the list of hosts](#several-hosts), below the
-  hosts. Android asks once more, and without your proof the lock stays on. To turn it on, press it
-  again: that asks nothing. If it says "It was not kept. Check that the phone has free storage.",
-  the lock is as it was before.
+  hosts. Android asks once more, and without your proof the lock stays on. If it says "Android could
+  not ask, so the lock stays on. Press it to try again.", nothing has changed either. To turn the
+  lock on, press it again: that asks nothing. If it says "It was not kept. Check that the phone has
+  free storage.", the lock is as it was before.
 - **A phone without a screen lock has no app lock either,** as there is nothing that Android could
   ask for. The app opens, and **App lock** cannot be pressed. A line above the Mac's screens says
   "This phone has no screen lock. Anyone who holds it can use your hosts." until you press **OK**.

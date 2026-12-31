@@ -26,6 +26,9 @@ internal data class SwitchStands(
 
         /** What was pressed last is not on the disk, so the switch is where it was. */
         NotKept,
+
+        /** The user wanted the lock off, and Android could not ask who they are. So it is on. */
+        CannotAsk,
     }
 }
 
@@ -48,6 +51,7 @@ internal class LockSwitch(
      */
     private var hasScreenLock: Boolean? = null
     private var wasKept = true
+    private var couldAsk = true
 
     /** One write after the other, in the order of the presses. */
     private val writing = Mutex()
@@ -84,7 +88,17 @@ internal class LockSwitch(
         tells()
     }
 
+    /**
+     * Whether Android [couldAsk] when the user last wanted the lock off. That it could not is said until
+     * they press again, or come to the app anew.
+     */
+    fun asked(couldAsk: Boolean) {
+        this.couldAsk = couldAsk
+        tells()
+    }
+
     fun turns(isOn: Boolean) {
+        couldAsk = true
         scope.launch {
             writing.withLock {
                 wasKept = withContext(beside) { file.turns(isOn) }
@@ -115,6 +129,7 @@ internal class LockSwitch(
             when {
                 hasScreenLock == false -> SwitchStands.Says.NoScreenLock
                 !wasKept -> SwitchStands.Says.NotKept
+                !couldAsk -> SwitchStands.Says.CannotAsk
                 isOn -> SwitchStands.Says.On
                 else -> SwitchStands.Says.Off
             }

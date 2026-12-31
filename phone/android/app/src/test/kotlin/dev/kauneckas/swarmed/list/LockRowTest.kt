@@ -56,6 +56,7 @@ class LockRowTest {
             SwitchStands(isOn = false, Says.NoScreenLock) to "This phone has no screen lock",
             SwitchStands(isOn = true, Says.NotKept) to "It was not kept.",
             SwitchStands(isOn = false, Says.NotKept) to "It was not kept.",
+            SwitchStands(isOn = true, Says.CannotAsk) to "Android could not ask, so the lock",
         )
 
     @Test
@@ -78,12 +79,13 @@ class LockRowTest {
     }
 
     @Test
-    fun `it is read out by itself only where a press was not kept`() {
+    fun `it is read out by itself only where a press came to nothing`() {
         draws()
+        val toNothing = setOf(Says.NotKept, Says.CannotAsk)
         val aloud = SemanticsMatcher.keyIsDefined(SemanticsProperties.LiveRegion)
         for ((now, _) in all) {
             shows(now)
-            assertEquals("$now", now.says == Says.NotKept, aloud.matches(row.fetchSemanticsNode()))
+            assertEquals("$now", now.says in toNothing, aloud.matches(row.fetchSemanticsNode()))
         }
     }
 

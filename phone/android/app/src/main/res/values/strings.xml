@@ -31,6 +31,7 @@
     <string name="lock_row_off">Off. Anyone who holds this phone unlocked can use your hosts.</string>
     <string name="lock_row_no_screen_lock">This phone has no screen lock, so anyone who holds it can use your hosts. Set one in the phone\'s settings, and Swarmed asks for it.</string>
     <string name="lock_row_not_kept">It was not kept. Check that the phone has free storage.</string>
+    <string name="lock_row_cannot_ask">Android could not ask, so the lock stays on. Press it to try again.</string>
 
     <!-- Where a code is scanned or pasted. -->
     <string name="start_heading">Pair with a host</string>

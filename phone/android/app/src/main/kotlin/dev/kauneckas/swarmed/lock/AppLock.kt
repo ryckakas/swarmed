@@ -127,6 +127,7 @@ class AppLock internal constructor(
         } else {
             dialog.ends()
             visit = Visit()
+            switch.asked(couldAsk = true)
         }
         decides()
         looks()
@@ -166,6 +167,7 @@ class AppLock internal constructor(
         val over = asks ?: return
         visit.wasAsked = true
         visit.says = null
+        switch.asked(couldAsk = true)
         dialog.opens(over, what) { hears(what, it) }
         decides()
     }
@@ -180,6 +182,7 @@ class AppLock internal constructor(
             if (what == AsksFor.TurningOff) switch.turns(isOn = false)
         }
         visit.says = (answer as? Answer.Failed)?.says
+        if (what == AsksFor.TurningOff) switch.asked(couldAsk = answer !is Answer.Failed)
         // Else it is decided as the app comes.
         if (isInFront) {
             if (answer is Answer.Failed) looks()
