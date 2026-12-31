@@ -95,8 +95,8 @@ sealed interface PushFailed :
 /**
  * Where and how the phone gets its pushes from one host.
  *
- * **All but [off] is secret:** whoever has the address, the key and the secret can show notices on
- * this phone.
+ * **The address, the key and the secret are kept secret.** Whoever has these three and the host's
+ * signing key, of which [signer] is the public half, can show notices on this phone.
  */
 class PushRegistration(
     /** Where the host sends them, as Google gave it to the phone. */
@@ -156,25 +156,32 @@ sealed interface Pushed {
 }
 
 /**
- * A session that waits for the user. The same [session] with the same [kind] and [since] is the same
- * notice, and any other is a new one.
+ * One wait of a session. The same one is the same notice, and any other is a new one: that the user
+ * looks at the session on the host changes nothing here.
+ */
+data class Wait(
+    /** The session, by its number on the host. */
+    val session: Long,
+    val kind: WaitingKind,
+    /** When it came to wait in this way, in seconds since 1970. */
+    val since: Long,
+)
+
+/**
+ * A session that waits for the user, with what its notice says.
  *
  * **The names are somebody else's words:** an agent may have chosen one. Each is one line, may be
  * empty, and is shown as text and nothing else.
  */
 class Waiting(
-    /** The session, by its number on the host. */
-    val session: Long,
+    val wait: Wait,
     val title: String,
     /** The name of its repository, or null for a chat, which has none. */
     val repository: String?,
     /** The name of its task, or of the chat. */
     val task: String,
-    val kind: WaitingKind,
-    /** When it came to wait in this way, in seconds since 1970. */
-    val since: Long,
     /** Whether the user has seen in the app that it waits. Its notice then comes without a sound. */
     val quiet: Boolean,
 ) {
-    override fun toString(): String = "Waiting($kind)"
+    override fun toString(): String = "Waiting($wait)"
 }
