@@ -223,7 +223,7 @@ internal class LastPushTest : StartsApp() {
         addresses = LibraryAddresses({ google }, beside),
         reads = { reads() },
         shows = screen.shows(),
-        forgottenGo = forgottenGo,
+        follows = HearsPushes.Follows(forgottenGo) { error("no address came") },
         beside = beside,
     )
 

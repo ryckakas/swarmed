@@ -98,7 +98,8 @@ class NoticesOnAndroidTest {
         check(disk.change { KeptNotices(isOn = true, place = place) }) { "it is not kept" }
         val shows = ShowsNotices(hosts, Tray(app), { null }, { 1 }, beside)
         val addresses = LibraryAddresses({ app.pushes }, beside)
-        return HearsPushes(hosts.notices, addresses, rust::pushed, shows, {}, beside)
+        val nothing = HearsPushes.Follows(forgottenGo = {}, addressIsDue = {})
+        return HearsPushes(hosts.notices, addresses, rust::pushed, shows, nothing, beside)
     }
 
     private fun onScreen() = notices.onScreen()

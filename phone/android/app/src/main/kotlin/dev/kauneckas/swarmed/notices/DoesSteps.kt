@@ -1,6 +1,5 @@
 package dev.kauneckas.swarmed.notices
 
-import dev.kauneckas.swarmed.rust.PushDone
 import dev.kauneckas.swarmed.rust.PushFailed
 import dev.kauneckas.swarmed.rust.PushStood
 import dev.kauneckas.swarmed.rust.Pushes
@@ -125,26 +124,19 @@ internal class DoesSteps(
         step: Step.Tells,
         off: Set<WaitingKind>,
     ): After {
-        val name = step.before.instance.name
         val came = host.pushRegister(step.registration)
-        val refused = if (came.status() == NEVER_TAKEN) Refused(off, version) else null
-        val isKept =
-            disk.change { kept ->
-                kept.at(name) {
-                    ifAsIn(step.before) {
-                        when {
-                            came is PushDone.Done -> taken(off)
-                            came.isNotDone() -> asBefore(step.before, refused)
-                            else -> this
-                        }
-                    }
-                }
-            }
+        val isKept = disk.notesAnswer(came, step.before, off, version)
         return when {
             !isKept -> After.Rest()
-            came is PushFailed && came.status() == STANDS_OTHERWISE -> After.Again
-            came is PushFailed && refused == null -> After.Rest(came.found())
-            else -> After.Next
+
+            came !is PushFailed -> After.Next
+
+            came.status() == STANDS_OTHERWISE -> After.Again
+
+            // It is noted that the host refused it, and there may be something else to do.
+            came.status() == NEVER_TAKEN -> After.Next
+
+            else -> After.Rest(came.found())
         }
     }
 

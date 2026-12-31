@@ -10,7 +10,8 @@ import kotlinx.coroutines.async
  * What the push service says, whether the app has a screen, is locked or was only started for it.
  *
  * - **It asks neither the lock nor a host,** and needs nothing but the files. What there is to mend it
- *   only notes: that is done over the next link.
+ *   only notes: that is done over the next link. But an address that a host is still to be told is told by
+ *   a job of its own ([AddressJob]), since the notices go nowhere until then.
  * - **An instance that no host has any more is given up,** as that of a host which was forgotten while a
  *   push was under way. Nothing is shown of what comes for it. While a host's file could not be read it
  *   may be that one's, and is left alone: given up, the host would send to an address that is no more.
@@ -20,10 +21,17 @@ internal class HearsPushes(
     private val addresses: LibraryAddresses,
     private val reads: (ByteArray) -> Pushed,
     private val shows: ShowsNotices,
-    /** Has the files of forgotten hosts be gone, and waits for that. */
-    private val forgottenGo: suspend () -> Unit,
+    private val follows: Follows,
     private val beside: CoroutineDispatcher,
 ) {
+    /** What a push has others do, who are done with it, or have it planned, once these return. */
+    class Follows(
+        /** The files of forgotten hosts go. */
+        val forgottenGo: suspend () -> Unit,
+        /** A host is still to be told the address that is on the disk. */
+        val addressIsDue: suspend () -> Unit,
+    )
+
     /**
      * Has [what] done, and waits for that. Whoever waits may go at any moment. Then nothing more is begun,
      * and a write to the disk that is under way is still done whole, with nobody waiting for it.
@@ -46,7 +54,7 @@ internal class HearsPushes(
         shows.says(id, disk, instance, said)
         // Before the broadcast is over, after which Android may end the app: what the user typed for a
         // host is not to be there until the next start.
-        if (said is Pushed.NotPaired) forgottenGo()
+        if (said is Pushed.NotPaired) follows.forgottenGo()
     }
 
     /** One came that the phone has no key for, or that is broken. Nobody knows what it says. */
@@ -58,8 +66,16 @@ internal class HearsPushes(
         address: PushAddress?,
     ) {
         val got = address?.let(AddressGot::Got) ?: AddressGot.NotReached
-        val isAwaited = addresses.answered(instance, got)
-        if (!isAwaited) hostOf(instance) { _, disk -> disk.notesAddress(instance, address) }
+        try {
+            hostOf(instance) { _, disk ->
+                val isKept = disk.notesAddress(instance, address)
+                if (isKept && disk.now.value.owed() != null) follows.addressIsDue()
+            }
+        } finally {
+            // Whoever waits for it hears of it last. They tell the host at once, and until they know that
+            // their link is gone the host may have it, as far as the disk says: no job would be due.
+            addresses.answered(instance, got)
+        }
     }
 
     /** There is no address for it, for the reason that [got] has. */

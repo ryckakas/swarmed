@@ -59,7 +59,7 @@ import kotlin.time.Duration.Companion.seconds
  *   ever less often. One that runs then comes again in the next of them, without the pauses.
  */
 internal open class AddressJob(
-    private val calls: (Running) -> CallsAtRest,
+    private val calls: (Running) -> CallsAtRest = { it.hosts.atRest },
     /** Where it tells the hosts, which reads and writes the disk. */
     private val beside: CoroutineDispatcher = Dispatchers.IO,
 ) : JobService() {

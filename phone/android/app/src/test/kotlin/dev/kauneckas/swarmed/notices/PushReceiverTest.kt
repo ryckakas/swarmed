@@ -8,6 +8,8 @@ import dev.kauneckas.swarmed.StartsApp
 import dev.kauneckas.swarmed.hosts.HostId
 import dev.kauneckas.swarmed.hosts.Stands
 import dev.kauneckas.swarmed.lock.StartsAgain
+import dev.kauneckas.swarmed.rust.AskFailed
+import dev.kauneckas.swarmed.rust.PushFailed
 import dev.kauneckas.swarmed.rust.Pushed
 import dev.kauneckas.swarmed.rust.Wait
 import dev.kauneckas.swarmed.rust.Waiting
@@ -293,10 +295,12 @@ internal class PushReceiverTest : StartsApp() {
             allIsDone(token)
             assertEquals(false, kept().place?.isSpent)
             assertEquals(HostHas.Yes, kept().place?.hostHas)
+            assertEquals("the host has it", 0, app.planned().size)
             val another = "https://push.example/two"
             brings("NEW_ENDPOINT", token) { putExtra("endpoint", another) }
             until { kept().place?.address?.address == another }
             assertEquals("the host is still to be told", HostHas.No, kept().place?.hostHas)
+            until { app.planned().isNotEmpty() }
             assertTrue("with the same keys", kept().place?.address?.key == address.key)
             assertEquals(false, kept().place?.isSpent)
         }
@@ -423,6 +427,27 @@ internal class PushReceiverTest : StartsApp() {
             val told = checkNotNull(host.registered)
             assertEquals("https://push.example/three", told.address)
             assertEquals(listOf(key, secret), listOf(told.key, told.secret))
+        }
+
+    /** They turned the notices on, and left the app before Google had answered. */
+    @Test
+    fun `an address that comes once the link is gone is told by the job`() =
+        onPhone {
+            ranBefore { KeptNotices(isOn = true) }
+            app.starts()
+            val host = MadeUpHost(MadeUpGoogle()).apply { key = A_REAL_KEY }
+            isLinked(host)
+            app.madeUp.links
+                .single()
+                .rest()
+            host.registers = { PushFailed.Asked(AskFailed.NotSent) }
+            assertEquals(0, app.planned().size)
+            brings("NEW_ENDPOINT", phone.registers(lastAsked())) {
+                putExtra("endpoint", "https://push.example/three")
+            }
+            until { app.planned().isNotEmpty() }
+            assertEquals("https://push.example/three", kept().place?.address?.address)
+            until { host.told.size == 1 && kept().place?.hostHas == HostHas.No }
         }
 
     @Test

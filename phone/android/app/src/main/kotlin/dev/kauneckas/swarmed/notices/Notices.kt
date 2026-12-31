@@ -54,7 +54,14 @@ class Notices internal constructor(
         }
 
     internal val hears =
-        HearsPushes(hosts.notices, addresses, rust::pushed, shows, pages::forgottenGo, beside)
+        HearsPushes(
+            kept = hosts.notices,
+            addresses = addresses,
+            reads = rust::pushed,
+            shows = shows,
+            follows = HearsPushes.Follows(pages::forgottenGo) { AddressJob.isDue(app) },
+            beside = beside,
+        )
 
     init {
         val atStart = lets.value

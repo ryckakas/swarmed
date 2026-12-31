@@ -2,7 +2,6 @@ package dev.kauneckas.swarmed.notices
 
 import android.app.NotificationManager
 import android.app.job.JobInfo
-import android.app.job.JobParameters
 import android.app.job.JobScheduler
 import android.app.job.JobService
 import android.os.Looper
@@ -36,10 +35,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ServiceController
 import org.robolectric.annotation.Config
-import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowLog
 import org.robolectric.shadows.ShadowSystemClock
-import org.robolectric.util.ReflectionHelpers
 import java.time.Duration
 import java.util.Collections
 import kotlin.time.Duration.Companion.seconds
@@ -98,8 +95,7 @@ internal class AddressJobTest : StartsApp() {
             .now.value.place
             ?.hostHas
 
-    private fun planned(on: SwarmedApp = app): List<JobInfo> =
-        on.getSystemService(JobScheduler::class.java).allPendingJobs
+    private fun planned(on: SwarmedApp = app): List<JobInfo> = on.planned()
 
     /** The push service gave out another address. */
     private fun isDue() = runBlocking { AddressJob.isDue(app) }
@@ -121,10 +117,7 @@ internal class AddressJobTest : StartsApp() {
             }
         private val job: JobService =
             ServiceController.of(object : AddressJob({ calls }, beside) {}, null).create().get()
-        private val params =
-            Shadow.newInstanceOf(JobParameters::class.java).also {
-                ReflectionHelpers.setField(it, "extras", extras)
-            }
+        private val params = begunWith(extras)
         val isOver get() = shadowOf(job).isJobFinished
 
         /** Whether it asked Android to be run once more. */
