@@ -184,6 +184,42 @@ class LockSwitchTest {
         }
     }
 
+    /** The app asks by then, and does not open by itself at some moment. The next press does it. */
+    @Test
+    fun `a file that is read only after the app gave up waiting for it counts all the same`() {
+        SwitchFile(file).turns(isOn = false)
+        started {
+            beside.isHeldUp = true
+            comes()
+            passes(AppLock.LONGEST_LOOK)
+            assertEquals(LockStands.Asking(), stands)
+            assertEquals(on, row)
+            beside.isHeldUp = false
+            assertEquals(off, row)
+            assertFalse(hides)
+            assertEquals("not by itself", LockStands.Asking(), stands)
+            answers(Answer.Closed)
+            assertEquals(LockStands.Open, stands)
+        }
+    }
+
+    @Test
+    fun `what was pressed while the file was still being read is newer than what it says`() =
+        started {
+            beside.isHeldUp = true
+            comes()
+            passes(AppLock.LONGEST_LOOK)
+            answers(Answer.Proven)
+            lock.turnOff()
+            answers(Answer.Proven)
+            beside.lastGoesOn()
+            assertEquals(off, row)
+            // As the slow one had read it before the press.
+            SwitchFile(file).turns(isOn = true)
+            beside.isHeldUp = false
+            assertEquals(off, row)
+        }
+
     @Test
     fun `the last press counts, however slow the disk is`() {
         SwitchFile(file).turns(isOn = false)

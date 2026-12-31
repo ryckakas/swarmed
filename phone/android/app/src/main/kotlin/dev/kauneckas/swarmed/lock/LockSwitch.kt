@@ -66,13 +66,15 @@ internal class LockSwitch(
     /** Whether the list of recent apps is to show no picture of the app. */
     val hidesPicture: StateFlow<Boolean> = hides.asStateFlow()
 
-    /** It may be given up while the disk still reads. */
-    suspend fun reads() {
-        val read = beside.answers(file::read)
-        // What was pressed meanwhile is newer.
-        if (kept == null) kept = read
-        tells()
-    }
+    /** Whoever waits for it can give up. What the file says counts all the same, once it is read. */
+    suspend fun reads() =
+        scope
+            .launch {
+                val read = beside.answers(file::read)
+                // What was pressed meanwhile is newer.
+                if (kept == null) kept = read
+                tells()
+            }.join()
 
     /** Android said whether the phone has a screen lock, or null if it did not say. */
     fun hears(hasScreenLock: Boolean?) {
