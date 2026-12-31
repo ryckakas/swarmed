@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.toSize
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import dev.kauneckas.swarmed.hosts.MadeUpCode
 import dev.kauneckas.swarmed.lock.LockedPhone
+import dev.kauneckas.swarmed.notices.ScriptedPushes
 import dev.kauneckas.swarmed.page.ScriptedWeb
 import dev.kauneckas.swarmed.pairing.ScriptedHosts
 import dev.kauneckas.swarmed.pairing.ScriptedRust
@@ -59,9 +60,16 @@ class ScriptedApp(
         networks = { Networks { network } },
         locks = locked::lock,
     ) {
-    val pairer get() = checkNotNull(running.value).pairer
-    val list get() = checkNotNull(running.value).list
-    val pages get() = checkNotNull(running.value).pages
+    val google = ScriptedPushes()
+
+    init {
+        pushes = google
+    }
+
+    val now get() = checkNotNull(running.value)
+    val pairer get() = now.pairer
+    val list get() = now.list
+    val pages get() = now.pages
 }
 
 typealias AppRule = AndroidComposeTestRule<ActivityScenarioRule<MainActivity>, MainActivity>

@@ -7,7 +7,6 @@ import androidx.compose.ui.test.assertHasNoClickAction
 import androidx.compose.ui.test.onNodeWithText
 import dev.kauneckas.swarmed.Network
 import dev.kauneckas.swarmed.PageBehind
-import dev.kauneckas.swarmed.Running
 import dev.kauneckas.swarmed.ScriptedApp
 import dev.kauneckas.swarmed.ShowsHosts
 import dev.kauneckas.swarmed.app
@@ -100,8 +99,7 @@ class NewerLineTest : ShowsHosts() {
     @Test
     fun `the words of one host's page never stand under the name of another`() {
         hosts.all.value = listOf(mac, studio)
-        val app = compose.app
-        val running = Running(app.hosts, app.pairer, app.pages, app.list, app.lock)
+        val running = compose.app.now
         for ((of, count) in listOf(mac to 0, studio to 1)) {
             compose.draw {
                 val page = PageBehind(host = of.id, newer = listOf("Photos"))

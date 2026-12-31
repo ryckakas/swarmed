@@ -21,6 +21,7 @@ private fun Entry.leftover(): Entry =
         put(COLOUR, colourWord)
         put(STANDS, EntryStands.Unpaired.word)
         putLeft(left + listOfNotNull(profile))
+        putNotices(nothingButLeft(notices))
     }
 
 /**

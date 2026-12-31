@@ -1,14 +1,15 @@
 //! Asking an ACP agent which models it offers, so nobody has to type them in.
 //!
-//! Most agents say what they can run on as they open a session. Cursor (2026.12.29) requires
-//! workspace trust for that, even in the temporary folder. It identifies itself by the sign-in
-//! method in its greeting and can list models without a session. Only a Cursor that does not
-//! know that request is asked to open a session. Nothing is sent to a model.
+//! The agent's greeting selects a model reader (`readers.rs`). Most agents say what they can
+//! run on as they open a session. Others can be asked for the list alone. Nothing is sent to
+//! a model.
 //!
 //! Starting an agent briefly to ask it something is [`Brief`], which listing its own
 //! conversations uses too (`agent/acp/listed.rs`): it runs in the system's temporary folder, on
 //! the user's shell's `PATH`, says nothing on stderr that anyone reads, and is killed when it
 //! is dropped. What it is asked waits at most [`ANSWER_TIMEOUT`] (`in_time`).
+
+mod readers;
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -20,9 +21,6 @@ use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 
 /// How long an agent started briefly may take to answer all it is asked.
 pub(crate) const ANSWER_TIMEOUT: Duration = Duration::from_secs(45);
-
-/// JSON-RPC's code for a method the server does not have.
-const METHOD_NOT_FOUND: i64 = -32601;
 
 /// The models `program` offers when started with `args` and the variables `env`, as it names
 /// them. An `Err` says, in words for the user, why they could not be had.
@@ -44,18 +42,7 @@ pub(crate) async fn offered(
 async fn ask(program: &Path, args: &[String], env: &[(&str, &str)]) -> Result<Vec<String>, String> {
     let mut agent = Brief::start(program, args, env)?;
     let greeted = agent.call("initialize", &greeting()).await?;
-    let methods = greeted.get("authMethods").and_then(Value::as_array);
-    if methods.is_some_and(|methods| methods.iter().any(|m| m["id"] == "cursor_login")) {
-        let reply = agent
-            .request("cursor/list_available_models", &json!({}))
-            .await?;
-        if reply.pointer("/error/code").and_then(Value::as_i64) != Some(METHOD_NOT_FOUND) {
-            return Ok(named(answer_of(&reply)?.get("models"), "value"));
-        }
-    }
-    let session = json!({ "cwd": Brief::cwd(), "mcpServers": [] });
-    let opened = agent.call("session/new", &session).await?;
-    Ok(models_in(&opened))
+    readers::for_greeting(&greeted).read(&mut agent).await
 }
 
 /// What `asking` comes to, if it comes within `limit`; else that the agent did not answer in
@@ -145,9 +132,8 @@ async fn answer_to(lines: &mut Lines<BufReader<ChildStdout>>, id: u64) -> Result
     Err("it stopped before answering".to_string())
 }
 
-/// What the agent is greeted with. `parameterizedModelPicker` has Cursor list its models by
-/// their plain names (`gpt-5.5`), with effort and speed as options of their own, as sessions
-/// are greeted too (`agent/acp.rs`), rather than one id for each combination of them.
+/// Ask for plain model names with effort and speed as separate options, just as a session
+/// does (`agent/acp.rs`), so the IDs offered here work there too.
 fn greeting() -> Value {
     json!({
         "protocolVersion": 1,

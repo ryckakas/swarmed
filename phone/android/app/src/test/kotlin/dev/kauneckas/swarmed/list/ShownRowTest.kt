@@ -9,7 +9,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.onNodeWithText
 import dev.kauneckas.swarmed.Network
 import dev.kauneckas.swarmed.PageBehind
-import dev.kauneckas.swarmed.Running
 import dev.kauneckas.swarmed.ScriptedApp
 import dev.kauneckas.swarmed.ShowsHosts
 import dev.kauneckas.swarmed.app
@@ -212,8 +211,7 @@ class ShownRowTest : ShowsHosts() {
         hosts.all.value = listOf(mac, studio)
         hosts.gone.value = listOf(RemovedHost(attic.id, "Attic", HostColour.Green, isAsked = false))
         var newer by mutableStateOf(emptyList<String>())
-        val app = compose.app
-        val running = Running(app.hosts, app.pairer, app.pages, app.list, app.lock)
+        val running = compose.app.now
         compose.draw {
             val page = PageBehind(Sight(saysWhy = true), stands, studio.id, newer)
             ListScreens(running, now, network, page)

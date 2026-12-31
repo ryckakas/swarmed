@@ -29,6 +29,8 @@ class HostPage internal constructor(
     private val own: OwnScreen = OwnScreen(),
     /** Has the link tried at once. */
     private val tries: () -> Unit = {},
+    /** Hears which sessions of the host wait for the user, as long as this one is shown. */
+    hearsWaits: (StillWaits) -> Unit = {},
 ) {
     /** The host as it is called now, over the link that there is now. */
     internal val host = MutableStateFlow(first)
@@ -46,6 +48,13 @@ class HostPage internal constructor(
     /** How many WebViews it is in. */
     private val open = MutableStateFlow(0)
     private val wishes = PageCalls.Wishes(::leave, ::tryAgain)
+
+    /**
+     * What the user wants to see here, and what the page says still waits. One whose host is not shown
+     * has no link, and knows nothing of what its host sends by now: so what it says does not count.
+     */
+    internal val notices =
+        PageNotices { if (!waits.value) hearsWaits(StillWaits(id, it)) }
 
     /** Whether the user is to see the page or the app's own screen. While it [waits] it stays as it is. */
     internal val sight: StateFlow<Sight> = seen.asStateFlow()
@@ -78,7 +87,8 @@ class HostPage internal constructor(
         private set
 
     /** For a WebView that is about to show the page. */
-    fun loads() = PageLoads(ui::open, way::views) { page, post -> way.page(page, ui, wishes, post) }
+    fun loads() =
+        PageLoads(ui::open, way::views) { page, post -> way.page(page, ui, wishes, notices, post) }
 
     /** The user asked for the app's own screen on the page. One that is not seen says so for nobody. */
     internal fun leave() {
@@ -94,6 +104,7 @@ class HostPage internal constructor(
     internal fun goesAway() {
         if (waits.value) return
         away.value = true
+        notices.forgets()
         host.update { Shown.OnHost(it.host, link = MutableStateFlow(null)) }
     }
 

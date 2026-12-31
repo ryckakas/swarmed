@@ -55,6 +55,11 @@ impl Reply {
         Self::refused(404, "Nothing is here.", None)
     }
 
+    /// `405`: only `taken` is.
+    pub(crate) fn other_way(taken: &str) -> Self {
+        Self::refused(405, &format!("Only {taken} is taken here."), None)
+    }
+
     /// The same with this header too.
     pub(crate) fn with(mut self, name: &str, value: &str) -> Self {
         self.head.headers.insert(name.to_owned(), value.to_owned());

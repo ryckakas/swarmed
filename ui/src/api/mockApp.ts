@@ -13,7 +13,7 @@ import type { Api, AppClock, AppDraft, AppHost, AppLook, AppOffer, PhoneApp } fr
 //   before the listing came.
 // - `?remote&app&look`: the app kept a look of its host, dark and in plum with large text, in which
 //   the screens stand until the host says its own. With `app=slow` that takes as long as the listing.
-// - `?remote&app=old`: the app is one from before those showed views.
+// - `?remote&app=old`: the app is one from before those showed views, and notices.
 // - `?remote&app&views=lost`: the first document of each view and app does not come into its frame.
 //   Load again has it come, and so has the link as it is back.
 // - `?remote&app&drafts`: the app kept unsent text of a page before (`unsent`).
@@ -22,6 +22,9 @@ import type { Api, AppClock, AppDraft, AppHost, AppLook, AppOffer, PhoneApp } fr
 //
 // The phone's Back is `pressBack()` in the console. It says how many layers were open, and closes the
 // one on top; with none the app itself would close. The app's own screen lies over them all.
+//
+// `pressNotice(1)` presses the notice of session 1, whether there is such a session or not, and
+// `noticesLeft()` is what the page said last of the sessions that wait, whose notices stay.
 
 const HOST: AppHost = { name: "Studio", colour: "blue" };
 
@@ -83,7 +86,11 @@ const BRINGS: ReadonlySet<AppOffer> = new Set<AppOffer>([
     "photos",
     "drafts",
     "views",
+    "notices",
 ]);
+
+/** What came last, and an old app does not bring. */
+const NEW: ReadonlySet<AppOffer> = new Set<AppOffer>(["views", "notices"]);
 
 /** How long after a frame was given an address the app says that nothing came of it. */
 const VIEW_LOST = 500;
@@ -101,12 +108,16 @@ export class MockApp implements PhoneApp {
     private readonly saidTo = new Set<() => void>();
     private readonly backs = new Set<() => void>();
     private readonly viewsFailed = new Set<(view: string) => void>();
+    private readonly opens = new Set<(session: number) => void>();
+    /** The session of the notice pressed last, while nobody has heard of it. */
+    private wanted: number | null = null;
+    private stillWait: readonly number[] | null = null;
     private readonly unsent: Map<string, string>;
 
     /**
      * One that keeps looks has the one it `kept`, or `null`; one that keeps none has nothing. The
      * `drafts` are those a page before this one handed it, and `hours` what the phone is set to. An
-     * `old` one shows no views.
+     * `old` one shows no views and no notices.
      */
     constructor(
         saidIn = 0,
@@ -124,7 +135,7 @@ export class MockApp implements PhoneApp {
 
     offers = (offer: AppOffer) => {
         const brings = offer === "look" ? this.kept !== undefined : BRINGS.has(offer);
-        return this.greeted && brings && !(this.old && offer === "views");
+        return this.greeted && brings && !(this.old && NEW.has(offer));
     };
 
     said = () => this.greeted;
@@ -183,6 +194,33 @@ export class MockApp implements PhoneApp {
         this.viewsFailed.add(listener);
         return () => this.viewsFailed.delete(listener);
     };
+
+    waiting = (sessions: readonly number[]) => {
+        if (this.offers("notices")) {
+            this.stillWait = sessions;
+        }
+    };
+
+    onOpen = (listener: (session: number) => void) => {
+        const { wanted } = this;
+        this.wanted = null;
+        this.opens.add(listener);
+        if (wanted !== null) {
+            listener(wanted);
+        }
+        return () => this.opens.delete(listener);
+    };
+
+    /** The user presses the notice of `session`. */
+    pressNotice = (session: number) => {
+        this.wanted = this.opens.size === 0 ? session : null;
+        for (const listener of this.opens) {
+            listener(session);
+        }
+    };
+
+    /** The sessions whose notices stay, as the page said last; `null` before it said any. */
+    noticesLeft = () => this.stillWait;
 
     /** Says that nothing came into the frame that loads `address`. */
     viewLost(address: string) {
@@ -254,7 +292,8 @@ export function inMockApp(api: Api, search: string): Api {
     const drafts = words.has("drafts") ? unsent() : [];
     const clock = CLOCKS.get(words.get("clock"));
     const app = new MockApp(slow ? FIRST_WORD : 0, kept, drafts, clock, asked === "old");
-    Object.assign(globalThis, { pressBack: app.pressBack, keptDrafts: app.keptDrafts });
+    const { pressBack, keptDrafts, pressNotice, noticesLeft } = app;
+    Object.assign(globalThis, { pressBack, keptDrafts, pressNotice, noticesLeft });
     const views = words.get("views") === "lost" ? withLostViews(api, app) : {};
     const inApp = { ...api, ...views, remote: { ...api.remote, app } };
     if (!slow) {

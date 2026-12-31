@@ -2,10 +2,12 @@ package dev.kauneckas.swarmed
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -168,7 +170,7 @@ class ScreensFitTest {
             }
             val said = compose.buttons().map { it.text() }
             assertEquals(state.name, emptyList<String>(), state.actions - said.toSet())
-            if (state.hasLock) assertLockFits()
+            state.switch?.let { (name, words) -> assertSwitchFits(name, words) }
             val last = compose.onNodeWithText(state.last, substring = true)
             last.performScrollTo().assertIsDisplayed()
         }
@@ -176,14 +178,19 @@ class ScreensFitTest {
     }
 
     /** With the largest text its row can be higher than the page: then it is read by scrolling. */
-    private fun assertLockFits() {
+    private fun assertSwitchFits(
+        name: String,
+        says: String,
+    ) {
         compose
             .onNode(isToggleable())
             .assertHeightIsAtLeast(48.dp)
             .assertWidthIsAtLeast(48.dp)
-        val name = compose.onNodeWithText("App lock", useUnmergedTree = true)
-        assertTrue("the lock's name", name.performScrollTo().isWhole())
-        val words = compose.onNodeWithText("Swarmed asks for your fingerprint", true, true, true)
+        val called = compose.onNodeWithText(name, useUnmergedTree = true)
+        assertTrue(name, called.performScrollTo().isWhole())
+        // Texts that only keep room for themselves are nowhere on the screen.
+        val isThere = SemanticsMatcher("is there") { it.layoutInfo.isPlaced }
+        val words = compose.onNode(hasText(says, substring = true) and isThere, true)
         words.performScrollTo().assertIsDisplayed()
     }
 

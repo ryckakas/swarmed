@@ -49,7 +49,7 @@ export function Sheet(props: Props) {
     const room = useContext(SheetRoom);
     const panel = useRef<HTMLElement>(null);
     const titleId = useId();
-    useClosedByBack(onClose);
+    useClosedByBack(onClose, true);
     useFocusBack();
     // Puts what lies under it out of reach.
     useCovering("sheet", view);

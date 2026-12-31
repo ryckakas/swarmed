@@ -655,9 +655,10 @@ describe("historyInApp", () => {
         // As in the page: what is due runs as a microtask.
         const layers = new Layers(history);
         const closed: string[] = [];
-        const open = (name: string, { stays = false } = {}) => {
+        const open = (name: string, { stays = false, over = false } = {}) => {
             const close = layers.add({
                 place: layers.nextPlace(),
+                over,
                 close: () => {
                     closed.push(name);
                     if (!stays) {
@@ -748,6 +749,35 @@ describe("historyInApp", () => {
         await back();
         expect(closed).toEqual(["dialog", "dialog"]);
         expect(told).toEqual([0, 1, 1, 1]);
+    });
+
+    it("closes every sheet and dialog at once, and none of a conversation's own layers", async () => {
+        const { told, layers, open, closed, back } = inApp();
+        open("conversation");
+        open("file");
+        open("sheet", { over: true });
+        open("dialog", { over: true });
+        await settled();
+        expect(layers.everOver).toBe(2);
+        layers.uncover();
+        await settled();
+        expect(closed).toEqual(["dialog", "sheet"]);
+        expect(told).toEqual([0, 4, 2]);
+        await back();
+        expect(closed).toEqual(["dialog", "sheet", "file"]);
+        // It counts those that were, not those that are.
+        expect(layers.everOver).toBe(2);
+    });
+
+    it("leaves a dialog that stays, as one does that works", async () => {
+        const { told, layers, open, closed } = inApp();
+        open("sheet", { over: true });
+        open("dialog", { over: true, stays: true });
+        await settled();
+        layers.uncover();
+        await settled();
+        expect(closed).toEqual(["dialog", "sheet"]);
+        expect(told).toEqual([0, 2, 1]);
     });
 
     it("begins with none, for an app that still counts those of the page before", async () => {

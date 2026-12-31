@@ -1,9 +1,9 @@
 package dev.kauneckas.swarmed.hosts
 
 /**
- * Encrypts what only this phone may read: the keys that hosts know it by, and what was typed for them
- * and not sent. [AndroidKeySafe] is the one the app uses. It is an interface since there is no Keystore
- * where the tests without a device run.
+ * Encrypts what only this phone may read: the keys that hosts know it by, where their pushes go, and what
+ * was typed for them and not sent. [AndroidKeySafe] is the one the app uses. It is an interface since
+ * there is no Keystore where the tests without a device run.
  */
 interface KeySafe {
     /**

@@ -11,6 +11,8 @@ import dev.kauneckas.swarmed.rust.KeyRead
 import dev.kauneckas.swarmed.rust.Loaded
 import dev.kauneckas.swarmed.rust.Phone
 import dev.kauneckas.swarmed.rust.Press
+import dev.kauneckas.swarmed.rust.PushRegistration
+import dev.kauneckas.swarmed.rust.Pushed
 import dev.kauneckas.swarmed.rust.RelaysTold
 import dev.kauneckas.swarmed.rust.Request
 import dev.kauneckas.swarmed.rust.Rust
@@ -145,7 +147,27 @@ class UniffiLibraryTest {
             assertEquals(AskFailed.NotSent, kept.ask(Request.listing()))
             assertEquals(listOf(AskFailed.NotSent), kept.events.toList())
             assertEquals(CameOf.NotSent, kept.cameOf(press))
+            assertEquals("Asked(NotSent)", kept.pushStanding().toString())
+            assertEquals("Asked(NotSent)", kept.pushRegister(registration(KEY)).toString())
+            assertEquals("Asked(NotSent)", kept.pushEnd().toString())
+            assertEquals("Asked(NotSent)", kept.pushTry().toString())
         }
+
+    @Test
+    fun `a key for pushes that is none is a bug of the app's`() =
+        soon {
+            val kept = phone().keep(nobody())
+            val told = kept.pushRegister(registration("no key"))
+            assertEquals("Asked(Broke(place=Kept.pushRegister))", told.toString())
+            kept.end()
+        }
+
+    @Test
+    fun `a push says what is in it, and one that cannot be read that something waits`() {
+        assertEquals(Pushed.Sample, rust.pushed(push("sample")))
+        assertEquals(Pushed.SomethingWaits, rust.pushed("no push".toByteArray()))
+        assertEquals(Pushed.Unknown, rust.pushed(push("later")))
+    }
 
     @Test
     fun `whoever listens to a link hears that it ends`() =
@@ -242,6 +264,11 @@ class UniffiLibraryTest {
     private fun phone(rust: Rust = this.rust): Phone =
         rust.phone((rust.newKey() as KeyRead.Key).key, "0.1.0")
 
+    private fun push(what: String) = """{"push":"$what","protocol":1}""".toByteArray()
+
+    private fun registration(key: String) =
+        PushRegistration("https://push.example/a-phone", KEY, key, SECRET, emptySet())
+
     private fun nobody(): Host = (rust.host(ID, listOf(NOBODY)) as HostRead.Found).host
 
     private fun soon(test: suspend CoroutineScope.() -> Unit) =
@@ -257,6 +284,11 @@ class UniffiLibraryTest {
 
         /** A relay that is not there: nothing listens on port 1. */
         const val NOBODY = "https://127.0.0.1:1/"
+
+        /** The point that every key on P-256 begins from, which is a public key itself. */
+        const val KEY =
+            "BGsX0fLhLEJH-Lzm5WOkQPJ3A32BLeszoPShOUXYmMKWT-NC4v4af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU"
+        const val SECRET = "AAAAAAAAAAAAAAAAAAAAAA"
 
         /** What a host with that ID and that relay would show. */
         const val CODE =

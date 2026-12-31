@@ -14,6 +14,12 @@ import dev.kauneckas.swarmed.rust.Pair
 import dev.kauneckas.swarmed.rust.Phone
 import dev.kauneckas.swarmed.rust.PhoneKey
 import dev.kauneckas.swarmed.rust.Press
+import dev.kauneckas.swarmed.rust.PushDone
+import dev.kauneckas.swarmed.rust.PushRegistration
+import dev.kauneckas.swarmed.rust.PushStood
+import dev.kauneckas.swarmed.rust.PushTried
+import dev.kauneckas.swarmed.rust.Pushed
+import dev.kauneckas.swarmed.rust.Pushes
 import dev.kauneckas.swarmed.rust.RelaysTold
 import dev.kauneckas.swarmed.rust.Request
 import dev.kauneckas.swarmed.rust.Rust
@@ -69,7 +75,12 @@ class MadeUpRust : Rust {
 
     override fun code(text: String): CodeRead = error(NOT_HERE)
 
-    override fun fit(speaks: List<UInt>): Fit = error(NOT_HERE)
+    override fun fit(speaks: List<UInt>): Fit = madeUpFit(speaks)
+
+    /** What it reads in a push. */
+    var reads: (ByteArray) -> Pushed = { error(NOT_HERE) }
+
+    override fun pushed(decrypted: ByteArray): Pushed = reads(decrypted)
 
     override fun host(
         id: ByteArray,
@@ -236,6 +247,18 @@ class MadeUpLink(
     override val events: Flow<Heard> get() = tells ?: error(NOT_HERE)
 
     override suspend fun cameOf(press: Press): CameOf = comesOf(press)
+
+    /** Who answers what is asked about notices. */
+    var notices: Pushes? = null
+    private val pushes get() = notices ?: error(NOT_HERE)
+
+    override suspend fun pushStanding(): PushStood = pushes.pushStanding()
+
+    override suspend fun pushRegister(to: PushRegistration): PushDone = pushes.pushRegister(to)
+
+    override suspend fun pushEnd(): PushDone = pushes.pushEnd()
+
+    override suspend fun pushTry(): PushTried = pushes.pushTry()
 
     /** Each [rest] and [tryNow], in order. */
     val looks = mutableListOf<String>()

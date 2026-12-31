@@ -283,4 +283,10 @@ tasks.withType<Test>().configureEach {
     inputs.dir(library).withPathSensitivity(PathSensitivity.RELATIVE)
     val folder = layout.buildDirectory.dir("rust/library")
     systemProperty("jna.library.path", folder.get().asFile.path)
+    // What a host sends as a push is recorded there, and a test reads it. Gradle would not see it
+    // change, and take the tests for done.
+    inputs
+        .dir(rootProject.layout.projectDirectory.dir("../../crates/protocol/recorded/1/push"))
+        .withPropertyName("recordedPushes")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
 }

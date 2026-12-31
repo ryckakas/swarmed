@@ -1,6 +1,7 @@
 package dev.kauneckas.swarmed.hosts
 
 import dev.kauneckas.swarmed.Wanted
+import dev.kauneckas.swarmed.notices.NoticesOfHosts
 import dev.kauneckas.swarmed.rust.Broke
 import dev.kauneckas.swarmed.rust.Code
 import dev.kauneckas.swarmed.rust.Host
@@ -74,6 +75,8 @@ class KeptHosts internal constructor(
     private val scope: CoroutineScope,
     /** When there is to be a link at all, and when it is to be tried at once. */
     private val wanted: StateFlow<Wanted>,
+    /** For where their pushes go. */
+    forNotices: KeySafe,
 ) : Hosts {
     private val later = Later(scope) { alone { savesTheRest() } }
     private val files = HostFiles(directory)
@@ -93,6 +96,8 @@ class KeptHosts internal constructor(
     override val shown: StateFlow<Shown> = screen.now
 
     override val all: StateFlow<List<KnownHost>> = entries.forScreens.known
+
+    override val notices: NoticesOfHosts = KeptOfHosts(forNotices, entries, ::alone)
 
     private val removing = Removing()
 

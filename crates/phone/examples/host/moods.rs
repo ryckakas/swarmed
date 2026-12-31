@@ -27,6 +27,7 @@ pub(crate) enum Mood {
     /// What came of a press it says late too.
     Slow,
     /// It has no way for a phone to take itself off the list, as a Swarmed from before there was one.
+    /// Notices for a phone whose app is closed came later still, so it knows nothing of them either.
     Keeps,
     /// It gives out views and MCP apps without the list of what they may connect to, as a Swarmed from
     /// before that was sent to a phone.
@@ -76,8 +77,8 @@ impl Mood {
                  of it is said 6 seconds after a phone asks."
             }
             Self::Keeps => {
-                "A phone that would take itself off the list hears that nothing is here from now \
-                 on, and stays paired."
+                "A phone that would take itself off the list, or asks about its notices, hears that \
+                 nothing is here from now on. It stays paired."
             }
             Self::ListsNothing => {
                 "Views and MCP apps come without the header that lists what they may connect to from \

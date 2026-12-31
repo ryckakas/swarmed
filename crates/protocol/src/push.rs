@@ -18,7 +18,8 @@
 //!   the one the phone picked when it was last connected, and what cannot be read costs as little as
 //!   it can ([`Push::read`]).
 //! - **Where a phone gets its pushes is a secret:** its address, its key and the secret beside them.
-//!   With all three, anybody could show notices on it. None of them is in a `Debug` or an error.
+//!   With all three and the host's signing key, anybody could show notices on it. None of them is in
+//!   a `Debug` or an error.
 
 use std::collections::BTreeSet;
 use std::fmt;

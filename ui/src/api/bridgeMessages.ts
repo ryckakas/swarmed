@@ -69,7 +69,9 @@ export type PageSays =
     /** The page is about to open a field for photos, once the app says `choose`. */
     | { type: "choosing" }
     /** The user pressed Try again. No ask says so: the page makes the same ones by itself. */
-    | { type: "try" };
+    | { type: "try" }
+    /** These sessions wait for the user, and no other does. */
+    | { type: "waiting"; sessions: readonly number[] };
 
 /** What the app says to the page. */
 export type AppSays =
@@ -102,6 +104,8 @@ export type AppSays =
     | { type: "choose"; word: string }
     /** The document of the frame that was to load `view`, an id of the host's, did not come. */
     | { type: "view-failed"; view: string }
+    /** The user pressed the notice of this session, and wants to see it. */
+    | { type: "open"; session: number }
     /** A newer UI of the host's is there, which the page gets once it is loaded again. */
     | { type: "ui"; fingerprint: string };
 
@@ -152,6 +156,7 @@ const OF_THE_PAGE: ReadonlyMap<unknown, (said: Fields) => AppSays | null> = new 
     ["back", (): AppSays => ({ type: "back" })],
     ["choose", readChoose],
     ["view-failed", readViewFailed],
+    ["open", readOpen],
     ["ui", readUi],
 ]);
 
@@ -248,7 +253,11 @@ function readViewFailed({ view }: Fields): AppSays | null {
     return typeof view === "string" ? { type: "view-failed", view } : null;
 }
 
-/** The page counts its asks from 1. */
+function readOpen({ session }: Fields): AppSays | null {
+    return isId(session) ? { type: "open", session } : null;
+}
+
+/** The page counts its asks from 1, and the host its sessions. */
 function isId(id: unknown): id is number {
     return Number.isSafeInteger(id) && Number(id) > 0;
 }
