@@ -180,8 +180,8 @@ command runs `KeptApartTest` a second time, in a new process, which fails if it 
 delete. In the first run that test prints that this is not checked there, as it should.
 
 **The app's lock is off for all of these tests but its own.** On a phone with a screen lock they
-would else wait at Android's dialog for ever. `LockIsOff` turns it off in the test build's own data
-before the first test of each run, and puts back at the end what was there.
+would else wait at Android's dialog for ever. `LockIsOff` has the app read that it is off before the
+first test of each run, and puts back at once what the test build had in its own data.
 
 **The tests of the lock set a PIN,** 1234, and take it away again. So they run only on an emulator
 that has no screen lock, and print elsewhere that this is not checked there. The command runs each
@@ -189,9 +189,8 @@ of them in a new process, since an app that was open stays so for five minutes, 
 says.
 
 **After a run that breaks off,** as by Ctrl-C, the command itself takes away the PIN and the host
-that the tests of the lock made up, and puts the lock back as it was. Only if the command was killed
-do the PIN and that host stay, and the lock stays off. Then take the PIN away, and remove the test
-build as told below:
+that the tests of the lock made up. Only if the command was killed do the two stay. Then take the PIN
+away, and remove the test build as told below:
 
 ```sh
 adb -s <serial> shell locksettings clear --old 1234

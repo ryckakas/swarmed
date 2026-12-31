@@ -77,11 +77,12 @@ class LockOnAndroidTest {
         turns(isOn = true)
     }
 
-    /** It is on the disk after that, so nothing of it comes once [LockIsOff] has put back what was there. */
-    private fun turns(isOn: Boolean) {
-        onMain { app.lock.switch.turns(isOn) }
-        until("the lock is on: $isOn") { onMain { app.lock.switch.isOn } == isOn }
-    }
+    /** The app goes by it from then on, and its file is as it was. */
+    private fun turns(isOn: Boolean) =
+        app.switchFile.staysAsItWas {
+            onMain { app.lock.switch.turns(isOn) }
+            until("the lock is on: $isOn") { onMain { app.lock.switch.isOn } == isOn }
+        }
 
     private fun notInThisRun(): String? {
         val why =
