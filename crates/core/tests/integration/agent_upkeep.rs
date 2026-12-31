@@ -717,6 +717,57 @@ async fn homebrews_own_error_is_told_when_it_has_no_answer() {
     );
 }
 
+fn assert_cursor_choice_kept(core: &Core) {
+    assert_eq!(offered(core, "cursor"), ["gpt", "auto"]);
+    let setups = core.agent_setups().expect("reads");
+    let cursor = setups.iter().find(|s| s.id == "cursor").expect("Cursor");
+    assert_eq!(cursor.models, ["gpt", "auto"]);
+    assert_eq!(cursor.default_model.as_deref(), Some("gpt"));
+}
+
+#[tokio::test]
+async fn refreshing_cursor_by_hand_rejects_a_partial_list_of_models() {
+    let machine = Machine::empty().with_cursor();
+    let core = machine.opened();
+    core.agent_models_refresh("cursor").await.expect("asks");
+    core.agent_default_model("cursor", "gpt").expect("chooses");
+
+    for models in [
+        r#"{"value":"available"},{"name":"private metadata"}"#,
+        r#"{"value":42},{"value":"available"}"#,
+    ] {
+        machine.write("models", models);
+        let failed = core.agent_models_refresh("cursor").await;
+        assert!(
+            matches!(&failed, Err(Error::Install { reason, .. })
+                if reason == "its models could not be read: Cursor listed a model without a valid ID"),
+            "{failed:?}"
+        );
+        assert_cursor_choice_kept(&core);
+    }
+}
+
+#[tokio::test]
+async fn automatic_refresh_rejects_a_blank_cursor_model_id() {
+    let machine = Machine::empty().with_cursor();
+    let core = machine.house(&["cursor"]);
+    look(&core).await;
+    core.agent_default_model("cursor", "gpt").expect("chooses");
+
+    for models in [&[" ", "available"][..], &[""]] {
+        machine.offers(models);
+        machine.passes(DAY);
+        look(&core).await;
+        let failed = read(&core, "cursor");
+        assert!(
+            matches!(&failed, Some(UpkeepOutcome::Failed { reason, .. })
+                if reason == "Cursor listed a model without a valid ID"),
+            "{failed:?}"
+        );
+        assert_cursor_choice_kept(&core);
+    }
+}
+
 #[tokio::test]
 async fn models_that_cannot_be_read_stay_and_one_read_by_hand_clears_the_failure() {
     let machine = Machine::empty().with_cursor();
