@@ -11,6 +11,26 @@ Swarmed it was built from. Each entry begins with one of these:
 - **New APK needed**: the app you have stops working with a newer Swarmed.
 - **New APK worth installing**: the app you have keeps working, without what is new.
 
+## 2026-12-31
+
+**New APK worth installing**: the app has a lock, and it is on.
+
+- **Your fingerprint, your face or the phone's PIN opens the app,** in Android's own dialog. Until
+  then it shows nothing of your hosts and connects to none.
+- **It does not ask each time:** not within five minutes of unlocking the phone, not when you come
+  back to the app within five minutes, and never while you stay in it. The first time after you
+  installed this APK it asks in any case.
+- **Turn it off and on in the list of hosts,** with **App lock** below the hosts. Turning it off
+  takes the same proof.
+- **The list of recent apps shows no picture of the app** while the lock is on. On Android 10 to 12
+  the phone takes no screenshot of the app either as long as it is on.
+- **A phone without a screen lock has no app lock.** The app opens there as before, and says that
+  anyone who holds the phone can use your hosts.
+- **What the lock does not stop,** such as somebody who knows the phone's PIN, is in
+  [SECURITY.md](../SECURITY.md#the-phone-app-not-released). Revoke a phone that you lost all the
+  same.
+- **It was not tried on Android 10 to 12,** nor with unlocking by face.
+
 ## 2026-12-30
 
 **New APK worth installing**: agents' views and MCP servers' apps show in the conversation.

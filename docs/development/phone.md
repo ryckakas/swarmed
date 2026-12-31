@@ -15,9 +15,10 @@ How to build, check and install it is in
   Jetpack Compose. It has four modules:
   - **`:app`** is the app itself: its screens, and what decides anything in Kotlin. Its package
     `hosts` keeps the hosts and the phone's keys for them, `pairing` takes a pairing from the code
-    to the host's name, `list` is the list of hosts and what the user does there, and `page` is all
-    that is around a host's page: its files on the phone, the bridge to the host, the views and MCP
-    apps in its frames, where its addresses and links lead, and the photos that the user gives it.
+    to the host's name, `list` is the list of hosts and what the user does there, `lock` is [the app
+    lock](#the-app-lock), and `page` is all that is around a host's page: its files on the phone,
+    the bridge to the host, the views and MCP apps in its frames, where its addresses and links
+    lead, and the photos that the user gives it.
   - **`:rust-api`** is the Rust part as `:app` sees it, written by hand.
   - **`:rust`** is what stands behind that: it runs cargo, has the native libraries, and maps the
     code that UniFFI writes to `:rust-api`.
@@ -127,11 +128,13 @@ How the crates fit together with the core and the server is in
   may fail just then. So a start deletes what there is of a host elsewhere only if that host was
   forgotten or has no file at all, and nothing where the files cannot be listed
   (`Hosts.namesInUse`).
-- **There is a link only while the user has the app before them.** `Watch` in `Network.kt` is the
-  one place that says when there is to be one and when to try at once, and whatever wants a link
-  goes by that. While the user is elsewhere nothing of the app runs for it: no service, no wake
-  lock, no alarm and no callback of Android's. Only a pairing goes on, since the user may be in
-  another app to compare the number.
+- **There is a link only while the user has the app before them, and it is not locked.** `Watch` in
+  `Network.kt` is the one place that says when there is to be one and when to try at once, and
+  whatever wants a link goes by that. While the user is elsewhere, or the app is
+  [locked](#the-app-lock), nothing of the app runs for it: no service, no wake lock, no alarm and no
+  callback of Android's. A link that is not wanted yet begins at rest (`atRest` in `Phone.keep`):
+  one that is told to rest right after it began may have called by then. Only a pairing goes on,
+  since the user may be in another app to compare the number.
 - **A host that is not shown is never called,** but as the user pairs with it, and once as they
   unpair it. That one call is given up where a link would rest. As another host is shown, the phone
   of the one before is closed within the same `KeptHosts.alone`, so that there are never two with
@@ -152,9 +155,11 @@ How the crates fit together with the core and the server is in
 - **Of a host that is not connected the app says what was so as it last answered,** and never that it
   is so now (`list/HostFits.kt`): the host may have been updated since.
 - **No row of the list of hosts changes its height,** whatever it says. Each keeps the room for the
-  longest text there is (`HowItStands`), and `ShownRowTest` tries every one on each size of phone and
-  of text. A new text goes into that test, and gets shorter words if it does not fit. What comes and
-  goes otherwise, such as the line of what a newer app would add, stands below all rows.
+  longest text there is (`HowItStands`), and `ShownRowTest` tries every one on each size of phone
+  and of text. A new text goes into that test, and gets shorter words if it does not fit. For the
+  row of the app lock `LockRowTest` does the same, and `LockInListTest` holds that nothing else in
+  the list moves by it. What comes and goes otherwise, such as the line of what a newer app would
+  add, stands below all rows.
 - **`ACCESS_NETWORK_STATE` is the app's own,** though Google's scanner brings it too: it stays in
   the manifest without the scanner.
 - **Nothing of Google's scanner starts before somebody scans.** `GoogleScanner` is the one place
@@ -183,6 +188,36 @@ How the crates fit together with the core and the server is in
 - **A new major version of iroh comes by hand, together with a new APK**, since it does not talk to
   an older one. Its entry in `phone/CHANGELOG.md` begins with "New APK needed". How iroh moves
   otherwise is in [Lints, dependencies and CI](lints-and-ci.md#dependencies).
+
+## The app lock
+
+What it does is told to users in [Projects and configuration](../configuration.md#the-apps-lock),
+and what it stops and does not in [SECURITY.md](../../SECURITY.md#the-phone-app-not-released). How
+it works is in the comments of `lock/`. The rules:
+
+- **One function decides whether the app is open or locked,** `decide` in `Decides.kt`, and nothing
+  else does. What nobody can tell never opens it.
+- **Whatever loads a page, calls a host or opens the camera goes by `AppLock.inUse`.** It says in
+  one whether the user has the app before them and it is open. Two flows put together would say for
+  a moment, as the user is back after a long time, that it is open still.
+- **What is to open something for the user waits for the lock,** with `inUse.first { it }`, and has
+  in memory until then what that is, as `Pairer.kt` does with a scanned code.
+- **What runs without a screen never asks the lock, and no key of the app depends on it.** The keys
+  of the hosts and of unsent text ask for no unlock, so nothing that becomes of the lock costs a
+  pairing. The lock's own key protects nothing, and may be lost at any time (`UnlockKey.kt`).
+- **To cover the page is not enough.** As the user comes back, Android may draw each window of the
+  app but the activity's own before it tells the app that they are back. So every other one is
+  hidden from when the user leaves until the app is open (`OtherWindows.kt`). A dialog, a menu or a
+  popup needs nothing for that: they are found by themselves, those of WebView's among them.
+- **The locked screen names no host,** nor anything else of the user's.
+- **Nobody but the user turns the lock off.** Tests do so in code of their own, `LockedPhone` in the
+  unit tests and `LockIsOff` on a device. No extra of an intent, no flag of a build and nothing else
+  in the app does it for them.
+- **Whether something of a page flashes up as the user comes back is seen from outside Android
+  alone.** Android's own `screenrecord` leaves windows black that the app made secure, and the
+  emulator's own recording [does not](commands.md#the-phone-app). It misses pictures, so record a
+  return many times. That nothing is seen proves something only once the same way has shown the
+  flash in a build that was broken on purpose.
 
 ## The host's page
 
@@ -305,13 +340,14 @@ rules:
   be ended by the page's own WebView alone. So where that was closed before the host was forgotten
   nothing ends it, and `SECURITY.md` promises no more.
 - **Whether the user sees the page or the app's own screen is one pure function,** `Sight.next`, and
-  nothing else decides it. A failed try changes neither: at a start the two change places twice at
-  most, and once a link was up only the host's "not paired", versions that do not fit or the user's
-  press take the page away. It lives on behind the app's own screen, unseen by TalkBack and without
-  the keyboard. The one that the user opens there is the list of hosts. Whether it is open is one
-  state for the whole app (`OwnScreen.kt`): Back, choosing a host and a finished pairing close it,
-  and that another host is shown does not. `HostList` holds where in it the user is, and closes it
-  on another host only once that one's page is there.
+  nothing else decides it. As long as the app is [locked](#the-app-lock) they see neither. A failed
+  try changes neither: at a start the two change places twice at most, and once a link was up only
+  the host's "not paired", versions that do not fit or the user's press take the page away. It lives
+  on behind the app's own screen, unseen by TalkBack and without the keyboard. The one that the user
+  opens there is the list of hosts. Whether it is open is one state for the whole app
+  (`OwnScreen.kt`): Back, choosing a host and a finished pairing close it, and that another host is
+  shown does not. `HostList` holds where in it the user is, and closes it on another host only once
+  that one's page is there.
 - **A page that waits while another host is shown has no link,** and nothing is asked of its host
   (`HostPage.kt`). It rests by `WebView.onPause`, and never by `pauseTimers`, which would stop the
   page that is shown too (`PageView.kt`). Its scripts then go on slowly, and after about a minute
@@ -416,12 +452,12 @@ in the comments there. The rules:
   asked. Only a pairing and a kept link go on while nobody waits for them: until the app ends them,
   has the same `Phone` do something else, or holds them no longer.
 - **Only the user and the phone's network are a reason for a try at once** (`Kept.tryNow`): the app
-  is back before the user, they pressed Try again, or the network changed. The page never is by
-  itself, and no request of its is one: it asks for the events again and again, and would keep the
-  pauses from growing. The app tells of each reason as often as it likes, since Rust leaves alone
-  what began a moment ago (`wanted.rs`). Such a try begins with a new endpoint, since an old
-  one may wait half a minute before it dials its relay again. The old one is gone by then: two with
-  one key take the relay from each other. So no other place makes room for a new one than
+  is back before the user and not locked, they pressed Try again, or the network changed. The page
+  never is by itself, and no request of its is one: it asks for the events again and again, and
+  would keep the pauses from growing. The app tells of each reason as often as it likes, since Rust
+  leaves alone what began a moment ago (`wanted.rs`). Such a try begins with a new endpoint, since
+  an old one may wait half a minute before it dials its relay again. The old one is gone by then:
+  two with one key take the relay from each other. So no other place makes room for a new one than
   `Caller::begins_anew`.
 - **A link that rests wakes by `Kept.tryNow` alone,** and by no request. So the app has it rest only
   where that is sure to follow. Whatever waits for the link in Rust meanwhile counts its time with
@@ -525,8 +561,14 @@ Use these in code, pages and messages, and no others for the same thing.
   no code: nobody types it.
 - **The yes**: the user's answer, on the host, that the two numbers are the same. Nothing else pairs
   a phone app.
-- **Rest**: what a link does while the app is not before its user. It has ended with a goodbye, and
-  nothing is tried until the app wants it again.
+- **Rest**: what a link does while the app is not before its user, or is locked. It has ended with a
+  goodbye, or never began, and nothing is tried until the app wants it again.
+- **App lock**: the phone app's own, which has Android ask who holds the phone before the app opens.
+  With it the app is **open** or **locked**. The code calls a locked app `closed`. These pages do
+  not: "a phone whose app is closed" is one whose app is not running, or not before its user.
+- **Screen lock**: the phone's own, a PIN, a pattern or a password, with a finger or a face beside
+  it. A **locked phone** is one that asks for it, as in "notices on a locked phone", and says
+  nothing of the app lock. What answers either lock is a **proof**.
 - **Stranger**: whoever calls a host that knows them neither as paired nor as revoked, nor by a
   pairing. They are refused before there is a connection. A refusal says nothing of a pairing, so a
   phone that gets one keeps everything too.
