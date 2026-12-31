@@ -25,6 +25,9 @@ use tempfile::TempDir;
 use crate::inbox::InboxPoke;
 use crate::with_core;
 
+#[path = "../../core/tests/fixtures/emulator_ports.rs"]
+mod emulator_ports;
+
 struct App {
     _dir: TempDir,
     repo: std::path::PathBuf,
@@ -5166,7 +5169,11 @@ fn the_ui_can_open_a_tasks_devices_see_them_marked_and_stop_them() {
     let ios_mark = json!({ "platform": "ios", "ready": true, "windowed": true });
     assert_eq!(marks(), json!([ios_mark]));
 
+    // One start at a time on this computer: the core's tests start emulators on the same ports.
+    let one_at_a_time = emulator_ports::lock_file();
+    one_at_a_time.lock().expect("locks");
     let opened = app.ok("device_open", android.clone());
+    drop(one_at_a_time);
     let serial = opened["id"].as_str().unwrap_or_default();
     assert!(serial.starts_with("emulator-"), "{opened}");
     let both = json!([

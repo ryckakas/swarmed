@@ -4,6 +4,7 @@
 //! with their task, on quitting and when unused.
 
 use std::fs::{File, TryLockError};
+use std::io::ErrorKind;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -19,6 +20,9 @@ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 
 use crate::common::{self, core_with_project, fixture, turn};
+
+#[path = "../fixtures/emulator_ports.rs"]
+mod emulator_ports;
 
 const IPHONE: &str = "com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro";
 const PICKED_AVD: &str = "Pixel_9_API_37.2";
@@ -83,8 +87,8 @@ fn pid_in(entry: &std::fs::DirEntry) -> Option<String> {
 /// directories: the emulator that loses runs unseen, and is started again on another port,
 /// which a test counting starts does not expect.
 pub(crate) struct OneStart {
-    /// Locked for as long as it is open: runs of the tests side by side, as in two worktrees, share
-    /// the ports too. Let go of first, so that the next test of this run finds it free.
+    /// The lock of [`emulator_ports`]. Let go of first, so that the next test of this run finds it
+    /// free.
     _on_this_computer: File,
     _in_this_run: tokio::sync::MutexGuard<'static, ()>,
 }
@@ -94,16 +98,9 @@ static EMULATOR_STARTS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new((
 /// Lets this test start an emulator, once no other test is starting one, in this run or another.
 pub(crate) async fn one_emulator_start() -> OneStart {
     let in_this_run = EMULATOR_STARTS.lock().await;
-    let path = std::env::temp_dir().join("swarmed-tests-emulator-start.lock");
-    let file = File::options()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(&path)
-        .expect("opens the lock");
+    let file = emulator_ports::lock_file();
     while let Err(refused) = file.try_lock() {
-        let held = matches!(refused, TryLockError::WouldBlock);
-        assert!(held, "{}: {refused}", path.display());
+        assert!(matches!(refused, TryLockError::WouldBlock), "{refused}");
         tokio::time::sleep(Duration::from_millis(20)).await;
     }
     OneStart {
@@ -280,22 +277,21 @@ fn told_to_close(serial: &str) -> serde_json::Value {
 }
 
 /// Whether `port` is free on both addresses where Swarmed looks: a connection to it is refused. One
-/// that is left without an answer is not, since macOS gives none on a port that is only bound.
+/// that is left without an answer is not, since macOS gives none on a port that is only bound. On
+/// `::1` it may fail in any other way too: some computers have no such address, and nothing can
+/// listen there.
 ///
 /// The port is connected to and never bound: on macOS a program that another test starts at that
 /// moment could have a socket bound here too, and Swarmed would find the port taken until that
 /// program ends.
 fn refuses(port: u16) -> bool {
-    [
-        IpAddr::V4(Ipv4Addr::LOCALHOST),
-        IpAddr::V6(Ipv6Addr::LOCALHOST),
-    ]
-    .into_iter()
-    .all(|address| {
+    let fails = |address: IpAddr| {
         let address = SocketAddr::new(address, port);
-        TcpStream::connect_timeout(&address, Duration::from_millis(200))
-            .is_err_and(|failed| failed.kind() == std::io::ErrorKind::ConnectionRefused)
-    })
+        let tried = TcpStream::connect_timeout(&address, Duration::from_millis(200));
+        tried.err().map(|failed| failed.kind())
+    };
+    fails(Ipv4Addr::LOCALHOST.into()) == Some(ErrorKind::ConnectionRefused)
+        && fails(Ipv6Addr::LOCALHOST.into()).is_some_and(|kind| kind != ErrorKind::TimedOut)
 }
 
 /// The process group of `pid`.

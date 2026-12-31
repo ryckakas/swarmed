@@ -222,6 +222,10 @@ fn answers(port: u16) -> bool {
 }
 
 #[cfg(test)]
+#[path = "../../../tests/fixtures/emulator_ports.rs"]
+mod emulator_ports;
+
+#[cfg(test)]
 mod tests {
     use std::fs::File;
     use std::net::TcpListener;
@@ -311,8 +315,7 @@ mod tests {
     /// The real ports of the range, for one test at a time to listen on or pick from: one would
     /// find another's listener on the pair it took.
     struct RealPorts {
-        /// Locked for as long as it is open: runs of the tests side by side, as in two worktrees,
-        /// share the ports too.
+        /// The lock of [`emulator_ports`], which the tests that start an emulator take too.
         _on_this_computer: File,
         _in_this_run: MutexGuard<'static, ()>,
     }
@@ -321,13 +324,7 @@ mod tests {
 
     fn real_ports() -> RealPorts {
         let in_this_run = REAL_PORTS.lock().unwrap_or_else(PoisonError::into_inner);
-        let path = std::env::temp_dir().join("swarmed-tests-real-ports.lock");
-        let file = File::options()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .open(path)
-            .expect("opens the lock");
+        let file = emulator_ports::lock_file();
         file.lock().expect("locks");
         RealPorts {
             _on_this_computer: file,
