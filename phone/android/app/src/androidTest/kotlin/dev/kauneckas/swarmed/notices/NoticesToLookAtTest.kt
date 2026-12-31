@@ -60,7 +60,9 @@ class NoticesToLookAtTest {
     private val app =
         InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as SwarmedApp
     private val library = LibraryKnows(app)
-    private val instance = Instance("to look at", "the key of nobody")
+
+    /** For a key that nobody has. It has the form of one, or the app could not tell a host of an address. */
+    private val instance = Instance("to look at", "B" + "A".repeat(86))
 
     @Test
     fun what_a_recorded_push_shows_stays_there() {
