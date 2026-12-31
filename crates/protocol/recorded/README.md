@@ -131,8 +131,10 @@ for another:
   or the host has another `key`. The app asks again how they stand, and goes by that. The same
   registration would be refused again.
 
-The address, the phone's key and its secret are secrets: with the three of them anybody could show
-notices on that phone. No answer, log or error has them in it.
+The address, the phone's key and its secret are secrets. With the three of them and the private half
+of the host's `key` anybody could show notices on that phone. Without that half they could not: the
+push service takes nothing at the address that another key has signed. None of the four is in an
+answer, a log or an error.
 
 ## The phone app's bridge
 

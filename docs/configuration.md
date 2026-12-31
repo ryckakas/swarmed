@@ -2710,6 +2710,11 @@ The key that notices are signed with is in `phone-push.key` in the [data
 directory](#where-things-are), readable by you alone. If you delete it, Swarmed makes another, and
 the notices of each phone stop until you open its app once.
 
+**If you think that somebody has read that file, delete it.** Then open the app on each phone once,
+with the switch still on here, and let it connect. Until then a phone still takes what is signed
+with the old key: only as the app connects does it learn of the new one, give up the address that
+went with the old one, and get another.
+
 If the file is damaged, or Swarmed cannot read it, none is sent either, and Swarmed makes no other
 key by itself. The list then says of each phone that had notices: **"Notices stopped: phone-push.key
 cannot be used. Delete it in the data directory, then open the app on this phone once"**. Opening the

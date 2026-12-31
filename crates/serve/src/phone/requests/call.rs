@@ -1,4 +1,4 @@
-//! The phone's door to what this Mac does: the one of the three that leads to a command.
+//! The phone's door to what this Mac does: the only one of the five that leads to a command.
 //!
 //! It takes what a paired browser may ask for too, by the same paths (`server.rs`), with two
 //! differences. There is no `/api/pair`, since a phone is known by its key alone. And terminals,
