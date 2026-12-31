@@ -106,7 +106,7 @@ internal class PairedAnewTest : StartsApp() {
             assertTrue(app.hosts.shown.value is Shown.KeyUnreadable)
             pairs()
             looksAtTheHost()
-            assertEquals("This is set up once Studio is connected.", words())
+            assertEquals("This is set up when Studio next connects.", words())
 
             isLinked()
             assertEquals("Setting up…", words())

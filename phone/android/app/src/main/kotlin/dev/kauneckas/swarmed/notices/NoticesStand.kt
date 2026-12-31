@@ -26,7 +26,7 @@ internal sealed interface NoticesStand {
     /** They are off on the host, where only its user can turn them on. */
     data object OffOnHost : NoticesStand
 
-    /** They are set up once the host is connected. */
+    /** They are set up over the next link to the host. There may be one, over which it did not come to that. */
     data object NotConnected : NoticesStand
 
     /** Google's service did not answer. It is asked again over the next link. */

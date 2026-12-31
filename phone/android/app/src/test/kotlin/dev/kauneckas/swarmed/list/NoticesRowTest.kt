@@ -89,9 +89,10 @@ class NoticesRowTest {
             NoticesStand.OffOnHost to
                 "Off on Studio. Turn it on there: Settings → Remote access → Phone app → " +
                 "Notices on a locked phone.",
-            NoticesStand.NotConnected to "This is set up once Studio is connected.",
+            NoticesStand.NotConnected to "This is set up when Studio next connects.",
             NoticesStand.GoogleNotReached to
-                "Google's service does not answer. The app tries again when it next connects.",
+                "Google's service does not answer. The app tries again when it next connects. " +
+                "If this stays, see that Google Play services is turned on and up to date.",
             NoticesStand.HostAtFault to
                 "Studio could not do this. Its list of paired phones says what is wrong.",
             NoticesStand.AppNotUnderstood to
@@ -155,7 +156,7 @@ class NoticesRowTest {
         shows(NoticesStand.HostTooOld)
         compose.onNodeWithText("This host needs a newer Swarmed for this.").assertExists()
         shows(NoticesStand.NotConnected)
-        compose.onNodeWithText("This is set up once this host is connected.").assertExists()
+        compose.onNodeWithText("This is set up when this host next connects.").assertExists()
     }
 
     @Test
