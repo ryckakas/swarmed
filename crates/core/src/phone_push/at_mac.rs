@@ -84,15 +84,17 @@ impl AtMac {
         }
     }
 
-    /// Until when somebody counts as using this Mac, or none if nobody does `now`. Until then the
-    /// program is not started again. That nobody does counts for this once.
+    /// Until when somebody counts as using this Mac by what was said last, or none if that does not
+    /// count any more `now`. They may have left since. Starts nothing.
+    pub(super) fn known_until(&self, now: Instant) -> Option<Instant> {
+        lock(&self.until).filter(|until| *until > now)
+    }
+
+    /// Asks whether somebody uses this Mac `now`, and says until when that counts, or none if nobody
+    /// does. That nobody does counts for this once.
     ///
     /// Blocks until the program has answered. No lock is held meanwhile, and none may be by who asks.
-    pub(super) fn used_until(&self, now: Instant) -> Option<Instant> {
-        let known = lock(&self.until).filter(|until| *until > now);
-        if known.is_some() {
-            return known;
-        }
+    pub(super) fn asked(&self, now: Instant) -> Option<Instant> {
         let until = self.used().map(|after| now + after);
         *lock(&self.until) = until;
         until
@@ -305,20 +307,21 @@ mod tests {
     }
 
     #[test]
-    fn once_somebody_is_there_it_is_asked_again_only_when_it_said() {
+    fn that_somebody_is_there_counts_until_it_is_asked_again_and_that_nobody_is_does_not() {
         let dir = tempfile::tempdir().expect("temp dir");
         let dir = dir.path();
         let now = Instant::now();
         let at = |second| now + Duration::from_secs(second);
         let at_mac = printing(dir, &root("No"), &input(110));
-        assert_eq!(at_mac.used_until(now), Some(at(10)));
+        assert_eq!(at_mac.known_until(now), None, "nobody asked yet");
+        assert_eq!(at_mac.asked(now), Some(at(10)));
         // They locked it meanwhile, which nobody asks before.
         std::fs::write(dir.join("root"), root("Yes")).expect("written");
-        assert_eq!(at_mac.used_until(at(9)), Some(at(10)));
-        assert_eq!(at_mac.used_until(at(10)), None);
+        assert_eq!(at_mac.known_until(at(9)), Some(at(10)));
+        assert_eq!(at_mac.known_until(at(10)), None);
         // That nobody is there is asked each time.
-        std::fs::write(dir.join("root"), root("No")).expect("written");
-        assert_eq!(at_mac.used_until(at(10)), Some(at(20)));
+        assert_eq!(at_mac.asked(at(9)), None);
+        assert_eq!(at_mac.known_until(at(9)), None);
     }
 
     #[test]

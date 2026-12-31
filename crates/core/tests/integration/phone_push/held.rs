@@ -285,6 +285,39 @@ async fn a_finished_session_that_was_held_back_makes_no_sound_and_all_else_does(
     assert_eq!(quiet(&message)[4], told("finished", true));
 }
 
+/// A host where one asks, for which the Mac was asked at second 5, and another has finished since. What
+/// the Mac said counts until second 20, and by then the five seconds of both are over.
+async fn finished_after_the_mac_was_asked() -> Host {
+    let host = Host::new().await;
+    host.waits("asks", "waiting", 100);
+    host.silent(0, Some(5));
+    host.silent(5, Some(20));
+    host.waits("finished", "idle", 200);
+    host.silent(6, Some(20));
+    host.silent(12, Some(20));
+    host.asked(0, 2, "what it said still counts");
+    host
+}
+
+/// They may have locked it before that finished.
+#[tokio::test]
+async fn one_that_finished_since_the_mac_was_asked_makes_a_sound_if_they_have_left() {
+    let host = finished_after_the_mac_was_asked().await;
+    host.mac.untouched(0, true);
+    let told = [("asks".to_string(), false), ("finished".to_string(), false)];
+    assert_eq!(quiet(&host.goes(20)), told);
+}
+
+#[tokio::test]
+async fn one_that_finished_since_the_mac_was_asked_makes_none_if_they_are_there_as_it_is_asked_again()
+ {
+    let host = finished_after_the_mac_was_asked().await;
+    host.silent(20, Some(35));
+    host.mac.untouched(0, true);
+    let told = [("asks".to_string(), false), ("finished".to_string(), true)];
+    assert_eq!(quiet(&host.goes(35)), told);
+}
+
 #[tokio::test]
 async fn one_that_only_waited_for_its_five_seconds_was_not_held_back() {
     let host = Host::new().await;

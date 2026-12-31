@@ -19,8 +19,9 @@
 //! - **What is over is not held back with it** ([`Phone::over_due`]). It takes a notice away, and has
 //!   five seconds of its own, however long something else has been held.
 //! - **A finished session that was held back counts as seen,** as if its user had looked at it in the
-//!   app: whoever sat at the Mac was shown it. So the phone hears of it without a sound. One whose five
-//!   seconds were not over by the time they left was not held back, and a request or an error keeps its
+//!   app: whoever sat at the Mac was shown it. So the phone hears of it without a sound. That takes
+//!   somebody who was there after its five seconds, by what macOS said just then: by an older answer
+//!   that still counts they may have locked the Mac before it finished. A request or an error keeps its
 //!   sound, since it still wants something.
 //! - **After a restart all of it begins anew,** and nothing is lost by it: what waits is compared
 //!   with what the phone was told, which is in the store. What had been seen or held back is new then,
@@ -133,17 +134,25 @@ impl Phone {
         Some(settled).max(self.tries.free_at())
     }
 
-    /// What is new to it is due `now` and is not told, since somebody is at the Mac.
-    pub(super) fn held_back(&mut self, now: Instant) {
+    /// What is new to it is due `now` and is not told, since somebody counts as being at the Mac. Only if
+    /// that was `said_now` were they shown what is finished.
+    pub(super) fn held_back(&mut self, now: Instant, said_now: bool) {
+        if said_now {
+            self.shown(now);
+        }
+        self.new.values_mut().for_each(|one| one.held = true);
+        // The time runs on for the rest of what differs alone.
+        self.differs_since = self.over_since;
+    }
+
+    /// Whoever is at the Mac `now` was shown what is finished, of what is new to the phone.
+    fn shown(&mut self, now: Instant) {
         let settled = |one: &New| now.duration_since(one.since) >= SETTLES;
         let shown = self
             .new
             .iter()
             .filter(|(told, one)| told.is_finished() && settled(one));
         self.seen.extend(shown.map(|(told, _)| *told));
-        self.new.values_mut().for_each(|one| one.held = true);
-        // The time runs on for the rest of what differs alone.
-        self.differs_since = self.over_since;
     }
 
     /// When it is to be told what is over, if anything is, while what is new to it is held back.
@@ -320,9 +329,9 @@ mod tests {
             Some(due?.duration_since(self.start).as_secs())
         }
 
-        /// Somebody was at the Mac as it was due.
+        /// Somebody was at the Mac as it was due, as macOS said just then.
         fn held_back(&mut self, second: u64) {
-            self.phone.held_back(self.at(second));
+            self.phone.held_back(self.at(second), true);
         }
 
         /// A push that goes out and is answered in the same second.
@@ -496,13 +505,15 @@ mod tests {
     }
 
     #[test]
-    fn a_finished_session_counts_as_seen_once_it_was_held_back_after_its_five_seconds() {
+    fn a_finished_session_counts_as_seen_once_somebody_is_there_after_its_five_seconds() {
         let mut told = Told::new();
         let [asks, failed] = [waits(1, ASKS), waits(2, WaitingKind::Failed)];
         let [done, later] = [waits(3, DONE), waits(4, DONE)];
         let saw = |told: &Told| [asks, failed, done, later].map(|one| told.phone.saw(one));
         let all = [asks, failed, done];
         assert_eq!(told.stands(&all, false, 0), Some(5));
+        // Held back by an answer from before, nobody need have seen it.
+        told.phone.held_back(told.at(5), false);
         assert_eq!(saw(&told), [false; 4]);
         told.held_back(5);
         assert_eq!(saw(&told), [false, false, true, false]);

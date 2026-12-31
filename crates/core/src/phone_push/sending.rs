@@ -11,6 +11,9 @@
 //!   so it comes last, and only once a look finds a push due that would tell something new. Then all is
 //!   read anew and looked at again with the answer, which counts for every phone. The phones and the
 //!   store may have changed meanwhile.
+//! - **An answer counts for some seconds,** and a look within them takes it from the start, so that it
+//!   reads all once. By it something is held back, and nothing counts as seen here: whoever was there
+//!   may have locked the Mac since.
 //! - **While something is held back, what is over is still told,** by a push that has only what the phone
 //!   knows already. So it makes no sound, and what is held back stays new to the phone.
 //! - **The last push and a sample are never held back.** The one shows nothing, and the user is waiting
@@ -63,8 +66,9 @@ pub(super) struct Sender {
 enum Held {
     /// That was not asked yet.
     NotAsked,
-    /// It is, and that is asked again then.
-    Until(Instant),
+    /// It is, and that is asked again then. Somebody is there for sure only if that was `said_now`, and
+    /// not for a look before.
+    Until { again: Instant, said_now: bool },
     /// Nobody is there, or nothing is shown here, or the user wants it on the phone all the same.
     Not,
 }
@@ -103,9 +107,9 @@ impl<'a> Look<'a> {
         match by.held {
             _ if at > now => self.ask_again(at),
             Held::NotAsked if !differs.new.is_empty() => self.asks = true,
-            Held::Until(until) if !differs.new.is_empty() => {
-                state.held_back(now);
-                self.ask_again(until);
+            Held::Until { again, said_now } if !differs.new.is_empty() => {
+                state.held_back(now, said_now);
+                self.ask_again(again);
                 self.tell_over(phone, state, waits, now);
             }
             _ => self.tell(phone, state, waits, now),
@@ -243,7 +247,8 @@ impl Core {
 
     /// The next push that tells a paired phone what waits.
     fn phone_push_waits(&self, now: PhonePushTime) -> Result<PhonePushNext> {
-        if let Some(next) = self.phone_push_looked(Held::NotAsked, now)? {
+        let known = self.phone_push_still_held(now.ticks);
+        if let Some(next) = self.phone_push_looked(known, now)? {
             return Ok(next);
         }
         let held = self.phone_push_held(now.ticks);
@@ -251,15 +256,36 @@ impl Core {
         Ok(next.unwrap_or_default())
     }
 
+    /// Whether what is new to the phones is held back by what was said at a look before, if that still
+    /// counts `now`. Starts nothing.
+    fn phone_push_still_held(&self, now: Instant) -> Held {
+        let again = self.at_mac.known_until(now);
+        let again = again.filter(|_| self.phone_push_may_be_held());
+        again.map_or(Held::NotAsked, |again| Held::Until {
+            again,
+            said_now: false,
+        })
+    }
+
     /// Whether what is new to the phones is held back `now`. The program that says whether somebody is
     /// at the Mac is started only if nothing else says that already.
     fn phone_push_held(&self, now: Instant) -> Held {
-        let settings = self.settings();
-        let may_be = settings.is_ok_and(|settings| !settings.remote_push_always);
-        if !may_be || !self.window_open() {
+        if !self.phone_push_may_be_held() {
             return Held::Not;
         }
-        self.at_mac.used_until(now).map_or(Held::Not, Held::Until)
+        self.at_mac
+            .asked(now)
+            .map_or(Held::Not, |again| Held::Until {
+                again,
+                said_now: true,
+            })
+    }
+
+    /// Whether what is new to the phones is held back while somebody is at the Mac: it is shown here,
+    /// and the user does not want it on the phone all the same.
+    fn phone_push_may_be_held(&self) -> bool {
+        let settings = self.settings();
+        settings.is_ok_and(|settings| !settings.remote_push_always) && self.window_open()
     }
 
     /// The next push that tells a paired phone what waits, or none if it has to be asked first whether
@@ -500,5 +526,141 @@ impl Core {
             Leads::Elsewhere => state.moved(),
             Leads::Somewhere => state.starts_over(),
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+    use std::path::Path;
+    use std::process::Command;
+    use std::sync::Arc;
+
+    use ring::agreement::{ECDH_P256, EphemeralPrivateKey};
+    use ring::rand::SystemRandom;
+    use rusqlite::trace::{TraceEvent, TraceEventCodes};
+    use swarmed_protocol::{PushAddress, PushKey, PushRegistration, PushSecret};
+
+    use super::*;
+    use crate::SessionOptions;
+    use crate::agent::FakeBackend;
+    use crate::own_config::tests::paths_in;
+    use crate::store::NewTask;
+
+    const PHONE: [u8; KEY_BYTES] = [1; KEY_BYTES];
+
+    /// Says to all that it is asked that somebody is at the Mac.
+    const SOMEBODY: &str = "#!/bin/sh\n\
+        echo '\"HIDIdleTime\" = 0'\n\
+        echo '\"IOConsoleLocked\" = No'\n";
+
+    /// Has `core` ask a program in `dir` that says so. Written by a child process: one this process held
+    /// open would be "Text file busy" to a test starting it on Linux.
+    fn somebody_is_at_the_mac(core: &mut Core, dir: &Path) {
+        let (source, program) = (dir.join("source"), dir.join("ioreg"));
+        std::fs::write(&source, SOMEBODY).expect("written");
+        let mut install = Command::new("install");
+        let installed = install.args(["-m", "755"]).args([&source, &program]);
+        assert!(installed.status().expect("installs").success());
+        core.set_ioreg_program(program, Duration::from_secs(60));
+    }
+
+    /// Turns notices on and registers [`PHONE`].
+    fn registers_a_phone(core: &Core) {
+        let mut settings = core.settings().expect("reads");
+        settings.remote_access = true;
+        settings.remote_phone = true;
+        settings.remote_push = true;
+        core.set_settings(&settings).expect("saves");
+        core.phone_app_add("Phone", &PHONE).expect("pairs");
+        let under = core.phone_host_key_or_new().expect("has one");
+        let standing = core.phone_push_standing(&under, &PHONE).expect("tells");
+        let random = SystemRandom::new();
+        let key = EphemeralPrivateKey::generate(&ECDH_P256, &random).expect("makes one");
+        let key = key.compute_public_key().expect("has one");
+        let registration = PushRegistration {
+            address: PushAddress::new("https://fcm.googleapis.com/wp/phone:APA91b"),
+            signer: standing.key.expect("is on"),
+            key: PushKey::new(key.as_ref().try_into().expect("is a point")),
+            secret: PushSecret::new([2; 16]),
+            off: BTreeSet::new(),
+        };
+        core.phone_push_register(&under, &PHONE, &registration)
+            .expect("registers");
+    }
+
+    /// Makes a session that needs the user.
+    fn a_session_waits(core: &Core, dir: &Path) {
+        let project = core.store().project_insert("demo", dir).expect("adds");
+        let task = NewTask {
+            project_id: project.id,
+            name: "one",
+            branch: "one",
+            base_ref: "main",
+            worktree_path: dir,
+            slot: 1,
+            environment: None,
+            branch_made: true,
+            issue: None,
+            tracker_issue: None,
+            fetched_head: None,
+            account: None,
+            group_task: None,
+        };
+        core.store().task_insert(&task).expect("adds");
+        core.session_new("demo", "one", &SessionOptions::default())
+            .expect("creates");
+        let sql = "UPDATE sessions SET status = 'waiting', status_changed_at = 100";
+        core.store().conn.execute(sql, []).expect("writes");
+    }
+
+    /// The statement that begins with this.
+    fn begun(event: &TraceEvent<'_>) -> Option<String> {
+        match event {
+            TraceEvent::Stmt(_, sql) => Some((*sql).to_owned()),
+            _ => None,
+        }
+    }
+
+    /// What `core` asks its store for from now on, each time that it does.
+    fn reads(core: &Core) -> Arc<Mutex<Vec<String>>> {
+        let reads = Arc::new(Mutex::new(Vec::new()));
+        let kept = Arc::clone(&reads);
+        let hears = move |event: TraceEvent<'_>| lock(&kept).extend(begun(&event));
+        let begins = TraceEventCodes::SQLITE_TRACE_STMT;
+        let traced = core.store().conn.trace_v2(begins, Some(hears));
+        traced.expect("is told");
+        reads
+    }
+
+    /// Something can be held back all day, with a look every five seconds.
+    #[test]
+    fn while_an_answer_counts_a_look_reads_the_store_once() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let paths = paths_in(dir.path());
+        let mut core = Core::with_backend(paths, Arc::new(FakeBackend::default())).expect("opens");
+        somebody_is_at_the_mac(&mut core, dir.path());
+        core.arrive().expect("arrives");
+        registers_a_phone(&core);
+        a_session_waits(&core, dir.path());
+
+        let reads = reads(&core);
+        let start = PhonePushTime::now();
+        let looks = |second| {
+            let now = start.after(Duration::from_secs(second));
+            let looked = core.phone_push_next(now).expect("looks");
+            assert!(looked.message.is_none(), "it is held back at {second}");
+            let mut read = std::mem::take(&mut *lock(&reads));
+            read.sort_unstable();
+            read
+        };
+        let once = looks(0);
+        assert!(once.iter().any(|sql| sql.contains("sessions")));
+        // The Mac has to be asked, and all may be another by the time it has answered.
+        assert!(looks(5).len() > once.len());
+        for second in [6, 11, 19] {
+            assert_eq!(looks(second), once, "at {second}");
+        }
+        assert!(looks(20).len() > once.len());
     }
 }

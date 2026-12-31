@@ -2829,7 +2829,8 @@ Closing its window leaves it open, quitting it does not.
 
 **Once you lock this Mac or have left it alone for two minutes,** all that still waits goes to the
 phone at once. What you answered here meanwhile never does. A finished session that waited so comes
-without a sound, unless Swarmed was started anew in between. Requests and errors make theirs.
+without a sound, unless it finished within about 20 seconds before you left, or Swarmed was started
+anew in between. Requests and errors make theirs.
 
 What does not wait:
 
