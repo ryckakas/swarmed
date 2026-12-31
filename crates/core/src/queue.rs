@@ -7,6 +7,10 @@
 //! stops the turn under way. Every change is published as an event and not stored: a queue is
 //! not part of what was said.
 //!
+//! A message an agent was given and never took in, because it ended by itself first, waits here
+//! again, ahead of the others (`sessions/handover.rs`). Like what a failed turn leaves, it is the
+//! user's to send: nothing starts an agent for it, which might end on it each time.
+//!
 //! A message the user has open for editing is held. While the first message is held, the queue
 //! sends nothing by itself: a send that would have gone is owed, and goes once the hold is let
 //! go, with whatever text the edit left. An edit box renews its hold; one that went away with
@@ -18,20 +22,20 @@
 //! database until it goes (`setup_prompt`), and is put back in the queue after a restart: the
 //! queue itself lives in memory.
 //!
-//! One tool call takes messages out besides: `read_session` (`peers.rs`), for an agent that
-//! polls the sessions working for it inside one turn although it is told not to. One that
-//! reads session X by a call of its own, as its events show (`peers/own_calls.rs`), is handed,
-//! in what the tool answers, the messages X left in its queue, oldest first and a few at a
-//! time (`Core::queue_hand_over`). The agent has them then,
-//! so they are out of the queue as if sent, and the change is published; but nothing is
-//! recorded in the conversation, and no turn starts or ends for them. What waits among them
-//! keeps its place. A message the user has open for editing stays, and so does the one kept
-//! for a task's setup; nothing is taken while the session waits for its setup, nor while a
-//! turn the user stopped or a message they send at once is to send its first message
-//! (`pressing`), under whose lock the messages are taken, so that no turn's end sends one of
-//! them meanwhile. Everything else goes only as above, one at a time, never into a turn under
-//! way. An agent that looks at other sessions is also told what still waits for it
-//! (`Core::queue_notice`): how many messages and from whom, never their text.
+//! One tool call takes messages out besides: `read_session` (`peers.rs`), for an agent that polls
+//! the sessions working for it inside one turn although it is told not to. One that reads session
+//! X by a call of its own, as its events show (`peers/own_calls.rs`), is handed, in what the tool
+//! answers, the messages X left in its queue, oldest first and a few at a time
+//! (`Core::queue_hand_over`). The agent has them then, so they are out of the queue as if sent,
+//! and the change is published; but nothing is recorded in the conversation, and no turn starts or
+//! ends for them. What waits among them keeps its place. A message the user has open for editing
+//! stays, and so does the one kept for a task's setup, and one that waits again with more for its
+//! agent than its own text, which only a turn of its own brings; nothing is taken while the
+//! session waits for its setup, nor while a turn the user stopped or a message they send at once
+//! is to send its first message (`pressing`), under whose lock the messages are taken, so that no
+//! turn's end sends one of them meanwhile. Everything else goes only as above, one at a time,
+//! never into a turn under way. An agent that looks at other sessions is also told what still
+//! waits for it (`Core::queue_notice`): how many messages and from whom, never their text.
 //!
 //! A queue is this process's, in memory, and a session's tool server reaches the core that
 //! started its agent: the one whose queue it is. A message left by a session that another
@@ -45,12 +49,12 @@ use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
-use crate::agent::{AgentCommand, AgentEvent, Auth};
+use crate::agent::{AgentEvent, Auth};
 use crate::commands::leaves_mode_alone;
 use crate::error::{Error, Result};
 use crate::github_mentions::{addresses_in, fresh_list};
 use crate::paths::Paths;
-use crate::sessions::{Live, Origin, Told, send_text, skill_called};
+use crate::sessions::{Live, Origin, Reached, Told, send_text, skill_called};
 use crate::store::Store;
 use crate::terminal::Terminals;
 use crate::{Core, PullFix, Scheduled, Watched, lock};
@@ -92,6 +96,11 @@ pub struct QueuedMessage {
     /// end, and gone once the user edits the message.
     #[serde(skip)]
     pub(crate) filled: Option<String>,
+    /// What the agent is told below it besides, from when it was sent to an agent that ended
+    /// before it took it in ([`Origin::along`]). Never sent to a front end, and kept when the user
+    /// edits the message: none of it is what the message says.
+    #[serde(skip)]
+    pub(crate) along: Option<String>,
     /// The request of session `from_session` it puts to this one, an architect's, to decide
     /// (`deciding.rs`): it is taken out once that is decided. Never sent to a front end.
     #[serde(skip)]
@@ -109,6 +118,7 @@ impl QueuedMessage {
             watched: self.watched.clone(),
             pull_fix: self.pull_fix.clone(),
             filled: self.filled.clone(),
+            along: self.along.clone(),
             asks: self.asks.clone(),
         }
     }
@@ -249,7 +259,8 @@ impl Handed {
 }
 
 /// The waiting messages of a session that `read_session` never hands over: the one the user
-/// has open for editing, by a hold that lasts, and the one kept for its task's setup.
+/// has open for editing, by a hold that lasts, the one kept for its task's setup, and any with
+/// something the agent is to be told along with it, which a turn of its own brings.
 #[derive(Debug, Clone, Copy)]
 struct Stays {
     held: Option<u64>,
@@ -267,7 +278,51 @@ impl Stays {
 
     /// Whether `message` may be handed over, as far as these say.
     fn lets(self, message: &QueuedMessage) -> bool {
-        Some(message.id) != self.held && Some(message.id) != self.kept
+        let stays = Some(message.id) == self.held || Some(message.id) == self.kept;
+        !stays && message.along.is_none()
+    }
+}
+
+/// The runs whose turn the user stopped, one for each session at most. A mark counts for the run
+/// it was made for alone: an agent may end in the turn and never end that, and the mark that is
+/// left says nothing of the next one's turns.
+#[derive(Debug, Default)]
+pub(crate) struct Pressing(HashMap<i64, u64>);
+
+impl Pressing {
+    /// Marks the turn run number `run` of session `id` is in as stopped by the user.
+    pub(crate) fn insert(&mut self, id: i64, run: u64) {
+        self.0.insert(id, run);
+    }
+
+    /// Whether the turn run number `run` of session `id` is in is marked.
+    fn marks(&self, id: i64, run: u64) -> bool {
+        self.0.get(&id) == Some(&run)
+    }
+
+    /// Takes the mark off the turn run number `run` of session `id` was in, and says whether it
+    /// had one.
+    pub(crate) fn take(&mut self, id: i64, run: u64) -> bool {
+        let marked = self.marks(id, run);
+        if marked {
+            self.0.remove(&id);
+        }
+        marked
+    }
+
+    /// Takes any mark off session `id`.
+    pub(crate) fn forget(&mut self, id: i64) {
+        self.0.remove(&id);
+    }
+
+    /// Whether any run of session `id` has a mark.
+    #[cfg(test)]
+    pub(crate) fn contains<Id>(&self, id: &Id) -> bool
+    where
+        i64: std::borrow::Borrow<Id>,
+        Id: std::hash::Hash + Eq,
+    {
+        self.0.contains_key(id)
     }
 }
 
@@ -283,8 +338,9 @@ pub(crate) struct Queues {
     owed: Mutex<HashSet<i64>>,
     /// The sessions whose turn the user stopped, which sends their first waiting message the
     /// moment it ends. Also held while a turn's end is dealt with and while a message is sent
-    /// from the queue at once, so that the two cannot both send one.
-    pressing: Mutex<HashSet<i64>>,
+    /// from the queue at once, so that the two cannot both send one. Never while an agent's end
+    /// is: a message being sent is checkpointed under this, which can take a while.
+    pressing: Mutex<Pressing>,
     /// The sessions of each task being set up here, by the task: their queues send nothing by
     /// themselves until the setup is over.
     setting_up: Mutex<HashMap<i64, Vec<i64>>>,
@@ -366,8 +422,23 @@ impl Queues {
             watched: origin.watched,
             pull_fix: origin.pull_fix,
             filled: origin.filled,
+            along: origin.along,
             asks: origin.asks,
         }
+    }
+
+    /// Takes out the messages that go on after an error and that no agent took in, but one the
+    /// user has open for editing, which is about to be their own.
+    pub(crate) fn take_after_error(&self, session: i64) -> Vec<QueuedMessage> {
+        let open = {
+            let holds = lock(&self.holds);
+            let hold = holds.get(&session).filter(|hold| hold.lasts());
+            hold.map(|hold| hold.message)
+        };
+        let mut waiting = lock(&self.waiting);
+        let queue = waiting.entry(session).or_default();
+        let goes_on = |it: &mut QueuedMessage| it.after_error && open != Some(it.id);
+        queue.extract_if(.., goes_on).collect()
     }
 
     /// Whether message `id` still waits in the session's queue.
@@ -422,7 +493,7 @@ impl Queues {
 
     /// The sessions whose first waiting message goes as soon as their turn ends. Neither a
     /// turn's end nor a message sent at once sends from a queue while this is held.
-    pub(crate) fn pressing(&self) -> MutexGuard<'_, HashSet<i64>> {
+    pub(crate) fn pressing(&self) -> MutexGuard<'_, Pressing> {
         lock(&self.pressing)
     }
 
@@ -485,7 +556,7 @@ impl Queues {
         (!queue.is_empty()).then(|| queue.remove(0))
     }
 
-    fn put_back(&self, session: i64, message: QueuedMessage) {
+    pub(crate) fn put_back(&self, session: i64, message: QueuedMessage) {
         lock(&self.waiting)
             .entry(session)
             .or_default()
@@ -701,9 +772,9 @@ pub(crate) fn publish(store: &Mutex<Store>, live: &Live, session: i64) -> Result
     live.note(store, session, AgentEvent::Queue { messages })
 }
 
-/// Puts messages told to the session's agent mid-turn, which it never took in, back at the
-/// front of the session's queue in the order they were told, each as typed and from whom it
-/// was. They wait there as any message.
+/// Puts messages the session's agent was given and never took in back at the front of the session's
+/// queue, in the order it was given them, each as typed and from whom it was. They wait there as any
+/// message.
 pub(crate) fn wait_again(store: &Mutex<Store>, live: &Live, session: i64, told: &[Told]) {
     if told.is_empty() {
         return;
@@ -716,22 +787,25 @@ pub(crate) fn wait_again(store: &Mutex<Store>, live: &Live, session: i64, told: 
     publish(store, live, session).ok();
 }
 
-/// Sends the session's first waiting message, if it has one. A message that cannot be sent,
-/// because the agent is not running, goes back to the front of the queue. One the user has
-/// open for editing is not sent: it is owed, and goes once the edit is over.
-pub(crate) fn send_next(outbox: &Outbox, session: i64) -> Result<()> {
+/// Sends the session's first waiting message, if it has one, and says which one an agent has now.
+/// A message that cannot be sent, because the agent is not running or the user stops it meanwhile,
+/// goes back to the front of the queue; one whose agent ends by itself is there again as another
+/// (`sessions/handover.rs`). One the user has open for editing is not sent: it is owed, and goes
+/// once the edit is over.
+pub(crate) fn send_next(outbox: &Outbox, session: i64) -> Result<Option<u64>> {
     let (store, live) = (&*outbox.store, &*outbox.live);
     if live.queues.first_held(session) {
         if live.queues.owe(session) {
             wait_for_edit(outbox.clone(), session);
         }
-        return Ok(());
+        return Ok(None);
     }
     let Some(message) = live.queues.take_first(session) else {
-        return Ok(());
+        return Ok(None);
     };
-    if live.queues.kept_went_elsewhere(store, session, message.id) {
-        return publish(store, live, session);
+    let id = message.id;
+    if live.queues.kept_went_elsewhere(store, session, id) {
+        return publish(store, live, session).map(|()| None);
     }
     // Whatever was owed is being sent now.
     live.queues.settle(session);
@@ -743,17 +817,17 @@ pub(crate) fn send_next(outbox: &Outbox, session: i64) -> Result<()> {
         live.queues.put_back(session, message);
     } else {
         // An error only means the session is gone, and what it kept with it.
-        live.queues.unkeep(store, session, message.id).ok();
+        live.queues.unkeep(store, session, id).ok();
     }
     publish(store, live, session)?;
-    sent
+    sent.map(|reached| (reached == Reached::Agent).then_some(id))
 }
 
 /// Sends the session's first waiting message, as a turn's end does: not while its task is
 /// set up, which sends it once it is over.
-pub(crate) fn send_next_by_itself(outbox: &Outbox, session: i64) -> Result<()> {
+pub(crate) fn send_next_by_itself(outbox: &Outbox, session: i64) -> Result<Option<u64>> {
     if outbox.live.queues.held_for_setup(session) {
-        return Ok(());
+        return Ok(None);
     }
     send_next(outbox, session)
 }
@@ -782,10 +856,10 @@ fn send_owed(outbox: &Outbox, session: i64) -> Result<()> {
     if queues.first_held(session) || !queues.settle(session) {
         return Ok(());
     }
-    if outbox.live.agent_busy(&outbox.store, session) {
+    if outbox.live.engaged(&outbox.store, session) {
         return Ok(());
     }
-    send_next_by_itself(outbox, session)
+    send_next_by_itself(outbox, session).map(drop)
 }
 
 impl Core {
@@ -869,7 +943,8 @@ impl Core {
     /// unread flag and mark stay as they are. What waits among them keeps its place. Also says
     /// how many more of `sender`'s the next call would take.
     ///
-    /// Not the message the user has open for editing, nor the one kept for the task's setup;
+    /// Not the message the user has open for editing, nor the one kept for the task's setup, nor
+    /// one with something the agent is to be told along with it ([`QueuedMessage::along`]);
     /// nothing while the queue waits for that setup, nor while a turn the user stopped or a
     /// message they send at once is to send its first message (`pressing`). They are taken
     /// under that lock, so that no turn's end sends one of them meanwhile. What cannot be
@@ -880,7 +955,8 @@ impl Core {
             return Ok(Handed::default());
         }
         let pressing = self.live.queues.pressing();
-        if pressing.contains(&id) {
+        let run = self.live.run_of(id);
+        if run.is_some_and(|run| pressing.marks(id, run)) {
             return Ok(Handed::default());
         }
         let handed = self.live.queues.take_left_by(id, sender, most);
@@ -1039,7 +1115,7 @@ impl Core {
     /// standing by a turn that failed or an agent that was stopped. A message the user has
     /// open for editing waits until the edit is over.
     pub fn session_send_queued(&self, id: i64) -> Result<()> {
-        send_next(&self.outbox(), id)
+        send_next(&self.outbox(), id).map(drop)
     }
 
     /// Sends a waiting message now, ahead of the others. A turn under way is stopped first and
@@ -1088,16 +1164,16 @@ impl Core {
         &self,
         id: i64,
         running: bool,
-        mut pressing: MutexGuard<'_, HashSet<i64>>,
+        mut pressing: MutexGuard<'_, Pressing>,
     ) -> Result<()> {
         publish(&self.store, &self.live, id)?;
         let busy = self.live.agent_busy(&self.store, id);
         if running && busy {
-            self.live.command(id, AgentCommand::Interrupt)?;
-            pressing.insert(id);
+            let run = self.live.interrupt(id)?;
+            pressing.insert(id, run);
             return Ok(());
         }
-        send_next(&self.outbox(), id)
+        send_next(&self.outbox(), id).map(drop)
     }
 
     /// Tells a waiting message to the session's agent now, in the middle of its turn, without
@@ -1133,7 +1209,7 @@ impl Core {
         // that calls one; what is recorded is what was typed.
         let called = skill_called(&self.store, &self.paths, id, &filled);
         let message = Told {
-            sent: called.unwrap_or(filled),
+            sent: origin.with_along(called.unwrap_or(filled)),
             typed: text,
             origin,
         };
@@ -1153,7 +1229,7 @@ impl Core {
         if !self.live.queues.to_front(id, message) {
             return Ok(());
         }
-        send_next(&self.outbox(), id)
+        send_next(&self.outbox(), id).map(drop)
     }
 
     /// What sending from a queue needs, for one that may be put off.
@@ -1323,6 +1399,22 @@ mod tests {
             .into_iter()
             .map(|message| message.text)
             .collect()
+    }
+
+    #[test]
+    fn a_message_with_something_told_along_with_it_waits_for_a_turn_of_its_own() {
+        let queues = Queues::default();
+        let from = || Origin::from_session(Some(4));
+        let sent_before = Origin {
+            along: Some("the worktree moved".to_string()),
+            ..from()
+        };
+        queues.push(1, "sent before", sent_before);
+        queues.push(1, "left since", from());
+        let handed = queues.take_left_by(1, 4, 5);
+        assert_eq!(handed.texts().collect::<Vec<_>>(), ["left since"]);
+        assert_eq!(handed.more, 0);
+        assert_eq!(texts(&queues), ["sent before"]);
     }
 
     #[test]

@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 
 use crate::agent::Auth;
 use crate::error::{Error, Result};
+use crate::sessions::Origin;
 use crate::{Core, QueuedMessage, pasted};
 
 /// The line that opens the list of attached files in a message.
@@ -155,8 +156,8 @@ impl Core {
         if self.command_taken(id, &message, Some(auth.clone()))? {
             return Ok(());
         }
-        self.session_start(id, auth)?;
-        self.session_send_as_typed(id, &message)
+        self.send_starting((id, auth), &message, &Origin::default())
+            .map(drop)
     }
 
     /// Sends `text`, with what is `attached` listed under it, now: a turn under way is stopped

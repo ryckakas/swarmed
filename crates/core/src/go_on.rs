@@ -18,13 +18,15 @@
 //!   ([`Error::SessionClosed`]), and while another Swarmed runs it ([`Error::RunsElsewhere`]):
 //!   the user acts here and now, so nothing is left waiting for that one, as a continuation
 //!   is left.
+//! - **One at a time.** An agent that ends before it took the message in leaves it waiting, first
+//!   in the queue (`sessions/handover.rs`). Going on again sends one in its place, not one more.
 //! - **Its own word.** Front ends call it "Go on" in every style, apart from waking a snoozed
 //!   session, which is not about an error at all.
 
 use crate::agent::Auth;
 use crate::error::{Error, Result};
 use crate::sessions::{Origin, SessionStatus};
-use crate::{CONTINUE_MESSAGE, Core};
+use crate::{CONTINUE_MESSAGE, Core, queue};
 
 impl Core {
     /// Goes on with a session whose agent stopped with an error: starts its agent again,
@@ -42,11 +44,22 @@ impl Core {
         if session.status != SessionStatus::Errored {
             return Err(Error::NotErrored(id));
         }
-        self.session_start(id, auth)?;
+        let earlier = self.live.queues.take_after_error(id);
+        // What was to be told with those is told with this one.
+        let along: Vec<String> = earlier.iter().filter_map(|it| it.along.clone()).collect();
         let origin = Origin {
             after_error: true,
+            along: (!along.is_empty()).then(|| along.join("\n\n")),
             ..Origin::default()
         };
-        self.send_as(id, CONTINUE_MESSAGE, origin)
+        let sent = self.send_starting((id, auth), CONTINUE_MESSAGE, &origin);
+        if earlier.is_empty() {
+            return sent.map(drop);
+        }
+        // Where this one did not go, they still have to.
+        let kept = earlier.into_iter().rev().filter(|_| sent.is_err());
+        kept.for_each(|message| self.live.queues.put_back(id, message));
+        queue::publish(&self.store, &self.live, id)?;
+        sent.map(drop)
     }
 }

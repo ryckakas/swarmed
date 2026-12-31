@@ -35,7 +35,7 @@ use serde::Serialize;
 use crate::agent::{AgentCommand, AgentEvent, Asked, AskedOption, Auth, Effort, ScreenKind};
 use crate::agents::ModelList;
 use crate::error::{Error, Result};
-use crate::sessions::{Session, SessionStatus, skill_called};
+use crate::sessions::{Reached, Session, SessionStatus, skill_called};
 use crate::{CLAUDE, Core};
 
 /// What Swarmed does with a command when it is sent.
@@ -659,6 +659,10 @@ impl Core {
         Ok(match self.deliver(id, &message, Some(auth))? {
             Delivered::Sent => format!("Claude Code was told: {message}"),
             Delivered::Queued => format!("Claude Code is told once it is free: {message}"),
+            Delivered::Left => format!(
+                "Claude Code ended before it was told. It is told once this session goes on: \
+                 {message}"
+            ),
         })
     }
 
@@ -718,11 +722,15 @@ impl Core {
             self.session_enqueue(id, text)?;
             return Ok(Delivered::Queued);
         }
-        if let Some(auth) = auth {
-            self.session_start(id, auth)?;
-        }
-        self.session_send_as_typed(id, text)?;
-        Ok(Delivered::Sent)
+        let origin = crate::sessions::Origin::default();
+        let reached = match auth {
+            Some(auth) => self.send_starting((id, auth), text, &origin),
+            None => self.send_as(id, text, origin),
+        }?;
+        Ok(match reached {
+            Reached::Agent => Delivered::Sent,
+            Reached::Queue => Delivered::Left,
+        })
     }
 
     /// Puts the choices of a setting's command to the user, in the conversation.
@@ -824,6 +832,8 @@ enum Delivered {
     Sent,
     /// The agent is at work, and it waits in the queue.
     Queued,
+    /// The agent ended before it had it, and it waits in the queue.
+    Left,
 }
 
 /// A setting changed by a command that named its value: the question it would have asked is

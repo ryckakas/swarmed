@@ -1,16 +1,17 @@
 //! An agent whose process ends by itself, against the real backends with scripts in place of the
 //! agents. From the moment its end is heard the session has no agent any more, so that whatever is
 //! sent next starts another one and is answered. And its end is heard whatever it left behind: a
-//! server it started has its output open for as long as it runs.
+//! server it started has its output open for as long as it runs. A message it never took in waits
+//! in the queue again, for the user to send: nothing starts an agent for it over and over.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use swarmed_core::agent::{AcpBackend, AgentEvent, Auth, ClaudeBackend, InAuto, RemoteState};
 use swarmed_core::{
-    AgentInfo, Attached, Core, Delivery, NewTaskOptions, SessionEvent, SessionOptions,
-    SessionStatus, hooks,
+    AgentInfo, Attached, CONTINUE_MESSAGE, Core, Delivery, Error, NewSchedule, NewTaskOptions,
+    ScheduleRule, ScheduleTarget, SessionEvent, SessionOptions, SessionStatus, hooks,
 };
 use tokio::sync::broadcast::Receiver;
 
@@ -602,5 +603,458 @@ async fn an_agent_that_closes_its_output_and_lives_on_has_not_ended() {
         // The code it ends with after that, so nothing was taken for its end before.
         let (code, _) = how_it_ended(&mut bus, leaving.id).await;
         assert_eq!(code, Some(7), "{agent:?}");
+    }
+}
+
+/// What both agents below are made of. Each notes its start, and every message it reads, in files
+/// named after its own. It ends at once if there is a file `ends-at-start`, and on reading a
+/// message if there is one `last-words`, saying what that holds: the next time too only if there
+/// is one `ends-always`.
+const READING: &str = r#"#!/bin/sh
+echo started >>"$0.starts"
+[ -e "${0%/*}/ends-at-start" ] && exit 143
+say() { printf '%s\n' "$1"; }
+reads() {
+    printf '%s\n' "$1" >>"$0.read"
+    words=${0%/*}/last-words
+    [ -e "$words" ] || return 0
+    cat "$words"
+    [ -e "${0%/*}/ends-always" ] || rm "$words"
+    exit 143
+}
+"#;
+
+/// Claude Code, answering each message in one turn that names its process.
+const CLAUDE_READING: &str = r#"
+while IFS= read -r line; do
+    case "$line" in
+    *'"type":"user"'*)
+        reads "$line"
+        say '{"type":"system","subtype":"init","session_id":"conversation-1","model":"made-up"}'
+        say '{"type":"assistant","message":{"content":[{"type":"text","text":"process '$$'"}]}}'
+        say '{"type":"result","subtype":"success","is_error":false,"result":"done"}'
+        ;;
+    esac
+done
+"#;
+
+/// An ACP agent that does the same.
+const ACP_READING: &str = r#"
+answer() { say "{\"jsonrpc\":\"2.0\",\"id\":$1,\"result\":$2}"; }
+while IFS= read -r line; do
+    id=${line#*'"id":'}
+    id=${id%%[,\}]*}
+    case "$line" in
+    *'"method":"initialize"'*)
+        answer "$id" '{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}'
+        ;;
+    *'"method":"session/new"'*) answer "$id" '{"sessionId":"conversation-1"}' ;;
+    *'"method":"session/load"'*) answer "$id" '{}' ;;
+    *'"method":"session/prompt"'*)
+        reads "$line"
+        say '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"conversation-1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"process '$$'"}}}}'
+        answer "$id" '{"stopReason":"end_turn"}'
+        ;;
+    esac
+done
+"#;
+
+/// A core that keeps house, with a task and both agents made of [`READING`].
+struct Reading {
+    fx: common::Fixture,
+    core: Arc<Core>,
+}
+
+impl Reading {
+    async fn new() -> Self {
+        let fx = fixture();
+        let (claude, acp) = (
+            fx.repo.with_file_name("claude"),
+            fx.repo.with_file_name("acp"),
+        );
+        common::executable(&claude, &format!("{READING}{CLAUDE_READING}"));
+        common::executable(&acp, &format!("{READING}{ACP_READING}"));
+        let mut core = core_on(&fx, &claude);
+        core.add_agent(acp_info(), Arc::new(acp_backend(&acp)));
+        core.project_add(&fx.repo, None).await.expect("test setup");
+        core.task_new("demo", "one", NewTaskOptions::default(), &hooks::discard)
+            .await
+            .expect("test setup");
+        core.arrive().expect("arrives");
+        Self {
+            fx,
+            core: Arc::new(core),
+        }
+    }
+
+    fn session(&self, agent: Agent) -> i64 {
+        let options = SessionOptions {
+            agent: (agent == Agent::Acp).then(|| acp_info().id),
+            ..SessionOptions::default()
+        };
+        let session = self.core.session_new("demo", "one", &options);
+        session.expect("test setup").id
+    }
+
+    fn write(&self, name: &str, text: &str) {
+        std::fs::write(self.fx.repo.with_file_name(name), text).expect("writes");
+    }
+
+    fn remove(&self, name: &str) {
+        std::fs::remove_file(self.fx.repo.with_file_name(name)).expect("removes");
+    }
+
+    /// The lines of a file beside the agents, none if it is not there.
+    fn lines(&self, name: &str) -> Vec<String> {
+        let text = std::fs::read_to_string(self.fx.repo.with_file_name(name)).unwrap_or_default();
+        text.lines().map(str::to_string).collect()
+    }
+
+    /// How often Claude Code was started.
+    fn starts(&self) -> usize {
+        self.lines("claude.starts").len()
+    }
+
+    /// What waits for the session, and which session left it.
+    fn waiting(&self, id: i64) -> Vec<(String, Option<i64>)> {
+        let queue = self.core.session_queue(id).expect("reads");
+        let waiting = queue.into_iter().map(|it| (it.text, it.from_session));
+        waiting.collect()
+    }
+
+    fn status(&self, id: i64) -> SessionStatus {
+        self.core.session(id).expect("exists").status
+    }
+
+    /// Changes a row of the database, as its time coming does.
+    fn sets(&self, sql: &str, id: i64) {
+        let since = SystemTime::now().duration_since(UNIX_EPOCH);
+        let now = i64::try_from(since.expect("after 1970").as_secs()).expect("fits");
+        let db = rusqlite::Connection::open(self.fx.paths.db_file()).expect("opens");
+        let set = db.execute(sql, rusqlite::params![id, now - 1]);
+        assert_eq!(set.expect("writes"), 1);
+    }
+
+    /// A schedule that is to send `prompt` into session `id` in an hour.
+    fn scheduled(&self, id: i64, prompt: &str) -> i64 {
+        let since = SystemTime::now().duration_since(UNIX_EPOCH);
+        let now = i64::try_from(since.expect("after 1970").as_secs()).expect("fits");
+        let new = NewSchedule {
+            prompt: prompt.to_string(),
+            rule: ScheduleRule::Once { at: now + 3600 },
+            target: ScheduleTarget::Session { session_id: id },
+            images: Vec::new(),
+        };
+        let all = self.core.schedule_add(&new).expect("adds");
+        all.last().expect("kept").id
+    }
+}
+
+/// Claude Code at a command it never says back.
+const COMPACTING: &str = r#"{"type":"system","subtype":"status","status":"compacting"}"#;
+
+const SCHEDULE_DUE: &str = "UPDATE schedules SET next_at = ?2 WHERE id = ?1";
+const LIMIT_RESET: &str = "UPDATE sessions SET continue_at = ?2 WHERE id = ?1";
+
+/// Waits until the session has no agent any more.
+async fn until_gone(core: &Core, bus: &mut Receiver<SessionEvent>, id: i64) {
+    while core.running_sessions().contains(&id) {
+        next(bus).await;
+    }
+}
+
+#[tokio::test]
+async fn a_message_its_agent_died_on_reading_waits_with_its_sender_and_is_answered_when_sent() {
+    for agent in [Agent::Claude, Agent::Acp] {
+        let bench = Reading::new().await;
+        let (from, id) = (bench.session(Agent::Claude), bench.session(agent));
+        bench.write("last-words", "");
+        let mut bus = bench.core.subscribe();
+        let left = bench.core.peer_message(from, id, "hello");
+        assert_eq!(left.expect("leaves"), Delivery::Sent, "{agent:?}");
+        until_exit(&mut bus, id).await;
+        let waiting = bench.waiting(id);
+        assert_eq!((waiting.len(), waiting[0].1), (1, Some(from)), "{agent:?}");
+        assert!(waiting[0].0.contains("hello"), "{waiting:?}");
+        assert_eq!(bench.status(id), SessionStatus::Errored, "{agent:?}");
+
+        let resumed = bench.core.session_resume_queue(id, Auth::default());
+        resumed.expect("sends");
+        let events = turn(&mut bus, id).await;
+        process(&events);
+        assert_eq!(bench.waiting(id), [], "{agent:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_message_its_agent_took_in_before_it_died_does_not_wait_again() {
+    // As Claude Code streams an answer: each starts the same, whatever its first piece is.
+    let piece = |delta: &str| {
+        let start = r#"{"type":"stream_event","event":{"type":"message_start","message":{"usage":{"input_tokens":3,"output_tokens":1}}}}"#;
+        format!(
+            r#"{start}
+{{"type":"stream_event","event":{{"type":"content_block_delta","index":0,"delta":{delta}}}}}"#
+        )
+    };
+    let said_back = r#"{"type":"user","isReplay":true,"message":{"role":"user","content":[{"type":"text","text":"hello"}]}}"#;
+    let reply = piece(r#"{"type":"text_delta","text":"On"}"#);
+    let thought = piece(r#"{"type":"thinking_delta","thinking":"First, the tests"}"#);
+    let signs = [
+        (Agent::Claude, "hello", said_back),
+        (Agent::Claude, "hello", &reply),
+        (Agent::Claude, "hello", &thought),
+        (Agent::Claude, "/compact", COMPACTING),
+    ];
+    for (agent, message, sign) in signs {
+        let bench = Reading::new().await;
+        let id = bench.session(agent);
+        bench.write("last-words", &format!("{sign}\n"));
+        let mut bus = bench.core.subscribe();
+        bench
+            .core
+            .session_start(id, Auth::default())
+            .expect("starts");
+        bench.core.session_send(id, message).expect("sends");
+        until_exit(&mut bus, id).await;
+        assert_eq!(bench.waiting(id), [], "{sign}");
+        let read = format!("{agent:?}.read").to_lowercase();
+        assert_eq!(bench.lines(&read).len(), 1, "{sign}");
+    }
+}
+
+#[tokio::test]
+async fn that_its_conversation_opened_does_not_say_an_agent_took_a_message_in() {
+    let bench = Reading::new().await;
+    let id = bench.session(Agent::Claude);
+    let opened = r#"{"type":"system","subtype":"init","session_id":"c-1","model":"made-up"}"#;
+    bench.write("last-words", &format!("{opened}\n"));
+    let mut bus = bench.core.subscribe();
+    bench
+        .core
+        .session_start(id, Auth::default())
+        .expect("starts");
+    bench.core.session_send(id, "/compact").expect("sends");
+    until_exit(&mut bus, id).await;
+    assert_eq!(bench.waiting(id), [("/compact".to_string(), None)]);
+}
+
+/// What sends a message to a session and starts its agent for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Sender {
+    /// The user, writing to it.
+    Direct,
+    /// The user, sending what waits.
+    Queue,
+    Schedule,
+    LimitReset,
+}
+
+/// Has `sender` send a message to session `id`, and says what waits if no agent takes it in.
+async fn sent_by(bench: &Reading, sender: Sender, id: i64) -> Result<&'static str, Error> {
+    let core = &bench.core;
+    match sender {
+        Sender::Direct => core
+            .session_message(id, "hello", &Attached::default(), Auth::default())
+            .map(|()| "hello"),
+        Sender::Queue => {
+            core.session_enqueue(id, "hello").expect("queues");
+            // Refused if the agent has ended by then, and the message still waits.
+            core.session_resume_queue(id, Auth::default()).ok();
+            Ok("hello")
+        }
+        Sender::Schedule => {
+            let schedule = bench.scheduled(id, "hello");
+            bench.sets(SCHEDULE_DUE, schedule);
+            assert_eq!(core.schedules_due().await.expect("runs"), Some(schedule));
+            Ok("hello")
+        }
+        Sender::LimitReset => {
+            bench.sets(LIMIT_RESET, id);
+            core.continue_due().ok();
+            Ok(CONTINUE_MESSAGE)
+        }
+    }
+}
+
+/// An agent that ends each time it is started, as `ends` says, is started for a message `sender`
+/// sends, and then no more by itself: what it did not take in waits.
+async fn started_for_nothing(ends: &str, sender: Sender) {
+    let bench = Reading::new().await;
+    let id = bench.session(Agent::Claude);
+    bench.write("last-words", "");
+    bench.write(ends, "");
+    let mut bus = bench.core.subscribe();
+    let sent = sent_by(&bench, sender, id).await;
+    until_gone(&bench.core, &mut bus, id).await;
+    // Started once more only for what the user sends now, and only if nothing was recorded.
+    let most = if (ends, sender) == ("ends-at-start", Sender::Direct) {
+        2
+    } else {
+        1
+    };
+    let starts = bench.starts();
+    assert!((1..=most).contains(&starts), "{ends} {sender:?}: {starts}");
+    let waits: Vec<_> = sent
+        .iter()
+        .map(|text| ((*text).to_string(), None))
+        .collect();
+    assert_eq!(bench.waiting(id), waits, "{ends} {sender:?}");
+    assert_ne!(bench.status(id), SessionStatus::Working);
+
+    // What looks again and again for something to send finds nothing.
+    assert_eq!(bench.core.schedules_due().await.expect("looks"), None);
+    assert_eq!(bench.core.continue_due().expect("looks"), None);
+    assert_eq!(bench.core.switch_due().expect("looks"), None);
+    assert_eq!(bench.core.running_sessions(), Vec::<i64>::new());
+    assert_eq!(bench.starts(), starts, "{ends} {sender:?}");
+}
+
+#[tokio::test]
+async fn an_agent_that_ends_on_every_message_is_not_started_again_and_again() {
+    for sender in [
+        Sender::Direct,
+        Sender::Queue,
+        Sender::Schedule,
+        Sender::LimitReset,
+    ] {
+        started_for_nothing("ends-always", sender).await;
+    }
+}
+
+#[tokio::test]
+async fn an_agent_that_ends_at_every_start_is_not_started_again_and_again() {
+    for sender in [
+        Sender::Direct,
+        Sender::Queue,
+        Sender::Schedule,
+        Sender::LimitReset,
+    ] {
+        started_for_nothing("ends-at-start", sender).await;
+    }
+}
+
+/// A session with a schedule into it, whose agent ends on the message it is sent, having taken it
+/// in: with nothing left to send, what `due` makes due meanwhile is all there is once that is heard.
+async fn ended_with(
+    due: impl FnOnce(&Reading, i64, i64),
+) -> (Reading, i64, i64, Receiver<SessionEvent>) {
+    let bench = Reading::new().await;
+    let id = bench.session(Agent::Claude);
+    let schedule = bench.scheduled(id, "hello");
+    bench.write("last-words", &format!("{COMPACTING}\n"));
+    let mut bus = bench.core.subscribe();
+    let started = bench.core.session_start(id, Auth::default());
+    started.expect("starts");
+    bench.core.session_send(id, "hello").expect("sends");
+    due(&bench, id, schedule);
+    until_exit(&mut bus, id).await;
+    (bench, id, schedule, bus)
+}
+
+/// What was just sent reached another agent, and nothing waits.
+async fn reached_another(bench: &Reading, id: i64, bus: &mut Receiver<SessionEvent>) {
+    process(&turn(bus, id).await);
+    assert_eq!(bench.starts(), 2);
+    assert_eq!(bench.waiting(id), []);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_schedule_that_runs_at_the_moment_of_the_end_reaches_another_agent() {
+    let due = |bench: &Reading, _, schedule| bench.sets(SCHEDULE_DUE, schedule);
+    let (bench, id, schedule, mut bus) = ended_with(due).await;
+    let ran = bench.core.schedules_due().await.expect("runs");
+    assert_eq!(ran, Some(schedule));
+    reached_another(&bench, id, &mut bus).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_limit_that_resets_at_the_moment_of_the_end_reaches_another_agent() {
+    let due = |bench: &Reading, id, _| bench.sets(LIMIT_RESET, id);
+    let (bench, id, _, mut bus) = ended_with(due).await;
+    let continued = bench.core.continue_due().expect("continues");
+    assert_eq!(continued, Some(id));
+    reached_another(&bench, id, &mut bus).await;
+}
+
+#[tokio::test]
+async fn going_on_again_after_an_agent_died_on_it_sends_one_message_not_two() {
+    let bench = Reading::new().await;
+    let id = bench.session(Agent::Claude);
+    bench.write("last-words", "");
+    bench.write("ends-always", "");
+    let mut bus = bench.core.subscribe();
+    let typed = bench
+        .core
+        .session_message(id, "hello", &Attached::default(), Auth::default());
+    typed.expect("sends");
+    until_exit(&mut bus, id).await;
+    let waiting = [CONTINUE_MESSAGE, "hello"].map(|text| (text.to_string(), None));
+    for _ in 0..2 {
+        bench
+            .core
+            .session_go_on(id, Auth::default())
+            .expect("goes on");
+        until_exit(&mut bus, id).await;
+        assert_eq!(bench.waiting(id), waiting);
+    }
+
+    bench.remove("last-words");
+    bench
+        .core
+        .session_go_on(id, Auth::default())
+        .expect("goes on");
+    let sent = |events: &[AgentEvent]| {
+        let sent = events.iter().filter_map(|event| match event {
+            AgentEvent::UserMessage {
+                text, after_error, ..
+            } => Some((text.clone(), *after_error)),
+            _ => None,
+        });
+        sent.collect::<Vec<_>>()
+    };
+    let first = turn(&mut bus, id).await;
+    assert_eq!(sent(&first), [(CONTINUE_MESSAGE.to_string(), true)]);
+    // What waited goes after it, now that a turn ended well.
+    let second = turn(&mut bus, id).await;
+    assert_eq!(sent(&second), [("hello".to_string(), false)]);
+    assert_eq!(bench.waiting(id), []);
+}
+
+#[tokio::test]
+async fn a_forks_first_message_sent_again_still_carries_the_conversation_once() {
+    let bench = Reading::new().await;
+    let source = bench.session(Agent::Claude);
+    let mut bus = bench.core.subscribe();
+    bench
+        .core
+        .session_start(source, Auth::default())
+        .expect("starts");
+    bench
+        .core
+        .session_send(source, "the word is swordfish")
+        .expect("sends");
+    turn(&mut bus, source).await;
+
+    let fork = bench.core.session_fork(source, None, Some(&acp_info().id));
+    let fork = fork.expect("forks").id;
+    bench.write("last-words", "");
+    bench
+        .core
+        .session_start(fork, Auth::default())
+        .expect("starts");
+    bench
+        .core
+        .session_send(fork, "what was it?")
+        .expect("sends");
+    until_exit(&mut bus, fork).await;
+    assert_eq!(bench.waiting(fork), [("what was it?".to_string(), None)]);
+    let resumed = bench.core.session_resume_queue(fork, Auth::default());
+    resumed.expect("sends");
+    turn(&mut bus, fork).await;
+    let read = bench.lines("acp.read");
+    assert_eq!(read.len(), 2, "{read:?}");
+    for message in read {
+        assert_eq!(message.matches("swordfish").count(), 1, "{message}");
+        assert_eq!(message.matches("what was it?").count(), 1, "{message}");
     }
 }

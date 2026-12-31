@@ -71,7 +71,9 @@ notice adds its line under Unreleased.
 - **A message is no longer lost after an agent ended unexpectedly.** When Claude Code's process
   ended by itself, Swarmed went on counting it as running. The next message, or **Go on**, went to
   the agent that was gone, and the session showed that it was working while nothing was. Now the
-  session has no agent from the moment its end is known, and what you send next starts it again.
+  session has no agent from the moment its end is known, and what you send next starts it again. The
+  end is now also noticed when something the agent started, such as a dev server, goes on running. A
+  message the agent had not begun on waits first in the queue, for you to send again.
 
 ## [0.4.41] - 2026-12-30
 

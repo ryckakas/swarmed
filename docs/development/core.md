@@ -108,4 +108,11 @@ A change keeps to this:
 - **Lock order:** the store is never held while the lock on the running sessions is taken
   (`Core::settings_told`); the lock on `Queues::kept` is taken before the store's, never after.
   `Live::deciding` is taken before the store's and the one on the open requests, and those two are
-  never held together.
+  never held together. Around handing an agent something the order is `Queues::pressing`, the
+  session's lock on its handovers (`Live::handover`), `Live::taking_back`, the running sessions, the
+  store; `Live::deciding` comes before the lock on the handovers, and no two sessions' are ever held
+  at once.
+- **Whatever hands a session's agent something, or gives the session another agent or none,** does
+  it under that session's lock on its handovers (`sessions/handover.rs`), and nothing slow under it:
+  no git, `ps`, keychain or settings. An agent's end is dealt with under it too, on a thread of the
+  runtime, and never waits for `Queues::pressing`, which is held while a message's worktree is kept.

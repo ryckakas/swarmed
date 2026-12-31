@@ -60,6 +60,9 @@ pub(crate) enum Went {
     Sent(i64),
     /// Last in the session's queue, to go when it sends.
     Queued(i64),
+    /// In the session's queue, whose agent ended before it had it: it goes once the user has the
+    /// session go on, or with the next message sent into it by itself.
+    Left(i64),
     /// Into a new session, made for it.
     Started(i64),
     /// Into a new task, with its first session.
@@ -86,6 +89,7 @@ impl Went {
             }
             Self::Paused(pause) => return pause.not_sent(),
             Self::Queued(_) => "Queued behind a turn".to_string(),
+            Self::Left(_) => "Queued, as its agent ended".to_string(),
             Self::Started(id) => format!("Started session {id}"),
             Self::StartedTask { name, .. } => format!("Started task {name}"),
         };
@@ -100,7 +104,7 @@ impl Went {
     const fn kind(&self) -> RunKind {
         match self {
             Self::Sent(_) => RunKind::Sent,
-            Self::Queued(_) => RunKind::Queued,
+            Self::Queued(_) | Self::Left(_) => RunKind::Queued,
             Self::Started(_) => RunKind::StartedSession,
             Self::StartedTask { .. } => RunKind::StartedTask,
             Self::Paused(_) => RunKind::NotSent,
@@ -110,7 +114,7 @@ impl Went {
     /// The session it went to or started.
     pub(crate) const fn session(&self) -> Option<i64> {
         match self {
-            Self::Sent(id) | Self::Queued(id) | Self::Started(id) => Some(*id),
+            Self::Sent(id) | Self::Queued(id) | Self::Left(id) | Self::Started(id) => Some(*id),
             Self::StartedTask { session, .. } => Some(*session),
             Self::Paused(_) => None,
         }
@@ -239,8 +243,9 @@ impl Core {
     }
 
     /// Puts `prompt` last in session `id`'s queue and, if the session is idle, sends from its
-    /// queue as a turn's end does: not while its task's setup here holds it. Says whether it
-    /// left the queue.
+    /// queue as a turn's end does: not while its task's setup here holds it. Says whether an agent
+    /// has it: one that ended before that leaves it waiting, which is no failure. Whoever sent it
+    /// would take one for a prompt that went nowhere, and send it again.
     fn through_queue(&self, id: i64, prompt: &str, origin: Origin) -> Result<Went> {
         // Held until the message has gone or waits: a turn that ends meanwhile sends it then.
         let _pressing = self.live.queues.pressing();
@@ -248,13 +253,20 @@ impl Core {
         let busy = self
             .session(id)
             .is_ok_and(|session| is_busy_status(session.status));
-        if !busy {
-            queue::send_next_by_itself(&self.outbox(), id)?;
+        if busy {
+            return Ok(Went::Queued(id));
         }
-        if self.live.queues.holds(id, message) {
-            Ok(Went::Queued(id))
-        } else {
-            Ok(Went::Sent(id))
+        match queue::send_next_by_itself(&self.outbox(), id) {
+            Ok(Some(sent)) if sent == message => Ok(Went::Sent(id)),
+            // It put another before it back, or this one.
+            Ok(None) if !self.live.is_running(id) => Ok(Went::Left(id)),
+            Ok(_) => Ok(Went::Queued(id)),
+            Err(Error::SessionNotRunning(_) | Error::AgentStopped(_))
+                if self.live.queues.holds(id, message) =>
+            {
+                Ok(Went::Left(id))
+            }
+            Err(error) => Err(error),
         }
     }
 

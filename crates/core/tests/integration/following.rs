@@ -8,7 +8,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use swarmed_core::agent::{AgentEvent, Auth, FakeBackend};
+use swarmed_core::agent::{AgentEvent, Auth, ClaudeBackend, FakeBackend};
 use swarmed_core::{
     CheckOutcome, Core, NewTaskOptions, PullChange, PullFix, PullFixes, PullState, SessionEvent,
     SessionOptions, SessionStatus, Settings, hooks,
@@ -968,6 +968,53 @@ async fn a_failure_and_new_comments_are_sent_once_each_as_data() {
     let fixes = fixes.expect("kept");
     assert_eq!((fixes.paused, fixes.sent_last_hour), (false, 2));
     assert!(fixes.last_sent_at.is_some());
+}
+
+/// Claude Code that ends on the first thing it reads, each time, and notes each start.
+const ENDS: &str = r#"#!/bin/sh
+echo started >>"$0.starts"
+read -r _
+exit 143
+"#;
+
+#[tokio::test]
+async fn an_agent_that_ends_on_the_news_is_not_started_for_it_again() {
+    let (scene, core) = stock_taken(3).await;
+    drop(core);
+    let program = scene.gh.tools.join("claude");
+    common::executable(&program, ENDS);
+    let starts = || {
+        let noted = std::fs::read_to_string(program.with_extension("starts"));
+        noted.unwrap_or_default().lines().count()
+    };
+    let on_it = || {
+        let backend = Arc::new(ClaudeBackend {
+            program: program.clone(),
+        });
+        let mut core = Core::with_backend(scene.fx.paths.clone(), backend).expect("opens");
+        core.set_tool_dirs(vec![scene.gh.tools.clone()]);
+        core.arrive().expect("arrives");
+        core
+    };
+    scene.lists_fixing("FAILURE", false, T0);
+    let core = on_it();
+    let mut bus = core.subscribe();
+    core.pulls_follow().await.expect("follows");
+    while core.running_sessions().contains(&scene.written) {
+        common::next(&mut bus).await;
+    }
+    assert_eq!(starts(), 1);
+    let queue = core.session_queue(scene.written).expect("reads");
+    assert_eq!(queue.len(), 1, "{queue:?}");
+    assert_eq!(queue[0].pull_fix.as_ref().map(|fix| fix.checks), Some(1));
+
+    // Looked at again, here and by a Swarmed started again: sent already.
+    core.pulls_follow().await.expect("follows");
+    drop(core);
+    let core = on_it();
+    core.pulls_follow().await.expect("follows");
+    assert_eq!(core.running_sessions(), Vec::<i64>::new());
+    assert_eq!(starts(), 1);
 }
 
 #[tokio::test]

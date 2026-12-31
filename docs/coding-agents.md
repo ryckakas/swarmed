@@ -798,6 +798,14 @@ and told "Continue where you stopped.". The message says it was sent when you ch
 never passes for words you typed; what you queued meanwhile goes after its turn, as after any
 message. Like a message you write, it brings a snoozed session back.
 
+A message the agent had not begun on when it stopped is not lost: it waits first in the session's
+queue, from whoever sent it, for you to send, edit or remove, and goes by itself after the next
+turn that ends well. Sent again, it stands in the conversation twice. Swarmed does not start the
+agent for it by itself, since an agent that stops on that message would stop on it again and again.
+Once the agent showed any sign of work on a message, it does not go back into the queue, so that
+nothing is done twice: send it again yourself if the work was cut short. Pressing **Go on** again
+after an agent stopped before it took "Continue where you stopped." in sends one, not two.
+
 Go on is offered only while the session stands stopped with an error, on the latest such line
 with nothing written since; it is refused for a closed session, and while another Swarmed runs
 the session, where it can be done instead. It works for every agent, not only Claude Code.

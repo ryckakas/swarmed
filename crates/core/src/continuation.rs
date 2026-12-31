@@ -307,7 +307,7 @@ impl Core {
         if busy {
             return Ok(());
         }
-        queue::send_next_by_itself(&self.outbox(), id)
+        queue::send_next_by_itself(&self.outbox(), id).map(drop)
     }
 }
 
