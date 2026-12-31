@@ -110,7 +110,7 @@ impl SessionStatus {
         }
     }
 
-    fn parse(s: &str) -> Self {
+    pub(crate) fn parse(s: &str) -> Self {
         match s {
             "working" => Self::Working,
             "waiting" => Self::Waiting,

@@ -2047,16 +2047,8 @@ fn the_ui_can_take_a_session_back_with_its_files_and_put_them_back() {
     assert!(again.is_err(), "{again:?}");
 }
 
-#[test]
-fn the_ui_can_choose_the_editor_and_is_told_what_cannot_be_opened() {
-    let app = app();
-    app.ok("project_add", json!({ "path": app.repo, "name": "demo" }));
-    let task = json!({ "project": "demo", "name": "one", "branch": null });
-    app.ok("task_new", task);
-    assert_eq!(
-        app.ok("overview", json!({}))[0]["tasks"][0]["url"],
-        json!(null)
-    );
+/// The settings as the UI gets them while none is chosen.
+fn settings_unless_chosen() -> Value {
     // More keys than `json!` takes in one object: the last setting goes in after.
     let mut expected = json!({
             "editor": "code", "terminal_app": "Terminal", "auto_title": true,
@@ -2079,6 +2071,7 @@ fn the_ui_can_choose_the_editor_and_is_told_what_cannot_be_opened() {
     expected["push_pull_request_fixes"] = json!(false);
     expected["menu_bar_icon"] = json!(false);
     expected["keep_awake"] = json!(false);
+    expected["keep_awake_while_working"] = json!(false);
     expected["line_authors"] = json!(false);
     expected["architect_decides"] = json!(true);
     expected["switch_account_after_limit"] = json!(false);
@@ -2096,7 +2089,20 @@ fn the_ui_can_choose_the_editor_and_is_told_what_cannot_be_opened() {
     expected["remote_access"] = json!(false);
     expected["remote_port"] = json!(24287);
     expected["remote_shell"] = json!(false);
-    assert_eq!(app.ok("settings", json!({})), expected);
+    expected
+}
+
+#[test]
+fn the_ui_can_choose_the_editor_and_is_told_what_cannot_be_opened() {
+    let app = app();
+    app.ok("project_add", json!({ "path": app.repo, "name": "demo" }));
+    let task = json!({ "project": "demo", "name": "one", "branch": null });
+    app.ok("task_new", task);
+    assert_eq!(
+        app.ok("overview", json!({}))[0]["tasks"][0]["url"],
+        json!(null)
+    );
+    assert_eq!(app.ok("settings", json!({})), settings_unless_chosen());
 
     let worktree = app.ok("overview", json!({}))[0]["tasks"][0]["worktree_path"].clone();
     let worktree = Path::new(worktree.as_str().expect("a path"));

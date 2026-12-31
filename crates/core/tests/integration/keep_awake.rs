@@ -1,5 +1,5 @@
-//! Keeping the Mac awake (`keep_awake.rs`), for the phone app and for as long as Swarmed runs: when
-//! it runs, with what, and what ends it.
+//! Keeping the Mac awake (`keep_awake.rs`), for the phone app, for as long as Swarmed runs and
+//! while there is work: when it runs, with what, and what ends it.
 //!
 //! **Nothing here keeps the machine awake.** Every core has a stand-in for macOS's `caffeinate`
 //! before a setting is turned on: a script that notes how it was started and lives only as long
@@ -10,10 +10,13 @@ use std::process::Command;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use swarmed_core::agent::FakeBackend;
-use swarmed_core::{Core, KEY_BYTES};
+use swarmed_core::agent::{Auth, FakeBackend};
+use swarmed_core::{
+    Attached, Core, KEY_BYTES, NewTaskOptions, RemoveOptions, Session, SessionOptions,
+    SessionStatus, hooks,
+};
 
-use crate::common::{Fixture, executable, fixture};
+use crate::common::{Fixture, executable, fixture, write_config};
 
 /// The keys of two phones, made up.
 const PHONE: [u8; KEY_BYTES] = [1; KEY_BYTES];
@@ -365,4 +368,343 @@ fn one_whose_core_goes_without_leaving_goes_with_it() {
     let (core, _) = kept_awake(&fx, &stand_in);
     drop(core);
     stand_in.none();
+}
+
+/// An hour, for how long the Mac is kept awake once nothing works any more.
+const HOUR: u64 = 60 * 60;
+
+/// Two Swarmeds on one data directory, which has the repository `demo` with its task `one`. The
+/// first keeps house. The setting that keeps the Mac awake while there is work is on.
+struct Working {
+    house: Arc<Core>,
+    beside: Arc<Core>,
+    stand_in: StandIn,
+    start: Instant,
+    fx: Fixture,
+}
+
+impl Working {
+    async fn new() -> Self {
+        Self::with_config("").await
+    }
+
+    /// With `config` as that of the repository, once its task is made.
+    async fn with_config(config: &str) -> Self {
+        let fx = fixture();
+        let stand_in = StandIn::beside(&fx);
+        let house = core_on(&fx, &stand_in);
+        house.project_add(&fx.repo, None).await.expect("adds");
+        let options = NewTaskOptions::default();
+        let made = house.task_new("demo", "one", options, &hooks::discard);
+        made.await.expect("makes the task");
+        write_config(&fx, config);
+        house.arrive().expect("arrives");
+        let beside = core_on(&fx, &stand_in);
+        beside.arrive().expect("arrives second");
+        set_while_working(&house, true);
+        Self {
+            house: Arc::new(house),
+            beside: Arc::new(beside),
+            stand_in,
+            start: Instant::now(),
+            fx,
+        }
+    }
+
+    /// Has the house look `seconds` after the start, and says whether the Mac is awake then.
+    fn awake_at(&self, seconds: u64) -> bool {
+        let now = self.start + Duration::from_secs(seconds);
+        self.house.keep_awake_look_at(now);
+        !self.stand_in.running().is_empty()
+    }
+
+    fn session(&self) -> Session {
+        let options = SessionOptions::default();
+        self.house
+            .session_new("demo", "one", &options)
+            .expect("makes a session")
+    }
+
+    fn worktree(&self) -> PathBuf {
+        let (_, task) = self.house.task("demo", "one").expect("there");
+        task.worktree_path
+    }
+
+    fn store(&self) -> rusqlite::Connection {
+        rusqlite::Connection::open(self.fx.paths.db_file()).expect("opens")
+    }
+}
+
+/// Turns the setting that keeps the Mac awake while there is work to `on`.
+fn set_while_working(core: &Core, on: bool) {
+    let mut settings = core.settings().expect("reads");
+    settings.keep_awake_while_working = on;
+    core.set_settings(&settings).expect("saves");
+}
+
+/// Waits until `check` holds.
+async fn soon(what: &str, mut check: impl FnMut() -> bool) {
+    let enough = Instant::now() + WAIT_LIMIT;
+    while !check() {
+        assert!(Instant::now() < enough, "{what} never came to pass");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+/// Sends `message` to session `id`, whose agent `core` runs, and waits until its row stands so.
+async fn brought(core: &Core, id: i64, message: &str, stands: impl Fn(&Session) -> bool) {
+    let attached = Attached::default();
+    core.session_message(id, message, &attached, Auth::Subscription)
+        .expect("sends");
+    soon(message, || stands(&core.session(id).expect("reads"))).await;
+}
+
+/// Has session `id`'s agent work until [`stops_working`].
+async fn works(core: &Core, id: i64) {
+    brought(core, id, "slow", |session| {
+        session.status == SessionStatus::Working
+    })
+    .await;
+}
+
+async fn stops_working(core: &Core, id: i64) {
+    core.session_interrupt(id).expect("interrupts");
+    let idle = || core.session(id).expect("reads").status == SessionStatus::Idle;
+    soon("the end of the turn", idle).await;
+}
+
+#[tokio::test]
+async fn while_there_is_work_it_is_kept_awake_on_battery_too_and_for_an_hour_after() {
+    let all = Working::new().await;
+    let id = all.session().id;
+    assert!(!all.awake_at(0), "nothing worked yet");
+
+    works(&all.house, id).await;
+    assert!(all.awake_at(10));
+    all.stand_in.only_with("-is");
+    let first = all.stand_in.only();
+    assert!(all.awake_at(10 + 5 * HOUR), "for as long as it works");
+    stops_working(&all.house, id).await;
+    assert!(all.awake_at(10 + 6 * HOUR - 1));
+    assert_eq!(all.stand_in.only(), first);
+    assert!(!all.awake_at(10 + 6 * HOUR));
+    assert!(!all.awake_at(9 * HOUR));
+
+    // Something starts after the hour, and something else within the next one, which begins anew.
+    works(&all.house, id).await;
+    assert!(all.awake_at(10 * HOUR));
+    stops_working(&all.house, id).await;
+    assert!(all.awake_at(10 * HOUR + 3000));
+    works(&all.house, id).await;
+    assert!(all.awake_at(10 * HOUR + 3500));
+    stops_working(&all.house, id).await;
+    assert!(all.awake_at(11 * HOUR + 3499));
+    assert!(!all.awake_at(11 * HOUR + 3500));
+}
+
+#[tokio::test]
+async fn what_an_agent_left_running_is_work_and_a_session_that_waits_for_the_user_is_not() {
+    let all = Working::new().await;
+    let id = all.session().id;
+    let waits = |session: &Session| session.status == SessionStatus::Waiting;
+    brought(&all.house, id, "run: ls", waits).await;
+    assert!(!all.awake_at(0));
+
+    // Left by another session, which is idle, and then waits for the user too.
+    let left = all.session().id;
+    brought(&all.house, left, "background bash", |session| {
+        session.status == SessionStatus::Idle && session.background.commands == 1
+    })
+    .await;
+    assert!(all.awake_at(10));
+    brought(&all.house, left, "run: ls", waits).await;
+    assert_eq!(all.house.inbox().expect("reads").runs.len(), 0);
+    assert!(all.awake_at(10 + 2 * HOUR));
+
+    // It goes with its agent, and closing the session is one way to end that.
+    all.house.session_close(left, false).expect("closes");
+    assert!(!all.awake_at(10 + 3 * HOUR));
+}
+
+#[tokio::test]
+async fn work_counts_whoever_runs_it_and_a_row_left_at_work_by_a_dead_swarmed_does_not() {
+    let all = Working::new().await;
+    let id = all.session().id;
+    let says_working = "UPDATE sessions SET status = 'working'";
+    all.store().execute(says_working, []).expect("writes");
+    let runs = all.house.inbox().expect("reads").runs;
+    assert_eq!(runs.len(), 1, "its row says that it works");
+    assert!(!all.awake_at(0), "and no process runs its agent");
+
+    all.house.sessions_settle().expect("settles");
+    works(&all.beside, id).await;
+    assert!(all.awake_at(10));
+    // Not once its task is removed, whatever is still on its row.
+    let options = RemoveOptions {
+        force: true,
+        delete_branch: false,
+    };
+    let removed = all
+        .beside
+        .task_remove("demo", "one", options, &hooks::discard);
+    removed.await.expect("removes");
+    all.store().execute(says_working, []).expect("writes");
+    assert!(!all.awake_at(10 + HOUR));
+}
+
+/// A hook that waits for a file called `go` in the worktree.
+const WAITS_FOR_GO: &str = "touch begun; while [ ! -f go ]; do sleep 0.05; done; rm go begun";
+
+/// Waits until a hook of [`WAITS_FOR_GO`] in `worktree` runs.
+async fn begun(worktree: &Path) {
+    soon("the hook", || worktree.join("begun").exists()).await;
+}
+
+async fn sets_up(core: Arc<Core>) {
+    let again = core.task_setup("demo", "one", None, &hooks::discard);
+    again.await.expect("sets it up");
+}
+
+#[tokio::test]
+async fn a_tasks_setup_is_work_here_and_in_another_swarmed() {
+    let all = Working::with_config(&format!("[hooks]\nsetup = '{WAITS_FOR_GO}'\n")).await;
+    let worktree = all.worktree();
+    for (at, runner) in [(0, &all.house), (3 * HOUR, &all.beside)] {
+        assert!(!all.awake_at(at));
+        let setting_up = tokio::spawn(sets_up(Arc::clone(runner)));
+        begun(&worktree).await;
+        assert!(all.awake_at(at + 10));
+        std::fs::write(worktree.join("go"), "").expect("writes");
+        setting_up.await.expect("ends");
+        assert!(all.awake_at(at + 9 + HOUR));
+        assert!(!all.awake_at(at + 10 + HOUR));
+    }
+}
+
+#[tokio::test]
+async fn a_hook_that_a_commit_waits_for_is_work() {
+    let all = Working::with_config(&format!("[hooks]\ncommit = '{WAITS_FOR_GO}'\n")).await;
+    let worktree = all.worktree();
+    std::fs::write(worktree.join("new.txt"), "new\n").expect("writes");
+    let core = Arc::clone(&all.house);
+    let committing = tokio::spawn(async move {
+        let commit = core.task_commit("demo", "one", "feat: new", false, &hooks::discard);
+        commit.await.expect("commits");
+    });
+    begun(&worktree).await;
+    assert!(all.awake_at(0));
+    std::fs::write(worktree.join("go"), "").expect("writes");
+    committing.await.expect("ends");
+    assert!(!all.awake_at(HOUR));
+}
+
+#[tokio::test]
+async fn whoever_takes_the_house_goes_on_with_the_hour_and_one_that_starts_anew_has_none() {
+    let all = Working::new().await;
+    let id = all.session().id;
+    works(&all.house, id).await;
+    assert!(all.awake_at(0));
+    let first = all.stand_in.only();
+    let later = |seconds| all.start + Duration::from_secs(seconds);
+    // The one beside sees the work too, and starts nothing while the house is not its own.
+    all.beside.keep_awake_look_at(later(10));
+    assert_eq!(all.stand_in.only(), first);
+    stops_working(&all.house, id).await;
+    all.house.leave().await;
+    all.stand_in.none();
+    let Working {
+        house,
+        beside,
+        stand_in,
+        start,
+        fx,
+    } = all;
+    drop(house);
+    // The house is free once its process has let go of the lock, which a program that another test
+    // is just starting can hold for a moment longer.
+    soon("the house", || {
+        beside.notice_others().expect("looks");
+        beside.house_here()
+    })
+    .await;
+    beside.keep_awake_look_at(start + Duration::from_secs(9 + HOUR));
+    stand_in.only();
+    beside.keep_awake_look_at(start + Duration::from_secs(10 + HOUR));
+    stand_in.none();
+
+    works(&beside, id).await;
+    let now = start + Duration::from_secs(3 * HOUR);
+    beside.keep_awake_look_at(now);
+    stand_in.only();
+    stops_working(&beside, id).await;
+    beside.leave().await;
+    drop(beside);
+    let anew = core_on(&fx, &stand_in);
+    soon("the house", || {
+        anew.arrive().expect("arrives");
+        anew.house_here()
+    })
+    .await;
+    anew.keep_awake_look_at(now + Duration::from_secs(10));
+    stand_in.none();
+}
+
+#[tokio::test]
+async fn a_store_that_cannot_be_read_neither_begins_nor_ends_the_hour_and_does_not_hold_for_good() {
+    let all = Working::new().await;
+    let id = all.session().id;
+    let renamed = |from: &str, to: &str| {
+        let sql = format!("ALTER TABLE {from} RENAME TO {to}");
+        all.store().execute_batch(&sql).expect("renames");
+    };
+    let broken = || renamed("sessions", "sessions_gone");
+    let mended = || renamed("sessions_gone", "sessions");
+    broken();
+    assert!(!all.awake_at(0), "it is no yes");
+    mended();
+    works(&all.house, id).await;
+    assert!(all.awake_at(10));
+    stops_working(&all.house, id).await;
+
+    broken();
+    assert!(all.awake_at(9 + HOUR));
+    // From here on it would take an answer, which is waited for as for the phone app's.
+    assert!(all.awake_at(10 + HOUR));
+    assert!(all.awake_at(69 + HOUR));
+    assert!(!all.awake_at(70 + HOUR));
+    mended();
+    assert!(!all.awake_at(80 + HOUR));
+}
+
+#[tokio::test]
+async fn while_there_is_work_goes_beside_the_other_two_with_one_process_for_all() {
+    let all = Working::new().await;
+    let id = all.session().id;
+    set(&all.house, true, true, true);
+    all.house.phone_app_add("Phone", &PHONE).expect("pairs");
+    assert!(all.awake_at(0));
+    all.stand_in.only_with("-s");
+    works(&all.house, id).await;
+    assert!(all.awake_at(10));
+    all.stand_in.only_with("-is");
+    stops_working(&all.house, id).await;
+    assert!(all.awake_at(10 + HOUR));
+    all.stand_in.only_with("-s");
+
+    // For as long as Swarmed runs holds whether anything works or not.
+    set(&all.house, false, false, false);
+    set_while_running(&all.house, true);
+    assert!(all.awake_at(5 * HOUR));
+    all.stand_in.only_with("-is");
+    set_while_running(&all.house, false);
+    assert!(!all.awake_at(5 * HOUR + 10));
+
+    // Turned off it ends at once, and turned on again it knows of no work before that.
+    works(&all.house, id).await;
+    assert!(all.awake_at(6 * HOUR));
+    set_while_working(&all.house, false);
+    assert!(!all.awake_at(6 * HOUR + 10));
+    stops_working(&all.house, id).await;
+    set_while_working(&all.house, true);
+    assert!(!all.awake_at(6 * HOUR + 20));
 }

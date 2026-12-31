@@ -800,6 +800,13 @@ impl Core {
         held_elsewhere(&run_lock(&self.paths, id))
     }
 
+    /// Whether any process runs session `id`'s agent now, this one or another.
+    pub(crate) fn runs_anywhere(&self, id: i64) -> bool {
+        // The lock is let go of before the other asks for it again.
+        let here = lock(&self.live.runs_held).contains_key(&id);
+        here || self.runs_elsewhere(id)
+    }
+
     /// `error`, unless another Swarmed process runs session `id`'s agent, which says more.
     pub(crate) fn or_elsewhere(&self, id: i64, error: Error) -> Error {
         if self.runs_elsewhere(id) {

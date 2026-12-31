@@ -1,12 +1,41 @@
-//! Keeping this Mac awake: one that sleeps runs no agents, and no phone reaches it. Two settings of
-//! the user's ask for it, both off by default, and one process does it for either or both.
+//! Keeping this Mac awake: one that sleeps runs no agents, and no phone reaches it. Three settings
+//! of the user's ask for it, all off by default, and one process does it for whichever are on.
 //!
 //! - **`keep_awake`: for as long as Swarmed runs,** on battery too, whether or not an agent works.
 //!   It asks for nothing else to be on.
+//! - **`keep_awake_while_working`: while something works, and for an hour after** ([`AFTER_WORK`]),
+//!   on battery too. A window offers it and `keep_awake` as one choice. With both on in the file,
+//!   `keep_awake` counts, which holds whenever this one does.
 //! - **`remote_keep_awake`: for the phone app** (#862), on the power adapter alone, while a phone
 //!   is paired and `remote_access` and `remote_phone` are on too, without which no phone gets in. A
 //!   pairing code that waits is not enough, unlike for the endpoint
 //!   (`Core::phone_endpoint_wanted`): whoever pairs is at the Mac.
+//!
+//! While there is work:
+//!
+//! - **What works** is for `Core::anything_works` to say (`inbox.rs`), by the rule of the menu
+//!   bar's icon: an agent, what one left running in the background, an action run there, a task's
+//!   setup, and a `commit` or `push` hook. A command left running counts whatever it is, since
+//!   nothing tells a server from a test suite. What does not count: a session that waits for the
+//!   user, a task's stack, browser and devices, which are left running for days, and what the user
+//!   runs in a terminal, of which Swarmed does not know whether it works.
+//! - **What is due at a time is no work until it runs:** a schedule, a watch, a session that goes
+//!   on as its usage limit resets. A Mac that sleeps by then does not run it on time, which only
+//!   `keep_awake` sees to.
+//! - **The hour is Swarmed's own to count,** since the system's timer does not begin as the work
+//!   ends. By Apple's published source (`getTimeToIdleSleep` in xnu's `IOPMrootDomain.cpp`) it
+//!   counts from the user's last input: a Mac that nobody touched for longer than that timer goes
+//!   to sleep as soon as nothing keeps it awake.
+//! - **It counts from the last look that found something at work,** and each such look begins it
+//!   anew. While it lasts, that the store cannot be read changes nothing: the Mac is to be awake
+//!   whatever the answer would be.
+//! - **It is counted by a clock that stands still while the Mac sleeps** ([`Instant`]). One put to
+//!   sleep within the hour, as by its lid, has the rest of it once it is awake again.
+//! - **It is in memory alone.** A Swarmed that starts anew, or that has the setting turned on,
+//!   knows of no work before that, and keeps the Mac awake from the first that it finds. Starting
+//!   it is input of the user's, from which the system's timer counts.
+//! - **It outlasts a change of the house.** Every Swarmed that stays looks at what works, also one
+//!   that does not keep house, and so knows when that last was should it take the house.
 //!
 //! How it is done:
 //!
@@ -16,11 +45,11 @@
 //! - **One process for all of Swarmed,** never one for each session: sessions come and go, and this
 //!   is to hold while none works. The process has to keep house (`presence.rs`), so that one runs
 //!   for a data directory.
-//! - **`-s` for the phone app, `-is` for as long as Swarmed runs** ([`Power`]). `-s` counts only on
-//!   the power adapter: macOS ignores it on battery, and heeds it again once the adapter is back,
-//!   so nothing of ours watches the adapter. `-i` holds on battery too. `-is` holds all that `-s`
-//!   does, so with both settings on it is enough by itself. Neither touches the display's sleep, as
-//!   `-d` and `-u` would.
+//! - **`-s` for the phone app, `-is` for the other two** ([`Power`]). `-s` counts only on the power
+//!   adapter: macOS ignores it on battery, and heeds it again once the adapter is back, so nothing
+//!   of ours watches the adapter. `-i` holds on battery too. `-is` holds all that `-s` does, so
+//!   with several settings on it is enough by itself. Neither touches the display's sleep, as `-d`
+//!   and `-u` would.
 //! - **With the lid closed** a Mac on battery goes to sleep: `-s` does not count there, and `-i`
 //!   holds off idle sleep alone. On its power adapter it may go on running with its display off, in
 //!   what macOS calls dark wake: by Apple's published source `-s` keeps the kernel from going
@@ -35,14 +64,15 @@
 //!   event, and another process may revoke the last phone. `swarmed-serve` looks as often as it
 //!   does for the ways in, every two seconds and at an event that may change it.
 //! - **A store or a host key that cannot be read is no answer** to whether a phone is paired, which
-//!   only `remote_keep_awake` asks. It starts nothing. What runs is kept for a minute
-//!   ([`PATIENCE`]), since a store that is busy for a moment must not let an idle Mac fall asleep,
-//!   and is ended then, since one that stays broken must not keep it awake for good.
+//!   only `remote_keep_awake` asks, or to whether something works. It starts nothing. What runs is
+//!   kept for a minute ([`PATIENCE`]), since a store that is busy for a moment must not let an idle
+//!   Mac fall asleep, and is ended then, since one that stays broken must not keep it awake for
+//!   good.
 //! - **One that fails is tried again after a minute,** and not at each look, so that it is not
 //!   started every two seconds: it could not be started, or ended within a minute of its start. One
 //!   that had run for longer was ended from outside, as by `killall caffeinate`, and is started
 //!   again at the look that finds it gone: an idle Mac could fall asleep within a minute.
-//! - **Not reachable through `configure`,** neither of the two, not even as a proposal
+//! - **Not reachable through `configure`,** none of the three, not even as a proposal
 //!   (`configure.rs`).
 
 use std::path::PathBuf;
@@ -51,6 +81,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use crate::error::Result;
+use crate::settings::Settings;
 use crate::{Core, lock};
 
 /// macOS's program that keeps it awake, by its whole path: never looked for on the `PATH`, where
@@ -60,6 +91,10 @@ const CAFFEINATE: &str = "/usr/bin/caffeinate";
 /// For how long one that runs is kept while it cannot be told whether it is wanted. Also how long
 /// one has to have run not to have failed, and how long after one that failed the next is started.
 const PATIENCE: Duration = Duration::from_secs(60);
+
+/// For how long the Mac is kept awake once nothing works any more, for what may start again (the
+/// user's choice).
+const AFTER_WORK: Duration = Duration::from_hours(1);
 
 /// Whether this Mac is to be kept awake.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -95,6 +130,8 @@ pub(crate) struct KeepAwake {
     /// The program that does it. None where the system has none, and then nothing ever runs.
     program: Option<PathBuf>,
     state: Mutex<State>,
+    /// When something was last found at work, while `keep_awake_while_working` is on.
+    worked: Mutex<Option<Instant>>,
 }
 
 impl Default for KeepAwake {
@@ -102,6 +139,7 @@ impl Default for KeepAwake {
         Self {
             program: cfg!(target_os = "macos").then(|| PathBuf::from(CAFFEINATE)),
             state: Mutex::default(),
+            worked: Mutex::default(),
         }
     }
 }
@@ -149,6 +187,24 @@ impl Drop for Process {
 }
 
 impl KeepAwake {
+    /// Whether something works at `now` or did within [`AFTER_WORK`] before, by what this look
+    /// found: whether something `works`, or an error where that could not be told.
+    fn works_or_did(&self, works: Result<bool>, now: Instant) -> Result<bool> {
+        let mut worked = lock(&self.worked);
+        if matches!(works, Ok(true)) {
+            *worked = Some(now);
+        }
+        if worked.is_some_and(|at| now.duration_since(at) < AFTER_WORK) {
+            return Ok(true);
+        }
+        works
+    }
+
+    /// Forgets when something last worked: nobody looks any more, so it would be out of date.
+    fn forget_work(&self) {
+        *lock(&self.worked) = None;
+    }
+
     /// Goes by one look at `now`: whether it is wanted, or none where that cannot be told.
     fn looked(&self, wanted: Option<Wanted>, now: Instant) {
         let mut state = lock(&self.state);
@@ -255,24 +311,31 @@ impl Core {
     /// Blocks on files and the store, and for a moment on the process: call it off an async
     /// runtime's threads.
     pub fn keep_awake_look(&self) {
-        // Asked before anything is locked here, so that the store is free again by the time a
-        // process is started, and quitting never waits for a store that is busy.
-        let wanted = self.keep_awake_wanted().ok();
-        self.keep_awake.looked(wanted, Instant::now());
+        self.keep_awake_look_at(Instant::now());
     }
 
-    /// Whether this Mac is to be kept awake, and on which power: the one decision. Whether it is on
-    /// its power adapter now is not in it, which macOS sees to (see the module's doc). An error is
-    /// for the host key and the store alone, which only the phone app's setting asks, and is no
+    /// [`Core::keep_awake_look`] as it would be at `now`. For tests, which cannot wait for an hour.
+    pub fn keep_awake_look_at(&self, now: Instant) {
+        // Asked before anything is locked here, so that the store is free again by the time a
+        // process is started, and quitting never waits for a store that is busy.
+        let wanted = self.keep_awake_wanted(now).ok();
+        self.keep_awake.looked(wanted, now);
+    }
+
+    /// Whether this Mac is to be kept awake at `now`, and on which power: the one decision. Whether
+    /// it is on its power adapter now is not in it, which macOS sees to (see the module's doc). An
+    /// error is for the host key and the store alone, which `keep_awake` does not ask, and is no
     /// yes.
-    fn keep_awake_wanted(&self) -> Result<Wanted> {
-        if !self.house_here() {
-            return Ok(Wanted::No);
-        }
+    fn keep_awake_wanted(&self, now: Instant) -> Result<Wanted> {
         let Ok(settings) = self.settings() else {
             return Ok(Wanted::No);
         };
-        if settings.keep_awake {
+        // Before the house is asked for: whoever takes it later goes by what it saw until then.
+        let for_work = self.awake_for_work(&settings, now);
+        if !self.house_here() {
+            return Ok(Wanted::No);
+        }
+        if settings.keep_awake || matches!(for_work, Ok(true)) {
             return Ok(Wanted::On(Power::Any));
         }
         let for_phones =
@@ -280,7 +343,17 @@ impl Core {
         if for_phones && self.phone_app_paired()? {
             return Ok(Wanted::On(Power::Adapter));
         }
-        Ok(Wanted::No)
+        for_work.map(|_| Wanted::No)
+    }
+
+    /// Whether `keep_awake_while_working` asks for this Mac to be awake at `now`: it is on, and
+    /// something works or did within the hour before.
+    fn awake_for_work(&self, settings: &Settings, now: Instant) -> Result<bool> {
+        if !settings.keep_awake_while_working {
+            self.keep_awake.forget_work();
+            return Ok(false);
+        }
+        self.keep_awake.works_or_did(self.anything_works(), now)
     }
 
     /// Keeps awake with `program` in place of macOS's own, whatever the system. For tests, which
@@ -321,7 +394,7 @@ mod tests {
         assert!(installed.success());
         KeepAwake {
             program: Some(program),
-            state: Mutex::default(),
+            ..KeepAwake::default()
         }
     }
 
@@ -491,7 +564,7 @@ mod tests {
     fn without_a_program_nothing_runs() {
         let awake = KeepAwake {
             program: None,
-            state: Mutex::default(),
+            ..KeepAwake::default()
         };
         let start = Instant::now();
         for seconds in [0, 2, 120] {

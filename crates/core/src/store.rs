@@ -1234,6 +1234,14 @@ impl Store {
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// The tasks that are not removed, by id.
+    pub(crate) fn task_ids(&self) -> Result<Vec<i64>> {
+        let sql = "SELECT id FROM tasks WHERE archived_at IS NULL";
+        let mut statement = self.conn.prepare(sql)?;
+        let rows = statement.query_map([], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub(crate) fn task_set_setup(&self, task_id: i64, status: SetupStatus) -> Result<()> {
         self.task_set_setup_said(task_id, status, None)
     }
