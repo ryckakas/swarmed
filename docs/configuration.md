@@ -2396,8 +2396,8 @@ and connects to none. The lock is for the whole app, and is on unless you turn i
 - **After unlocking the phone by your face it may ask all the same:** Android takes the face unlock
   of many phones for a weaker one, and does not count it here. In the dialog your face is enough.
 - **If you close the dialog,** the app stays locked. **Unlock** brings the dialog back. By itself it
-  comes once each time you come to the app. If Android could not ask, the app says why, in Android's
-  words, and **Unlock** tries again.
+  comes once each time you come to the app. If Android could not ask, the app says why, where Android
+  gave a reason, and **Unlock** tries again.
 - **To turn the lock off,** press **App lock** in [the list of hosts](#several-hosts), below the
   hosts. Android asks once more, and without your proof the lock stays on. To turn it on, press it
   again: that asks nothing. If it says "It was not kept. Check that the phone has free storage.",

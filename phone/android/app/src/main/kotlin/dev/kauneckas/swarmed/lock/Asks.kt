@@ -2,7 +2,6 @@ package dev.kauneckas.swarmed.lock
 
 import android.app.Activity
 import android.app.KeyguardManager
-import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.hardware.biometrics.BiometricManager.Authenticators
 import android.hardware.biometrics.BiometricPrompt
@@ -89,6 +88,17 @@ private class SystemDialog(
         answers: (Answer) -> Unit,
     ): () -> Unit {
         val ends = CancellationSignal()
+        try {
+            dialogFor(what).authenticate(ends, screen.mainExecutor, Hears(answers))
+        } catch (expected: RuntimeException) {
+            // Whatever the system's part of it throws. The app would end by it each time that it asks. If
+            // the dialog is there all the same, what it says comes after this, and is passed over.
+            answers(Answer.Failed(says = null))
+        }
+        return ends::cancel
+    }
+
+    private fun dialogFor(what: AsksFor): BiometricPrompt =
         BiometricPrompt
             .Builder(screen)
             .setTitle(screen.getString(what.title))
@@ -96,9 +106,6 @@ private class SystemDialog(
                 Authenticators.BIOMETRIC_WEAK or Authenticators.DEVICE_CREDENTIAL,
             ).setConfirmationRequired(what != AsksFor.Unlocking)
             .build()
-            .authenticate(ends, screen.mainExecutor, Hears(answers))
-        return ends::cancel
-    }
 }
 
 /** A finger that is not known ends nothing: Android says so itself, and goes on asking. */
@@ -155,7 +162,8 @@ private class PinScreen(
     private fun ActivityResultLauncher<Intent>.opens(what: AsksFor): Boolean =
         try {
             screenFor(what)?.let(::launch) != null
-        } catch (_: ActivityNotFoundException) {
+        } catch (expected: RuntimeException) {
+            // There is no such screen after all, or the app may not open it.
             false
         }
 
