@@ -12,8 +12,9 @@
 //!   revoked or unpairs itself. Turning `remote_push` off keeps it and sends nothing, so that turning
 //!   it on again needs nothing on the phone.
 //! - **A push says all that waits,** and is sent when that is something else than the phone was last
-//!   told, also to take a notice away. What that is: `phone_push/waiting.rs`. When: `phone_push/due.rs`.
-//!   Nothing goes to a phone that is connected, which sees it for itself.
+//!   told, also to take a notice away. What that is: `phone_push/waiting.rs`. When: `phone_push/due.rs`,
+//!   and after a failure `phone_push/tries.rs`. Nothing goes to a phone that is connected, which sees
+//!   it for itself.
 //! - **Nothing that was said is in it.** Names, a kind and a time, and as the title of a session that
 //!   has none of its own the beginning of the user's first message.
 //! - **It goes to Google's push service and nowhere else** (`phone_push/address.rs`), and nobody can
@@ -38,6 +39,7 @@ mod message;
 mod sealing;
 mod sending;
 mod signing;
+mod tries;
 mod waiting;
 
 use std::collections::HashMap;
@@ -46,9 +48,9 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use swarmed_protocol::{PushRegistration, PushStanding};
 
-pub use due::PHONE_PUSH_ANSWER_WITHIN;
 pub use message::PhonePushMessage;
 pub(crate) use sending::Phones;
+pub use tries::PHONE_PUSH_ANSWER_WITHIN;
 
 use crate::error::{Error, Result};
 use crate::pairing::hex;
