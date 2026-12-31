@@ -2,8 +2,6 @@ package dev.kauneckas.swarmed.notices
 
 import android.app.Notification
 import android.app.NotificationManager
-import android.os.Build
-import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.kauneckas.swarmed.MainActivity
@@ -34,24 +32,28 @@ class NoticesOnAndroidTest {
     private val app = test.targetContext.applicationContext as SwarmedApp
     private val android = app.getSystemService(NotificationManager::class.java)
     private val own = HostsOfATest(app)
+    private val notices = NoticesOfNobody(app)
     private val instance = Instance(mark(), "the key of nobody")
 
-    /** The test build keeps the permission: to take it back Android would end the app, and the tests. */
     @Before
-    fun setUp() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            val asked = "android.permission.POST_NOTIFICATIONS"
-            test.uiAutomation.grantRuntimePermission(app.packageName, asked)
-        }
-        until("the app has started") { (app.pushes as PushesToNobody).log.isNotEmpty() }
-        // Right after that it takes away the notices of all hosts but its own, and tells nobody.
-        SystemClock.sleep(1_000)
-    }
+    fun setUp() = notices.mayCome()
 
     @After
     fun tearDown() {
-        onScreen().forEach { android.cancel(it.tag, it.id) }
+        notices.allGo()
         own.end()
+    }
+
+    @Test
+    fun android_lists_each_kind_of_notice_with_its_own_weight() {
+        val listed = android.notificationChannels.associate { it.id to it.importance }
+        val expected =
+            mapOf(
+                "needs-you" to NotificationManager.IMPORTANCE_HIGH,
+                "failed" to NotificationManager.IMPORTANCE_HIGH,
+                "finished" to NotificationManager.IMPORTANCE_DEFAULT,
+            )
+        assertEquals(expected, listed)
     }
 
     @Test
@@ -99,8 +101,7 @@ class NoticesOnAndroidTest {
         return HearsPushes(hosts.notices, addresses, rust::pushed, shows, beside)
     }
 
-    private fun onScreen() =
-        android.activeNotifications.filter { it.tag.orEmpty().startsWith(NOBODY.hashed()) }
+    private fun onScreen() = notices.onScreen()
 
     private fun Notification?.title(): String? =
         this?.extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()

@@ -1,6 +1,5 @@
 package dev.kauneckas.swarmed.notices
 
-import android.content.Intent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.kauneckas.swarmed.SwarmedApp
@@ -49,12 +48,7 @@ class PushesOnAndroidTest {
 
     @Test
     fun a_push_reaches_the_app_and_its_instance_is_given_up_where_no_host_has_it() {
-        val push =
-            Intent("org.unifiedpush.android.connector.MESSAGE")
-                .setPackage(app.packageName)
-                .putExtra("token", library.knows(instance))
-                .putExtra("bytesMessage", recorded("sample"))
-        app.sendBroadcast(push)
+        app.isPushed(library.knows(instance), recorded("sample"))
         until("the instance is given up") { "unregister ${instance.name}" in log }
     }
 
