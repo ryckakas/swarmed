@@ -147,6 +147,8 @@ class AtRestTest : StartsHosts() {
     @Test
     fun `as the user comes each call ends, and the app's own link is tried`() =
         closed { app ->
+            // What ends its link under it loses what the call itself knows.
+            app.rust.hasLetIn = true
             for (hasGoneOut in listOf(false, true)) {
                 isUp(false)
                 runCurrent()
@@ -185,6 +187,8 @@ class AtRestTest : StartsHosts() {
     @Test
     fun `as Android stops the job it is over at once, and says how far it got`() =
         closed { app ->
+            // What ends its link under it loses what the call itself knows.
+            app.rust.hasLetIn = true
             for ((hasGoneOut, why) in listOf(
                 false to AskFailed.NotSent,
                 true to AskFailed.NoAnswer,

@@ -73,6 +73,9 @@ class MadeUpRust : Rust {
     /** Whether all of such a call has gone out, so that nobody knows what came of it if it ends. */
     var hasGoneOut = false
 
+    /** Whether the host has let the phone in. If the link ends under the call, nobody knows from then on. */
+    var hasLetIn = false
+
     /** What [newKey] says instead of giving one, if anything. */
     var noKey: KeyRead? = null
 
@@ -166,7 +169,7 @@ class MadeUpPhone(
         begins(if (atRest) KEEPS_AT_REST else "keeps")
         rust.keeping()
         val calls: suspend (PushRegistration) -> PushDone = { callsAtRest(host, it) }
-        val tellsAtRest = { to: PushRegistration -> MadeUpCall({ rust.hasGoneOut }) { calls(to) } }
+        val tellsAtRest = { to: PushRegistration -> MadeUpCall(rust) { calls(to) } }
         return MadeUpLink(host, atRest, ::opens, tellsAtRest) { link = null }.also { link = it }
     }
 
@@ -284,7 +287,7 @@ class MadeUpLink(
     fun stop() {
         if (hasEnded) return
         hasEnded = true
-        call?.end()
+        call?.isCutOff()
         told.close()
         if (stands.value !is Standing.Over) stands.value = Standing.Stopped
         ended()
@@ -333,7 +336,7 @@ class MadeUpLink(
 
 /** It goes on only while somebody waits for what comes of it, as the app does. */
 class MadeUpCall(
-    private val hasGoneOut: () -> Boolean,
+    private val rust: MadeUpRust,
     private val calls: suspend () -> PushDone,
 ) : RegisteringAtRest {
     private val came = CompletableDeferred<PushDone>()
@@ -345,8 +348,13 @@ class MadeUpCall(
             came.await().also { asks?.cancel() }
         }
 
-    override fun end() {
-        val why = if (hasGoneOut()) AskFailed.NoAnswer else AskFailed.NotSent
+    override fun end() = endsAs(isCertain = !rust.hasGoneOut)
+
+    /** The link ended under it, and nobody is left who could say how far it got. */
+    fun isCutOff() = endsAs(isCertain = !rust.hasLetIn && !rust.hasGoneOut)
+
+    private fun endsAs(isCertain: Boolean) {
+        val why = if (isCertain) AskFailed.NotSent else AskFailed.NoAnswer
         came.complete(PushFailed.Asked(why))
     }
 
