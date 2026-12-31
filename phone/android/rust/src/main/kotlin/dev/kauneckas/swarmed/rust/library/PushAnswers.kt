@@ -65,9 +65,13 @@ internal inline fun pushSays(read: () -> RustPushed): Pushed {
 internal fun RustPushed.told(): Pushed =
     when (this) {
         is RustPushed.Waits -> Pushed.Waits(number, waits.map { it.told() }, more)
+
         is RustPushed.Sample -> Pushed.Sample
+
         is RustPushed.SomethingWaits -> Pushed.SomethingWaits
-        is RustPushed.Unknown -> Pushed.Unknown
+
+        // The app does not act on it yet (#876), and hears of it as it next calls the host.
+        is RustPushed.NotPaired, is RustPushed.Unknown -> Pushed.Unknown
     }
 
 private fun RustWaiting.told() =

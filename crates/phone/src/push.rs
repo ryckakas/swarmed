@@ -45,6 +45,8 @@ pub enum Pushed {
     Waits(Waits),
     /// The sample that the user asked for.
     Sample,
+    /// The host's user has revoked this phone, so it is not paired any more (#876).
+    NotPaired,
     /// Something waits, and this app cannot tell what.
     SomethingWaits,
     /// Something this app knows nothing of, and does nothing for.
@@ -58,8 +60,8 @@ impl Pushed {
         match Push::read(decrypted) {
             Ok(Push::Waits(waits)) => Self::Waits(waits),
             Ok(Push::Sample) => Self::Sample,
-            // The app does nothing for it yet, and hears that it is not paired as it next calls.
-            Ok(Push::NotPaired | Push::Unknown) => Self::Unknown,
+            Ok(Push::NotPaired) => Self::NotPaired,
+            Ok(Push::Unknown) => Self::Unknown,
             Err(_) => Self::SomethingWaits,
         }
     }
@@ -137,7 +139,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_push_is_one_of_four_things_to_the_app() {
+    fn a_push_is_one_of_five_things_to_the_app() {
         let number = SPOKEN[0];
         let nothing_waits = Waits {
             number: 7,
@@ -150,9 +152,8 @@ mod tests {
             Pushed::Waits(nothing_waits.clone())
         );
         assert_eq!(written(Push::Sample), Pushed::Sample);
-        for nothing_to_do in [Push::NotPaired, Push::Unknown] {
-            assert_eq!(written(nothing_to_do), Pushed::Unknown);
-        }
+        assert_eq!(written(Push::NotPaired), Pushed::NotPaired);
+        assert_eq!(written(Push::Unknown), Pushed::Unknown);
         // Nobody is told that something waits by a host that has ended the pairing.
         let of_a_later_one = Push::NotPaired.written(u32::MAX);
         assert_eq!(Pushed::read(&of_a_later_one), Pushed::Unknown);

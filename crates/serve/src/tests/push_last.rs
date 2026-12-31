@@ -41,8 +41,7 @@ impl Told {
 /// Sees that `came` tells `phone` that it is not paired any more, and nothing else.
 #[track_caller]
 fn is_the_last(phone: &Receiver, came: &Came) {
-    // To the app of a phone it is one that changes nothing, until it can forget a host by it (#876).
-    assert!(matches!(phone.reads(came), Pushed::Unknown));
+    assert_eq!(phone.reads(came), Pushed::NotPaired);
     let said = phone.opens(&came.body);
     assert_eq!(Push::read(&said).expect("reads"), Push::NotPaired);
     let said = String::from_utf8(said).expect("is text");

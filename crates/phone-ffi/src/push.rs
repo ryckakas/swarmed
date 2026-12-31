@@ -82,6 +82,8 @@ pub enum Pushed {
     },
     /// The sample that the user asked for.
     Sample,
+    /// The host's user has revoked this phone, so it is not paired any more.
+    NotPaired,
     /// Something waits, and this version cannot tell what.
     SomethingWaits,
     /// Something that this version knows nothing of, and does nothing for.
@@ -238,6 +240,7 @@ impl From<swarmed_phone::Pushed> for Pushed {
                 more: i64::try_from(more).unwrap_or(i64::MAX),
             },
             swarmed_phone::Pushed::Sample => Self::Sample,
+            swarmed_phone::Pushed::NotPaired => Self::NotPaired,
             swarmed_phone::Pushed::SomethingWaits => Self::SomethingWaits,
             swarmed_phone::Pushed::Unknown => Self::Unknown,
         }

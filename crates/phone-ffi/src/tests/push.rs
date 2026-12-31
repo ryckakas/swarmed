@@ -200,6 +200,7 @@ fn every_case_keeps_its_name() {
     alike::<_, theirs::WaitingKind>(&kinds.map(WaitingKind::from));
     for (their, ours) in [
         (theirs::Pushed::Sample, Pushed::Sample),
+        (theirs::Pushed::NotPaired, Pushed::NotPaired),
         (theirs::Pushed::SomethingWaits, Pushed::SomethingWaits),
         (theirs::Pushed::Unknown, Pushed::Unknown),
     ] {
