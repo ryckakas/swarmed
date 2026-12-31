@@ -16,8 +16,9 @@ import kotlinx.coroutines.launch
 /**
  * The one call to a host while nobody has the app before them ([CallsAtRest]).
  *
- * - **It ends as the user comes,** whichever host it is to. The app's own link tells the host then what
- *   there is to tell, and the phone of the host may be needed for that.
+ * - **It ends as the user comes,** whichever host it is to, and also if the app knows of no network. The
+ *   app's own link tells the host then what there is to tell, and the phone of the host may be needed for
+ *   that.
  * - **"Not paired" forgets nothing here.** The link that is kept hears it too, and so does the app by the
  *   host's last push.
  */
@@ -52,7 +53,7 @@ internal class AtRest(
             val ends =
                 listOf(
                     launch { stop.join().also { told.end() } },
-                    launch { wanted.first { it.isUp }.also { told.end() } },
+                    launch { wanted.first { it.isOpen }.also { told.end() } },
                 )
             try {
                 told.answered()

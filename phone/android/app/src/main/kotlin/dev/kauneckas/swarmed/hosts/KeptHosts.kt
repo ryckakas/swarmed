@@ -246,6 +246,9 @@ class KeptHosts internal constructor(
      * Has somebody take a link to the host that rests, or says why not: [AskFailed.NotSent] where they may
      * come again.
      *
+     * Nobody gets one while the app is open. That the link rests does not say that it is not: without a
+     * network it rests too, and Android may have one for a job by then.
+     *
      * The host that is shown is called over the link that rests there, since another one by the same phone
      * would end that for good. Any other host has one for this call alone.
      */
@@ -253,7 +256,7 @@ class KeptHosts internal constructor(
         host: HostId,
         takes: (LinkAtRest) -> Unit,
     ): AskFailed? {
-        if (wanted.value.isUp || host in tries) return AskFailed.NotSent
+        if (wanted.value.isOpen || host in tries) return AskFailed.NotSent
         val entry = there[host]?.takeIf { it.stands == EntryStands.Paired }
         val kept = screen.linkTo(host)
         val own = if (kept == null) entry?.let { phones.keepsAtRest(it) } else null

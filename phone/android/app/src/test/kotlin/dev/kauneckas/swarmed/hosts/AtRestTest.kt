@@ -57,6 +57,12 @@ class AtRestTest : StartsHosts() {
         wanted.value = Wanted(isUp, before.times + 1, visits)
     }
 
+    /** The user comes, as [dev.kauneckas.swarmed.Watch] has it where Android's last word was that. */
+    private fun isOpenOffline() {
+        val before = wanted.value
+        wanted.value = Wanted(isUp = false, before.times + 1, before.visits + 1, isOpen = true)
+    }
+
     private fun TestScope.tells(
         app: Started,
         code: MadeUpCode,
@@ -142,6 +148,32 @@ class AtRestTest : StartsHosts() {
             for (code in listOf(studio, mac)) assertCame(AskFailed.NotSent, tells(app, code))
             assertEquals(emptyList<HostId>(), app.rust.calledAtRest)
             assertEquals("nothing is made for it", calls, app.rust.calls)
+        }
+
+    /** Android may have a network for the job, while the last that the app heard is that there is none. */
+    @Test
+    fun `nor is anybody called while the app is open without a network`() =
+        closed { app ->
+            val calls = app.rust.calls.toList()
+            isOpenOffline()
+            for (code in listOf(studio, mac)) assertCame(AskFailed.NotSent, tells(app, code))
+            assertEquals(emptyList<HostId>(), app.rust.calledAtRest)
+            assertEquals("nothing is made for it", calls, app.rust.calls)
+        }
+
+    @Test
+    fun `without a network each call ends too as the user comes, and no link is tried for it`() =
+        closed { app ->
+            val calls = listOf(studio, mac).map { tells(app, it) }
+            assertEquals(2, app.openPhones)
+            isOpenOffline()
+            runCurrent()
+            assertTrue("at once", calls.all { it.isCompleted })
+            for (call in calls) assertCame(AskFailed.NotSent, call)
+            runCurrent()
+            assertEquals(0, app.openPhones)
+            val link = app.rust.links.single()
+            assertEquals("it rests on", emptyList<String>(), link.looks)
         }
 
     @Test

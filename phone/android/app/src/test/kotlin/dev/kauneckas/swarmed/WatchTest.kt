@@ -116,6 +116,29 @@ class WatchTest {
         }
 
     @Test
+    fun `the app counts as open until 3 s after the user left, whatever the network`() =
+        runTest {
+            val watch = watch()
+            val isOpen = { watch.wanted.value.isOpen }
+            assertFalse(isOpen())
+            user(isThere = true)
+            for (now in listOf(Network.There(1), Network.None, Network.There(2), Network.None)) {
+                says(now)
+                assertTrue("$now", isOpen())
+            }
+            repeat(2) {
+                user(isThere = false)
+                advanceTimeBy(3.seconds)
+                assertTrue(isOpen())
+                advanceTimeBy(1.milliseconds)
+                assertFalse(isOpen())
+                user(isThere = true)
+                assertFalse("offline still", watch.wanted.value.isUp)
+                assertTrue(isOpen())
+            }
+        }
+
+    @Test
     fun `it tries for each change that may help, and for no other`() =
         runTest {
             val watch = watch()
