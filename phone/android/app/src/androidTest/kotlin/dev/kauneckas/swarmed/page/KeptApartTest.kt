@@ -4,9 +4,12 @@ import android.webkit.CookieManager
 import android.webkit.WebView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.webkit.Profile
 import androidx.webkit.ProfileStore
+import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import dev.kauneckas.swarmed.hosts.HostId
+import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -109,6 +112,84 @@ class KeptApartTest : ShowsThePage() {
         assertFalse(name, "Studio" in name)
         showPage(other)
         assertNotEquals(name, profile())
+    }
+
+    /**
+     * What a process leaves that ended before WebView wrote its list: a folder with the number that the
+     * next profile gets. A copy of another's stands in for it, since no test can end its own process.
+     */
+    @Test
+    fun no_page_finds_what_is_in_a_folder_that_webview_has_forgotten() {
+        val mark = mark()
+        val profile = UUID.randomUUID().toString()
+        showPage(one, profile = profile)
+        web.keep(mark)
+        until("the disk has it") { filesWith(mark).isNotEmpty() }
+        // WebView writes its list as this goes out of sight.
+        forget()
+
+        // Without the app's part a page does find it, so the copy is what a lost list leaves.
+        copiesToTheNext(profile)
+        val bare = showBare()
+        moves(bare, UUID.randomUUID().toString())
+        bare.loadPage()
+        val found = bare.found()
+        assertTrue("$found", mark in found.values)
+        onMain { bare.destroy() }
+
+        val copies = copiesToTheNext(profile)
+        showPage(other, profile = UUID.randomUUID().toString())
+        assertEquals((PLACES + REFUSED.keys).associateWith { null }, web.found())
+        // WebView knew some profiles, so the app can read the list that this WebView keeps of them.
+        assertEquals("the app is sure of the list", true, shown.android.profiles.isSure)
+        for (copy in copies) {
+            assertFalse("$copy", File(copy, COPIED).exists())
+            assertFalse("$copy", filesWith(mark).any { it.startsWith(copy) })
+        }
+        assertTrue("what is another profile's stays", filesWith(mark).isNotEmpty())
+    }
+
+    /**
+     * Puts what this [profile] has into the folders that the next new one gets, and gives those. WebView
+     * has then written of every profile that there is, those of the tests before this one too.
+     */
+    private fun copiesToTheNext(profile: String): List<File> {
+        val data = File(app.dataDir, "app_webview")
+        lateinit var its: JSONObject
+        until("WebView has written which profiles there are") {
+            val all = File(data, "pref_store").takeIf { it.exists() }?.readText() ?: "{}"
+            its = JSONObject(all).optJSONObject("profile") ?: JSONObject()
+            pathsIn(its).keys + Profile.DEFAULT_PROFILE_NAME == profiles().toSet()
+        }
+        val from = pathsIn(its).getValue(profile)
+        val next = "Profile ${its.getInt("counter") + 1}"
+        return listOf(data, File(app.cacheDir, "WebView")).map { place ->
+            val copy = File(place, next)
+            assertFalse("$copy is there", copy.exists())
+            // One may go while this copies.
+            File(place, from).copyRecursively(copy) { _, _ -> OnErrorAction.SKIP }
+            copy.mkdirs()
+            copy.also { File(it, COPIED).writeText("by the test") }
+        }
+    }
+
+    /** Which folder each profile has by WebView's [list]. */
+    private fun pathsIn(list: JSONObject): Map<String, String> {
+        val all = list.optJSONArray("list") ?: JSONArray()
+        return List(all.length(), all::getJSONObject)
+            .associate { it.getString("name") to it.getString("path") }
+    }
+
+    private fun moves(
+        web: WebView,
+        profile: String,
+    ) = onMain {
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
+            ProfileStore.getInstance().getOrCreateProfile(profile)
+            WebViewCompat.setProfile(web, profile)
+        } else {
+            error("this WebView has no profiles")
+        }
     }
 
     /**
@@ -216,6 +297,9 @@ class KeptApartTest : ShowsThePage() {
     private companion object {
         val PLACES = listOf("localStorage", "indexedDB", "caches", "files")
         val REFUSED = mapOf("cookie" to null, "serviceWorker" to null)
+
+        /** A file that is only in a copy, and that WebView has nothing to do with. */
+        const val COPIED = "copied"
 
         /** The look in the app's first word, or null. */
         const val LOOK = "told[0].look ? told[0].look.text + ' ' + told[0].look.background : null"

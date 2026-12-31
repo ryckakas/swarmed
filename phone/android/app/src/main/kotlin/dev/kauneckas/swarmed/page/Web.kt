@@ -2,19 +2,16 @@ package dev.kauneckas.swarmed.page
 
 import android.content.Context
 import android.util.AndroidRuntimeException
-import android.util.Log
 import android.view.View
-import android.webkit.WebStorage
-import androidx.webkit.ProfileStore
 import androidx.webkit.ProxyConfig
 import androidx.webkit.ProxyController
-import androidx.webkit.WebStorageCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import dev.kauneckas.swarmed.R
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
 import kotlin.time.Duration.Companion.seconds
 
 /** What the app needs of Android's WebView, all of it on Android's main thread. */
@@ -46,9 +43,9 @@ interface Web {
     fun empty(profile: String)
 
     /**
-     * Deletes these [profiles], and gives those that WebView has no more. It cannot delete one that the
-     * app has used since its start, by a page or by [empty], and any other it can, whatever pages there
-     * are.
+     * Deletes these [profiles], and gives those of which nothing is left on the phone. It cannot delete
+     * one that the app has used since its start, by a page or by [empty], and any other it can, whatever
+     * pages there are.
      */
     fun delete(profiles: Set<String>): Set<String>
 }
@@ -91,6 +88,13 @@ class AndroidWeb(
 ) : Web {
     private var isShutOff = false
     private val proxy = OnlyProxy(::sets)
+
+    /** The app has one, as it has one of this. It looks at WebView's folders once. */
+    internal val profiles =
+        Profiles(
+            AndroidProfiles,
+            ProfileFolders(File(app.dataDir, "app_webview"), File(app.cacheDir, "WebView")),
+        )
 
     override fun misfit(): Misfit? =
         misfitOf(
@@ -137,39 +141,13 @@ class AndroidWeb(
         loads: PageLoads,
     ): HostView {
         check(isShutOff) { "the page could ask the network" }
+        profiles.areReady()
         return PageView(screen, profile, loads, proxy)
     }
 
-    override fun empty(profile: String) {
-        withProfiles { it.getProfile(profile)?.webStorage?.empty() }
-    }
+    override fun empty(profile: String) = profiles.empty(profile)
 
-    override fun delete(profiles: Set<String>): Set<String> {
-        profiles.forEach { profile -> withProfiles { it.deleteProfile(profile) } }
-        return withProfiles { profiles - it.allProfileNames.toSet() }.orEmpty()
-    }
-
-    /** What [does] gives, or null if WebView does not do it: then the next start tries it again. */
-    private fun <T> withProfiles(does: (ProfileStore) -> T): T? =
-        runCatching {
-            if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
-                does(ProfileStore.getInstance())
-            } else {
-                null
-            }
-        }.onFailure {
-            // By its kind alone, as everywhere: the words could have the name.
-            Log.w("Swarmed", "WebView left a profile as it is: ${it.javaClass.simpleName}")
-        }.getOrNull()
-
-    /** All that WebView can: the older way leaves what is no storage of a page's, such as cookies. */
-    private fun WebStorage.empty() {
-        if (WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA)) {
-            WebStorageCompat.deleteBrowsingData(this) {}
-        } else {
-            deleteAllData()
-        }
-    }
+    override fun delete(profiles: Set<String>): Set<String> = this.profiles.delete(profiles)
 
     private companion object {
         /** The app's own way to a page, and what it shuts the page in with. */

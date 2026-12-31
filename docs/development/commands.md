@@ -177,7 +177,8 @@ none needs a host:
   functions that open files, it opens none;
 - what a page keeps on the phone is there for its own host's next page and for no other host's, and
   it can keep no cookie and no service worker. What the page of a forgotten host kept is gone at the
-  app's next start.
+  app's next start. What is in a folder that WebView has forgotten is found by no page and deleted,
+  and the app can read the list that this WebView keeps of its folders.
 
 What a page may do depends on the device's WebView, so the tests of the page print its version.
 Each way out is first tried in a WebView without the app's rules, where it has to reach the test's

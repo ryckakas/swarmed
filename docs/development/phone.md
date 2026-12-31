@@ -441,8 +441,13 @@ rules:
 - **WebView deletes no profile that was used since the app started.** So that of a forgotten host is
   emptied once its page is closed, and deleted at the next start, before any page is shown. One that
   this start has not used goes at any time, beside pages in others: that of a host which was forgotten
-  before the app was opened. Until WebView has it no more, its name stays in the host's file
+  before the app was opened. Until nothing of it is left, its name stays in the host's file
   (`Web.kt`).
+- **WebView can forget a profile and leave its folder,** which the next new one then gets, with all
+  that is in it: it writes its list about ten seconds after a change, and a crash or an update ends
+  the app before. So nothing in the app uses a profile before `Profiles.areReady`, which deletes the
+  folders that are no profile's, and deletes nothing where it cannot tell (`Profiles.kt`). It tells
+  by WebView's own files, whose form can change with any version: a device test fails then.
 - **The renderer of a page is ended in two cases alone.** One is a page that hangs with a view or an
   MCP app in it (`Hangs.kt`): they share one thread, and the user could only end the app. The page
   that comes in its place has what was typed. The other is a host that is forgotten (`endsRenderer`,
