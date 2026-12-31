@@ -1,7 +1,7 @@
 //! A link that rests and tells its host another push address: what each kind of host makes of it, what
 //! ends it, and that nothing else of the phone takes notice.
 
-use std::future::pending;
+use std::future::{pending, ready};
 use std::time::Duration;
 
 use swarmed_protocol::{CloseCode, Door, Hello, HostWord, Method, PushRegistration};
@@ -264,10 +264,14 @@ async fn there_is_one_at_a_time() {
 async fn an_app_that_is_back_before_it_began_has_its_link_and_the_host_was_not_told() {
     let phone = AtRest::new(&quick()).await;
     let mut tells = Box::pin(phone.tells());
-    // It is left for the task that keeps the link, which has had no turn yet.
-    let begun = timeout(Duration::ZERO, &mut tells).await;
-    assert!(begun.is_err(), "{begun:?}");
+    // It is left for the task that keeps the link, which has no turn in between.
+    tokio::select! {
+        biased;
+        came = &mut tells => panic!("nobody was asked: {came:?}"),
+        () = ready(()) => {}
+    }
     assert_eq!(phone.wakes(tells).await, NOT_SENT);
+    assert_eq!(phone.world.phone.caller.endpoints(), 1);
 }
 
 #[tokio::test]
@@ -457,6 +461,19 @@ async fn given_up(phone: &AtRest, host: impl Future<Output = Seen>) {
     let ended = timeout(SOON, seen.ending).await;
     assert!(ended.is_ok(), "the host hears of it");
     assert_eq!(phone.kept.standing(), REACHING);
+}
+
+/// Whoever calls next has to wait for a call that is under way.
+#[tokio::test]
+async fn another_link_of_the_same_phone_does_not_wait_for_a_host_that_says_nothing() {
+    let phone = AtRest::new(&quick()).await;
+    let world = &phone.world;
+    let host = async {
+        let _silent = takes(&world.endpoint, Does::Nothing).await;
+        timeout(SOON, world.up()).await.expect("at once")
+    };
+    let (came, _up) = both(phone.tells(), host).await;
+    assert_eq!(came, NOT_SENT);
 }
 
 /// As the system stops the job, and Kotlin with it gives up the call.
