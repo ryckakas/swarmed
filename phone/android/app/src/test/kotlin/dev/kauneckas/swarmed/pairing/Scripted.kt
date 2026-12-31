@@ -13,6 +13,8 @@ import dev.kauneckas.swarmed.hosts.Saved
 import dev.kauneckas.swarmed.hosts.Shown
 import dev.kauneckas.swarmed.hosts.Stands
 import dev.kauneckas.swarmed.hosts.madeUpFit
+import dev.kauneckas.swarmed.notices.NoticesDisk
+import dev.kauneckas.swarmed.notices.NoticesOfHosts
 import dev.kauneckas.swarmed.rust.Code
 import dev.kauneckas.swarmed.rust.CodeRead
 import dev.kauneckas.swarmed.rust.Fit
@@ -26,6 +28,7 @@ import dev.kauneckas.swarmed.rust.Paired
 import dev.kauneckas.swarmed.rust.Pairing
 import dev.kauneckas.swarmed.rust.Phone
 import dev.kauneckas.swarmed.rust.PhoneKey
+import dev.kauneckas.swarmed.rust.Pushed
 import dev.kauneckas.swarmed.rust.Rust
 import dev.kauneckas.swarmed.rust.Unpaired
 import kotlinx.coroutines.CompletableDeferred
@@ -42,6 +45,11 @@ class ScriptedRust(
     override fun code(text: String): CodeRead = reads(text)
 
     override fun fit(speaks: List<UInt>): Fit = madeUpFit(speaks)
+
+    /** What it reads in a push. */
+    var readsPush: (ByteArray) -> Pushed = { error(NOT_HERE) }
+
+    override fun pushed(decrypted: ByteArray): Pushed = readsPush(decrypted)
 
     override fun newKey(): KeyRead = error(NOT_HERE)
 
@@ -156,6 +164,16 @@ class ScriptedHosts : Hosts {
                 log += "is read"
                 gone.value = gone.value.filter { it.id != host }
             }
+        }
+
+    /** What [notices] has. */
+    internal val kept = MutableStateFlow(emptyMap<HostId, NoticesDisk>())
+
+    override val notices =
+        object : NoticesOfHosts {
+            override val hosts = kept
+
+            override suspend fun all() = kept.value
         }
 
     override suspend fun describe(

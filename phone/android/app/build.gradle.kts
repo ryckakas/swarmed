@@ -91,34 +91,52 @@ android {
     testOptions {
         unitTests.isIncludeAndroidResources = true
     }
+
+    // What the tests here and those on a device both use.
+    sourceSets {
+        for (tests in listOf("test", "androidTest")) {
+            named(tests) { kotlin.directories += "src/bothTests/kotlin" }
+        }
+    }
 }
 
-/** Takes the document by which a page finds out what WebView heeds to the tests on a device. */
-abstract class TakesCheck : DefaultTask() {
-    @get:InputFile
+/** Takes [files] from the rest of the repository to the tests on a device. */
+abstract class TakesAlong : DefaultTask() {
+    @get:InputFiles
     @get:PathSensitive(PathSensitivity.NAME_ONLY)
-    abstract val check: RegularFileProperty
+    abstract val files: ConfigurableFileCollection
 
     @get:OutputDirectory
     abstract val assets: DirectoryProperty
 
+    @get:Inject
+    abstract val system: FileSystemOperations
+
     @TaskAction
     fun takes() {
-        val from = check.get().asFile
-        from.copyTo(assets.file(from.name).get().asFile, overwrite = true)
+        system.sync {
+            from(files)
+            into(assets)
+        }
     }
 }
 
-// The very one that a host hands out, so that what is tried there is what a host's page goes by.
-val takesCheck =
-    tasks.register<TakesCheck>("takesCheck") {
-        check = repository.file("crates/core/src/views/check.html")
+// The very document by which a page finds out what WebView heeds, as a host hands it out: what is tried
+// there is what a host's page goes by. And the pushes as a host sends them.
+val takesAlong =
+    tasks.register<TakesAlong>("takesAlong") {
+        files.from(repository.file("crates/core/src/views/check.html"))
+        files.from(
+            fileTree(repository.dir("crates/protocol/recorded/1/push")) {
+                include("host-push-*.json")
+            },
+        )
     }
 
 androidComponents {
     onVariants { variant ->
         val tests = variant.androidTest?.sources?.assets
-        tests?.addGeneratedSourceDirectory(takesCheck, TakesCheck::assets)
+        tests?.addGeneratedSourceDirectory(takesAlong, TakesAlong::assets)
     }
 
     // Here rather than in defaultConfig, which would read git before every build and set the
@@ -153,7 +171,10 @@ dependencies {
     implementation(libs.code.scanner)
     implementation(libs.compose.material3)
     implementation(libs.coroutines.core)
+    implementation(libs.unifiedpush.connector)
     implementation(libs.webkit)
+    // The connector reaches it by Android's broadcasts, and no code of the app's does.
+    runtimeOnly(libs.unifiedpush.embedded.fcm)
 
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.compose.ui.test.junit4)

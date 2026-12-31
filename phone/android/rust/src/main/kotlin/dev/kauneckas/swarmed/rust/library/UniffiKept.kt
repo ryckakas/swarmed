@@ -7,6 +7,10 @@ import dev.kauneckas.swarmed.rust.CameOf
 import dev.kauneckas.swarmed.rust.Heard
 import dev.kauneckas.swarmed.rust.Kept
 import dev.kauneckas.swarmed.rust.Press
+import dev.kauneckas.swarmed.rust.PushDone
+import dev.kauneckas.swarmed.rust.PushRegistration
+import dev.kauneckas.swarmed.rust.PushStood
+import dev.kauneckas.swarmed.rust.PushTried
 import dev.kauneckas.swarmed.rust.RelaysTold
 import dev.kauneckas.swarmed.rust.Request
 import dev.kauneckas.swarmed.rust.Standing
@@ -73,6 +77,24 @@ internal class UniffiKept(
                 }
             }
         }
+
+    override suspend fun pushStanding(): PushStood =
+        pushAsked("Kept.pushStanding", { it }) { kept.pushStanding().told() }
+
+    override suspend fun pushRegister(to: PushRegistration): PushDone =
+        pushAsked("Kept.pushRegister", { it }) {
+            kept.pushRegister(to.asked())
+            PushDone.Done
+        }
+
+    override suspend fun pushEnd(): PushDone =
+        pushAsked("Kept.pushEnd", { it }) {
+            kept.pushEnd()
+            PushDone.Done
+        }
+
+    override suspend fun pushTry(): PushTried =
+        pushAsked("Kept.pushTry", { it }) { kept.pushTry().told() }
 
     override fun tryNow() = orLog("Kept.tryNow") { kept.tryNow() }
 

@@ -136,8 +136,10 @@ for another:
   or the host has another `key`. The app asks again how they stand, and goes by that. The same
   registration would be refused again.
 
-The address, the phone's key and its secret are secrets: with the three of them anybody could show
-notices on that phone. No answer, log or error has them in it.
+The address, the phone's key and its secret are secrets. With the three of them and the private half
+of the host's `key` anybody could show notices on that phone. Without that half they could not: the
+push service takes nothing at the address that another key has signed. None of the four is in an
+answer, a log or an error.
 
 ## The phone app's bridge
 
@@ -163,6 +165,9 @@ page says `page-drafts.json` to it once, `page-draft.json` for a text that chang
 `app-hello-with-views.json` is that of one that also shows agents' views and MCP apps. To such an app
 alone a page says `page-choosing.json`, which it answers with `app-choose.json`. `app-view-failed.json`
 is about the document that `phone-request-view.json` in the folder above asks for.
+`app-hello-with-notices.json` is the first word of an app that also shows notices of the sessions that
+wait. To such an app alone a page says `page-waiting.json`, or `page-waiting-none.json` once none does.
+`app-open.json` has the page show the session whose notice the user pressed.
 
 Both sides keep to these rules:
 
@@ -239,6 +244,21 @@ Both sides keep to these rules:
 - **`view-failed` says that a document did not come into its frame,** whatever the reason: the link was
   lost, the host took too long or has it no more, or it is too large. `view` is the id that the frame
   asked for. The page passes over one that it does not know.
+- **An app that offers `notices` shows one for each session that waits for the user,** as the host
+  sends them to it while it is closed or locked (see "Pushes" above). Over the bridge go the
+  sessions' numbers alone, and no name and no text.
+- **`waiting` says which `sessions` wait for the user and that no other does,** so that the app takes
+  away the notices of all others. One that the user has open on the page is not among them. It goes out
+  only to an app that offers `notices`, and only while the link is up and the page has read the
+  sessions over this very link. It comes each time that they change, and once after each new link, also
+  if they are the same. Without any the list is empty. The app passes over a `waiting` whose `sessions`
+  are anything but whole numbers: it takes no notice away for what it cannot read.
+- **`open` says that the user pressed the notice of this `session`** and wants to see it. The app says
+  so once, to the page there is, or to the next one right after its `hello`. The page shows the
+  session's conversation, with the list of all that waits behind it. If it does not know the session,
+  it waits until it has read the sessions anew over a link, and shows that list if it is not there
+  then either. If the user goes elsewhere on the page meanwhile, or types anything there, the page
+  passes the `open` over.
 - **A body comes in pieces, up to the one that is `last`.** An ask says how many follow it, and 0 is
   no body. An answer has at least one, with an empty `text` if there is nothing to say.
 - **A piece never ends inside a character.** It may end inside a line of the events, which can be

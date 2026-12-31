@@ -25,6 +25,9 @@ open class StartsHosts {
 
     internal val folder get() = File(temporary.root, "hosts")
     internal val safe = MadeUpSafe()
+
+    /** For where the hosts' pushes go. */
+    internal val forNotices = MadeUpSafe()
     internal var now = 1_000.days.inWholeMilliseconds
 
     /** That the user has the app before them, on a phone that is online. */
@@ -40,7 +43,14 @@ open class StartsHosts {
     ) {
         val rust = MadeUpRust()
         val hosts =
-            KeptHosts(folder, Phones(rust, safe, "1"), { now }, test.backgroundScope, wanted)
+            KeptHosts(
+                folder,
+                Phones(rust, safe, "1"),
+                { now },
+                test.backgroundScope,
+                wanted,
+                forNotices,
+            )
 
         init {
             apps += this

@@ -40,7 +40,7 @@ internal fun ListScreens(
             key(one) {
                 if (one.unpairing == Unpairing.Not) {
                     val its = words.takeIf { shown.host?.id == one.host.id }
-                    LookedAt(one, list, its, page, running.hosts::tryAgain)
+                    LookedAt(one, running, its, page)
                 } else {
                     UnpairScreen(one, list)
                 }
@@ -56,18 +56,19 @@ internal fun ListScreens(
 @Composable
 private fun LookedAt(
     one: OneHost,
-    list: HostList,
+    running: Running,
     words: LinkWords?,
     page: PageBehind,
-    onTry: suspend () -> Unit,
 ) {
-    val tries = rememberTries(onTry)
+    val list = running.list
+    val tries = rememberTries(running.hosts::tryAgain)
     val all by list.all.collectAsState()
     // As it is by now. What the screen was opened with is of before.
     val host = all.find { it.id == one.host.id }
     OneHostScreen(
         one = one,
         list = list,
+        notices = { if (host != null) NoticesOfHost(host, running.notices) },
         tries = {
             if (words?.helps == Helps.Trying) TryButton(tries, page.triesBy(tries), first = false)
         },

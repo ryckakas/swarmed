@@ -9,6 +9,9 @@ const PRESS = { method: "POST", headers: NAMED, body: "{}" };
 /** What a newer app would add for unsent text, and for agents' views. */
 const BRINGS = "Unsent text that stays when Android ends the app";
 const VIEWS = "Agents' views and MCP apps";
+const NOTICES = "Notices on a locked phone";
+/** All that brings the user something, by the names of the offers. */
+const ALL = ["views", "photos", "drafts", "notices"];
 
 /** A page in an app that answers by `script`. */
 function inApp(script?: Script) {
@@ -56,7 +59,7 @@ describe("the first word", () => {
 
     it("names nothing for an app that brings all, and never that one keeps no look", () => {
         const { app } = inApp({ hello: null });
-        app.says({ ...HELLO, offers: ["views", "photos", "drafts"] });
+        app.says({ ...HELLO, offers: ALL });
         expect(app.toldOf("newer")).toEqual([]);
     });
 
@@ -602,7 +605,7 @@ describe("the app's own screen", () => {
         const app = await own([]);
         expect(app.toldOf("own-screen")).toEqual([]);
         expect(added(app).join()).not.toMatch(/screen/i);
-        expect((await own(["photos", "drafts", "views"])).toldOf("newer")).toEqual([]);
+        expect((await own(ALL)).toldOf("newer")).toEqual([]);
     });
 });
 
@@ -698,6 +701,55 @@ describe("a view that did not come into its frame", () => {
     });
 });
 
+describe("the sessions that wait", () => {
+    const waiting = async (offers: string[]) => {
+        const { app, transport } = await greeted({ hello: { ...HELLO, offers } });
+        transport.app?.waiting([12, 15]);
+        transport.app?.waiting([]);
+        return app.toldOf("waiting");
+    };
+
+    it("are told to an app that shows notices, also that there are none", async () => {
+        expect(await waiting(["notices"])).toEqual([
+            { type: "waiting", sessions: [12, 15] },
+            { type: "waiting", sessions: [] },
+        ]);
+    });
+
+    it("are never told to any other", async () => {
+        expect(await waiting(["photos", "drafts", "views"])).toEqual([]);
+    });
+});
+
+describe("a notice that was pressed", () => {
+    const pressed = (session: number) => ({ type: "open", session });
+
+    it("is told to all who listen, each time", async () => {
+        const { app, transport } = await greeted();
+        const [one, other] = [vi.fn(), vi.fn()];
+        const stop = transport.app?.onOpen(one);
+        transport.app?.onOpen(other);
+        app.says(pressed(12));
+        stop?.();
+        app.says(pressed(12));
+        app.says(pressed(0));
+        expect(one.mock.calls).toEqual([[12]]);
+        expect(other.mock.calls).toEqual([[12], [12]]);
+    });
+
+    it("is kept while nobody listens, the last one alone, and then told once", async () => {
+        const { app, transport } = inApp({ hello: null });
+        app.says(HELLO);
+        app.says(pressed(12));
+        app.says(pressed(15));
+        const [first, second] = [vi.fn(), vi.fn()];
+        transport.app?.onOpen(first)();
+        transport.app?.onOpen(second);
+        expect(first.mock.calls).toEqual([[15]]);
+        expect(second).not.toHaveBeenCalled();
+    });
+});
+
 describe("a newer UI", () => {
     const newer = { type: "ui", fingerprint: FINGERPRINT };
 
@@ -762,10 +814,14 @@ describe("what the app is beside the link", () => {
     });
 
     it.each([
-        [["views"], ["Photos in a message", BRINGS]],
-        [["photos"], [VIEWS, BRINGS]],
-        [["photos", "drafts"], [VIEWS]],
-        [["photos", "views", "drafts", "wings"], []],
+        [["views"], ["Photos in a message", BRINGS, NOTICES]],
+        [["photos"], [VIEWS, BRINGS, NOTICES]],
+        [
+            ["photos", "drafts"],
+            [VIEWS, NOTICES],
+        ],
+        [["photos", "drafts", "views"], [NOTICES]],
+        [[...ALL, "wings"], []],
     ])("with %j to offer is told what a newer one would bring", async (offers, newer) => {
         const { app } = await greeted({ hello: { ...HELLO, offers } });
         expect(added(app)).toEqual(newer);

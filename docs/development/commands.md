@@ -143,6 +143,14 @@ none needs a host:
 - the app's lock with a PIN: without a recent unlock of the phone the app stays locked, and shows
   and loads nothing of a host, until the PIN is typed into Android's dialog. The phone's own unlock
   opens the app with no dialog;
+- a push that is encrypted as a host does it opens with the phone's own key, and only whole. The
+  broadcast of one reaches the app, which gives up an instance that no host has. The app writes
+  where a host's pushes go only encrypted, and reads it again after a new start;
+- what a push says is shown as a notice, whose side for a locked phone names nothing, and it goes
+  with the next push that does not have it. Pressed, it opens the app and tells it which session.
+  Android lists the three kinds of notices, each with the weight that the app gives it. No test on a
+  device goes the whole way from the broadcast to the notice but `NoticesToLookAtTest`, which does
+  so only if a run asks for it, as told below. `PushReceiverTest` does, without a device;
 - the page in the app's WebView, with a small test page in the tests' `assets` in place of a host's:
   none of the ways that it tries to another address leads out of the app, only the page itself is
   heard, links lead out only after a touch, Back closes its layers, it is there again after its
@@ -183,6 +191,10 @@ delete. In the first run that test prints that this is not checked there, as it 
 would else wait at Android's dialog for ever. `LockIsOff` has the app read that it is off before the
 first test of each run, and puts back at once what the test build had in its own data.
 
+**No test on a device asks Google for an address,** whatever it does with the app. `AsksNobody`
+puts another push library in the place of the real one before the app starts, for every test: the
+tests' manifest names it to the runner, beside `LockIsOff`.
+
 **The tests of the lock set a PIN,** 1234, and take it away again. So they run only on an emulator
 that has no screen lock, and print elsewhere that this is not checked there. The command runs each
 of them in a new process, since an app that was open stays so for five minutes, whatever the key
@@ -195,6 +207,17 @@ away, and remove the test build as told below:
 ```sh
 adb -s <serial> shell locksettings clear --old 1234
 ```
+
+**To have a notice stay for somebody who looks,** on the locked phone or to press it, run
+`NoticesToLookAtTest` by itself and name a recorded push (`-e stays <push>`). The whole command is
+in the comment of the class. Without a name it does nothing, so in the run of all tests it only
+prints that. With one, the test build is paired with a made-up host afterwards, so remove that
+build, as told below, before the other tests run.
+
+**The permission to show notices stays with the test build.** From Android 13 on
+`NoticesOnAndroidTest` gives it to that, and to take it back would end the app, and the tests with
+it. So to see Android's question at the switch for a host's notices, remove the test build first, as
+told below.
 
 On a test image (a `userdebug` build of Android, as Google's emulator images without the Play Store
 are) the command sets flags for the WebView, and takes them away at the end:
@@ -406,8 +429,12 @@ It prints a code as text, to paste into the app, and takes these words, each wit
 | `ahead` | is a host one break ahead of the app from then on, which still works with it |
 | `refuse` | refuses every call from then on, as a real host does that of a phone it never knew |
 | `later` | tells every phone from then on to try again later |
-| `keep` | is a host from then on that is too old to let a phone take itself off the list |
+| `keep` | is a host from then on that is too old to let a phone take itself off the list, and to know of notices |
 | `usual` | ends each of these six, `huge`, `slow` and `nolist` |
+| `off`, `on` | switches notices on a locked phone off, or on again as they are at first |
+| `rekey` | has another key for notices from then on, so that every phone needs another address |
+| `gone` | has the address dead of every phone that is registered for notices, as if Google did not know it any more |
+| `nosample` | has the next sample of a notice not get to Google |
 | `ask` | has a made-up session ask for permission |
 | `drop` | ends every link, so that the phones come again |
 | `early` | does the same as a phone next asks for the overview, which is among the first it reads |
@@ -428,6 +455,16 @@ ends it for good: what was paired with it stays without a host.
 `older` to `usual`, `huge`, `slow` and `nolist` end every link too, so that the phones come again and
 find it so. After `older` and `newer` the app tries again only as its user presses **Try again** or
 comes back to it.
+
+**No notice ever comes from it.** It takes a phone's registration and answers as a real host does,
+also a sample, but nothing goes to Google: a phone that hears "sent" gets none. It shows nothing of
+what a phone registered with. It only says that the phone did, which kinds its user turned off, and
+whether the address was dead before. Its key for notices is made up anew in each run.
+
+`off` to `nosample` end no link, as nothing of the kind does at a real host. A phone that is connected
+hears of it only as it asks: for a sample, as it registers, or how notices stand. To have it ask that
+anew, end its link with `usual`, or with `drop` where there is a page. After `gone`, whichever comes
+first says so: a sample, or how notices stand.
 
 The last nine need a page. What to know of that:
 

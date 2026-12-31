@@ -1,15 +1,15 @@
 //! The way off this host's list of paired phones, for the phone that asks
-//! (`crates/serve/src/phone/requests/leave.rs`). It is there with a page and without one.
+//! (`crates/serve/src/phone/requests/leave.rs`).
 
 use serde_json::json;
-use swarmed_protocol::{Door, Method, RequestHead, frame};
+use swarmed_protocol::{Method, RequestHead};
 use tokio::sync::watch;
 
 use crate::known::Known;
 use crate::moods::Mood;
 use crate::reply::Reply;
 use crate::talk::Talk;
-use crate::{Key, Went, say};
+use crate::{Key, say};
 
 /// What one phone that is in goes off the list by.
 #[derive(Clone)]
@@ -35,7 +35,7 @@ impl WayOut {
             return Err(Reply::nothing_here());
         }
         if head.method != Method::Post {
-            return Err(Reply::refused(405, "Only POST is taken here.", None));
+            return Err(Reply::other_way("POST"));
         }
         if head.length != 0 || head.press.is_some() || !head.headers.is_empty() {
             let said = "This takes nothing with it: no body, no press and no header.";
@@ -62,22 +62,6 @@ impl WayOut {
             say(&format!(
                 "{name} has taken itself off the list, and is not paired any more."
             ));
-        }
-    }
-
-    /// Answers a request to a host without a page: nothing else is there.
-    pub(crate) async fn serves_alone(self, mut talk: Talk) -> Went<()> {
-        let head = talk.hears(frame::REQUEST_HEAD).await?;
-        let head = RequestHead::read(&head).ok();
-        let Some(head) = head.filter(|head| head.door == Door::Leave) else {
-            return talk.refuses().await;
-        };
-        match self.takes(&head) {
-            Ok(()) => {
-                self.lets_out(talk);
-                Ok(())
-            }
-            Err(reply) => talk.gives(reply).await,
         }
     }
 }

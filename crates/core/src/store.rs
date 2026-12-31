@@ -879,7 +879,8 @@ const MIGRATIONS: &[&str] = &[
     "ALTER TABLE sessions ADD COLUMN status_changed_at INTEGER;",
     // Where and how a phone app gets its pushes, as it registered for them, and what it was last
     // told (`phone_push.rs`). `push_address`, `push_key` and `push_secret` are all three there or
-    // none is: with them anybody could show notices on that phone. The latter two are in base64url.
+    // none is: with them and the host's signing key, which is not in here, anybody could show notices
+    // on that phone. The latter two are in base64url.
     // `push_off` is the kinds that are off on that phone, a list in JSON, and `push_signer` the
     // SHA-256 of the public half of the signing key that the address belongs to, in hex. `push_lost`
     // says that the push service does not take the address any more. `push_told` is what waited as

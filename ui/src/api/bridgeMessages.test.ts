@@ -109,6 +109,8 @@ const BY_PAGE: Record<string, PageSays> = {
     "page-drafts": { type: "drafts" },
     "page-draft": { type: "draft", place: "1/message/12", text: MESSAGE_KEPT },
     "page-draft-gone": { type: "draft", place: "1/message/12" },
+    "page-waiting": { type: "waiting", sessions: [12, 15] },
+    "page-waiting-none": { type: "waiting", sessions: [] },
 };
 
 const HISTORY = { events: [{ type: "text", text: "All 27 tests pass. 🌹" }], upto: 3481 };
@@ -183,6 +185,11 @@ const BY_APP: Record<string, AppSays> = {
         offers: ["drafts", "look", "own-screen", "photos", "views"],
         clock: 24,
     },
+    "app-hello-with-notices": {
+        ...HELLO,
+        offers: ["drafts", "look", "notices", "own-screen", "photos", "views"],
+        clock: 24,
+    },
     "app-answer": { type: "answer", id: 1, status: 200, headers: JSON_HEADERS },
     "app-answer-refused": { type: "answer", id: 2, status: 409, headers: JSON_HEADERS },
     "app-piece": answered(1, HISTORY),
@@ -216,6 +223,7 @@ const BY_APP: Record<string, AppSays> = {
     "app-standing-stopped": { type: "standing", up: false, cause: "stopped" },
     "app-back": { type: "back" },
     "app-choose": { type: "choose", word: "k3v9x0q7w2m5t8b1" },
+    "app-open": { type: "open", session: 12 },
     "app-view-failed": { type: "view-failed", view: "1122".repeat(8) },
     "app-ui": { type: "ui", fingerprint: "a4c09e6b17d2538ff1e06b94cd72385a".repeat(2) },
 };
@@ -292,6 +300,9 @@ describe("readApp", () => {
         ["a standing that says neither", { type: "standing", up: "yes" }],
         ["a UI without its fingerprint", { type: "ui" }],
         ["a view that failed without its id", { type: "view-failed", view: 12 }],
+        ["a notice of no session", { type: "open" }],
+        ["a notice of a session that is none", { type: "open", session: 0 }],
+        ["a notice of a session in words", { type: "open", session: "12" }],
         ["a choice without its word", { type: "choose" }],
         ["a choice with an empty word", { type: "choose", word: "" }],
         ["a choice whose word is a number", { type: "choose", word: 12 }],

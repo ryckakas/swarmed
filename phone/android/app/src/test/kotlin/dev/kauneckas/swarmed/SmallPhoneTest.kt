@@ -18,6 +18,7 @@ import dev.kauneckas.swarmed.hosts.Shown
 import dev.kauneckas.swarmed.list.listStates
 import dev.kauneckas.swarmed.list.someMayList
 import dev.kauneckas.swarmed.lock.LockScreen
+import dev.kauneckas.swarmed.notices.NoticesStand
 import dev.kauneckas.swarmed.page.Misfit
 import dev.kauneckas.swarmed.page.PageStands
 import dev.kauneckas.swarmed.page.Sight
@@ -167,7 +168,7 @@ class SmallPhoneTest {
     fun `the lock's row can be reached and pressed, however much it has to say`() {
         val switch = compose.app.lock.switch
         compose.runOnUiThread {
-            listStates.single { it.hasLock }.begins(compose.app)
+            stateWith("App lock").begins(compose.app)
             switch.turns(isOn = false)
         }
         compose.waitForIdle()
@@ -180,6 +181,26 @@ class SmallPhoneTest {
         compose.waitForIdle()
         assertTrue(switch.stands.value.isOn)
     }
+
+    @Test
+    fun `the row of a host's notices can be reached and pressed, and so can its button`() {
+        val name = "Notices on a locked phone"
+        compose.runOnUiThread { stateWith(name).begins(compose.app) }
+        compose.waitForIdle()
+        val its = compose.app.now.notices
+        val shown = checkNotNull(compose.app.list.one.value).host.id
+        val tries = compose.onNodeWithText("Try").performScrollTo()
+        assertTrue(tries.assertIsDisplayed().isWhole())
+        compose
+            .onNodeWithText(name, useUnmergedTree = true)
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        compose.waitForIdle()
+        assertEquals(NoticesStand.Off, its.standsNow(shown))
+    }
+
+    private fun stateWith(switch: String) = listStates.single { it.switch?.first == switch }
 
     private fun assertBegins(
         screen: String,

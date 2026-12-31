@@ -277,6 +277,33 @@ class HostPagesTest {
     }
 
     @Test
+    fun `an app that starts without a screen makes no page before the user comes`() {
+        withKeptPage(inUse = false) { app ->
+            passes(1.hours)
+            assertEquals(emptyList<HostPage>(), app.pages.alive.value.all)
+            app.watch.inUse.value = true
+            assertEquals(Seen(PAGE), app.sees())
+        }
+    }
+
+    @Test
+    fun `an app without a screen deletes files of forgotten hosts, and leaves WebView alone`() {
+        val folder = File(temporary.root, PageFiles.nameOf(HostId(ByteArray(32) { 2 })))
+        folder.mkdirs()
+        hosts.left += "old"
+        hosts.inUse = emptySet()
+        with(inUse = false) { app ->
+            passes(1.hours)
+            assertFalse(folder.exists())
+            assertFalse(web.isAskedToDelete)
+            app.watch.inUse.value = true
+            runCurrent()
+            assertTrue(web.isAskedToDelete)
+            assertEquals(emptySet<String>(), hosts.left)
+        }
+    }
+
+    @Test
     fun `WebView is not loaded for profiles where there is none to delete`() {
         with { _ -> assertFalse(web.isAskedToDelete) }
     }
@@ -347,12 +374,14 @@ class HostPagesTest {
 
     private fun with(
         network: Network = Network.There(1),
+        inUse: Boolean = true,
         does: suspend TestScope.(App) -> Unit,
     ) = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val files = MadeUpFiles().inside(temporary.root, dispatcher)
         val watch = MadeUpWatch(backgroundScope)
         watch.network.value = network
+        watch.inUse.value = inUse
         val bridge = madeUpBridge(dispatcher, watch.network)
         val pages = HostPages(hosts, files, web, bridge, watch.watch, backgroundScope)
         runCurrent()
@@ -371,12 +400,13 @@ class HostPagesTest {
     /** The next start of an app that has kept the page of its host, before any try has ended. */
     private fun withKeptPage(
         network: Network = Network.There(1),
+        inUse: Boolean = true,
         does: suspend TestScope.(App) -> Unit,
     ) {
         hosts.inUse = setOf(PageFiles.nameOf(HostId(ByteArray(32) { 1 })))
         with { fetches() }
         link.value = Standing.Reaching(null)
-        with(network, does)
+        with(network, inUse, does)
     }
 
     private companion object {

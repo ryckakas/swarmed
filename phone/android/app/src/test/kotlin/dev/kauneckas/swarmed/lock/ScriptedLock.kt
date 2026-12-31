@@ -50,11 +50,19 @@ internal class Beside : CoroutineDispatcher() {
             if (!value) goesOn()
         }
 
+    /** What does all of it from now on, on threads of its own as on a phone. */
+    @Volatile
+    var threads: CoroutineDispatcher? = null
+
     override fun dispatch(
         context: CoroutineContext,
         block: Runnable,
     ) {
-        if (isHeldUp) waiting += block else block.run()
+        if (isHeldUp) {
+            waiting += block
+        } else {
+            threads?.dispatch(context, block) ?: block.run()
+        }
     }
 
     /** What was begun until now comes to its end, and what comes after that waits as before. */

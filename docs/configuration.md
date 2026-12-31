@@ -2138,7 +2138,8 @@ the codes waiting. The server logs nothing of what passes through it, and no tok
 A phone app that reaches Swarmed from any network, without Tailscale, is being built. It is not
 released and not supported. **So far it pairs with one Mac or [several](#several-hosts), connects to
 the one you choose and shows its [phone screens](#on-a-phone)**, [without all of what they have in a
-browser](#in-the-app). There is no download of it, only its source, to [build
+browser](#in-the-app). While it is closed or locked it can [tell you that sessions
+wait](#notices-on-a-locked-phone). There is no download of it, only its source, to [build
 yourself](../phone/README.md). What is in every release is the Mac's side: its way in, off and shown
 nowhere until it is turned on by hand, and pairing a phone, in Settings or with a command. What the
 way in connects to and listens on, what others can see, what a paired phone can do, and what the app
@@ -2163,7 +2164,7 @@ Phone app are:
 | Phone app | the switch, with all it opens listed beside it. It can be turned on only while remote access is on, and off at any time |
 | How phones reach this Mac | the relay they reach it by, or since when none can and why. Under it [the relays](#the-relays) they look for it at, with a mark at the one in use |
 | Pair the phone app | [pairing one](#pairing-a-phone-app), while remote access and the phone app are on |
-| Notices on a locked phone | [tells a paired phone that sessions wait for you](#notices-on-a-locked-phone), also while its app is closed. It can be turned on only while remote access and the phone app are on, and off at any time |
+| Notices on a locked phone | [tells a paired phone that sessions wait for you](#notices-on-a-locked-phone), also while its app is closed or locked, once they are turned on in the app too. It can be turned on only while remote access and the phone app are on, and off at any time |
 | Keep this Mac awake for the phone app | [keeps it from going to sleep by itself](#keeping-this-mac-awake), so that a phone reaches it. It can be turned on only while remote access and the phone app are on, and off at any time |
 | Paired phones | the phones, how each is connected, [whether its app or Swarmed has to be updated](#whether-a-phone-app-and-swarmed-fit), whether it gets [notices](#notices-on-a-locked-phone), and Revoke. The browsers stay under General, as Paired browsers |
 
@@ -2380,7 +2381,9 @@ Mac's app. Where the keyboard sends what it hears is for its settings to say.
 
 **Before the app opens, Android asks who you are,** by your fingerprint, your face, or the phone's
 PIN, pattern or password. Until then the app says "Swarmed is locked", shows nothing of your hosts
-and connects to none. The lock is for the whole app, and is on unless you turn it off.
+on its screen and connects to none. [Notices](#notices-on-a-locked-phone) come all the same, if you
+turned them on, and can name a host and its sessions. The lock is for the whole app, and is on
+unless you turn it off.
 
 | When | What the app does |
 | --- | --- |
@@ -2511,7 +2514,8 @@ calls each of them a host, and shows one at a time.
   "Shown. This phone is offline". It also says when the phone cannot read that one's key. Press a
   host to go to it. One that has revoked this phone has **Pair again** below it instead. The list is
   in the order of the names, so nothing in it moves as you go from one host to another.
-- **The three dots beside a host** lead to the name and the colour that it has on this phone, and to
+- **The three dots beside a host** lead to the name and the colour that it has on this phone, to the
+  switch for its [notices on a locked phone](#notices-on-a-locked-phone), and to
   **[Unpair](#unpairing-on-the-phone)**, also for one that has revoked this phone. For the host that
   is shown they also say [what may be behind a lost connection, and what
   helps](#when-the-mac-is-not-there).
@@ -2523,9 +2527,10 @@ calls each of them a host, and shows one at a time.
   and this colour already." You can keep them all the same.
 
 **The app is connected to the host it shows, and to no other.** So an agent that waits for you on
-another one shows only once you go there. And what a host has to tell the phone, such as that you
-revoked it there or that the host has [other relays](#what-a-change-does), the phone hears only
-while it shows that host.
+another one shows only once you go there, or by a [notice](#notices-on-a-locked-phone) if you turned
+them on for that host. And what a host has to tell the phone, such as that you revoked it there or
+that the host has [other relays](#what-a-change-does), the phone hears only while it shows that
+host.
 
 **What you typed stays when you go to another host and come back,** and so does the place you were
 at. The app asks nothing before it goes. It keeps the screens of the host you were at last, and of
@@ -2663,17 +2668,102 @@ thing: a phone can take [itself](#unpairing-on-the-phone) off it.
 
 The app is connected only [while you have it open in front of you](#in-the-app). To tell you in
 between that sessions wait for you, this Mac can send the phone an encrypted message through
-Google's push service. Turn on **Notices on a locked phone** in Settings → Remote access → Phone
-app. It is off by default.
+Google's push service. The phone then shows a notice, also while it is locked.
 
-**So far this alone brings no notice:** each phone has to turn them on in the app too, and the app
-cannot do that yet. What follows is what this Mac does for a phone that has.
+**Two switches have to be on,** and both are off until you turn them on:
 
-**A notice names each session that needs you, stopped with an error or has finished,** with its
-repository and its task. Answer on this Mac, and it goes from the phone. What it says beyond that,
-and what Google learns, is in [SECURITY.md](../SECURITY.md#notices-on-a-locked-phone).
+1. **On this Mac,** in Settings → Remote access → Phone app: **Notices on a locked phone**.
+2. **In the app, for each host that is to send you notices.** In [the list of
+   hosts](#several-hosts) press the three dots beside the host, then **Notices on a locked phone**.
+   From Android 13 on, Android asks you then whether the app may show notices. After a no the switch
+   is on all the same. It says "Android does not let this app show notices." and offers
+   **Open settings**, where you can still allow it. Android itself asks no more after the second no.
 
-**When it is sent:**
+The phone needs Google Play services for this, which most Android phones have. The app sets it up
+while it is connected to that host, and says below the switch how it stands:
+
+| What it says | What it means, and what to do |
+| --- | --- |
+| "Off. This phone does not tell you when a session on Studio waits." | it is off in the app |
+| "Setting up…" | the app gets an address for this phone from Google and tells the Mac, which can take some seconds |
+| "On. This phone tells you when a session on Studio waits, also while the phone or this app is locked." | all is set up. **Try** has the Mac send a sample |
+| "Off in Android's settings: finished sessions." | follows the sentence for "On" where you turned one or two [kinds of notices](#the-kinds-of-notices) off in Android. It names those that are off: "sessions that need you", "failed sessions", "finished sessions" |
+| "This is set up once Studio is connected." | go to that host, and wait until its screens are connected |
+| "Off on Studio. Turn it on there: Settings → Remote access → Phone app → Notices on a locked phone." | the first of the two switches is off. The app sets the rest up as it next connects |
+| "Studio needs a newer Swarmed for this." | update Swarmed on that Mac |
+| "Android does not let this app show notices." | you said no as Android asked, or turned the app's notices or all three kinds off there. **Open settings** leads to where you allow it |
+| "Not possible on this phone: notices come through Google Play services, which it does not have." | no setting helps. The rest of the app works without them |
+| "Google's service does not answer. The app tries again when it next connects." | Google was not reached from the phone. If it stays like this, the network that the phone is in may keep it from Google |
+| "Studio could not do this. Its list of paired phones says what is wrong." | look at the phone's line in Settings → Remote access → Phone app on that Mac. It may be [the file with the key](#the-key-for-notices) |
+| "Studio does not take what this app says. Look for a newer app." | the app is [too old for that Swarmed](../phone/README.md#when-you-need-a-newer-app) |
+
+**Try** then says what came of the sample:
+
+- "Google has taken it. If nothing shows here in a minute, look at this phone's battery settings for
+  the app." The sample itself says "Notices from Studio reach this phone."
+- "Set up anew. Press Try again." Google did not know the phone's address any more, and the app has
+  got another.
+- "Studio did not reach Google. Try again later."
+- "Wait ten seconds between two tries."
+- "Studio is not connected, so nothing was sent."
+- "Studio did not say whether it sent one. Wait a minute, then try again."
+- "Studio could not do this. Its list of paired phones says what is wrong.", as in the table.
+
+If it says "It was not kept" as you turn the switch, that is as with
+[the app's lock](#the-apps-lock): the switch is as it was before.
+
+**Turned off in the app,** the notices of that host go from the phone, the phone gives up its
+address at Google, and the Mac is told: at once, or as the app next connects to it. The same goes
+when you [unpair](#unpairing-on-the-phone), or once the app hears that the phone was revoked. If you
+pair with a Mac again that the phone is still paired with, the switch stays as it was.
+
+#### What a notice says
+
+**There is one for each session that needs you, stopped with an error or has finished.** Those of
+one host stand together, under a line that counts them.
+
+| | On the unlocked phone | On the locked phone, if Android hides sensitive content there |
+| --- | --- | --- |
+| A session | its title, and below it "Needs you", "Stopped with an error" or "Finished", with the repository and the task. The host's name is at the top | "A session needs you", "A session failed" or "A session finished" |
+| Several of one host | the same for each, under "3 sessions wait on Studio". Where not all of them fitted into the message, it adds "and 3 more" | "Sessions wait for you" |
+| One that this app cannot read, as from a much newer Swarmed | "Something waits on Studio" | "Something waits for you" |
+
+**Whether a locked phone shows the names is Android's setting, not the app's.** It is among the
+phone's settings for notices on the lock screen, where they speak of sensitive content, and it may
+be set to show everything. Have it hidden if nobody else is to read the titles of your sessions.
+[The app's lock](#the-apps-lock) changes nothing about it.
+
+**Press one, and the app opens at that session,** past its lock if that asks, and also where the app
+showed another host before. Back leads to the Waiting tab. If you go on to something else before the
+session is there, or type anything, it does not come up under your fingers: you find it under
+Waiting. The line that counts them leads to the host. A notice has no buttons: you answer in the
+app.
+
+**It goes by itself** when the session does not wait for you any more. If you answered on this Mac,
+that is as the phone gets the next message, which can take a while on a phone that has lain still.
+It also goes as you open the session in the app. One that you swiped away stays away for as long as
+the session waits for the same reason. A restart of the phone takes them all from its screen, and
+the next message brings back what still waits.
+
+What passes through Google, what Google learns and what the app keeps for this is in
+[SECURITY.md](../SECURITY.md#notices-on-a-locked-phone).
+
+#### The kinds of notices
+
+Android's settings for the app list three kinds, which are the same for all hosts:
+
+| Kind | As it is at first |
+| --- | --- |
+| Needs you | with a sound, and shown over what is on the screen |
+| Failed | the same |
+| Finished | with a sound |
+
+Turn one off there, or take its sound away. Of a kind that is off Android shows none from then on,
+and the host sends none once the app has told it, as it next connects.
+
+#### When notices come, and when not
+
+**When one is sent:**
 
 - **About five seconds after something changed.** So several that come at once make one notice, and
   one that you answer right away makes none. It makes no difference yet whether you are at this Mac.
@@ -2685,6 +2775,15 @@ and what Google learns, is in [SECURITY.md](../SECURITY.md#notices-on-a-locked-p
 - **One that does not get through is tried again,** after ten seconds, and then after ever longer,
   up to ten minutes, or later if Google asks for that. Swarmed uses no proxy for this: on a network
   that lets only a proxy out, none arrives.
+
+**What on the phone can keep one from you:**
+
+- **A battery saver.** Some phones let an app that you have not opened for a while sleep on when a
+  message comes for it. If **Try** brings nothing within a minute, look for the app in the phone's
+  battery settings, and have the phone not save on it.
+- **A restart.** Until you have unlocked the phone once after it, the app can show nothing.
+- **"Force stop"** in Android's settings for the app. After it no notice comes until you open the
+  app again.
 
 **What is not sent:**
 
@@ -2701,16 +2800,23 @@ takes the address that the phone gave. Once the app has given another, the phone
 still waits. In Settings the phone's line says "Notices stopped", and the sentence stands below the
 list. While the switch is off, neither says anything.
 
-**Turned off, it sends nothing more.** What is on a phone's screen stays there. The phones stay as
-they are, so that turning it on again needs nothing on them.
+**Turned off on this Mac, it sends nothing more.** What is on a phone's screen stays there. The
+phones stay as they are, so that turning it on again needs nothing on them.
 
 The setting is `remote_push`. Swarmed does not write it into `settings.toml` while it is off, and it
 counts only while remote access and the phone app are on. Agents cannot turn it on: `configure`
 refuses it, and does not propose it either.
 
+#### The key for notices
+
 The key that notices are signed with is in `phone-push.key` in the [data
 directory](#where-things-are), readable by you alone. If you delete it, Swarmed makes another, and
 the notices of each phone stop until you open its app once.
+
+**If you think that somebody has read that file, delete it.** Then open the app on each phone once,
+with the switch still on here, and let it connect. Until then a phone still takes what is signed
+with the old key: only as the app connects does it learn of the new one, give up the address that
+went with the old one, and get another.
 
 If the file is damaged, or Swarmed cannot read it, none is sent either, and Swarmed makes no other
 key by itself. The list then says of each phone that had notices: **"Notices stopped: phone-push.key

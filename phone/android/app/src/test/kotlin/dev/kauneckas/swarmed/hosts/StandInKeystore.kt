@@ -9,6 +9,7 @@ import org.robolectric.util.ReflectionHelpers
 import java.io.InputStream
 import java.io.OutputStream
 import java.security.Key
+import java.security.KeyStore
 import java.security.KeyStoreSpi
 import java.security.Provider
 import java.security.SecureRandom
@@ -231,6 +232,12 @@ internal class StandInKeystore {
             alias: String,
             password: CharArray?,
         ): Key? = find(alias)
+
+        /** The push library asks for its key so. */
+        override fun engineGetEntry(
+            alias: String,
+            parameter: KeyStore.ProtectionParameter?,
+        ): KeyStore.Entry? = find(alias)?.let(KeyStore::SecretKeyEntry)
 
         override fun engineAliases(): Enumeration<String> = Collections.enumeration(keys.keys)
 

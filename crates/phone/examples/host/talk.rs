@@ -82,6 +82,24 @@ impl Talk {
         Ok(body)
     }
 
+    /// The body of a request, `length` bytes as its head says, of which `most` are taken.
+    pub(crate) async fn body(&mut self, length: u64, most: usize) -> Result<Vec<u8>, Reply> {
+        let length = usize::try_from(length).ok();
+        let length = length.filter(|length| *length <= most).ok_or_else(|| {
+            let kilobytes = most / 1024;
+            let size = match kilobytes / 1024 {
+                0 => format!("{kilobytes} KB"),
+                megabytes => format!("{megabytes} MB"),
+            };
+            let said = format!("That is more than this server takes at once: {size}.");
+            Reply::refused(413, &said, None)
+        })?;
+        self.reads(length).await.map_err(|_| {
+            let said = "Not all of this arrived, so nothing was done.";
+            Reply::refused(400, said, None)
+        })
+    }
+
     /// Says no more, and gives the phone time to take the last word and go.
     pub(crate) async fn ends(mut self, connection: &Connection) {
         // An error says that the stream has ended already.

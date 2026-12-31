@@ -9,6 +9,7 @@ import dev.kauneckas.swarmed.hosts.EntryFields.ID
 import dev.kauneckas.swarmed.hosts.EntryFields.KEY
 import dev.kauneckas.swarmed.hosts.EntryFields.LEFT
 import dev.kauneckas.swarmed.hosts.EntryFields.NAME
+import dev.kauneckas.swarmed.hosts.EntryFields.NOTICES
 import dev.kauneckas.swarmed.hosts.EntryFields.PROFILE
 import dev.kauneckas.swarmed.hosts.EntryFields.RELAYS
 import dev.kauneckas.swarmed.hosts.EntryFields.REMOVED
@@ -114,8 +115,15 @@ internal class Entry private constructor(
             }.orEmpty()
             .toSet()
 
+    /** What is kept for its notices, as [noticesIn] reads it. */
+    val notices: String? = fields.optJSONObject(NOTICES)?.toString()
+
     /** Whether its file is of no use to anybody any more. */
-    val isOver: Boolean = removed == Removed.Settled && left.isEmpty() && askedKey == null
+    val isOver: Boolean =
+        removed == Removed.Settled &&
+            left.isEmpty() &&
+            askedKey == null &&
+            isNothingLeft(notices)
 
     /**
      * With the encrypted key of a try that begins at [at]. A host that is kept stays as it is. One that
@@ -135,6 +143,8 @@ internal class Entry private constructor(
     /**
      * After a yes to the key in [sealed], which is the one key from now on. A host that the phone was
      * not paired with has its page in the profile [fresh], where nothing is of an earlier time.
+     *
+     * To the host a phone with another key is another phone, which it tells nothing of what waits.
      */
     fun paired(
         sealed: ByteArray,
@@ -147,6 +157,7 @@ internal class Entry private constructor(
                 putLeft(left + listOfNotNull(profile))
                 put(PROFILE, fresh)
             }
+            if (key?.contentEquals(sealed) != true) putNotices(afterPairingAnew(notices))
             putBytes(KEY, sealed)
             put(RELAYS, JSONArray(relays))
             put(SHOWN, shown)

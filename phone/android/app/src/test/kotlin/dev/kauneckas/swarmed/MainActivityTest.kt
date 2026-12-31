@@ -62,6 +62,9 @@ class OpenedByAnotherAppTest {
             .setData("swarmed://pair/$A_CODE".toUri())
             .putExtra(Intent.EXTRA_TEXT, A_CODE)
             .putExtra("code", A_CODE)
+            // As the app's own notices have it, for another activity.
+            .putExtra("host", "0123")
+            .putExtra("session", 12L)
             .apply { clipData = ClipData.newPlainText("", A_CODE) }
 
     @Test
@@ -88,6 +91,7 @@ class OpenedByAnotherAppTest {
     private fun assertNothingHappened() {
         compose.waitForIdle()
         assertNull(app.pairer.step.value)
+        assertNull(app.pressed.value)
         assertEquals(emptyList<String>(), app.hosts.log)
         assertEquals(0, app.scanner.scans)
     }

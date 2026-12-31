@@ -16,9 +16,10 @@ How to build, check and install it is in
   - **`:app`** is the app itself: its screens, and what decides anything in Kotlin. Its package
     `hosts` keeps the hosts and the phone's keys for them, `pairing` takes a pairing from the code
     to the host's name, `list` is the list of hosts and what the user does there, `lock` is [the app
-    lock](#the-app-lock), and `page` is all that is around a host's page: its files on the phone,
-    the bridge to the host, the views and MCP apps in its frames, where its addresses and links
-    lead, and the photos that the user gives it.
+    lock](#the-app-lock), `notices` has a host send [notices](#notices) and shows them, and `page`
+    is all that is around a host's page: its files on the phone, the bridge to the host, the views
+    and MCP apps in its frames, where its addresses and links lead, and the photos that the user
+    gives it.
   - **`:rust-api`** is the Rust part as `:app` sees it, written by hand.
   - **`:rust`** is what stands behind that: it runs cargo, has the native libraries, and maps the
     code that UniFFI writes to `:rust-api`.
@@ -28,10 +29,11 @@ How to build, check and install it is in
   go beside the Android one, into `phone/ios/`.
 - **`crates/protocol`** is what a host and the app say to each other, defined once for both, with a
   recorded example of each message.
-- **`crates/phone`** is the app's side of reaching a host, of pairing with it and of asking it for
-  what the page needs, in Rust. It knows nothing of Kotlin, so that the server's tests can use it,
-  and an app for iOS could. Two programs in its `examples` are for [trying things
-  out](commands.md#trying-a-pairing): one pairs as the app does, and one stands in for a host.
+- **`crates/phone`** is the app's side of reaching a host, of pairing with it, of asking it for what
+  the page and the notices need, and of reading a push, in Rust. It knows nothing of Kotlin, so that
+  the server's tests can use it, and an app for iOS could. Two programs in its `examples` are for
+  [trying things out](commands.md#trying-a-pairing): one pairs as the app does, and one stands in
+  for a host.
 - **`crates/phone-ffi`** is the way from Kotlin to that, by
   [UniFFI](https://mozilla.github.io/uniffi-rs/), and **`crates/phone-bindgen`** is the program that
   writes the Kotlin code for it. It is a crate here so that `Cargo.lock` holds both to one version.
@@ -113,9 +115,11 @@ How the crates fit together with the core and the server is in
   does too: what is in the host's file by `hosts/Gone.kt`, and what its page left by
   `HostPages.forget`, which deletes the host's folder whole (`PageFiles.kt`) and empties its profile
   in WebView. So a new thing goes into the file, that folder or that profile, and needs no deleting
-  of its own. `HostPages` hears through `Hosts.all` that a host is gone, so also of one that is not
-  shown, and closes its page, one that waits too. The pictures that the camera took are no host's:
-  they go with the page that asked for them, and stay while that one waits (`TakenPhotos.kt`).
+  of its own. Only its [notices](#notices) are in two places more, the push library's files and the
+  screen, and what goes there follows from the host's file too. `HostPages` hears through
+  `Hosts.all` that a host is gone, so also of one that is not shown, and closes its page, one that
+  waits too. The pictures that the camera took are no host's: they go with the page that asked for
+  them, and stay while that one waits (`TakenPhotos.kt`).
 - **A host that the user removed counts nowhere** (`KnownEntries` in `Entries.kt`): it is not in the
   list, is never the one to show, and leaves its colour free. Its file goes once there is nothing to
   tell and nothing to delete any more (`Entry.isOver`).
@@ -158,8 +162,9 @@ How the crates fit together with the core and the server is in
   longest text there is (`HowItStands`), and `ShownRowTest` tries every one on each size of phone
   and of text. A new text goes into that test, and gets shorter words if it does not fit. For the
   row of the app lock `LockRowTest` does the same, and `LockInListTest` holds that nothing else in
-  the list moves by it. What comes and goes otherwise, such as the line of what a newer app would
-  add, stands below all rows.
+  the list moves by it. The row of a host's notices, on that host's own screen, keeps the room of
+  all that is in `allThatTheRowSays`: a new text goes in there, and into `NoticesRowTest`. What
+  comes and goes otherwise, such as the line of what a newer app would add, stands below all rows.
 - **`ACCESS_NETWORK_STATE` is the app's own,** though Google's scanner brings it too: it stays in
   the manifest without the scanner.
 - **Nothing of Google's scanner starts before somebody scans.** `GoogleScanner` is the one place
@@ -175,9 +180,16 @@ How the crates fit together with the core and the server is in
   deciding something about it adds that to the core instead, so that every front end pairs alike.
 - **No test keeps the machine it runs on awake.** A core gets a stand-in with
   `Core::set_keep_awake_program` before a test turns `remote_keep_awake` on.
-- **No test and no agent sends a push to Google.** The tests of `swarmed-serve` have a stand-in for
-  its push service on `127.0.0.1` (`push_world.rs`), and in a test build the client looks up no name
-  and reaches this computer alone.
+- **No test and no agent sends a push to Google, or registers the app there.** The tests of
+  `swarmed-serve` have a stand-in for its push service on `127.0.0.1` (`push_world.rs`), and in a
+  test build the client looks up no name and reaches this computer alone. In the app only
+  `PushLibrary` has Google asked for an address, and tests have another in its place
+  (`SwarmedApp.pushes`). On a device, where the app is the real one, `AsksNobody` sees to that
+  before the app starts, and a test there has nothing to do for it. `NoTestReachesGoogleTest` goes
+  through the apps that are made for the unit tests: a new one goes into its list. What tests the
+  library itself does it in `LibraryAlone`, which catches what would go on to Google, and on a
+  device by `LibraryKnows`, which asks nobody. An agent who tries a build out leaves the switch for
+  a host's notices off, unless the maintainer said yes to that very trial.
 - **Only a break moves the protocol number.** A break is a change after which something old would be
   misread; a new field, message or request is none. Each side speaks the newest number and the one
   before, so a break never cuts an app off at once. A security hole is the one reason to drop the
@@ -203,13 +215,15 @@ it works is in the comments of `lock/`. The rules:
 - **What is to open something for the user waits for the lock,** with `inUse.first { it }`, and has
   in memory until then what that is, as `Pairer.kt` does with a scanned code.
 - **What runs without a screen never asks the lock, and no key of the app depends on it.** The keys
-  of the hosts and of unsent text ask for no unlock, so nothing that becomes of the lock costs a
-  pairing. The lock's own key protects nothing, and may be lost at any time (`UnlockKey.kt`).
+  of the hosts, of unsent text and of push addresses ask for no unlock, so nothing that becomes of
+  the lock costs a pairing. The lock's own key protects nothing, and may be lost at any time
+  (`UnlockKey.kt`).
 - **To cover the page is not enough.** As the user comes back, Android may draw each window of the
   app but the activity's own before it tells the app that they are back. So every other one is
   hidden from when the user leaves until the app is open (`OtherWindows.kt`). A dialog, a menu or a
   popup needs nothing for that: they are found by themselves, those of WebView's among them.
-- **The locked screen names no host,** nor anything else of the user's.
+- **The locked app names no host on its screen,** nor anything else of the user's. A
+  [notice](#notices) does, outside the app: whether the app is locked is nothing to it.
 - **Nobody but the user turns the lock off.** Tests do so in code of their own, `LockedPhone` in the
   unit tests and `LockIsOff` on a device. No extra of an intent, no flag of a build and nothing else
   in the app does it for them.
@@ -218,6 +232,73 @@ it works is in the comments of `lock/`. The rules:
   emulator's own recording [does not](commands.md#the-phone-app). It misses pictures, so record a
   return many times. That nothing is seen proves something only once the same way has shown the
   flash in a build that was broken on purpose.
+
+## Notices
+
+What they are is told to users in [Projects and
+configuration](../configuration.md#notices-on-a-locked-phone), and what Google, other apps and
+whoever finds the phone learn by them in [SECURITY.md](../../SECURITY.md#notices-on-a-locked-phone).
+What a push holds is in
+[`crates/protocol/recorded/README.md`](../../crates/protocol/recorded/README.md#pushes). What waits,
+and when a phone is told of it, is the host's to decide (`phone_push.rs` in the core). How the app's
+side works is in the comments of `notices/`, and which part does what in that of `Notices.kt`. The
+rules:
+
+- **A push is dealt with before its broadcast is over,** in a time that counts from when that came:
+  for no longer is it sure that Android lets an app run that nobody opened. `PushReceiver.kt` says
+  why the library's own `PushService` will not do. A version of the library without
+  `MessagingReceiver`, which the app has instead, does not build. That is on purpose: somebody has
+  to settle this anew then.
+- **A push starts nothing but its notice:** no page, no WebView and no link, and it never asks the
+  app's lock. What it finds wrong, such as an address that is of no use any more, is only noted, and
+  mended over the next link (`HearsPushes.kt`).
+- **First the screen, then the disk,** and one thing at a time for all hosts. So an app that is
+  killed in between shows a notice twice rather than never, and none comes for a host whose notices
+  were turned off just before. `ShowsNotices.kt` sees to both, so nothing else in the app posts a
+  notice or takes one away.
+- **What Google or a host is told is on the disk first** (`KeptNotices.kt`, `Step.kt`). An app that
+  is killed in between would else leave a registration with Google that it knows nothing of, or take
+  a dead address for a good one.
+- **Another address for the same instance is only told to the host,** over the next link, and Google
+  is asked for nothing. What a host answers counts for the address that it was told, since the push
+  service may have given another meanwhile (`Place.ifAsIn` in `Place.kt`).
+- **A push says which host it is of by its instance alone,** a name made up at random. What comes
+  for one host never touches the notices, the number or the file of another, and what comes for an
+  instance that no host has is not shown (`HearsPushes.kt`).
+- **An address is always asked for with the host's own key,** so that it takes pushes from that host
+  alone. Without one the library would have them go through a gateway, which is somebody else's
+  server (`PushLibrary.kt`).
+- **Of what the push library brings into the manifest only what the app needs stays.** What it has
+  for other apps that deliver pushes is taken out, and so is its search for them: one of them could
+  be sent the pushes. `ManifestTest` names each part, each permission and each app searched for,
+  those of every other library too. So what a new version brings fails there until somebody has
+  decided about it. One that keeps the hosts' keys by other names fails in `UnifiedPushLibraryTest`,
+  which has the library itself write some. What is left to look at with each new version is
+  `LibraryKnows`, for the tests on a device: it writes into the library's own store by reflection,
+  which a new version may break.
+- **Android asks the user whether the app may show notices as they turn a host's on,** and at no
+  other time (`NoticesOfHost.kt`). It is the one permission of the app's that they are asked about.
+- **Each notice has two sides,** and the one for a locked phone has no name in it: of no session,
+  repository, task or host (`NoticeLook.kt`). No notice has a button, and Android may add none,
+  since an agent may have chosen the title, with an address or a number in it. The names in a push
+  get into a notice by `NoticeWords` alone.
+- **A pressed notice leads into the app by `NoticeTapped`,** which no other app reaches.
+  `MainActivity` still reads no intent. What was pressed is in memory alone until the app is open,
+  and only then is its host shown and its page told (`LeadsToSession.kt`).
+- **The page only takes notices away.** It does so for its own host alone, and only by what it said
+  over the link there is (`PageList.kt`): it may have been there for hours, and know nothing of what
+  came meanwhile.
+- **Where a host's pushes go is as secret as a key.** The address, with the key and the secret that
+  go with it, is in no log, `toString`, `Debug`, exception, backup or message of the bridge, and the
+  host's file has it only encrypted. The one exception known is what the push library writes into
+  Android's log. That and what it keeps in files of its own is told in
+  [SECURITY.md](../../SECURITY.md#notices-on-a-locked-phone), and needs a new look with each new
+  version of it.
+- **Of a forgotten host only what Google has still to be told is left,** by the one write that
+  forgets it (`hosts/Gone.kt`). Its notices, its address and what the push library has of it go
+  after that, at once or at the next start. The switch stays as it was only where the same host, by
+  its host ID, is paired anew without having been forgotten (`Entry.paired`). With a new key the
+  phone gets a new address too, since to the host it is another phone.
 
 ## The host's page
 
@@ -245,13 +326,13 @@ rules:
   it may reach in `Reach.kt`. Each lists what goes, and all else does not. An address written in an
   unusual way is another address, and is never put right first.
 - **Photos come from Android's own picker and the phone's camera app,** so the app needs no
-  permission and asks for none (`PhotoChooser.kt`). WebView is answered exactly once, whatever
-  happens, and as soon as the page that asked goes or another host is shown. Where that page loads
-  itself anew the answer comes too late for WebView, which would then open nothing any more: so the
-  page gets another WebView. It is given no address of the app's own but that of the picture that
-  the camera just took: WebView reads whatever the app can. What the user chose comes back by one
-  key for the whole activity. It belongs to the page whose host is shown, and passes to the next
-  one's and back.
+  permission for them and asks for none (`PhotoChooser.kt`). WebView is answered exactly once,
+  whatever happens, and as soon as the page that asked goes or another host is shown. Where that
+  page loads itself anew the answer comes too late for WebView, which would then open nothing any
+  more: so the page gets another WebView. It is given no address of the app's own but that of the
+  picture that the camera just took: WebView reads whatever the app can. What the user chose comes
+  back by one key for the whole activity. It belongs to the page whose host is shown, and passes to
+  the next one's and back.
 - **Photos are for the page's own field alone, which the app knows by a word** (`FieldWord.kt`).
   WebView does not say which frame has the user choose, and a view can open a field too. So from the
   first document in a frame on, whatever comes without the word is refused, and at once, or the
@@ -445,6 +526,8 @@ in the comments there. The rules:
   - **Six calls give nothing back,** and go on as if they had been done: `Phone.close`,
     `Kept.tryNow`, `Kept.rest`, `Kept.end`, `Pairing.tryNow` and `Pairing.end`. One that broke
     leaves one line in the app's log, with the place and nothing else.
+  - **`Rust.pushed` leaves that line too, and gives something all the same:** a push that Rust broke
+    on says that something waits, since the host had a reason to send it.
   - **Three calls have no case for it,** since nothing in them is known to panic: `Rust.phone`,
     `Phone.keep` and `PhoneKey.bytes`. Should one break all the same, it throws, and names the call
     and never what Rust said.
@@ -479,11 +562,12 @@ in the comments there. The rules:
   its bytes again: the copies made on the way are not wiped from memory.
 - **Each kind of secret has a key of its own in the Keystore** (`AndroidKeySafe.Key`), which says
   whether another may take its place once it does not work. That of the hosts' keys is never
-  replaced for that, since every pairing would be lost with it. That of unsent text is, once in a
-  start, and since Android 13 only where Android says that it is the key (`isOfTheKey`). What is
-  loaded by then is written again with the new one. Where Android's Keystore is not there, that says
-  nothing about the key, whatever the version, and it does not end the app: whatever asks the Keystore
-  does it in `fromKeystore`.
+  replaced for that, since every pairing would be lost with it. Those of unsent text and of push
+  addresses are, once in a start, and since Android 13 only where Android says that it is the key
+  (`isOfTheKey`). The text that is loaded by then is written again with the new one, and for an
+  address that cannot be read any more the phone gets another. Where Android's Keystore is not
+  there, that says nothing about the key, whatever the version, and it does not end the app:
+  whatever asks the Keystore does it in `fromKeystore`.
 - **To look for a key and to make one is one step,** under a lock that is the key's own
   (`AndroidKeySafe.Key`). Two who both find none would else make one each, and what the first of them
   has encrypted could never be read again. It can take long, so nobody does it on the main thread.
@@ -598,6 +682,16 @@ Use these in code, pages and messages, and no others for the same thing.
   app registers with the host. It is a secret, and says nothing of the network the phone is in.
 - **Signing key**: the key a host signs its pushes with, in `phone-push.key` in the data directory.
   It is not the host key. A push address is good for one signing key alone.
+- **Signer**: the public half of the signing key that a push address was asked for with. Once the
+  host signs with another key, that address is over.
+- **Instance**: one registration of the phone with Google's push service, for one host, by a name
+  made up at random. One that is over never comes back: the next has another name. With its address
+  and what the host knows of that it is a `Place` in the code of `notices/`, which is not the place
+  of an unsent text.
+- **Push library**: UnifiedPush's, which gets the phone its addresses. There are two: the app's code
+  asks `connector`, and that has `embedded-fcm-distributor` ask Google.
+- **Kind**: why a session waits: it needs the user, failed or has finished. The user turns each off
+  in Android's settings, for all hosts at once. Android's code calls it a channel.
 - **Press**: what the user pressed on a device elsewhere, with a name by which it is done only once
   and can be asked after. A paired browser may name its own the same way.
 - **Run**: one Swarmed from its start until it quits. It remembers presses for that long, so a press

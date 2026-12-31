@@ -27,12 +27,14 @@ import dev.kauneckas.swarmed.shownHostName
  * What the user can change about one host. What there is to say of the link to it is the end of the
  * words, since that changes by itself and would move whatever is below it.
  *
- * [tries] is a button that helps with the link, where one does, and [link] are the words.
+ * [tries] is a button that helps with the link, where one does, and [link] are the words. [notices] is
+ * the row of the host's notices, which keeps its room.
  */
 @Composable
 internal fun OneHostScreen(
     one: OneHost,
     list: HostList,
+    notices: @Composable ColumnScope.() -> Unit,
     tries: @Composable ColumnScope.() -> Unit,
     link: @Composable ColumnScope.() -> Unit,
 ) {
@@ -47,6 +49,7 @@ internal fun OneHostScreen(
         },
     ) {
         Choices(one, all)
+        notices()
         link()
     }
 }

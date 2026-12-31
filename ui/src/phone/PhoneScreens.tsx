@@ -23,6 +23,7 @@ import { useSnoozeWakes } from "../useSnoozeWakes";
 import { Conversation } from "./Conversation";
 import { useLinkLine } from "./linkSaid";
 import { FullWindowOffered } from "./Menu";
+import { useNotices } from "./notices";
 import { useOpening } from "./Opening";
 import { SheetRoom } from "./Sheet";
 import { Tidy } from "./Tidy";
@@ -66,6 +67,7 @@ export function PhoneScreens({ always }: Props) {
     useAppearance();
     useLookInApp(api.remote?.app, areDrawn);
     useSnoozeWakes();
+    useNotices(api.remote?.app, pageLayers);
     const room = useVisibleRoom();
     const line = useLinkLine();
     const [into, setInto] = useState<HTMLElement | null>(null);

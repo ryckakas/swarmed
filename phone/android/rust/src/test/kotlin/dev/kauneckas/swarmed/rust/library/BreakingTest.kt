@@ -1,6 +1,8 @@
 package dev.kauneckas.swarmed.rust.library
 
 import dev.kauneckas.swarmed.rust.Broke
+import dev.kauneckas.swarmed.rust.PushDone
+import dev.kauneckas.swarmed.rust.Pushed
 import dev.kauneckas.swarmed.rust.generated.Broken
 import dev.kauneckas.swarmed.rust.generated.InternalException
 import dev.kauneckas.swarmed.rust.generated.StartException
@@ -14,6 +16,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.shadows.ShadowLog
+import dev.kauneckas.swarmed.rust.generated.Pushed as RustPushed
 
 /** That whatever breaks at the border or in Rust says where, and nothing of what else it knows. */
 @RunWith(RobolectricTestRunner::class)
@@ -61,6 +64,24 @@ class BreakingTest {
     fun `a call that gives nothing and did not break leaves nothing in the log`() {
         orLog("Kept.end") {}
         assertEquals(emptyList<ShadowLog.LogItem>(), ShadowLog.getLogsForTag("Swarmed"))
+    }
+
+    @Test
+    fun `a push that Rust broke on says that something waits, and leaves one line in the log`() {
+        assertEquals(Pushed.SomethingWaits, pushSays { throw broken() })
+        assertOnlyLine("Rust broke at Rust.pushed")
+    }
+
+    @Test
+    fun `a push that is read leaves nothing in the log`() {
+        assertEquals(Pushed.Sample, pushSays { RustPushed.Sample })
+        assertEquals(emptyList<ShadowLog.LogItem>(), ShadowLog.getLogsForTag("Swarmed"))
+    }
+
+    @Test
+    fun `a call about notices that broke is asked and has no answer`() {
+        val done: PushDone = pushAsked("Kept.pushEnd", { it }) { throw broken() }
+        assertEquals("Asked(Broke(place=Kept.pushEnd))", done.toString())
     }
 
     @Test

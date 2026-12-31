@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -40,6 +41,10 @@ import kotlin.time.Duration.Companion.seconds
  * files and what it kept in WebView, and at the next start the profile that this was in. By then its
  * key is gone already (`KeptHosts`), and what is not done when the app is killed the next start finds
  * and does.
+ *
+ * **There is no page before the user has the app before them, and it is open.** Android also starts the
+ * app for a push, without any screen. Neither a page nor WebView is of any use then, and both take time
+ * and memory.
  */
 class HostPages(
     private val hosts: Hosts,
@@ -72,6 +77,19 @@ class HostPages(
     /** Pages that another took the place of, whose hosts were not shown since. */
     private val dropped = mutableMapOf<HostId, HostPage>()
 
+    private val said = MutableStateFlow<StillWaits?>(null)
+
+    /** A [session] that the user wants to see, until the page of its [host] is the one that is shown. */
+    private class Wish(
+        val host: HostId,
+        val session: Long,
+    )
+
+    private var wish: Wish? = null
+
+    /** What the pages have followed to. [Hosts.shown] is ahead of it for a moment. */
+    private var followed: Shown = Shown.Loading
+
     /** What keeps the page of the host that is shown, and its files. */
     private var keeping: Job? = null
 
@@ -88,16 +106,22 @@ class HostPages(
      */
     val openedAnew: StateFlow<HostId?> = anew.asStateFlow()
 
+    /** Which sessions still wait, each time that the page of the host that is shown says so. */
+    val waits: StateFlow<StillWaits?> = said.asStateFlow()
+
     init {
         scope.launch {
+            filesOfForgottenGo()
+            watch.inUse.first { it }
             // Before any page: WebView deletes no profile that was used since the start.
-            finishForgetting()
+            profilesOfForgottenGo()
             hears()
             launch { hosts.all.collect { hears() } }
             hosts.shown.collectLatest { now ->
                 // Before a page is made of a host that may have been forgotten, and paired anew since.
                 hears()
                 currentCoroutineContext().ensureActive()
+                followed = now
                 follow((now as? Shown.OnHost)?.takeIf { it.host.stands == Stands.Paired })
             }
         }
@@ -108,9 +132,39 @@ class HostPages(
         anew.value = null
     }
 
-    private suspend fun finishForgetting() {
+    /**
+     * Has the page of this [host] show one of its sessions, for a user who comes from its notice, and
+     * closes the app's own screen. To be called right after [Hosts.show], on Android's main thread.
+     *
+     * The page hears of it once it lives, however long that takes. Another host that is shown before
+     * then takes its place, and so does another session. It does nothing if this host is not shown.
+     */
+    fun opens(
+        host: HostId,
+        session: Long,
+    ) {
+        wish = Wish(host, session)
+        leadsToWish()
+    }
+
+    /** Not before the pages have followed: the user would see the page of the host before this one. */
+    private fun leadsToWish() {
+        val wants = wish
+        if (wants == null || followed !== hosts.shown.value) return
+        wish = null
+        if (followed.hostId() != wants.host) return
+        pages.value.shown
+            ?.notices
+            ?.opens(wants.session)
+        ownScreen.closes()
+    }
+
+    private suspend fun filesOfForgottenGo() {
         hosts.namesInUse()?.let { files.keepOnly(it) }
         files.oldDraftsGo()
+    }
+
+    private suspend fun profilesOfForgottenGo() {
         val left = hosts.profilesLeft.names()
         // WebView takes a while to load, and only this would load it here.
         if (left.isNotEmpty()) hosts.profilesLeft.areGone(web.delete(left))
@@ -162,6 +216,7 @@ class HostPages(
         val all = before.all.filter { it === page || it === waits }
         pages.value = Alive(page, if (page == null || page in all) all else all + page)
         if (now == null) anew.value = null
+        leadsToWish()
         if (now != null && page != null) keeps(page, now)
     }
 
@@ -174,7 +229,8 @@ class HostPages(
             anew.value = id.takeIf { isAnew }
         }
         same?.isNow(now)
-        return same ?: HostPage(now, files.of(now.host), bridge, ownScreen, ::tries)
+        val itsFiles = files.of(now.host)
+        return same ?: HostPage(now, itsFiles, bridge, ownScreen, ::tries) { said.value = it }
     }
 
     /** Keeps the [page] of the host that is shown as this stands, until it is cancelled. */
@@ -213,3 +269,10 @@ class HostPages(
         val A_MOMENT = 1.seconds
     }
 }
+
+private fun Shown.hostId(): HostId? =
+    when (this) {
+        is Shown.Loading, is Shown.Nobody -> null
+        is Shown.OnHost -> host.id
+        is Shown.KeyUnreadable -> host.id
+    }

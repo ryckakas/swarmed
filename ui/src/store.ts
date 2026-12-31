@@ -5026,6 +5026,7 @@ function linkFollowed(api: Api, once: OnceRead): () => void {
             last: () => treeReads.asked,
             begin: () => void useStore.getState().refresh(api),
         },
+        useStore.getState().link,
         (link) => useStore.setState({ link }),
     );
     linkShown = followed;
