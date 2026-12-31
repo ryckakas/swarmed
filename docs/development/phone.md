@@ -272,7 +272,7 @@ rules:
   (`Hosts.notPaired`): the phone may have been paired anew meanwhile. What the host's folder has,
   unsent text among it, is gone before the broadcast is over, since Android may end the app after
   that (`HostPages.forgottenGo`). WebView is not loaded for it, so the page's profile goes once the
-  app is opened, or at the next start if a screen had come before that and was still locked.
+  app is opened.
 - **First the screen, then the disk,** and one thing at a time for all hosts. So an app that is
   killed in between shows a notice twice rather than never, and none comes for a host whose notices
   were turned off just before. `ShowsNotices.kt` sees to both, so nothing else in the app posts a
@@ -438,8 +438,10 @@ rules:
   done with that. What the app refuses there counts in that profile alone, and WebView says nothing
   where it was left out.
 - **WebView deletes no profile that was used since the app started.** So that of a forgotten host is
-  emptied once its page is closed, and deleted at the next start, before any page is shown. Until
-  WebView has it no more, its name stays in the host's file (`Web.kt`).
+  emptied once its page is closed, and deleted at the next start, before any page is shown. One that
+  this start has not used goes at any time, beside pages in others: that of a host which was forgotten
+  before the app was opened. Until WebView has it no more, its name stays in the host's file
+  (`Web.kt`).
 - **The renderer of a page is ended in two cases alone.** One is a page that hangs with a view or an
   MCP app in it (`Hangs.kt`): they share one thread, and the user could only end the app. The page
   that comes in its place has what was typed. The other is a host that is forgotten (`endsRenderer`,

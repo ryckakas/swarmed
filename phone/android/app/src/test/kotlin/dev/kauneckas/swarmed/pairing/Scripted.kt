@@ -101,6 +101,9 @@ class ScriptedHosts : Hosts {
     /** What [profilesLeft] names. */
     val left = mutableSetOf<String>()
 
+    /** What [profilesLeft] waits for before it names any. */
+    var looksForLeft: suspend () -> Unit = {}
+
     /** Shows this one, which is in [all] by then with what is known of it now. */
     fun shows(now: Shown.OnHost) {
         knows(now.host)
@@ -119,7 +122,10 @@ class ScriptedHosts : Hosts {
 
     override val profilesLeft =
         object : ProfilesLeft {
-            override suspend fun names(): Set<String> = left.toSet()
+            override suspend fun names(): Set<String> {
+                looksForLeft()
+                return left.toSet()
+            }
 
             override suspend fun areGone(names: Set<String>) {
                 left -= names

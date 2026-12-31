@@ -1,5 +1,6 @@
 package dev.kauneckas.swarmed.page
 
+import androidx.test.core.app.ApplicationProvider
 import dev.kauneckas.swarmed.MadeUpWatch
 import dev.kauneckas.swarmed.Network
 import dev.kauneckas.swarmed.hosts.HostColour
@@ -332,9 +333,9 @@ class HostPagesTest {
         }
     }
 
-    /** By its last push. The page of the other may be in a WebView by the time that this is looked at. */
+    /** By its last push. The page of the other is in a WebView by then, and waits for nothing. */
     @Test
-    fun `a host that is forgotten behind the lock keeps its profile for the next start`() {
+    fun `the profile of a host forgotten behind the lock goes as the app opens, beside a page`() {
         val (studio, office) = listOf(1, 2).map { known(it.toByte()) }
         web.profiles += listOf(studio, office).associate { it.profile to "a draft" }
         hosts.knows(studio)
@@ -344,15 +345,17 @@ class HostPagesTest {
             assertEquals(studio.id, app.page.id)
             hosts.left += studio.profile
             hosts.knows(studio.copy(stands = Stands.NotPaired))
+            val looks = CompletableDeferred<Unit>()
+            hosts.looksForLeft = { looks.await() }
+            runCurrent()
+            assertFalse("neither deleted nor emptied", web.isLoaded)
+            app.watch.inUse.value = true
             hosts.shows(Shown.OnHost(office, link, asks))
             runCurrent()
-            app.watch.inUse.value = true
+            assertEquals("it waits for nothing", office.id, app.page.id)
+            web.open(ApplicationProvider.getApplicationContext(), office.profile, app.page.loads())
+            looks.complete(Unit)
             runCurrent()
-            assertEquals(office.id, app.page.id)
-            assertFalse("neither deleted nor emptied", web.isLoaded)
-            assertEquals(setOf(studio.profile), hosts.left)
-        }
-        with { _ ->
             assertEquals(mapOf(office.profile to "a draft"), web.profiles)
             assertEquals(emptySet<String>(), hosts.left)
         }

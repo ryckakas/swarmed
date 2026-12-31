@@ -41,7 +41,8 @@ import kotlin.time.Duration.Companion.seconds
  * files and what it kept in WebView, and at the next start the profile that this was in. By then its
  * key is gone already (`KeptHosts`), and what is not done when the app is killed the next start finds
  * and does. A host may be forgotten by a push too, in an app that nobody has opened since its start. Then
- * the files alone go at once: nothing here loads WebView for that.
+ * the files alone go at once, as nothing here loads WebView for that, and the profile once the app is
+ * opened: no page of this start was ever in it.
  *
  * **There is no page before the user has the app before them.** Android also starts the app for a push or
  * a job, without any screen. Neither a page nor WebView is of any use then, and both take time and memory.
@@ -130,13 +131,16 @@ class HostPages(
         scope.launch {
             started.join()
             launch { hosts.all.collect { hears() } }
-            launch {
-                watch.inUse.first { it }
-                wasInUse = true
-            }
+            val opens =
+                launch {
+                    watch.inUse.first { it }
+                    wasInUse = true
+                    profilesOfForgottenGo()
+                }
             watch.isInFront.first { it }
-            // Before any page: WebView deletes no profile that was used since the start.
-            profilesOfForgottenGo()
+            // Those from before this start go before any page. Of a host that is forgotten after this,
+            // behind the lock, the profile goes beside the page of another, which does not wait for it.
+            if (hosts.profilesLeft.names().isNotEmpty()) opens.join()
             hosts.shown.collectLatest { now ->
                 // Before a page is made of a host that may have been forgotten, and paired anew since.
                 hears()
@@ -189,15 +193,10 @@ class HostPages(
         ownScreen.closes()
     }
 
-    /**
-     * Waits for the open app only if there are any, as this loads WebView. That of a host which is
-     * forgotten after this, behind the lock, stays for the next start.
-     */
+    /** Asks WebView only if there are any, since that loads it. */
     private suspend fun profilesOfForgottenGo() {
-        if (hosts.profilesLeft.names().isEmpty()) return
-        watch.inUse.first { it }
-        // Others may have come meanwhile.
-        hosts.profilesLeft.areGone(web.delete(hosts.profilesLeft.names()))
+        val left = hosts.profilesLeft.names()
+        if (left.isNotEmpty()) hosts.profilesLeft.areGone(web.delete(left))
     }
 
     /** Looks at what became of the hosts since the last time. Once begun it goes on to its end. */
