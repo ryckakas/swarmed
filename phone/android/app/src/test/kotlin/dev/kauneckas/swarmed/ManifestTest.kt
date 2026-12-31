@@ -30,7 +30,7 @@ class ManifestTest {
     private val authority = "${app.packageName}.photos"
 
     @Test
-    fun `asks for the network, its lock and nothing that the user would be asked about`() {
+    fun `asks for the network, its lock and notices, the only one that the user is asked about`() {
         val asked = declared(PackageManager.GET_PERMISSIONS).requestedPermissions.orEmpty().toSet()
         val expected =
             setOf(
@@ -40,15 +40,22 @@ class ManifestTest {
                 Manifest.permission.ACCESS_NETWORK_STATE,
                 // For the app lock. Android gives it by itself, and asks the user nothing.
                 Manifest.permission.USE_BIOMETRIC,
+                // By its word, since Android 12 and older have no name for it, and ask nothing.
+                "android.permission.POST_NOTIFICATIONS",
+                // The push library's, to keep the phone awake until a push is dealt with.
+                Manifest.permission.WAKE_LOCK,
                 // androidx's, by which only the app itself reaches a receiver that it registers.
                 "${app.packageName}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION",
             )
         assertEquals(expected, asked)
     }
 
-    /** MlKitInitProvider is not among them: it would start Google's library with the app. */
+    /**
+     * MlKitInitProvider is not among them: it would start Google's library with the app. Nor is what the
+     * push library has for other apps that deliver pushes.
+     */
     @Test
-    fun `is made of its one screen and of what androidx and Google's code scanner need`() {
+    fun `is made of its one screen and of what androidx, Google's code scanner and pushes need`() {
         val expected =
             setOf(
                 MAIN,
@@ -60,21 +67,40 @@ class ManifestTest {
                 "com.google.android.gms.common.api.GoogleApiActivity",
                 "com.google.mlkit.common.internal.MlKitComponentDiscoveryService",
                 "com.google.mlkit.vision.codescanner.internal.GmsBarcodeScanningDelegateActivity",
+                "$DISTRIBUTOR.UnifiedPushReceiver",
+                PUSHES,
                 PHOTOS,
             )
         assertEquals(expected, components().map { it.name }.toSet())
     }
 
     @Test
-    fun `no other app reaches anything but the one screen`() {
+    fun `no other app reaches anything but the one screen, and Google alone brings pushes`() {
         val open = components().filter { it.exported }.associate { it.name to permission(it) }
         val expected =
             mapOf(
                 MAIN to null,
                 // For adb and Android's own tools: no app that somebody installs gets DUMP.
                 "androidx.profileinstaller.ProfileInstallReceiver" to Manifest.permission.DUMP,
+                // Only Google Play services have it.
+                PUSHES to "com.google.android.c2dm.permission.SEND",
             )
         assertEquals(expected, open)
+    }
+
+    /** Another app that delivers pushes is among none of them, so that none is ever sent the app's. */
+    @Test
+    fun `the only other app that it looks for on the phone is Google Play services`() {
+        val manifest = app.assets.openXmlResourceParser("AndroidManifest.xml")
+        val within =
+            generateSequence { manifest.next().takeIf { it != XmlPullParser.END_DOCUMENT } }
+                .filter { it == XmlPullParser.START_TAG }
+                .map { manifest.name to manifest.getAttributeValue(ANDROID, "name") }
+                .dropWhile { (tag, _) -> tag != "queries" }
+                .drop(1)
+                .takeWhile { (tag, _) -> tag == "package" || tag == "intent" || tag == "provider" }
+                .toList()
+        assertEquals(listOf("package" to "com.google.android.gms"), within)
     }
 
     /** Whoever is given one of its addresses may use that one, and nobody reaches it otherwise. */
@@ -181,8 +207,11 @@ class ManifestTest {
         const val FONT_WEIGHT = 0x10000000
         const val MAIN = "dev.kauneckas.swarmed.MainActivity"
         const val PHOTOS = "dev.kauneckas.swarmed.page.TakenPhotosProvider"
+        const val ANDROID = "http://schemas.android.com/apk/res/android"
         const val PATHS = "android.support.FILE_PROVIDER_PATHS"
         const val META = PackageManager.GET_META_DATA
         const val TRANSPORT = "com.google.android.datatransport.runtime"
+        const val DISTRIBUTOR = "org.unifiedpush.android.embedded_fcm_distributor.impl"
+        const val PUSHES = "$DISTRIBUTOR.FirebaseReceiver"
     }
 }

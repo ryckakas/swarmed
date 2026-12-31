@@ -10,6 +10,15 @@
          phone's PIN. Android gives it without a question, and it lets the app see none of the three. -->
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
+    <!-- The one thing that Android asks the user about, once they turn on a host's notices. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- What the push library would look for on the phone: other apps that deliver pushes, one of
+         which could be sent the hosts' instead of the app's own. -->
+    <queries>
+        <intent tools:node="removeAll" />
+    </queries>
+
     <application
         android:name=".SwarmedApp"
         android:allowBackup="false"
@@ -62,6 +71,17 @@
         <provider
             android:name="com.google.mlkit.common.internal.MlKitInitProvider"
             android:authorities="${applicationId}.mlkitinitprovider"
+            tools:node="remove" />
+
+        <!-- What the push library has for those other apps. Any app could reach the first two. -->
+        <receiver
+            android:name="org.unifiedpush.android.connector.internal.MessagingReceiverImpl"
+            tools:node="remove" />
+        <service
+            android:name="org.unifiedpush.android.connector.internal.RaiseToForegroundService"
+            tools:node="remove" />
+        <activity
+            android:name="org.unifiedpush.android.connector.internal.LinkActivity"
             tools:node="remove" />
     </application>
 </manifest>

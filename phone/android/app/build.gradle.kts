@@ -153,7 +153,10 @@ dependencies {
     implementation(libs.code.scanner)
     implementation(libs.compose.material3)
     implementation(libs.coroutines.core)
+    implementation(libs.unifiedpush.connector)
     implementation(libs.webkit)
+    // The connector reaches it by Android's broadcasts, and no code of the app's does.
+    runtimeOnly(libs.unifiedpush.embedded.fcm)
 
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.compose.ui.test.junit4)
