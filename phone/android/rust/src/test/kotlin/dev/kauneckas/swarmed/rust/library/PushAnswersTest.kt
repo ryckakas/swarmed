@@ -83,8 +83,7 @@ class PushAnswersTest {
         everyCaseOf(
             waits to "Waits(1)",
             RustPushed.Sample to "Sample",
-            // Until the app acts on it (#876).
-            RustPushed.NotPaired to "Unknown",
+            RustPushed.NotPaired to "NotPaired",
             RustPushed.SomethingWaits to "SomethingWaits",
             RustPushed.Unknown to "Unknown",
         ) { it.told().toString() }

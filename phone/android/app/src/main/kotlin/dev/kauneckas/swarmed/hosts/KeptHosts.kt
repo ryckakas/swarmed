@@ -49,11 +49,11 @@ import java.util.UUID
  *   itself goes by it already.
  * - **What a host says of its version is kept** as its link comes up, and where the two do not fit:
  *   [HostSaid]. It is of the last time, and goes with all else of a host that is gone.
- * - **"Not paired" over the link that is kept has the phone forget the host,** and nothing else does.
- *   One write takes the key, the relays and all but [KnownHost] from the disk ([Entry.forgotten]), so
- *   the app may be killed at any moment. The rest follows from it: the phone here goes at once, and
- *   what the host's page left goes as `HostPages` hears of it, or at the next start. If the disk does
- *   not take that write, nothing is forgotten yet, and it is tried again.
+ * - **"Not paired" has the phone forget the host,** over the link that is kept or as the host's last push,
+ *   and nothing else does. One write takes the key, the relays and all but [KnownHost] from the disk
+ *   ([Entry.forgotten]), so the app may be killed at any moment. The rest follows from it: the phone here
+ *   goes at once, and what the host's page left goes as `HostPages` hears of it, or at the next start. If
+ *   the disk does not take that write, nothing is forgotten yet, and it is tried again.
  * - **A host that the user removes is gone with one write too,** also the key of a try with it. Only
  *   then is it asked to take the phone off its list, once, by the phone that still has the key: it is
  *   gone from the app whatever comes of that. Its file has a note before the host is asked, which goes
@@ -78,7 +78,7 @@ class KeptHosts internal constructor(
     /** For where their pushes go. */
     forNotices: KeySafe,
 ) : Hosts {
-    private val later = Later(scope) { alone { savesTheRest() } }
+    private val later = Later(scope) { alone { forgetting.savesTheRest() } }
     private val files = HostFiles(directory)
     private val entries = Entries(files, later::begins)
     private val there = KnownEntries(entries)
@@ -87,8 +87,7 @@ class KeptHosts internal constructor(
 
     private val tries = Tries<Try>()
 
-    /** The hosts that said "not paired", which the disk did not let the app forget yet. */
-    private val unforgotten = mutableSetOf<HostId>()
+    private val forgetting = Forgetting()
     private val one = Mutex()
 
     override val profilesLeft: ProfilesLeft = Left()
@@ -121,12 +120,12 @@ class KeptHosts internal constructor(
             one.withLock {
                 entries.load(clock())
                 // An app from before this one forgot them has kept them whole.
-                unforgotten +=
+                forgetting.left +=
                     there
                         .all()
                         .filter { it.stands == EntryStands.Unpaired && !it.isForgotten }
                         .map { it.id }
-                if (!savesTheRest()) later.begins()
+                if (!forgetting.savesTheRest()) later.begins()
                 shows(there.lastShown())
             }
         }
@@ -205,6 +204,20 @@ class KeptHosts internal constructor(
         return isGone
     }
 
+    override suspend fun notPaired(
+        host: HostId,
+        instance: String,
+    ): Unit =
+        alone {
+            // Looked at in here, where nobody pairs or turns the notices off meanwhile. One that the phone
+            // is not paired with has no instance.
+            val its =
+                notices.hosts.value[host]
+                    ?.now
+                    ?.value
+            if (its?.isFor(instance) == true) forgetting.begins(host)
+        }
+
     override suspend fun describe(
         host: HostId,
         name: String,
@@ -219,27 +232,6 @@ class KeptHosts internal constructor(
 
     /** Shows this one, with a link unless it is being paired with just now. */
     private suspend fun shows(entry: Entry?) = screen.show(entry, isTried = entry?.id in tries)
-
-    /** Whether the host is forgotten now. If not, everything is as it was. */
-    private suspend fun forgets(id: HostId): Boolean {
-        val tried = tries[id]
-        val forgotten = there[id]?.forgotten(tried?.sealed, clock())
-        val isDone = forgotten == null || entries.save(forgotten)
-        if (isDone) unforgotten -= id else unforgotten += id
-        // A try with the same host goes on with the phone, which rests after it.
-        if (isDone && id == screen.id) {
-            shows(forgotten)
-        } else if (isDone && tried == null) {
-            phones.rest(id, forgotten)
-        }
-        return isDone
-    }
-
-    /** Saves what the disk did not take before, and says whether nothing of it is left. */
-    private suspend fun savesTheRest(): Boolean {
-        val forgot = unforgotten.toList().map { forgets(it) }
-        return entries.saveHeld() && false !in forgot
-    }
 
     /** Gives back what a host's phone uses that has nothing to do, without anybody waiting. */
     private fun rest(id: HostId) {
@@ -257,11 +249,43 @@ class KeptHosts internal constructor(
         return withContext(scope.coroutineContext + NonCancellable) { one.withLock { does() } }
     }
 
+    /** What is done about a host that says "not paired", by whichever way that comes. */
+    private inner class Forgetting {
+        /** The hosts that said it, which the disk did not let the app forget yet. */
+        val left = mutableSetOf<HostId>()
+
+        /** Forgets the host, now or once the disk takes it. */
+        suspend fun begins(id: HostId) {
+            if (!forgets(id)) later.begins()
+        }
+
+        /** Saves what the disk did not take before, and says whether nothing of it is left. */
+        suspend fun savesTheRest(): Boolean {
+            val forgot = left.toList().map { forgets(it) }
+            return entries.saveHeld() && false !in forgot
+        }
+
+        /** Whether the host is forgotten now. If not, everything is as it was. */
+        private suspend fun forgets(id: HostId): Boolean {
+            val tried = tries[id]
+            val forgotten = there[id]?.forgotten(tried?.sealed, clock())
+            val isDone = forgotten == null || entries.save(forgotten)
+            if (isDone) left -= id else left += id
+            // A try with the same host goes on with the phone, which rests after it.
+            if (isDone && id == screen.id) {
+                shows(forgotten)
+            } else if (isDone && tried == null) {
+                phones.rest(id, forgotten)
+            }
+            return isDone
+        }
+    }
+
     private inner class Hears : HearsOfHost {
         override suspend fun notPaired(link: StateFlow<Standing?>): Unit =
             alone {
                 val id = screen.id
-                if (id != null && screen.shows(link) && !forgets(id)) later.begins()
+                if (id != null && screen.shows(link)) forgetting.begins(id)
             }
 
         /**
@@ -336,13 +360,13 @@ class KeptHosts internal constructor(
             val id = entry.id
             // One that said itself that the phone is not paired is not asked. It has the phone on no list,
             // unless it is by the key of a try that nobody knows the end of.
-            val hasSaidSo = id in unforgotten || entry.key == null
+            val hasSaidSo = id in forgetting.left || entry.key == null
             val asks = if (hasSaidSo) null else asksOf(entry)
             val mayBeListed = entry.removed(isLeaving = asks != null)
             val isOffItsList = hasSaidSo && entry.askedKey == null
             val gone = if (isOffItsList) mayBeListed.settled() else mayBeListed
             if (!entries.save(gone)) return false
-            unforgotten -= id
+            forgetting.left -= id
             if (id == screen.id) shows(there.lastShown())
             if (asks != null) scope.launch { asks(id, asks) } else phones.rest(id, gone)
             return true
@@ -425,7 +449,7 @@ class KeptHosts internal constructor(
                 val paired = described.paired(sealed, relays, there.nextShown(), profile)
                 tries.ends(id, this)
                 if (entries.save(paired)) {
-                    unforgotten -= id
+                    forgetting.left -= id
                     shows(paired)
                     before?.let(::rest)
                     Saved.Yes(paired.known())

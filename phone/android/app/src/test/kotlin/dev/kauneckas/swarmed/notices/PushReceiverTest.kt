@@ -6,6 +6,7 @@ import android.os.Looper
 import androidx.test.core.app.ApplicationProvider
 import dev.kauneckas.swarmed.StartsApp
 import dev.kauneckas.swarmed.hosts.HostId
+import dev.kauneckas.swarmed.hosts.Stands
 import dev.kauneckas.swarmed.lock.StartsAgain
 import dev.kauneckas.swarmed.rust.Pushed
 import dev.kauneckas.swarmed.rust.Wait
@@ -166,6 +167,33 @@ internal class PushReceiverTest : StartsApp() {
             assertEquals("the network", 0, app.networksWatched)
             assertEquals("the key of the lock", 0, app.locked.looksAtKey)
             assertFalse(app.lock.inUse.value)
+        }
+
+    /** Android may end the app right after the broadcast. The one after it looks at what is there. */
+    @Test
+    fun `an app that is only started for a host's last push has forgotten it once that is over`() =
+        onPhone { token ->
+            ranBefore()
+            val folder = app.noBackupFilesDir.resolve("pages/${id()}")
+            assertTrue(folder.resolve("a version").mkdirs())
+            folder.resolve("drafts").writeText("what was typed")
+            says(Pushed.NotPaired)
+            app.starts()
+            app.hasThreads()
+            var isThere: Boolean? = null
+            app.google.whenOver = { isThere = folder.exists() }
+            pushes(token)
+            allIsHeard()
+            assertEquals(false, isThere)
+            val host =
+                app.hosts.all.value
+                    .single()
+            assertEquals(Stands.NotPaired, host.stands)
+            until { "unregister an instance" in app.google.log }
+            assertFalse("WebView", app.web.isLoaded)
+            assertFalse("a link", app.madeUp.phones.any { it.isOpen })
+            assertEquals("the network", 0, app.networksWatched)
+            assertEquals("the key of the lock", 0, app.locked.looksAtKey)
         }
 
     @Test

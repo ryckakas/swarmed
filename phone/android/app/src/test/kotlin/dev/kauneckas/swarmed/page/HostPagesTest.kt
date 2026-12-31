@@ -18,6 +18,7 @@ import dev.kauneckas.swarmed.rust.Unreached
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -300,6 +301,33 @@ class HostPagesTest {
             runCurrent()
             assertTrue(web.isAskedToDelete)
             assertEquals(emptySet<String>(), hosts.left)
+        }
+    }
+
+    /** Which files are in use is looked at once. A host may be forgotten before that, and after. */
+    @Test
+    fun `whoever waits for the files of a forgotten host finds them gone, also at a start`() {
+        val id = HostId(ByteArray(32) { 1 })
+        val folder = File(temporary.root, PageFiles.nameOf(id))
+        val host = KnownHost(id, "Studio", HostColour.Blue, Stands.Paired)
+        for (isBefore in listOf(true, false)) {
+            folder.mkdirs()
+            hosts.knows(host)
+            val looks = CompletableDeferred<Unit>()
+            hosts.looked = { looks.await() }
+            hosts.inUse = if (isBefore) emptySet() else setOf(folder.name)
+            if (isBefore) hosts.knows(host.copy(stands = Stands.NotPaired))
+            with(inUse = false) { app ->
+                hosts.knows(host.copy(stands = Stands.NotPaired))
+                val waits = launch { app.pages.forgottenGo() }
+                runCurrent()
+                assertTrue("$isBefore", folder.exists())
+                assertFalse("$isBefore", waits.isCompleted)
+                looks.complete(Unit)
+                waits.join()
+                assertFalse("$isBefore", folder.exists())
+                assertFalse(web.isLoaded)
+            }
         }
     }
 

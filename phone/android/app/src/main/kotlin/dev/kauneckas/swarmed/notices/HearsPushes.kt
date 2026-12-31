@@ -20,6 +20,8 @@ internal class HearsPushes(
     private val addresses: LibraryAddresses,
     private val reads: (ByteArray) -> Pushed,
     private val shows: ShowsNotices,
+    /** Has the files of forgotten hosts be gone, and waits for that. */
+    private val forgottenGo: suspend () -> Unit,
     private val beside: CoroutineDispatcher,
 ) {
     /**
@@ -39,7 +41,13 @@ internal class HearsPushes(
     suspend fun message(
         instance: String,
         decrypted: ByteArray,
-    ) = hostOf(instance) { id, disk -> shows.says(id, disk, instance, reads(decrypted)) }
+    ) = hostOf(instance) { id, disk ->
+        val said = reads(decrypted)
+        shows.says(id, disk, instance, said)
+        // Before the broadcast is over, after which Android may end the app: what the user typed for a
+        // host is not to be there until the next start.
+        if (said is Pushed.NotPaired) forgottenGo()
+    }
 
     /** One came that the phone has no key for, or that is broken. Nobody knows what it says. */
     suspend fun unread(instance: String) = hostOf(instance) { _, disk -> disk.notesSpent(instance) }

@@ -108,7 +108,10 @@ class ScriptedHosts : Hosts {
         all.value = (all.value.filter { it.id != host.id } + host).sortedBy { it.name }
     }
 
-    override suspend fun namesInUse(): Set<String>? = inUse
+    /** What [namesInUse] waits for once it has looked. */
+    var looked: suspend () -> Unit = {}
+
+    override suspend fun namesInUse(): Set<String>? = inUse.also { looked() }
 
     override val profilesLeft =
         object : ProfilesLeft {
@@ -153,6 +156,17 @@ class ScriptedHosts : Hosts {
         unpairing(host)
         return keeps
     }
+
+    override suspend fun notPaired(
+        host: HostId,
+        instance: String,
+    ) {
+        log += "not paired by $instance"
+        saysNotPaired(host)
+    }
+
+    /** What becomes of a host by the last push for it. */
+    var saysNotPaired: suspend (HostId) -> Unit = {}
 
     /** What [removed] has. */
     val gone = MutableStateFlow(emptyList<RemovedHost>())

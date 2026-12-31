@@ -22,6 +22,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.json.JSONObject
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -228,12 +229,15 @@ class KeptOfHostsTest : StartsApp() {
         }
 
     @Test
-    fun `one that is paired again as it is keeps all, since the host knows it by the same key`() =
+    fun `one that is paired again as it is keeps its key, and its notices begin anew`() =
         runTest {
             val app = paired().setUp()
-            val before = app.kept()
+            val key = { studio.keptIn(app.phone)?.key }
+            val before = checkNotNull(key())
             app.pairs()
-            assertSame(before, app.kept())
+            assertArrayEquals(before, key())
+            assertTrue(app.kept().isOn)
+            app.assertBeginsAnew()
         }
 
     @Test

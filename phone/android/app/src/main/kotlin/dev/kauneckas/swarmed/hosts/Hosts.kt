@@ -76,6 +76,18 @@ interface Hosts {
      */
     suspend fun unpair(host: HostId): Boolean
 
+    /**
+     * A push for this [instance] of the [host] says that the phone is not paired with it any more. The
+     * phone forgets the host by that, as by the same word over the link that is kept. But if the instance
+     * is over by now, the push says nothing of how things stand: the phone may be paired anew since.
+     *
+     * If the disk does not take it, the host is as before, and is forgotten once the disk does.
+     */
+    suspend fun notPaired(
+        host: HostId,
+        instance: String,
+    )
+
     /** The hosts that the user removed, as long as there is something to tell of them. */
     val removed: RemovedHosts
 

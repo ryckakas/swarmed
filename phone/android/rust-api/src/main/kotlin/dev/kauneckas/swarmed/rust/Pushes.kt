@@ -149,6 +149,12 @@ sealed interface Pushed {
     /** The sample that the user asked for. */
     data object Sample : Pushed
 
+    /**
+     * The host's user has revoked this phone, so it is not paired any more. It is the last that comes from
+     * there, and may come late: after the phone was paired with that host anew.
+     */
+    data object NotPaired : Pushed
+
     /** Something waits on the host, and nobody can tell what. The app says just that. */
     data object SomethingWaits : Pushed
 
