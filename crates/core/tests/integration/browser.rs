@@ -755,9 +755,12 @@ async fn a_chrome_left_running_is_found_again_by_the_next_swarmed_and_stopped_th
         std::sync::Arc::new(swarmed_core::agent::FakeBackend::default()),
     )
     .expect("opens");
+    let mut bus = next.subscribe_browsers();
     third.browser_stop(task).await.expect("stops");
     assert!(!alive(process));
     assert!(!record(&fx, task).exists());
+    // `next` hears of it a moment later, as its own connection to that Chrome ends.
+    state_where(&mut bus, |state| !state.running).await;
     assert!(!next.browser_state(task).expect("reads").running);
 }
 

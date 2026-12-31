@@ -4,9 +4,11 @@
 use std::fmt::Write as _;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpStream};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use serde_json::Value;
+
+use crate::events::PING_EVERY;
 
 /// An answer of the server.
 #[derive(Debug)]
@@ -194,6 +196,12 @@ pub(super) enum Next {
     Quiet,
 }
 
+impl Next {
+    fn is_ping(&self) -> bool {
+        matches!(self, Self::Line(line) if line["ping"].is_u64())
+    }
+}
+
 impl Lines {
     /// The next line, waiting at most `wait` for each piece of it.
     pub(super) fn next(&mut self, wait: Duration) -> Next {
@@ -234,9 +242,24 @@ impl Lines {
 
     /// The next line that is not a ping.
     pub(super) fn next_said(&mut self, wait: Duration) -> Next {
-        let pinged = |next: &Next| matches!(next, Next::Line(line) if line.get("ping").is_some());
-        let said = std::iter::repeat_with(|| self.next(wait)).find(|next| !pinged(next));
+        let said = std::iter::repeat_with(|| self.next(wait)).find(|next| !next.is_ping());
         said.unwrap_or(Next::Ended)
+    }
+
+    /// Reads on to the ping that a stream begins with. It need not be the first line: an event that
+    /// waits already can go before it. One that comes only when the next is due is too late.
+    #[track_caller]
+    pub(super) fn pinged(&mut self) {
+        let until = Instant::now() + PING_EVERY / 2;
+        let mut came = Vec::new();
+        let is_other = |next: &Next| matches!(next, Next::Line(_)) && !next.is_ping();
+        while came.last().is_none_or(is_other) && Instant::now() < until {
+            let left = until.saturating_duration_since(Instant::now());
+            // No wait at all would be no limit.
+            came.push(self.next(left.max(Duration::from_millis(1))));
+        }
+        let pinged = came.last().is_some_and(Next::is_ping);
+        assert!(pinged, "no ping at once, but {came:?}");
     }
 }
 

@@ -142,6 +142,19 @@ impl Namer for AskedNamer {
     }
 }
 
+/// Waits until `folder` holds `count` entries at most, as the deletions moved out of the
+/// way go on.
+pub async fn until_left(folder: &Path, count: usize) {
+    for _ in 0..500 {
+        let left = std::fs::read_dir(folder).map_or(0, Iterator::count);
+        if left <= count {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
+    panic!("{} still holds more than {count}", folder.display());
+}
+
 /// Has `minutes` go by for what sends a pull request's news by itself: all that was said in a
 /// session, sent and paused is that much older.
 pub fn minutes_pass(fx: &Fixture, minutes: i64) {

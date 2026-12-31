@@ -9,6 +9,7 @@ use swarmed_phone::{AskError, CameOf, Ended, Events, Link, Phone, PhoneKey, Requ
 use swarmed_protocol::{CloseCode, EventLine, Press};
 use tokio::time::timeout;
 
+use super::phone_listens::heard;
 use super::phone_raw::{HeldUp, RawPhone, press, pressed};
 use super::phone_world::{
     PATIENCE, Relay, Running, Ui, World, closed_with, core_on, ending_of, limited, phone, relay,
@@ -120,9 +121,7 @@ async fn a_revoke_ends_the_events_and_the_next_request() {
     let paired = Paired::new(only_asked()).await;
     let (_app, link) = paired.link().await;
     let mut events = link.events().await.expect("listens");
-    let first = events.next().await.expect("a line");
-    let first = EventLine::read(first.as_bytes());
-    assert!(matches!(first, Some(EventLine::Ping(_))), "{first:?}");
+    heard(&mut events, |line| matches!(line, EventLine::Ping(_))).await;
     paired.host.core.pairing_revoke(paired.id).expect("revokes");
     all_heard(events).await;
     not_paired(&link).await;

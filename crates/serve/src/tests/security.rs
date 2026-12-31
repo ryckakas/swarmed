@@ -130,11 +130,7 @@ fn an_open_event_stream_ends_once_its_device_is_revoked() {
     let (_, mut others) = Asked::new("GET", "/api/events")
         .token(&other)
         .stream(served.address);
-    let first = lines.next(Duration::from_secs(5));
-    assert!(
-        matches!(&first, Next::Line(line) if line["ping"].is_u64()),
-        "{first:?}"
-    );
+    lines.pinged();
 
     let device = served.core.paired_devices().expect("listed")[0].id;
     let revoked = Instant::now();
@@ -152,9 +148,14 @@ fn an_open_event_stream_ends_once_its_device_is_revoked() {
     );
     // The other device's goes on: it hears of the revoking, and of what comes after it.
     let changed = |next: &Next| matches!(next, Next::Line(line) if line["session"]["event"]["kind"] == DEVICES_CHANGED);
-    assert!(changed(&others.next_said(Duration::from_secs(5))));
+    let mut hears = || {
+        let mut said = std::iter::repeat_with(|| others.next_said(Duration::from_secs(5)));
+        let told = said.find(|next| changed(next) || !matches!(next, Next::Line(_)));
+        told.is_some_and(|next| changed(&next))
+    };
+    assert!(hears());
     served.paired();
-    assert!(changed(&others.next_said(Duration::from_secs(5))));
+    assert!(hears());
 }
 
 #[test]

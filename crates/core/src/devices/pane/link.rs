@@ -592,10 +592,9 @@ mod tests {
 
     #[tokio::test]
     async fn nothing_listening_is_said() {
-        let listener = TcpListener::bind(("127.0.0.1", 0)).await.expect("binds");
-        let port = listener.local_addr().expect("has an address").port();
-        drop(listener);
-        let failed = connect(port, TOKEN, Duration::from_secs(5))
+        // Port 1 is the long-retired tcpmux: nothing listens there, and no test can be handed it, as
+        // one could a port that was only just let go.
+        let failed = connect(1, TOKEN, Duration::from_secs(5))
             .await
             .expect_err("nothing there");
         assert_eq!(

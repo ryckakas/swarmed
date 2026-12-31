@@ -1,3 +1,5 @@
+use std::cell::Cell;
+use std::pin::{Pin, pin};
 use std::sync::Arc;
 
 use serde_json::json;
@@ -305,6 +307,13 @@ async fn a_moment() {
     tokio::time::sleep(std::time::Duration::from_millis(60)).await;
 }
 
+/// Whether `wait` goes on once it has taken in all that was recorded. It is looked at here and now:
+/// a task of its own might not have run yet, however long it is given.
+async fn goes_on(wait: Pin<&mut impl Future>) -> bool {
+    let looked_at = tokio::time::timeout(std::time::Duration::ZERO, wait);
+    looked_at.await.is_err()
+}
+
 #[tokio::test]
 async fn a_held_back_question_is_answered_by_what_comes_after_it_went_extra_usage_and_all() {
     let (_dir, core, claude, _) = fixture().await;
@@ -312,24 +321,23 @@ async fn a_held_back_question_is_answered_by_what_comes_after_it_went_extra_usag
         core.live.note(&core.store, claude, event).expect("records");
     };
     let reader = readers::reader("claude").expect("has a reader");
-    let goes_at = millis_now() + 300;
-    let wait = tokio::spawn(answer::answered(
-        reader,
-        core.subscribe(),
-        claude,
-        Some(goes_at),
-    ));
+    let gone = Cell::new(false);
+    let mut wait = pin!(answer::answered(reader, core.subscribe(), claude, || gone.get()));
     // Claude Code is asked at every start, and answers that from its copy of a minute ago.
     note(limits(10));
     note(extra(100));
-    a_moment().await;
-    assert!(!wait.is_finished(), "the start's answer ended the wait");
-    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    assert!(
+        goes_on(wait.as_mut()).await,
+        "the start's answer ended the wait"
+    );
+    gone.set(true);
     note(limits(50));
-    a_moment().await;
-    assert!(!wait.is_finished(), "the extra usage was not waited for");
+    assert!(
+        goes_on(wait.as_mut()).await,
+        "the extra usage was not waited for"
+    );
     note(extra(4126));
-    wait.await.expect("waits").expect("answered");
+    wait.await.expect("answered");
     let usage = core.account_usage().expect("reads");
     assert_eq!(usage.windows[0].used, 0.5);
     assert_eq!(usage.extra.map(|extra| extra.used), Some(4126));
@@ -353,7 +361,7 @@ async fn an_answer_without_extra_usage_clears_what_was_heard_live_and_after_rest
         reader.answer(&AgentEvent::NoExtraUsage),
         readers::Answer::Whole
     );
-    let wait = tokio::spawn(answer::answered(reader, core.subscribe(), claude, None));
+    let wait = tokio::spawn(answer::answered(reader, core.subscribe(), claude, || true));
     a_moment().await;
     note(limits(9));
     note(AgentEvent::NoExtraUsage);
@@ -379,7 +387,7 @@ async fn asking_and_waiting_returns_the_agents_fresh_figures_or_why_there_are_no
     assert_eq!(usage.extra, None);
 
     let reader = readers::reader("codex").expect("has a reader");
-    let wait = tokio::spawn(answer::answered(reader, core.subscribe(), codex, None));
+    let wait = tokio::spawn(answer::answered(reader, core.subscribe(), codex, || true));
     let failed = AgentEvent::UsageReadFailed {
         error: "Sign in again".into(),
     };
@@ -389,7 +397,7 @@ async fn asking_and_waiting_returns_the_agents_fresh_figures_or_why_there_are_no
         matches!(&refused, Err(Error::UsageRead(why)) if why == "Sign in again"),
         "{refused:?}"
     );
-    let wait = tokio::spawn(answer::answered(reader, core.subscribe(), codex, None));
+    let wait = tokio::spawn(answer::answered(reader, core.subscribe(), codex, || true));
     let snapshot = AgentEvent::AgentUsage {
         agent: "codex".into(),
         usage: snapshot(),

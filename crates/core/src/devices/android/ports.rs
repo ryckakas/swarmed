@@ -222,8 +222,14 @@ fn answers(port: u16) -> bool {
 }
 
 #[cfg(test)]
+#[path = "../../../tests/fixtures/emulator_ports.rs"]
+mod emulator_ports;
+
+#[cfg(test)]
 mod tests {
+    use std::fs::File;
     use std::net::TcpListener;
+    use std::sync::{Mutex, MutexGuard, PoisonError};
     use std::time::UNIX_EPOCH;
 
     use super::*;
@@ -306,14 +312,24 @@ mod tests {
         assert!(scattered.iter().any(|seed| *seed != scattered[0]));
     }
 
-    /// The tests that listen on or pick real ports of the range, one at a time: one would find
-    /// another's listener on the pair it took.
-    static REAL_PORTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    /// The real ports of the range, for one test at a time to listen on or pick from: one would
+    /// find another's listener on the pair it took.
+    struct RealPorts {
+        /// The lock of [`emulator_ports`], which the tests that start an emulator take too.
+        _on_this_computer: File,
+        _in_this_run: MutexGuard<'static, ()>,
+    }
 
-    fn real_ports() -> std::sync::MutexGuard<'static, ()> {
-        REAL_PORTS
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    static REAL_PORTS: Mutex<()> = Mutex::new(());
+
+    fn real_ports() -> RealPorts {
+        let in_this_run = REAL_PORTS.lock().unwrap_or_else(PoisonError::into_inner);
+        let file = emulator_ports::lock_file();
+        file.lock().expect("locks");
+        RealPorts {
+            _on_this_computer: file,
+            _in_this_run: in_this_run,
+        }
     }
 
     /// A listener on `address`, on a port that was free.
