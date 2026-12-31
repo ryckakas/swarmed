@@ -824,12 +824,13 @@ configuration](docs/configuration.md#the-apps-lock).
   and in the dialog the same face is enough. For the dialog the app has the permission
   `USE_BIOMETRIC`, which Android gives without asking you.
 - **Pictures of the app.** While the lock is on, Android keeps none for the list of recent apps.
-  From Android 13 on you can take screenshots all the same, but not while the app is locked, nor
-  while something of another app's lies over it, such as Android's photo picker. Android 10 to 12
-  can keep a picture out of that list only together with every screenshot and recording of the
-  screen: so on these you can take none for as long as the lock is on. While the phone has no screen
-  lock, Android does keep a picture. The one from then stays in that list after you set a screen
-  lock, until you open the app again.
+  If you go there straight from the app, its card is the app itself, still open, until you go
+  elsewhere. From Android 13 on you can take screenshots all the same, but not while the app is
+  locked, nor while something of another app's lies over it, such as Android's photo picker. Android
+  10 to 12 can keep a picture out of that list only together with every screenshot and recording of
+  the screen: so on these you can take none for as long as the lock is on. While the phone has no
+  screen lock, Android does keep a picture. The one from then stays in that list after you set a
+  screen lock, until you open the app again.
 - **What goes on behind the lock** is what goes on while you use another app: a pairing that waits
   for your yes, and what an MCP server's app has open to an address that you pressed **Show** for,
   both told below. The page that you had open stays in the phone's memory, so that it is as you left

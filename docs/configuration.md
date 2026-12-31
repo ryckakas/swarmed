@@ -2407,7 +2407,8 @@ and connects to none. The lock is for the whole app, and is on unless you turn i
   ask for. The app opens, and **App lock** cannot be pressed. A line above the Mac's screens says
   "This phone has no screen lock. Anyone who holds it can use your hosts." until you press **OK**.
   Once you have set a screen lock in the phone's settings, the app asks for it.
-- **The list of recent apps shows no picture of the app** while the lock is on.
+- **The list of recent apps shows no picture of the app** while the lock is on. If you go there
+  straight from the app, its card is the app itself, which is still open, until you go elsewhere.
 - **Screenshots:** on Android 10 to 12 the phone takes none of the app while the lock is on, since
   these know no other way to keep the picture out of that list. Turn the lock off if you need one.
   From Android 13 on you can take them, but not of the locked screen on any version, nor while the
