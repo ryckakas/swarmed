@@ -1,5 +1,5 @@
-//! How a phone has this Mac tell it what waits while its app is closed (#874): it asks how that
-//! stands, says where it gets its pushes, ends that again, and asks for a sample.
+//! How a phone has this Mac tell it what waits while its app is closed or locked (#874): it asks
+//! how that stands, says where it gets its pushes, ends that again, and asks for a sample.
 //!
 //! - **What a phone says is about itself.** Which one it is, is said by the key its connection has
 //!   proven, and by nothing else: nothing here reads another name for one. It is looked up anew once

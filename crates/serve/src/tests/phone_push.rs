@@ -1,5 +1,5 @@
-//! The phone's side of notices on a phone whose app is closed: what it asks for at the door `push`
-//! (`phone/requests/push.rs`), and what the host makes of an app that is put away
+//! The phone's side of notices on a phone whose app is closed or locked: what it asks for at the
+//! door `push` (`phone/requests/push.rs`), and what the host makes of an app that is put away
 //! (`phone/meeting.rs`). Both ways in run, as `follow_remote` runs them, with the loop that sends
 //! beside them and what stands in for Google's push service.
 
@@ -472,8 +472,8 @@ async fn only_what_waited_as_the_app_was_put_away_is_told_without_a_sound() {
     assert!(after.is_some_and(|one| !one.quiet));
 }
 
-/// As Google gives the phone another address while its app is closed: a job of the system's tells the
-/// host, and nobody has looked at anything.
+/// As Google gives the phone another address while its app is closed or locked: a job of the system's
+/// tells the host, and nobody has looked at anything.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_phone_that_tells_another_address_at_rest_has_seen_nothing_and_is_told_there() {
     let home = Home::new().await;

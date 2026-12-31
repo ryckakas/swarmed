@@ -31,8 +31,8 @@
 //!   phone the user revoked has to be told, so its key is kept (`phone_apps_revoked`), without
 //!   name or time, until it is paired again or a new host key is made. That key lets nobody in.
 //!   Only the user's revoke keeps one: a phone that unpairs itself knows, and leaves none. Beside the
-//!   key stands, for seven days at most, what it takes to tell the phone while its app is closed
-//!   (`phone_push/last.rs`).
+//!   key stands, for seven days at most, what it takes to tell the phone while its app is closed or
+//!   locked (`phone_push/last.rs`).
 //! - **A phone takes itself off the list** ([`Core::phone_app_unpair`]), by the key it proved and
 //!   no other: nothing it says names a device. From then on it is a stranger.
 //! - **The host key** ([`PhoneHostKey`]) is what phones know this host by: [`KEY_BYTES`] random

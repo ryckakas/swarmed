@@ -1,7 +1,7 @@
-//! Sends the pushes that tell a phone whose app is closed what waits (#874), or that its user revoked it
-//! (#876). Whether there is one, for whom, and what it says is the core's to decide (`swarmed-core`'s
-//! `phone_push.rs`), which hands it out whole; this takes it to Google's push service and brings the
-//! answer back.
+//! Sends the pushes that tell a phone whose app is closed or locked what waits (#874), or that its user
+//! revoked it (#876). Whether there is one, for whom, and what it says is the core's to decide
+//! (`swarmed-core`'s `phone_push.rs`), which hands it out whole; this takes it to Google's push service
+//! and brings the answer back.
 //!
 //! - **Beside the two ways in** ([`follow`]), as a loop of its own. The core is asked whenever something
 //!   happened that could change what waits or who is told of it, when it said to ask again, after each

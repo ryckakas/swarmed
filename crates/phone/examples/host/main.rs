@@ -110,7 +110,7 @@ const WORDS: &str = "Type yes or no to a phone that asks, unpair to tell every p
                      keep for one that is too old to let a phone take itself off the list, or to \
                      know of notices. Type usual to end that.";
 
-/// What can be typed for the notices of a phone whose app is closed.
+/// What can be typed for the notices of a phone whose app is closed or locked.
 const WORDS_OF_NOTICES: &str = "For notices on a locked phone, of which none is ever sent from here, \
                                 type off or on to switch them off or on, rekey to have them \
                                 signed with another key, so that every phone needs another \

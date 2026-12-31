@@ -1,8 +1,8 @@
 //! The one thing that a link does while it rests: telling the host another push address (#876).
 //!
-//! Google may give the phone another address while the app is closed. A host that does not hear of
-//! that sends its notices to one that is gone, until the user opens the app again. So a job of the
-//! system's has the link tell the host, once ([`Kept::push_register_at_rest`]).
+//! Google may give the phone another address while the app is closed or locked. A host that does
+//! not hear of that sends its notices to one that is gone, until the user opens the app again. So a
+//! job of the system's has the link tell the host, once ([`Kept::push_register_at_rest`]).
 //!
 //! - **The task that keeps the link does it,** since while the link rests that alone opens an
 //!   endpoint and lets go of it. Two with one key would take the relay from each other.
@@ -87,7 +87,7 @@ struct LetsGo {
 impl Kept {
     /// Tells the host where and how this phone gets its pushes, as [`Kept::push_register`] does, but
     /// over a connection of its own that ends with it, and only while the link rests
-    /// ([`Kept::rest`]). It is for a job that runs while the app is closed.
+    /// ([`Kept::rest`]). It is for a job that runs while the app is closed or locked.
     ///
     /// It begins at once, is over within about twenty seconds, and is not tried again. While a link
     /// is wanted, and beside another of these, it is [`AskError::NotSent`] from the start. If

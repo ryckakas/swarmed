@@ -1,5 +1,5 @@
-//! What a phone is told while its app is closed (`phone_push.rs`): what waits and which of it, when,
-//! where it goes and what becomes of it. Nothing is sent: a push is taken from the core as
+//! What a phone is told while its app is closed or locked (`phone_push.rs`): what waits and which of
+//! it, when, where it goes and what becomes of it. Nothing is sent: a push is taken from the core as
 //! `swarmed-serve` takes it, decrypted as the phone does (`phone.rs`), and answered by the test. The
 //! time is given in, so that no test waits, and so is whether somebody uses the Mac (`mac.rs`).
 

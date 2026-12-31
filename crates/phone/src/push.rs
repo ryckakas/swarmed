@@ -1,7 +1,7 @@
-//! How the app gets its notices while it is closed (#874): asking a host how they stand, telling it
-//! where they go, ending them, asking for a sample, and reading a push once the app has decrypted it.
-//! What each holds is in `push.rs` of [`swarmed_protocol`], and none of its secrets is in a `Debug` or
-//! an error here.
+//! How the app gets its notices while it is closed or locked (#874): asking a host how they stand,
+//! telling it where they go, ending them, asking for a sample, and reading a push once the app has
+//! decrypted it. What each holds is in `push.rs` of [`swarmed_protocol`], and none of its secrets is
+//! in a `Debug` or an error here.
 //!
 //! - **A host that is too old is told apart** ([`PushError::TooOld`]). It answers that nothing is here,
 //!   and no other host does at these paths. Everything else is an [`AskError`], a refusal with the
@@ -9,8 +9,8 @@
 //! - **How they stand only reads,** so over a [`Kept`] link it waits for one and is asked once more. The
 //!   others are asked once, as whatever does something is. All of them may be asked again by the app:
 //!   the same registration changes nothing, and what has ended is ended.
-//! - **Another address reaches the host also while the app is closed,** over a connection of its own
-//!   ([`Kept::push_register_at_rest`], `kept/at_rest.rs`).
+//! - **Another address reaches the host also while the app is closed or locked,** over a connection
+//!   of its own ([`Kept::push_register_at_rest`], `kept/at_rest.rs`).
 //! - **A sample may take half a minute,** since the host waits for Google's answer.
 //! - **A push that cannot be read says that something waits** ([`Pushed::SomethingWaits`]): the host
 //!   sent it for a reason, and nobody can be asked back.
@@ -32,7 +32,7 @@ const NOTHING_HERE: u16 = 404;
 /// Why a host did not do what it was asked about notices.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PushError {
-    /// The host is from before there were notices for a phone whose app is closed.
+    /// The host is from before there were notices for a phone whose app is closed or locked.
     #[error("Swarmed on this host is too old for notices on a locked phone")]
     TooOld,
     /// There is no answer, or the host refused: [`AskError::Refused`] has its status and its words.

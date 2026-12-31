@@ -56,7 +56,7 @@ pub enum PushTried {
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, uniffi::Error)]
 #[error("{self:?}")]
 pub enum PushError {
-    /// The host is from before there were notices for a phone whose app is closed.
+    /// The host is from before there were notices for a phone whose app is closed or locked.
     TooOld,
     /// The signer, the key or the secret of a [`PushRegistration`] is none. **Not done:** nothing was
     /// sent, and the same would not be sent the next time either. It says neither which of them it is
@@ -148,9 +148,9 @@ impl Kept {
         registered.await?
     }
 
-    /// The same while the link rests ([`Kept::rest`]), for a job that runs while the app is closed:
-    /// over a connection of its own, of which nobody else hears, and which ends with this. It begins
-    /// at once, is over within about twenty seconds, and is not tried again.
+    /// The same while the link rests ([`Kept::rest`]), for a job that runs while the app is closed
+    /// or locked: over a connection of its own, of which nobody else hears, and which ends with
+    /// this. It begins at once, is over within about twenty seconds, and is not tried again.
     ///
     /// While the link does not rest, and beside another of these, it is [`AskError::NotSent`] from
     /// the start. The link rests on whatever comes of it, also after [`AskError::NotPaired`].

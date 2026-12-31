@@ -28,8 +28,8 @@
 //! - **Nothing that does something is sent twice or late.** Every [`AskError`] says whether the host
 //!   may have done it, and a [`Press`] whose answer was lost can be asked after, which never starts
 //!   it.
-//! - **It says where its notices go while the app is closed,** and reads those that come (`push.rs`).
-//!   The app decrypts them, with a key that this never sees.
+//! - **It says where its notices go while the app is closed or locked,** and reads those that come
+//!   (`push.rs`). The app decrypts them, with a key that this never sees.
 //! - **[`Phone::keep`] is what the app uses:** a link that is made again whenever it is lost, and
 //!   that asks after a press by itself ([`Kept`], `kept.rs`). It rests while the app is not in front,
 //!   and then does no more than tell the host another push address, if the app asks for that.

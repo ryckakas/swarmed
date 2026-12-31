@@ -363,7 +363,7 @@ mod tests {
         assert_eq!(another, Ok(Address::Another));
     }
 
-    /// As Google gives the phone another while its app is closed (#876).
+    /// As Google gives the phone another while its app is closed or locked (#876).
     #[test]
     fn an_address_that_is_another_than_before_is_told_from_the_same_one() {
         let (mut pushes, signer) = registered();

@@ -27,7 +27,8 @@ pub(crate) enum Mood {
     /// What came of a press it says late too.
     Slow,
     /// It has no way for a phone to take itself off the list, as a Swarmed from before there was one.
-    /// Notices for a phone whose app is closed came later still, so it knows nothing of them either.
+    /// Notices for a phone whose app is closed or locked came later still, so it knows nothing of
+    /// them either.
     Keeps,
     /// It gives out views and MCP apps without the list of what they may connect to, as a Swarmed from
     /// before that was sent to a phone.

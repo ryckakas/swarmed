@@ -426,7 +426,8 @@ pub struct Core {
     upkeep: agent_upkeep::Upkeep,
     /// What keeps this Mac awake for the phone app, while anything does (`keep_awake.rs`).
     keep_awake: keep_awake::KeepAwake,
-    /// How it stands with the notices for each phone while its app is closed (`phone_push.rs`).
+    /// How it stands with the notices for each phone while its app is closed or locked
+    /// (`phone_push.rs`).
     phone_push: phone_push::Phones,
     /// What says whether somebody uses this Mac, for the same (`phone_push/at_mac.rs`).
     at_mac: phone_push::AtMac,

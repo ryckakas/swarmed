@@ -896,7 +896,7 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE phone_apps ADD COLUMN push_told TEXT;
     ALTER TABLE phone_apps ADD COLUMN push_number INTEGER;
 ",
-    // What it takes to tell a phone that the user revoked so, while its app is closed
+    // What it takes to tell a phone that the user revoked so, while its app is closed or locked
     // (`phone_push/last.rs`): moved here from its row in `phone_apps` as that is deleted. `push_address`,
     // `push_key`, `push_secret`, `push_signer` and `app_speaks` are as they were there. `device_id` is
     // the id that the phone had, so that a phone which was paired anew and revoked again is another one.
