@@ -271,7 +271,7 @@ sleep 5"#;
 }
 
 #[tokio::test]
-async fn cursor_without_a_separate_model_list_still_lists_models_on_opening_a_session() {
+async fn cursor_falls_back_to_a_session_only_for_the_numeric_method_not_found_code() {
     let fx = fixture();
     let tools = fx.paths.data_dir.join("tools");
     let core = core_with_tools(&fx, &tools);
@@ -283,6 +283,14 @@ echo '{"jsonrpc":"2.0","id":2,"error":{"code":-32601,"message":"Method not found
 read -r request
 case "$request" in *'"method":"session/new"'*) ;; *) exit 1 ;; esac
 echo '{"jsonrpc":"2.0","id":3,"result":{"configOptions":[{"id":"model","options":[{"value":"auto"}]}]}}'"#;
+    let text_code = answers.replace("-32601", r#""-32601""#);
+    executable(&tools.join("cursor-agent"), &text_code);
+    let refused = core.agent_models_refresh("cursor").await;
+    assert!(
+        matches!(&refused, Err(Error::Install { reason, .. }) if reason.ends_with("Method not found")),
+        "{refused:?}"
+    );
+
     executable(&tools.join("cursor-agent"), answers);
     let setup = core.agent_models_refresh("cursor").await.expect("asks");
     assert_eq!(setup.models, ["auto"]);
