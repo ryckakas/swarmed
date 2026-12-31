@@ -428,6 +428,8 @@ pub struct Core {
     keep_awake: keep_awake::KeepAwake,
     /// How it stands with the notices for each phone while its app is closed (`phone_push.rs`).
     phone_push: phone_push::Phones,
+    /// What says whether somebody uses this Mac, for the same (`phone_push/at_mac.rs`).
+    at_mac: phone_push::AtMac,
     /// How long the parts of pairing a phone app last (`phone_pairing.rs`).
     phone_pairing_times: PhonePairingTimes,
     /// The pairing of a phone app that a window has open (`phone_settings.rs`).
@@ -502,6 +504,7 @@ impl Core {
             upkeep: agent_upkeep::Upkeep::default(),
             keep_awake: keep_awake::KeepAwake::default(),
             phone_push: phone_push::Phones::default(),
+            at_mac: phone_push::AtMac::default(),
             phone_pairing_times: PhonePairingTimes::default(),
             phone_pairing_watched: Mutex::default(),
             phone_pairing_starts: std::sync::atomic::AtomicU64::new(0),

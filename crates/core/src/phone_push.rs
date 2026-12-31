@@ -33,6 +33,7 @@
 //! - **No clock of its own.** The time is given in ([`PhonePushTime`]), so that tests need not wait.
 
 mod address;
+mod at_mac;
 mod due;
 mod kept;
 mod message;
@@ -48,6 +49,7 @@ use std::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
 use swarmed_protocol::{PushRegistration, PushStanding};
 
+pub(crate) use at_mac::AtMac;
 pub use message::PhonePushMessage;
 pub(crate) use sending::Phones;
 pub use tries::PHONE_PUSH_ANSWER_WITHIN;
