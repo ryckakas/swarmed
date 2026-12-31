@@ -26,6 +26,11 @@ notice adds its line under Unreleased.
   has notices, `swarmed device list` says in a new last field of its line whether they are on or
   stopped, and what to do then. See [Notices on a locked
   phone](docs/configuration.md#notices-on-a-locked-phone).
+- **Keep this Mac awake while Swarmed runs.** Turn on **Keep this Mac awake** in Settings → Sessions →
+  General, and the Mac no longer goes to sleep by itself for as long as Swarmed runs, on battery too,
+  whether or not an agent works. Its display still goes to sleep. With the lid closed the Mac goes to
+  sleep on battery, and may go on running on its power adapter. It is off by default. See
+  [Awake while Swarmed runs](docs/configuration.md#awake-while-swarmed-runs).
 
 ### Changed
 
@@ -44,6 +49,9 @@ notice adds its line under Unreleased.
   that needs the Mac stayed off, until the link was lost once more or the page was loaded again.
   This was so in a phone's browser and in the phone app. Now all of it is there again as soon as
   your sessions are read.
+- **Swarmed can read Cursor's models again.** Cursor could refuse to open a session in the
+  temporary folder with “Workspace Trust Required” even when you were signed in. Swarmed now
+  asks Cursor for the list without opening a session.
 - **A link to a place in the same view works in a paired browser.** A press on a link such as a table
   of contents has asked whether to open the view's own address, which led nowhere. It now goes to
   that place, as it does in the window.

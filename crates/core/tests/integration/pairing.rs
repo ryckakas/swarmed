@@ -558,7 +558,19 @@ async fn an_agent_can_neither_turn_remote_access_or_its_terminals_on_nor_propose
     .await;
     assert!(said.contains("remote access"), "{said}");
 
+    // Nor is the Mac kept awake whatever is paired: neither given among the looks nor as a kind.
+    let among = serde_json::json!({ "kind": "appearance", "op": "save", "keep_awake": true });
+    let (_, said) = configure(&socket, session.id, among).await;
+    assert!(!said.contains("awake"), "{said}");
+    for op in ["save", "list", "remove"] {
+        let asked = serde_json::json!({ "kind": "keep_awake", "op": op, "keep_awake": true });
+        let (ok, said) = configure(&socket, session.id, asked).await;
+        assert!(!ok, "{said}");
+        assert!(said.contains("whether the Mac is kept awake"), "{said}");
+    }
+
     let settings = core.settings().expect("reads");
+    assert!(!settings.keep_awake);
     assert_eq!(
         (
             settings.remote_access,

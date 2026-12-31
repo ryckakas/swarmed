@@ -218,21 +218,25 @@ async fn cursor_is_started_as_cursor_agent_on_the_first_model_it_lists() {
     );
     assert_eq!(cursor.model_source, "agent");
 
-    // A stand-in signed in only by the key stored in Swarmed, which lists models by their
-    // plain names only when the greeting asks for them.
-    let answers = r#"[ "$1" = acp ] || exit 1
+    // Cursor 2026.12.29 refuses a session in the temporary folder. Asking for the list alone
+    // needs no workspace trust, but still needs the key and the plain-name picker.
+    let answers = r#"[ "$*" = acp ] || exit 1
 read greeting
 case "$greeting" in
   *'"parameterizedModelPicker":true'*) model=gpt-5.5 ;;
   *) model='gpt-5.5[context=272k,reasoning=medium,fast=false]' ;;
 esac
-echo '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}'
-read session
+echo '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"authMethods":[{"id":"cursor_login"}]}}'
+read -r request
+case "$request" in
+  *'"method":"cursor/list_available_models"'*) ;;
+  *) echo '{"jsonrpc":"2.0","id":2,"error":{"code":-32600,"message":"Workspace Trust Required"}}'; exit 0 ;;
+esac
 if [ "$CURSOR_API_KEY" != cursor-key-test ]; then
   echo '{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"not signed in"}}'
   exit 0
 fi
-echo '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s","configOptions":[{"id":"model","options":[{"value":"auto-smart"},{"value":"'"$model"'"}]}]}}'
+echo '{"jsonrpc":"2.0","id":2,"result":{"models":[{"value":"auto-smart","name":"Auto"},{"value":"'"$model"'","configOptions":[]}]}}'
 sleep 5"#;
     executable(&tools.join("cursor-agent"), answers);
     let unsigned = core.agent_models_refresh("cursor").await;
@@ -264,6 +268,24 @@ sleep 5"#;
     let cursor = cursor.expect("offered");
     assert_eq!(cursor.default_model.as_deref(), Some("auto-smart"));
     assert_eq!(setup.default_model.as_deref(), Some("auto-smart"));
+}
+
+#[tokio::test]
+async fn cursor_without_a_separate_model_list_still_lists_models_on_opening_a_session() {
+    let fx = fixture();
+    let tools = fx.paths.data_dir.join("tools");
+    let core = core_with_tools(&fx, &tools);
+    let answers = r#"read -r greeting
+echo '{"jsonrpc":"2.0","id":1,"result":{"authMethods":[{"id":"cursor_login"}]}}'
+read -r request
+case "$request" in *'"method":"cursor/list_available_models"'*) ;; *) exit 1 ;; esac
+echo '{"jsonrpc":"2.0","id":2,"error":{"code":-32601,"message":"Method not found"}}'
+read -r request
+case "$request" in *'"method":"session/new"'*) ;; *) exit 1 ;; esac
+echo '{"jsonrpc":"2.0","id":3,"result":{"configOptions":[{"id":"model","options":[{"value":"auto"}]}]}}'"#;
+    executable(&tools.join("cursor-agent"), answers);
+    let setup = core.agent_models_refresh("cursor").await.expect("asks");
+    assert_eq!(setup.models, ["auto"]);
 }
 
 /// The model a session on Cursor that picks none starts on, as the agent menu says it; `None`
