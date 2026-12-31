@@ -45,9 +45,14 @@ class NoticesOfNobody(
 fun SwarmedApp.isPushed(
     token: String,
     bytes: ByteArray,
-) = sendBroadcast(
+) = sendBroadcast(pushFor(token, bytes))
+
+/** The same push, for whoever brings it. */
+fun SwarmedApp.pushFor(
+    token: String,
+    bytes: ByteArray,
+): Intent =
     Intent("org.unifiedpush.android.connector.MESSAGE")
         .setPackage(packageName)
         .putExtra("token", token)
-        .putExtra("bytesMessage", bytes),
-)
+        .putExtra("bytesMessage", bytes)
