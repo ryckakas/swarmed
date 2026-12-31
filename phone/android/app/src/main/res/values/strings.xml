@@ -352,8 +352,8 @@
     <string name="notices_row_no_play_services">Not possible on this phone: notices come through Google Play services, which it does not have.</string>
     <string name="notices_row_host_too_old">%1$s needs a newer Swarmed for this.</string>
     <string name="notices_row_off_there">Off on %1$s. Turn it on there: Settings → Remote access → Phone app → Notices on a locked phone.</string>
-    <string name="notices_row_not_connected">This is set up once %1$s is connected.</string>
-    <string name="notices_row_no_google">Google\'s service does not answer. The app tries again when it next connects.</string>
+    <string name="notices_row_not_connected">This is set up when %1$s next connects.</string>
+    <string name="notices_row_no_google">Google\'s service does not answer. The app tries again when it next connects. If this stays, see that Google Play services is turned on and up to date.</string>
     <string name="notices_row_host_at_fault">%1$s could not do this. Its list of paired phones says what is wrong.</string>
     <string name="notices_row_not_taken">%1$s does not take what this app says. Look for a newer app.</string>
     <string name="notices_try">Try</string>

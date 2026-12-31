@@ -259,7 +259,7 @@ class RegisteringTest {
             assertEquals(3, world.host.timesAsked)
             assertEquals(3, world.host.told.size)
             assertEquals("each time by the same address", 1, world.google.asked)
-            assertEquals(NoticesStand.HostAtFault, app.stand)
+            assertEquals("no list on the host says why", NoticesStand.NotConnected, app.stand)
             app.turns(true)
             assertEquals("no more over this link", 4, world.host.told.size)
             world.host.registers = { null }
@@ -287,6 +287,28 @@ class RegisteringTest {
             assertEquals(on, world.starts(version = "2").linked().stand)
             world.assertSetUp()
             assertEquals("the older app may have got it wrongly", 2, world.google.asked)
+        }
+
+    /** Of the others that user would look for the reason where there is none. */
+    @Test
+    fun `only a fault of the host's own sends the user to what it lists`() =
+        runTest {
+            val all =
+                mapOf(
+                    401 to NoticesStand.NotConnected,
+                    404 to NoticesStand.NotConnected,
+                    413 to NoticesStand.NotConnected,
+                    500 to NoticesStand.HostAtFault,
+                    503 to NoticesStand.HostAtFault,
+                )
+            for ((status, stand) in all) {
+                val asked = World(this)
+                asked.host.standing = { refused(status) }
+                assertEquals("$status", stand, asked.setUp().stand)
+                val told = World(this)
+                told.host.registers = { refused(status) }
+                assertEquals("$status", stand, told.setUp().stand)
+            }
         }
 
     @Test

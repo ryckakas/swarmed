@@ -19,6 +19,12 @@ internal const val STANDS_OTHERWISE = 409
 
 private const val TOO_SOON = 429
 
+/**
+ * What the host says where it could not do something, and lists for its user what. Of any other refusal
+ * nothing is known, and that list says nothing of it.
+ */
+private val AT_FAULT = 500..599
+
 /** What came of a sample, for the screen to say. */
 internal enum class SampleCame {
     /** Google took it, and hands it to the phone. */
@@ -78,7 +84,8 @@ private fun AskFailed.cameOfSample(): SampleCame? =
             when (status) {
                 STANDS_OTHERWISE -> null
                 TOO_SOON -> SampleCame.TooSoon
-                else -> SampleCame.HostAtFault
+                in AT_FAULT -> SampleCame.HostAtFault
+                else -> SampleCame.NobodyKnows
             }
         }
     }
@@ -111,7 +118,7 @@ private fun AskFailed.isNotDone(): Boolean =
         -> false
     }
 
-/** What is in the way after this, or null if all that is known is that there was no answer. */
+/** What is in the way after this, or null if nothing is known to be. */
 internal fun PushFailed.found(): NoticesStand? =
     when (this) {
         is PushFailed.TooOld -> NoticesStand.HostTooOld
@@ -120,7 +127,7 @@ internal fun PushFailed.found(): NoticesStand? =
 
 private fun AskFailed.found(): NoticesStand? =
     when (this) {
-        is AskFailed.Refused -> NoticesStand.HostAtFault
+        is AskFailed.Refused -> NoticesStand.HostAtFault.takeIf { status in AT_FAULT }
 
         is AskFailed.NotUnderstood, is AskFailed.TooLarge -> NoticesStand.AppNotUnderstood
 

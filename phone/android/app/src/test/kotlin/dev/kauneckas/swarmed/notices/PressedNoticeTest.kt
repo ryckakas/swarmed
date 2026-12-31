@@ -1,6 +1,9 @@
 package dev.kauneckas.swarmed.notices
 
+import android.app.Notification
+import android.app.PendingIntent
 import android.content.Intent
+import android.service.notification.StatusBarNotification
 import androidx.lifecycle.Lifecycle
 import dev.kauneckas.swarmed.MainActivity
 import dev.kauneckas.swarmed.ScriptedApp
@@ -11,6 +14,7 @@ import dev.kauneckas.swarmed.hosts.KnownHost
 import dev.kauneckas.swarmed.lock.provesInTheDialog
 import dev.kauneckas.swarmed.page.ScriptedView
 import dev.kauneckas.swarmed.passes
+import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -47,8 +51,16 @@ internal class PressedNoticeTest : ShowsHosts() {
     private fun presses(
         session: Long?,
         host: HostId = studio.id,
-    ): Intent {
-        val leads = NoticeTapped.leadsTo(compose.app, NoticeHost(host, "").hash, session)
+    ): Intent = follows(NoticeTapped.leadsTo(compose.app, NoticeHost(host, "").hash, session))
+
+    /** The same for one that is on the screen, which goes by that if it is made so. */
+    private fun presses(notice: StatusBarNotification) {
+        val goes = notice.notification.flags and Notification.FLAG_AUTO_CANCEL != 0
+        if (goes) screen.android.cancel(notice.tag, notice.id)
+        follows(notice.notification.contentIntent)
+    }
+
+    private fun follows(leads: PendingIntent): Intent {
         val opens = Robolectric.buildActivity(NoticeTapped::class.java, shadowOf(leads).savedIntent)
         val tapped = opens.create().get()
         assertTrue("it is gone before it is seen", tapped.isFinishing)
@@ -120,6 +132,35 @@ internal class PressedNoticeTest : ShowsHosts() {
         assertEquals(1, shown)
         assertOpens(mac)
     }
+
+    /** The user may turn back at the lock, and would else not know any more that something waits. */
+    @Test
+    fun `one that was pressed is there until its session is open`() {
+        isLocked()
+        with(screen) { runBlocking { shows().says(list(1, roses, hedge)) } }
+        val all = screen.said()
+        assertEquals(3, all.size)
+        screen.android.activeNotifications.forEach(::presses)
+        assertEquals("the app is locked", all, screen.said())
+        presses(screen.android.activeNotifications.single { "Water the roses" in it.title() })
+        comes()
+        assertEquals("nobody has proven anything", all, screen.said())
+
+        provesInTheDialog()
+        compose.waitForIdle()
+        assertOpens(studio, 12)
+        assertEquals("the page has not said that it is open", all, screen.said())
+        page(studio).says("""{"type":"waiting","sessions":[15]}""")
+        compose.waitUntil {
+            compose.waitForIdle()
+            screen.said().none { it.startsWith("Water the roses") }
+        }
+        val left = screen.said().map { it.substringBefore(" | ") }
+        assertEquals(listOf("1 session waits on Studio", "Trim the hedge"), left)
+    }
+
+    private fun StatusBarNotification.title() =
+        notification.extras.getString(Notification.EXTRA_TITLE).orEmpty()
 
     @Test
     fun `a host that is gone by then opens nothing but the app`() {

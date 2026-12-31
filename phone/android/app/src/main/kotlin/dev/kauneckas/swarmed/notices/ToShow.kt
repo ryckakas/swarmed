@@ -15,7 +15,7 @@ data class LastTold(
     val number: Long?,
     /** Which start of the phone that was in, by any number that is another after each. */
     val start: Long,
-    /** Each of which there was a notice, whatever became of that. */
+    /** Each of which there was a notice, whatever became of that, but for what [onlyOf] leaves out. */
     val waits: Set<Wait>,
 ) {
     companion object {
@@ -24,7 +24,7 @@ data class LastTold(
 }
 
 /**
- * What becomes of the notices of one host. [after] and [heldTo] are the whole rule.
+ * What becomes of the notices of one host. [after], [heldTo] and [onlyOf] are the whole rule.
  *
  * - **The newest list takes the place of all before it.** One that comes late changes nothing.
  * - **The same wait is the same notice.** It is posted once, whether the user swiped it away since or
@@ -33,6 +33,10 @@ data class LastTold(
  *   and what was told before comes without a sound.
  * - **A page of the host that is connected knows better than a push that was under way.** So for as long
  *   as its list counts, nothing is posted that is not on it. It never has anything posted itself.
+ * - **What the user could not see was not told.** So as they turn a kind on or off in Android's settings,
+ *   only what is on the screen still counts. By that one that they swiped away may come back once.
+ * - **Whatever waits no more goes, also what nobody knows to have told:** the disk may not have taken that.
+ *   Nothing else would take it away, since a notice does not go as it is pressed.
  */
 internal class ToShow(
     /** The most pressing first. */
@@ -68,6 +72,8 @@ internal fun LastTold.after(
     start: Long,
     /** The sessions that wait by the page's list, or null while there is none that counts. */
     onPage: Set<Long>?,
+    /** The sessions that have a notice on the screen. */
+    there: Set<Long>,
 ): ToShow {
     if (number != null && list.number <= number) return unchanged()
     // A host has a session in it once. Of one that has not, the most pressing counts.
@@ -78,16 +84,29 @@ internal fun LastTold.after(
     return ToShow(
         posts = posted.map { Post(it, hasSound = !it.quiet && it.wait !in waits) },
         leaves = if (start == this.start) known.sessions() else emptySet(),
-        takesAway = waits.sessions() - shown.sessions(),
+        takesAway = waits.sessions() + there - shown.sessions(),
         told = LastTold(list.number, start, toldOf(listed, shown)),
     )
 }
 
-/** What the page's list changes, by which these sessions still wait and are not open before the user. */
-internal fun LastTold.heldTo(onPage: Set<Long>): ToShow {
-    val (stay, go) = waits.sessions().partition { it in onPage }
+/**
+ * What the page's list changes, by which these sessions still wait and are not open before the user. Those
+ * that are [there] have a notice on the screen.
+ */
+internal fun LastTold.heldTo(
+    onPage: Set<Long>,
+    there: Set<Long>,
+): ToShow {
+    val (stay, go) = (waits.sessions() + there).partition { it in onPage }
     return ToShow(posts = emptyList(), leaves = stay.toSet(), takesAway = go.toSet(), told = this)
 }
+
+/**
+ * What still counts as told where only the notices of the sessions that are [there] do. The number stays:
+ * a list that comes late is no newer by this.
+ */
+internal fun LastTold.onlyOf(there: Set<Long>): LastTold =
+    copy(waits = waits.filter { it.session in there }.toSet())
 
 private fun LastTold.unchanged(): ToShow =
     ToShow(posts = emptyList(), leaves = waits.sessions(), takesAway = emptySet(), told = this)

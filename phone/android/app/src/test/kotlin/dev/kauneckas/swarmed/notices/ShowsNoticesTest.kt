@@ -2,6 +2,7 @@ package dev.kauneckas.swarmed.notices
 
 import android.app.Application
 import dev.kauneckas.swarmed.hosts.KnownHost
+import dev.kauneckas.swarmed.hosts.UnreadHosts
 import dev.kauneckas.swarmed.rust.Pushed
 import dev.kauneckas.swarmed.rust.WaitingKind
 import kotlinx.coroutines.CoroutineStart
@@ -47,11 +48,11 @@ internal class ShowsNoticesTest : StartsNotices() {
             val shows = shows()
             shows.says(list(1, roses, more = 3))
             assertEquals(
-                "1 session waits on Studio | and 3 more | 1 session waits on Studio, and 3 more",
+                "1 session waits on Studio | and 3 more | Studio, and 3 more",
                 said().first(),
             )
             shows.says(list(2, roses, more = 0))
-            assertEquals("1 session waits on Studio | 1 session waits on Studio", said().first())
+            assertEquals("1 session waits on Studio | Studio", said().first())
         }
 
     @Test
@@ -114,6 +115,25 @@ internal class ShowsNoticesTest : StartsNotices() {
             assertEquals(2L, disk.now.value.told.number)
         }
 
+    /** A press takes none away, so one that is not known to be there would stay for good. */
+    @Test
+    fun `what the disk did not take goes as well, by the next push and by the page`() =
+        runBlocking {
+            val shows = shows()
+            val ends =
+                listOf<suspend () -> Unit>(
+                    { shows.says(list(2)) },
+                    { shows.heldTo(studio.id, studio.disk(), emptySet()) },
+                )
+            disks.getValue(studio.id).isFull = true
+            for (end in ends) {
+                shows.says(list(1, roses, hedge))
+                assertEquals(3, onScreen().size)
+                end()
+                assertEquals(emptyList<String>(), titles())
+            }
+        }
+
     /** Whoever comes first, the push or the user who turns them off, nothing is left at the end. */
     @Test
     fun `nothing is on the screen of a host whose notices were turned off just now`() {
@@ -158,6 +178,29 @@ internal class ShowsNoticesTest : StartsNotices() {
                 list(2, roses),
             )
             assertEquals("a push that was under way", 1, onScreen().size)
+        }
+
+    @Test
+    fun `those of a host whose file could not be read stay, and those that are off go`() =
+        runBlocking {
+            val shows = shows()
+            val (one, other) = listOf(studio, mac).map { it.id.hashed() }
+            val unread =
+                listOf(UnreadHosts(setOf(other), setOf(one)), UnreadHosts(null, setOf(one)))
+            for (cannotBeRead in unread) {
+                listOf(studio, mac).forEach(::turnedOn)
+                hosts.kept.value = disks.mapValues { (_, disk) -> disk.by(Life()) }
+                for (host in listOf(studio, mac)) shows.says(list(1, roses, hedge), host)
+                studio.disk().change { it.turned(isOn = false) }
+                hosts.kept.value -= mac.id
+                hosts.unread = cannotBeRead
+                shows.othersGo()
+                assertEquals(emptyList<String>(), said(studio))
+                assertEquals("with their line", 3, onScreen(mac).size)
+            }
+            hosts.unread = UnreadHosts(emptySet(), emptySet())
+            shows.othersGo()
+            assertEquals(emptyList<String>(), said())
         }
 
     @Test

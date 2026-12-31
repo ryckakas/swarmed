@@ -32,7 +32,12 @@ class NothingToldTest {
                 quiet = false,
             )
         val shows =
-            LastTold.Nothing.after(Pushed.Waits(1, listOf(waiting), more = 0), start = 1, null)
+            LastTold.Nothing.after(
+                Pushed.Waits(1, listOf(waiting), more = 0),
+                start = 1,
+                null,
+                emptySet(),
+            )
         val settled = kept.without(instance)
         val steps =
             listOf(

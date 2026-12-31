@@ -40,7 +40,7 @@ internal class DoesSteps(
      * null if nothing is known to be.
      *
      * The host is asked again at most [MOST_TIMES_AGAIN] over one link. One that goes on contradicting
-     * itself would else have the phone get one address after the other.
+     * itself would else have the phone get one address after the other. What is in the way then is not known.
      */
     suspend fun all(
         link: Link?,
@@ -54,7 +54,7 @@ internal class DoesSteps(
         do {
             after = asks(link.host, off, answered)
         } while (after == After.Again && link.timesAgain++ < MOST_TIMES_AGAIN)
-        return if (after is After.Rest) after.found else NoticesStand.HostAtFault
+        return (after as? After.Rest)?.found
     }
 
     private suspend fun asks(

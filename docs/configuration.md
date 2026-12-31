@@ -2688,12 +2688,12 @@ while it is connected to that host, and says below the switch how it stands:
 | "Setting up…" | the app gets an address for this phone from Google and tells the Mac, which can take some seconds |
 | "On. This phone tells you when a session on Studio waits, also while the phone or this app is locked." | all is set up. **Try** has the Mac send a sample |
 | "Off in Android's settings: finished sessions." | follows the sentence for "On" where you turned one or two [kinds of notices](#the-kinds-of-notices) off in Android. It names those that are off: "sessions that need you", "failed sessions", "finished sessions" |
-| "This is set up once Studio is connected." | go to that host, and wait until its screens are connected |
+| "This is set up when Studio next connects." | go to that host, and wait until its screens are connected. If they are already, leave the app for ten seconds and come back |
 | "Off on Studio. Turn it on there: Settings → Remote access → Phone app → Notices on a locked phone." | the first of the two switches is off. The app sets the rest up as it next connects |
 | "Studio needs a newer Swarmed for this." | update Swarmed on that Mac |
 | "Android does not let this app show notices." | you said no as Android asked, or turned the app's notices or all three kinds off there. **Open settings** leads to where you allow it |
 | "Not possible on this phone: notices come through Google Play services, which it does not have." | no setting helps. The rest of the app works without them |
-| "Google's service does not answer. The app tries again when it next connects." | Google was not reached from the phone. If it stays like this, the network that the phone is in may keep it from Google |
+| "Google's service does not answer. The app tries again when it next connects. If this stays, see that Google Play services is turned on and up to date." | Google was not reached from the phone. If Play services are on and up to date, the network that the phone is in may keep it from Google |
 | "Studio could not do this. Its list of paired phones says what is wrong." | look at the phone's line in Settings → Remote access → Phone app on that Mac. It may be [the file with the key](#the-key-for-notices) |
 | "Studio does not take what this app says. Look for a newer app." | the app is [too old for that Swarmed](../phone/README.md#when-you-need-a-newer-app) |
 
@@ -2734,10 +2734,10 @@ be set to show everything. Have it hidden if nobody else is to read the titles o
 [The app's lock](#the-apps-lock) changes nothing about it.
 
 **Press one, and the app opens at that session,** past its lock if that asks, and also where the app
-showed another host before. Back leads to the Waiting tab. If you go on to something else before the
-session is there, or type anything, it does not come up under your fingers: you find it under
-Waiting. The line that counts them leads to the host. A notice has no buttons: you answer in the
-app.
+showed another host before. The notice stays until the session is there. Back leads to the Waiting
+tab. If you go on to something else before the session is there, or type anything, it does not come
+up under your fingers: you find it under Waiting. The line that counts them leads to the host. A
+notice has no buttons: you answer in the app.
 
 **It goes by itself** when the session does not wait for you any more. If you answered on this Mac,
 that is as the phone gets the next message, which can take a while on a phone that has lain still.
@@ -2759,7 +2759,10 @@ Android's settings for the app list three kinds, which are the same for all host
 | Finished | with a sound |
 
 Turn one off there, or take its sound away. Of a kind that is off Android shows none from then on,
-and the host sends none once the app has told it, as it next connects.
+and the host sends none once the app has told it, as it next connects. On Android 10 and 11 the
+other notices of a host can go from the screen with it, until the next message brings them back. If
+you turn a kind on again, what still waits comes with a later message, also what you had swiped
+away.
 
 #### When notices come, and when not
 
@@ -2782,8 +2785,8 @@ and the host sends none once the app has told it, as it next connects.
   message comes for it. If **Try** brings nothing within a minute, look for the app in the phone's
   battery settings, and have the phone not save on it.
 - **A restart.** Until you have unlocked the phone once after it, the app can show nothing.
-- **"Force stop"** in Android's settings for the app. After it no notice comes until you open the
-  app again.
+- **"Force stop"** in Android's settings for the app. It takes the notices that are there from the
+  screen, and after it none comes until you open the app again.
 
 **What is not sent:**
 

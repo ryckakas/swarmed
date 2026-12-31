@@ -57,7 +57,7 @@ internal class ShowsNotices(
         list: Pushed.Waits,
     ) {
         val waits = onPage(host.id)
-        val show = before.after(list, start(), waits)
+        val show = before.after(list, start(), waits, tray.sessions(host))
         if (show.told === before) return
         tray.shows(host, show) { _, onScreen -> waits.atMost(list.more, onScreen) }
         tray.somethingGoes(host.hash)
@@ -73,7 +73,7 @@ internal class ShowsNotices(
         val kept = disk.now.value
         val host = hosted(id)
         if (host != null && kept.isOn) {
-            val show = kept.told.heldTo(sessions)
+            val show = kept.told.heldTo(sessions, tray.sessions(host))
             tray.shows(host, show) { before, onScreen -> sessions.atMost(before, onScreen) }
             tray.somethingGoes(host.hash)
         }
@@ -83,8 +83,21 @@ internal class ShowsNotices(
     suspend fun isSeen(id: HostId) = alone { tray.somethingGoes(id.hashed()) }
 
     /**
+     * Android lets the app show something else than before. It took away the notices of what was turned off,
+     * and showed none of what came for it since. So whatever has no notice now is posted by the next push.
+     */
+    suspend fun letsChanged() =
+        alone {
+            hosts.notices.all().forEach { (id, disk) ->
+                val there = hosted(id)?.let(tray::sessions).orEmpty()
+                disk.change { it.with(told = it.told.onlyOf(there)) }
+            }
+        }
+
+    /**
      * Takes away what no push ever would: all of the hosts whose notices are not on, or that are gone, and
-     * the sessions of which nothing is kept, as of before a host was paired anew.
+     * the sessions of which nothing is kept, as of before a host was paired anew. Those of a host whose file
+     * could not be read stay. Once it can be, they are told by it, and no push would post them again.
      */
     suspend fun othersGo() =
         alone {
@@ -101,6 +114,7 @@ internal class ShowsNotices(
                             .map { it.session }
                             .toSet()
                 },
+                hosts.notices.unread()::mayHave,
             )
         }
 

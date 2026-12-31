@@ -86,6 +86,12 @@ internal open class StartsNotices(
             .map { it.notification }
             .sortedBy { it.sortKey.orEmpty() }
 
+    /** The user swipes away the one with this [title], or Android takes it as they turn its kind off. */
+    fun isTakenAway(title: String) =
+        android.activeNotifications
+            .filter { it.notification.said().startsWith(title) }
+            .forEach { android.cancel(it.tag, it.id) }
+
     /** What each of them says, but for its other side. */
     fun said(host: KnownHost? = null): List<String> = onScreen(host).map { it.said() }
 

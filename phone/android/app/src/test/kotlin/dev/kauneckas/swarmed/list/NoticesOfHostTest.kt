@@ -205,7 +205,7 @@ internal class NoticesOfHostTest : HasNotices() {
         looksAt(mac)
         shadowOf(compose.app).grantPermissions(SHOW)
         turns()
-        assertEquals("This is set up once Mac is connected.", words())
+        assertEquals("This is set up when Mac next connects.", words())
         looksAt(studio)
         assertEquals("On. This phone tells you", words().take(24))
 

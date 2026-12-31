@@ -28,7 +28,10 @@ class ToShowTest {
         list: Pushed.Waits,
         onPage: Set<Long>? = null,
         start: Long = THIS_START,
-    ) = after(list, start, onPage)
+        there: Set<Long> = emptySet(),
+    ) = after(list, start, onPage, there)
+
+    private fun LastTold.heldTo(onPage: Set<Long>) = heldTo(onPage, there = emptySet())
 
     /** What was told once these waited. */
     private fun told(vararg waits: Wait) = LastTold(number = 1, THIS_START, waits.toSet())
@@ -114,6 +117,15 @@ class ToShowTest {
     }
 
     @Test
+    fun `where only what is on the screen still counts, the next list has all others anew`() {
+        val rest = told(roses, hedge).onlyOf(setOf(12, 99))
+        assertEquals(told(roses), rest)
+        val next = rest.after(list(2, roses, hedge), there = setOf(12))
+        next.assertIs(loud = listOf(hedge), leaves = setOf(12))
+        assertSame("a late one is late", rest, rest.after(list(1, hedge)).told)
+    }
+
+    @Test
     fun `a push that comes late is held to the page's list`() {
         val next = told(roses, hedge).after(list(2, roses, hedge, fence), onPage = setOf(15))
         next.assertIs(leaves = setOf(15), takesAway = setOf(12))
@@ -133,6 +145,18 @@ class ToShowTest {
             .told
             .heldTo(onPage)
             .assertIs(leaves = setOf(15), takesAway = setOf(12))
+    }
+
+    /** As when the disk took nothing after it was posted. */
+    @Test
+    fun `what is on the screen and was never told goes with the rest`() {
+        val there = setOf(12L, 15L)
+        val next = LastTold.Nothing.after(list(1, hedge), there = there)
+        next.assertIs(loud = listOf(hedge), takesAway = setOf(12))
+        val held = LastTold.Nothing.heldTo(setOf(15), there)
+        held.assertIs(leaves = setOf(15), takesAway = setOf(12))
+        val late = told(roses).after(list(1, roses), there = there)
+        late.assertIs(leaves = setOf(12))
     }
 
     @Test

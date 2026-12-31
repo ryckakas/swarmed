@@ -788,8 +788,8 @@ that is only being paired, was revoked or is a stranger, they are not kept. No n
 kept, neither the phone's nor this Mac's.
 
 **Nothing is logged,** here or by the app on the phone: no key, no pairing code, no number, no
-address and nothing of what passes, be it a request, its answer or the name it was given. What the
-library that brings the app its notices writes into Android's log is told
+address and nothing of what passes, be it a request, its answer or the name it was given. What
+Android and the library that brings the app its notices write into Android's log is told
 [below](#notices-on-a-locked-phone).
 
 **The app has a lock of its own,** which is on unless you turn it off. Before the app opens, Android
@@ -1351,9 +1351,11 @@ out, and so does moving to a new phone.
   more for what still comes to it, and shows nothing of that.
 
 **In Android's log** UnifiedPush's libraries write the first three characters of such a random name,
-and what Play services answer as an address is given up, or when there is none to be had. In the
-first case that may be the very address, which takes no push any more by then. No key is in it, no
-secret, and nothing that a push says. Who can read that log is told
+and what Play services answer as an address is given up, or when there is none to be had. What they
+answer is theirs to choose: in a trial, as an address was given up, it was the app's ID alone and
+never the address. Android itself writes there, for each notice that is shown or taken away, what
+the app calls it by: a hash of this Mac's host ID, and the number of the session. No key is in the
+log, no secret, no name, and nothing else that a push says. Who can read it is told
 [above](#the-phone-app-not-released), where it says what WebView writes there.
 
 **Who else could send one.** Agents can neither turn notices on nor get the key or a phone's address

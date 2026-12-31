@@ -90,9 +90,14 @@ internal class Entries(
      */
     fun othersMayHaveKey(id: HostId): Boolean {
         val others = all.values.filter { it.id != id }
+        val isAnyRead = others.any { it.key != null || it.askedKey != null }
+        return isAnyRead || !unread().without(id).isNone
+    }
+
+    /** The hosts that have a file of which nothing is in here. */
+    fun unread(): UnreadHosts {
         val read = all.keys.map { it.hashed() }.toSet()
-        val unread = files.names()?.minus(read + id.hashed())
-        return others.any { it.key != null || it.askedKey != null } || unread?.isEmpty() != true
+        return UnreadHosts(files.unread(read), read)
     }
 
     private fun haveChanged() {

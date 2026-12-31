@@ -3,6 +3,7 @@ package dev.kauneckas.swarmed.notices
 import android.app.Application
 import android.app.Notification
 import android.app.PendingIntent
+import dev.kauneckas.swarmed.hosts.KnownHost
 import dev.kauneckas.swarmed.rust.Pushed
 import dev.kauneckas.swarmed.rust.WaitingKind
 import kotlinx.coroutines.runBlocking
@@ -36,7 +37,7 @@ internal class NoticeLookTest : StartsNotices() {
         shown(list(1, roses, hedge, fence)) { all ->
             val expected =
                 listOf(
-                    "3 sessions wait on Studio | 3 sessions wait on Studio",
+                    "3 sessions wait on Studio | Studio",
                     "Water the roses | Needs you, garden / water | Studio",
                     "Trim the hedge | Stopped with an error, garden / trim | Studio",
                     "Paint the fence | Finished, paint | Studio",
@@ -46,6 +47,29 @@ internal class NoticeLookTest : StartsNotices() {
             assertEquals(channels, all.map { it.channelId })
             val since = listOf(1_012_000L, 1_015_000L, 1_009_000L)
             assertEquals(since, all.drop(1).map { it.`when` })
+        }
+
+    @Test
+    fun `both sides of it say since when it waits`() =
+        shown(list(1, roses)) { all ->
+            val sides = listOf(all.single(), checkNotNull(all.single().publicVersion))
+            assertEquals(listOf(1_012_000L, 1_012_000L), sides.map { it.`when` })
+            assertTrue(sides.all { it.extras.getBoolean(Notification.EXTRA_SHOW_WHEN) })
+        }
+
+    /** The rest goes as the session is open or waits no more, whether it was pressed or not. */
+    @Test
+    fun `only what is of no session goes as it is pressed`() =
+        runBlocking {
+            val shows = shows()
+            shows.says(list(1, roses, hedge))
+            shows.says(Pushed.Sample, mac)
+            shows.says(Pushed.SomethingWaits, mac)
+
+            fun goes(host: KnownHost) =
+                onScreen(host).map { it.flags and Notification.FLAG_AUTO_CANCEL != 0 }
+            assertEquals(listOf(false, false, false), goes(studio))
+            assertEquals(listOf(true, true), goes(mac))
         }
 
     /** The most that a locked phone shows, if the user has Android hide there what is private. */
@@ -99,7 +123,6 @@ internal class NoticeLookTest : StartsNotices() {
                     assertFalse(
                         checkNotNull(notice.publicVersion).allowSystemGeneratedContextualActions,
                     )
-                    assertTrue(notice.flags and Notification.FLAG_AUTO_CANCEL != 0)
                     val leads = shadowOf(notice.contentIntent)
                     assertTrue(leads.flags and PendingIntent.FLAG_IMMUTABLE != 0)
                     val intent = leads.savedIntent
@@ -121,10 +144,8 @@ internal class NoticeLookTest : StartsNotices() {
             hosts.knows(studio.copy(name = " "))
             val shows = shows()
             shows.says(list(1, roses, hedge))
-            assertEquals(
-                "2 sessions wait on a host without a name",
-                said().first().split(" | ").last(),
-            )
+            val name = "a host without a name"
+            assertEquals("2 sessions wait on $name | $name", said().first())
             assertEquals("Water the roses | Needs you, garden / water", said()[1])
         }
 

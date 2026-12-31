@@ -14,6 +14,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLog
 
 /** What the push library is asked for, up to where it would go to Google. */
 @RunWith(RobolectricTestRunner::class)
@@ -86,6 +87,37 @@ internal class UnifiedPushLibraryTest {
         assertFalse(phone.library.register(studio))
         assertEquals(emptyList<Intent>(), phone.sent)
     }
+
+    @Test
+    fun `whatever breaks in it is no address and no crash, and leaves its kind alone in the log`() =
+        onPhone {
+            phone.registers(studio)
+            phone.sends = { throw UnsupportedOperationException("a secret") }
+            assertFalse(phone.library.register(mac))
+            phone.library.unregister(studio.name)
+            val said = "The push library did not do it: UnsupportedOperationException"
+            val logged = ShadowLog.getLogsForTag("Swarmed").map { it.msg to it.throwable }
+            assertEquals(listOf(said to null, said to null), logged)
+        }
+
+    /** The last one that ends takes the library's distributor along, without which nothing is asked for. */
+    @Test
+    fun `one that ends while another begins waits until that was asked for`() =
+        onPhone {
+            phone.registers(studio)
+            val ends = Thread { phone.library.unregister(studio.name) }
+            phone.sends = {
+                if (ends.state == Thread.State.NEW) {
+                    ends.start()
+                    // As long as it would take if nothing held it up.
+                    ends.join(500)
+                }
+            }
+            assertTrue(phone.library.register(mac))
+            ends.join()
+            val said = phone.sent.map { it.said().first }
+            assertEquals(listOf("REGISTER", "REGISTER", "UNREGISTER"), said)
+        }
 
     @Test
     fun `the host's key goes once Google has heard, and what a killed app left at the start`() {
