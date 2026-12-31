@@ -104,40 +104,70 @@ class ViewsOnAndroidTest : ShowsThePage() {
     }
 
     /**
-     * There it would be without the policy that each view comes with. To another view it may go, as
-     * here: each frame of the page may show any of them, and has nothing there of the one before.
+     * There it would be without the policy that each view comes with. The page's own policy keeps it from
+     * there, also where WebView goes by no list. To another view that lets it go, as here: each frame of
+     * the page may show any of them, and has nothing there of the one before.
      */
     @Test
     fun neither_a_view_nor_an_app_takes_its_frame_to_a_file_of_the_page() {
-        host.views["view"] = TestView.view()
-        host.views["app"] = TestView.app()
-        host.views["other"] = TestView.view("const its = 'the other';")
-        val names = listOf("view", "app")
-        val files = listOf("$PAGE_ADDRESS/", "$PAGE_ADDRESS/frame.html")
+        hasOthers()
         showPage()
+        web.takes(::LosesLists)
         web.takes(::LetsAnyFrame)
         val unheld = comesAnew(::HearsWhatIsAsked).asked
-        for (name in names) {
+        for (name in NAMES) {
             unheld.clear()
-            web.takesItsFrame(name, files.last())
-            until("$name goes there where nothing holds it") { files.last() in unheld }
+            web.takesItsFrame(name, FILES.last())
+            until("$name goes there where nothing holds it") { FILES.last() in unheld }
         }
 
         withAndWithoutAPolicy { policy ->
+            web.takes(::LosesLists)
             val asked = web.takes(::HearsWhatIsAsked).asked
-            for (name in names) {
-                for (file in files) {
-                    web.takesItsFrame(name, file)
-                    Thread.sleep(A_MOMENT)
-                }
+            for (name in NAMES) {
                 val of = "$name, $policy"
-                assertEquals(of, emptyList<String>(), asked.filter { it in files })
+                web.takesItsFrameTo(FILES, name)
+                assertEquals(of, emptyList<String>(), asked.filter { it in FILES })
 
-                web.takesItsFrame(name, "$VIEWS_ADDRESS/other")
+                web.takesItsFrame(name, OTHER)
                 web.until("views.$name.isThere")
                 assertEquals(of, "the other", web.saysIn(name, "its"))
                 assertEquals(of, "null", web.saysIn(name, "origin"))
             }
+        }
+    }
+
+    /** The list of each keeps it from there too, and from another view. */
+    @Test
+    fun a_view_or_an_app_with_a_list_takes_its_frame_nowhere() {
+        if (refusalByList() == null) {
+            tell("This WebView does not know the header $LIST_HEADER: nothing is looked at.")
+            return
+        }
+        hasOthers()
+        showPage()
+        // So it is the list alone that holds them.
+        web.takes(::LetsAnyFrame)
+        val asked = comesAnew(::HearsWhatIsAsked).asked
+        asked.clear()
+        for (name in NAMES) web.takesItsFrameTo(FILES + OTHER, name)
+        assertEquals(emptyList<String>(), asked.filter { it in FILES + OTHER })
+    }
+
+    private fun hasOthers() {
+        host.views["view"] = TestView.view()
+        host.views["app"] = TestView.app()
+        host.views["other"] = TestView.view("const its = 'the other';")
+    }
+
+    /** Has the document with this [id] try each of these [addresses], each from a new frame. */
+    private fun WebView.takesItsFrameTo(
+        addresses: List<String>,
+        id: String,
+    ) {
+        for (address in addresses) {
+            takesItsFrame(id, address)
+            Thread.sleep(A_MOMENT)
         }
     }
 
@@ -215,6 +245,11 @@ class ViewsOnAndroidTest : ShowsThePage() {
 
     private companion object {
         const val A_MOMENT = 500L
+
+        /** What each of the two documents goes by, in the host and in the page. */
+        val NAMES = listOf("view", "app")
+        val FILES = listOf("$PAGE_ADDRESS/", "$PAGE_ADDRESS/frame.html")
+        const val OTHER = "$VIEWS_ADDRESS/other"
 
         /** Each of the two documents, and a frame within it. */
         const val PATHS = 2

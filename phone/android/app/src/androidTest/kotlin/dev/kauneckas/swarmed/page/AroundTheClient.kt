@@ -94,6 +94,21 @@ class LetsAnyFrame(
     }
 }
 
+/**
+ * Has the page's files and what is in its frames come without the list of what each may connect to, by
+ * which not every WebView goes. All else stays, and so shows whether it holds by itself.
+ */
+class LosesLists(
+    own: WebViewClient,
+) : AroundTheClient(own) {
+    override fun shouldInterceptRequest(
+        view: WebView,
+        request: WebResourceRequest,
+    ) = super.shouldInterceptRequest(view, request)?.apply {
+        responseHeaders = responseHeaders.orEmpty() - LIST_HEADER
+    }
+}
+
 /** Hears what is asked for, whatever comes of it. */
 class HearsWhatIsAsked(
     own: WebViewClient,
