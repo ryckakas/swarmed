@@ -2394,7 +2394,7 @@ unless you turn it off.
 | You stay in it, also beside another app on a split screen | it never asks, however long that is |
 | You take your time in Android's photo picker | the same as long as the picker lies over the app, which is still in front then. If you go to the home screen from there, you have left the app |
 | You come back from the phone's camera app or the scanner after more than five minutes | it asks, and goes on with the picture or the code after that |
-| You open it for the first time, or for the first time since the phone's screen lock was taken away and set again | it asks |
+| You open it for the first time, or for the first time since the phone's screen lock was taken away and set again | it asks that one time. After that the lines above count, also if you left without answering |
 
 - **After unlocking the phone by your face it may ask all the same:** Android takes the face unlock
   of many phones for a weaker one, and does not count it here. In the dialog your face is enough.
