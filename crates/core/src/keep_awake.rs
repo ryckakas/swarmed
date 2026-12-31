@@ -30,7 +30,9 @@
 //!   counts from the user's last input: a Mac that nobody touched for longer than that timer goes
 //!   to sleep as soon as nothing keeps it awake.
 //! - **It counts from the last look that found something at work,** and each such look begins it
-//!   anew. While it lasts, that the store cannot be read changes nothing: the Mac is to be awake
+//!   anew. What begins and ends between two looks, which are two seconds apart, is not seen: work
+//!   that short hardly matters, and looking at an agent's every event would be many more looks.
+//!   While the hour lasts, that the store cannot be read changes nothing: the Mac is to be awake
 //!   whatever the answer would be.
 //! - **It is counted by a clock that stands still while the Mac sleeps** ([`Instant`]). One put to
 //!   sleep within the hour, as by its lid, has the rest of it once it is awake again.
