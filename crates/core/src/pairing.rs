@@ -28,7 +28,7 @@
 //!   seen, and revokes it ([`Core::pairing_revoke`]); a revoked token is unknown from the next
 //!   request on, in every process. A phone app is listed with how it is connected too, while it is,
 //!   and with its version and whether it or this Swarmed has to be updated, once it has said what it
-//!   is (`phone_app.rs`).
+//!   is (`phone_app.rs`), and whether it gets notices while it is closed (`phone_push.rs`).
 //! - **Two kinds of device, one list** ([`DeviceKind`]). A phone app is paired by its key and
 //!   kept in a table of its own (`phone_app.rs`). [`Core::paired_devices`] lists both kinds and
 //!   [`Core::pairing_revoke`] takes the id of either; [`Core::paired_device`] finds browsers
@@ -37,8 +37,8 @@
 //!   no token.
 //! - A device paired or revoked here publishes [`AgentEvent::ConfigChanged`] of kind
 //!   [`DEVICES_CHANGED`] on session id 0, so that Settings reads the list again. So does a phone
-//!   app that connects here, whose way changes, whose connection ends, or which says that it is
-//!   another version than before.
+//!   app that connects here, whose way changes, whose connection ends, which says that it is another
+//!   version than before, or whose notices begin or stop.
 //! - **Not reachable through `configure`**, not even as a proposal (`configure.rs`), and the
 //!   command line refuses to pair or revoke in an agent's shell.
 
@@ -55,6 +55,7 @@ use crate::account_usage::seconds_now;
 use crate::agent::AgentEvent;
 use crate::error::{Error, Result};
 use crate::phone_app::{PhoneAppSaid, PhoneWay};
+use crate::phone_push::PhonePush;
 use crate::store::Store;
 use crate::{Core, remote_access};
 
@@ -135,6 +136,10 @@ pub struct PairedDevice {
     /// one: its page comes from this Swarmed, and so fits.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub app: Option<PhoneAppSaid>,
+    /// Whether a phone app gets notices while it is closed, or did until they stopped; none while
+    /// they are off here (`remote_push`), and for one that never registered. A browser never has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub push: Option<PhonePush>,
 }
 
 /// SHA-256 of `secret`, in lowercase hex.
@@ -324,6 +329,7 @@ fn device_from_row(row: &Row<'_>) -> rusqlite::Result<PairedDevice> {
         last_seen_at: row.get(3)?,
         connected: None,
         app: None,
+        push: None,
     })
 }
 

@@ -93,6 +93,12 @@ impl Phones {
             .find_map(|kept| kept.way)
     }
 
+    /// Whether the phone with this key has a connection that is open.
+    pub(super) fn is_in(&self, key: &[u8; KEY_BYTES]) -> bool {
+        let its_own = |kept: &Kept| kept.phone.key == *key && kept.is_open();
+        self.lock().iter().any(its_own)
+    }
+
     /// Every connection there is now.
     pub(super) fn all(&self) -> Vec<Phone> {
         self.lock().iter().map(|kept| kept.phone.clone()).collect()

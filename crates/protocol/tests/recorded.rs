@@ -11,6 +11,10 @@ use swarmed_protocol::{
     HostWord, MOST_RELAYS, Method, NotStarted, Numbers, PAGE_ADDRESS, PRESS_PATH, PairingCode,
     PairingWord, Press, RELAY_LENGTH, Refused, RequestHead, SPOKEN, VIEWS_ADDRESS, Welcome, frame,
 };
+use swarmed_protocol::{
+    PUSH_END_PATH, PUSH_TRY_PATH, Push, PushAddress, PushKey, PushRegistration, PushSecret,
+    PushStanding, PushTried, Waiting, WaitingKind, Waits,
+};
 
 /// The made-up fingerprint of the recorded welcome's UI.
 const FINGERPRINT: &str = "5f1d7a84db00d2fce00b31a7fc73224f5f1d7a84db00d2fce00b31a7fc73224f";
@@ -40,6 +44,14 @@ enum Said {
     Refused(Refused),
     /// By the host to a phone that listens.
     Told(EventLine),
+    /// By the host to a phone that is not connected.
+    Pushed(Push),
+    /// By the host as the body of an answer to a phone that asks how notices stand.
+    Stands(PushStanding),
+    /// By a phone, as the body of the request that has notices sent to it.
+    Registered(PushRegistration),
+    /// By the host as the body of an answer to a phone that asked for a sample.
+    Tried(PushTried),
 }
 
 /// The name of every example of protocol number 1, with what it must read as.
@@ -50,6 +62,8 @@ fn expected() -> BTreeMap<&'static str, Said> {
     expected.extend(answers());
     expected.extend(of_presses());
     expected.extend(events());
+    expected.extend(pushes());
+    expected.extend(about_pushes());
     expected
 }
 
@@ -305,6 +319,152 @@ fn events() -> [(&'static str, Said); 4] {
     ]
 }
 
+/// What a phone that is not connected is told.
+fn pushes() -> [(&'static str, Said); 8] {
+    let waiting = |session, title: &str, task: &str, kind, since| Waiting {
+        session,
+        title: title.into(),
+        repository: Some("garden".into()),
+        task: task.into(),
+        kind,
+        since,
+        quiet: false,
+    };
+    let list = |number, waits: &[&Waiting], more| {
+        Said::Pushed(Push::Waits(Waits {
+            number,
+            waits: waits.iter().copied().cloned().collect(),
+            more,
+        }))
+    };
+    let kind = WaitingKind::NeedsYou;
+    let roses = waiting(
+        12,
+        "Water the roses",
+        "water-the-roses",
+        kind,
+        1_798_279_200,
+    );
+    let kind = WaitingKind::Failed;
+    let title = "Plant a hedge behind the shed";
+    let hedge = waiting(15, title, "hedge", kind, 1_798_278_600);
+    let kind = WaitingKind::Finished;
+    let fence = waiting(9, "Paint the fence", "fence", kind, 1_798_275_600);
+    let title = "Which roses need the least water?";
+    let chat = Waiting {
+        repository: None,
+        ..waiting(21, title, "roses", kind, 1_798_279_140)
+    };
+    let seen = Waiting {
+        quiet: true,
+        ..hedge.clone()
+    };
+    [
+        (
+            "push/host-push-chat.json",
+            list(1_798_279_208_000, &[&chat], 0),
+        ),
+        (
+            "push/host-push-failed.json",
+            list(1_798_279_206_000, &[&hedge], 0),
+        ),
+        (
+            "push/host-push-finished.json",
+            list(1_798_279_207_000, &[&fence], 0),
+        ),
+        (
+            "push/host-push-needs-you.json",
+            list(1_798_279_205_000, &[&roses], 0),
+        ),
+        (
+            "push/host-push-nothing-waits.json",
+            list(1_798_279_215_000, &[], 0),
+        ),
+        (
+            "push/host-push-quiet.json",
+            list(1_798_279_209_000, &[&roses, &seen], 0),
+        ),
+        ("push/host-push-sample.json", Said::Pushed(Push::Sample)),
+        (
+            "push/host-push-too-long.json",
+            list(1_798_279_210_000, &[&roses, &hedge], 3),
+        ),
+    ]
+}
+
+/// What a phone and a host say about pushes, over the phone's connection.
+fn about_pushes() -> [(&'static str, Said); 12] {
+    let head = |method, path: &str, length| {
+        Said::Asked(RequestHead {
+            door: Door::Push,
+            method,
+            path: path.into(),
+            length,
+            press: None,
+            headers: BTreeMap::new(),
+        })
+    };
+    let key = |one, two| {
+        PushKey::new(std::array::from_fn(|at| match at {
+            // As the bytes of every point that is written whole begin.
+            0 => 4,
+            1..=32 => one,
+            _ => two,
+        }))
+    };
+    let stands = |on, registered| {
+        Said::Stands(PushStanding {
+            on,
+            key: on.then(|| key(0x11, 0x22)),
+            registered,
+        })
+    };
+    let registration = |off: &[WaitingKind]| {
+        let address = "https://fcm.googleapis.com/fcm/send/made-up-address-of-no-phone";
+        Said::Registered(PushRegistration {
+            address: PushAddress::new(address),
+            signer: key(0x11, 0x22),
+            key: key(0x55, 0x66),
+            secret: PushSecret::new([0x77; 16]),
+            off: off.iter().copied().collect(),
+        })
+    };
+    let one_off = registration(&[WaitingKind::Finished]);
+    let tried = Said::Tried;
+    [
+        (
+            "push/host-standing-not-registered.json",
+            stands(true, false),
+        ),
+        ("push/host-standing-off.json", stands(false, false)),
+        ("push/host-standing.json", stands(true, true)),
+        ("push/host-tried-gone.json", tried(PushTried::Gone)),
+        (
+            "push/host-tried-not-reached.json",
+            tried(PushTried::NotReached),
+        ),
+        ("push/host-tried-sent.json", tried(PushTried::Sent)),
+        ("push/phone-registration-with-a-kind-off.json", one_off),
+        ("push/phone-registration.json", registration(&[])),
+        (
+            "push/phone-request-end.json",
+            head(Method::Post, PUSH_END_PATH, 0),
+        ),
+        (
+            "push/phone-request-register.json",
+            head(Method::Post, "/", 315),
+        ),
+        (
+            "push/phone-request-standing.json",
+            head(Method::Get, "/", 0),
+        ),
+        (
+            "push/phone-request-try.json",
+            head(Method::Post, PUSH_TRY_PATH, 0),
+        ),
+    ]
+}
+
 /// The made-up name of the recorded press.
 fn press() -> Press {
     Press {
@@ -353,17 +513,25 @@ fn claim(name: &str) -> Claim {
 
 /// The recorded examples of protocol number 1, by their file's name.
 fn recorded() -> BTreeMap<String, Value> {
-    let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("recorded/1");
-    std::fs::read_dir(folder)
+    let mut recorded = recorded_in("");
+    recorded.extend(recorded_in("push/"));
+    recorded
+}
+
+/// Those in one `folder` of them, which is part of their name here.
+fn recorded_in(folder: &str) -> BTreeMap<String, Value> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("recorded/1");
+    std::fs::read_dir(path.join(folder))
         .expect("the examples are in the crate")
-        // Said within the phone app alone: the tests of the UI and of the app read those.
-        .filter(|entry| !matches!(entry, Ok(entry) if entry.file_name() == "bridge"))
-        .map(|entry| {
-            let path = entry.expect("a file of the folder").path();
+        .map(|entry| entry.expect("a file of the folder").path())
+        // The pushes are asked for by themselves. What is in `bridge` is said within the phone app
+        // alone: the tests of the UI and of the app read those.
+        .filter(|path| !(path.ends_with("push") || path.ends_with("bridge")))
+        .map(|path| {
             let name = path.file_name().expect("a file has a name");
             let text = std::fs::read_to_string(&path).expect("an example is text");
             (
-                name.to_string_lossy().into_owned(),
+                format!("{folder}{}", name.to_string_lossy()),
                 serde_json::from_str(&text).expect("an example is JSON"),
             )
         })
@@ -392,6 +560,14 @@ fn read_like(like: &Said, example: &Value) -> Said {
         Said::Came(_) => Said::Came(CameOf::read(body.as_bytes())),
         Said::Refused(_) => Said::Refused(Refused::read(body.as_bytes()).expect("a refusal")),
         Said::Told(_) => Said::Told(EventLine::read(body.as_bytes()).expect("a known kind")),
+        Said::Pushed(_) => Said::Pushed(Push::read(body.as_bytes()).expect("a push")),
+        Said::Stands(_) => {
+            Said::Stands(PushStanding::read(body.as_bytes()).expect("how notices stand"))
+        }
+        Said::Registered(_) => {
+            Said::Registered(PushRegistration::read(body.as_bytes()).expect("a registration"))
+        }
+        Said::Tried(_) => Said::Tried(PushTried::read(body.as_bytes())),
     }
 }
 
@@ -412,6 +588,13 @@ fn sent(said: &Said) -> Value {
         Said::Came(came_of) => return in_json(came_of),
         Said::Refused(refused) => return in_json(refused),
         Said::Told(line) => return in_json(line),
+        // Encrypted as it is, and it says its length by being always the same.
+        Said::Pushed(push) => {
+            return serde_json::from_slice(&push.written(1)).expect("a push is JSON");
+        }
+        Said::Stands(standing) => return in_json(standing),
+        Said::Registered(registration) => return in_json(registration),
+        Said::Tried(tried) => return in_json(tried),
     };
     let frame = frame.expect("each of these is short");
     serde_json::from_slice(&frame[frame::PREFIX..]).expect("a body is JSON")
@@ -611,6 +794,60 @@ fn a_head_says_only_what_there_is_to_say() {
             assert_eq!(sent(&said), recorded[name], "{name}");
         }
     }
+}
+
+/// What does not apply has no field in a push or in what is said about them: no repository for a
+/// chat, no count when all is listed, and no key while notices are off.
+#[test]
+fn a_push_and_what_is_said_about_it_have_only_what_there_is_to_say() {
+    let recorded = recorded();
+    for (name, said) in pushes().into_iter().chain(about_pushes()) {
+        assert_eq!(sent(&said), recorded[name], "{name}");
+    }
+}
+
+/// A later host may say more of a session, and send kinds of it that this version does not know.
+#[test]
+fn a_field_or_a_kind_nobody_knows_changes_nothing_within_a_push() {
+    let recorded = recorded();
+    for (name, said) in pushes() {
+        let mut newer = recorded[name].clone();
+        let Some(waits) = newer.get_mut("waits").and_then(Value::as_array_mut) else {
+            continue;
+        };
+        for entry in waits.iter_mut() {
+            entry["later"] = json!({ "deep": [true] });
+        }
+        // Not where nothing waits: a push that has only such an entry cannot be read.
+        if let Some(mut later) = waits.first().cloned() {
+            later["kind"] = json!("later");
+            waits.insert(0, later.clone());
+            waits.push(later);
+        }
+        assert_eq!(read_like(&said, &newer), said, "{name}");
+    }
+}
+
+/// An app may turn off a kind that only a later host sends.
+#[test]
+fn a_kind_nobody_knows_changes_nothing_within_a_registration() {
+    let recorded = recorded();
+    for (name, said) in about_pushes() {
+        let mut newer = recorded[name].clone();
+        if let Some(off) = newer.get_mut("off").and_then(Value::as_array_mut) {
+            off.insert(0, json!("later"));
+            assert_eq!(read_like(&said, &newer), said, "{name}");
+        }
+    }
+}
+
+/// The recorded head of a registration is that of the recorded body.
+#[test]
+fn a_registration_is_as_long_as_its_head_says() {
+    let recorded = recorded();
+    let body = recorded["push/phone-registration.json"].to_string();
+    let length = &recorded["push/phone-request-register.json"]["length"];
+    assert_eq!(*length, json!(body.len()));
 }
 
 /// A revoked phone is a stranger again, and learns nothing else of the host.

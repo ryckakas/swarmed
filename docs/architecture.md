@@ -67,6 +67,9 @@ change is in [Data and compatibility](development/core.md#data-and-compatibility
 - **The phone app's way in** is an iroh endpoint in `swarmed-serve` (`phone/`), the one part that
   both connects out and listens on every interface. It is open only while the user turned it on and
   a phone is paired or being paired: see [The phone app](#the-phone-app).
+- **Notices for a phone whose app is closed** leave by an HTTP client of `swarmed-serve`'s
+  (`push/`), for Google's push service alone and only while the user turned them on and a phone
+  asked for them: see [The phone app](#the-phone-app).
 - **Whatever Swarmed starts** (hooks, stacks, agents, the status line script) gets the `PATH` of
   the user's shell (`shellenv.rs`). An app opened from the Dock would otherwise have only the
   system's and miss Homebrew, Nix and version managers. A shell that is slow to answer holds
@@ -313,11 +316,13 @@ stops no phone, and an endpoint that cannot open stops no browser.
 | `phone_relays.rs` in the core | which relays phones find this Mac at (`Core::phone_relays`): the user's own list, `remote_relays`, or the default ones. The one place that judges an address |
 | `phone_settings.rs` in the core | the phone app as Settings shows it: how it stands (`Core::phone_status`), and the pairing a window has open, which it looks at for the window and tells that window alone about (`Core::phone_pairing_open`) |
 | `keep_awake.rs` in the core | keeps the Mac from going to sleep by itself for the phone app, with macOS's own `caffeinate`: decides whether it is to, and starts and ends that one process. `follow_remote` has it look as often as at the ways in (`Core::keep_awake_look`) |
+| `phone_push.rs` in the core | tells a phone whose app is closed that sessions wait: decides whether pushes may be sent, what waits, when a phone is told, and what follows from the push service's answer. Makes each push whole, with its address, its headers and its encrypted body (`Core::phone_push_next`). Keeps where each phone gets its own, and the key they are signed with |
 | `phone_words.rs` in the core | what is said of the phone app, in one wording for the command and Settings |
 | `phone_pairing.rs` in the command | `swarmed device pair --app`, the other front end that pairs a phone: shows the code and asks. It is another process than the Swarmed that answers the phone, so the two meet in the store |
 | `phone/` in `swarmed-serve` | opens the one iroh endpoint while the core wants it, refuses strangers before there is a connection, carries what a phone that pairs and the core say to each other, keeps the phones that got in, answers what they ask (`phone/requests/`) and cuts off a revoked one |
-| `swarmed-protocol` | what the two say to each other, for both sides: the first messages and those of pairing, what a host says to a phone later on, the heads of requests and answers, the lines of events, presses, the code's format and the protocol numbers. Knows nothing of iroh |
-| `swarmed-phone` | the phone's side: reaching a host, pairing with it, asking it, hearing its events, and making a lost link again. The server's tests dial the real server with it |
+| `push/` in `swarmed-serve` | sends the pushes: takes each from the core as it is, hands it to Google's push service, and tells the core what that answered |
+| `swarmed-protocol` | what the two say to each other, for both sides: the first messages and those of pairing, what a host says to a phone later on, the heads of requests and answers, the lines of events, presses, what a push holds, the code's format and the protocol numbers. Knows nothing of iroh |
+| `swarmed-phone` | the phone's side: reaching a host, pairing with it, asking it, hearing its events, making a lost link again, and reading a push. The server's tests dial the real server with it |
 | `swarmed-phone-ffi` | puts `swarmed-phone` into the app: the same calls and answers, in the forms that UniFFI can carry to Kotlin. Decides nothing |
 | `hosts/` in the app (`phone/android`) | keeps the hosts the phone is paired with, each with a key of its own that the Android Keystore encrypts, and the link to the one that is shown. Goes from one host to another, and forgets one as the user unpairs it, whether that host can be reached or not (`KeptHosts`) |
 | `pairing/` in the app | takes a pairing from the code to the host's name and colour (`Pairer`), beside the screens, which draw it and decide nothing. Google's scanner is behind `CodeScanner` |
@@ -334,7 +339,7 @@ comments.
 A phone that is in opens a two-way stream for each request. It writes a head, with the door it asks
 at, the method, the path, the length of the body and the press it is, if it is one, and then the
 body. The host answers on the same stream, with a head that has HTTP's status and headers. So one
-request that is slow or refused holds up no other. There are four doors, each with code of its own:
+request that is slow or refused holds up no other. There are five doors, each with code of its own:
 
 | Door | Request | Answer |
 | --- | --- | --- |
@@ -342,6 +347,7 @@ request that is slow or refused holds up no other. There are four doors, each wi
 | `view` | `GET /<id>` | the view or MCP app handed out to that very phone under that id, sandboxed as on the views port; `404` for anything else |
 | `call` | `GET /api`, `POST /api/call/<command>`, `POST /api/press`, `GET /api/events` | what [HTTP answers](#remote-access) at these paths, but for what is told below |
 | `leave` | `POST /` | `{}`, once the phone that asks is off the list of paired devices; then its connections end |
+| `push` | `GET /`, `POST /`, `POST /end`, `POST /try` | how notices stand for the phone that asks, with the public half of the signing key while they are on; `{}`, once it is kept where the phone gets its pushes; `{}`, once that is forgotten; what came of a sample |
 
 - **Only `call` leads to a command.** The code of `file` and `view` can run none: all it can look a
   path up in is the UI's files, or the documents of that phone. So no path at them can have anything
@@ -350,6 +356,9 @@ request that is slow or refused holds up no other. There are four doors, each wi
   and a request that brings anything else, a body or a header, is refused. It leaves no trace, where a
   phone that the user revokes stays known as revoked. The app asks this by itself
   (`Phone::unpair` in `swarmed-phone`), a page in it cannot, and a browser has no such way.
+- **What a phone says at `push` is about itself,** by its key alone, and leads to no command. It is
+  the app's own to ask: a page in it cannot, and a browser has no such way. The bodies are in
+  [`crates/protocol/recorded`](../crates/protocol/recorded/README.md#pushes).
 - **Who asks is the phone's key,** which its connection proved, looked up in the store for each
   request: once all of it has come, and right before anything is done or given. There is no token,
   no `Host` and no `/api/pair`. A request with an `Origin`, a `Cookie` or an `Authorization` header
@@ -362,9 +371,9 @@ request that is slow or refused holds up no other. There are four doors, each wi
   iroh (`address.rs` in `swarmed-protocol`). So far it does so for the page's alone, and shows no
   views.
 - **How much a phone may ask for at once, and for how long,** is in `phone/requests/limits.rs`. A
-  command, a file and a document each take one of its places. `GET /api`, the events and asking
-  after a press take none, so that a phone whose commands all still run can tell that its link is
-  good (`room.rs`).
+  command, a file, a document and what is asked at `push` each take one of its places. `GET /api`,
+  the events and asking after a press take none, so that a phone whose commands all still run can
+  tell that its link is good (`room.rs`).
 
 ### The page in the app
 

@@ -28,6 +28,8 @@
 //! - **Nothing that does something is sent twice or late.** Every [`AskError`] says whether the host
 //!   may have done it, and a [`Press`] whose answer was lost can be asked after, which never starts
 //!   it.
+//! - **It says where its notices go while the app is closed,** and reads those that come (`push.rs`).
+//!   The app decrypts them, with a key that this never sees.
 //! - **[`Phone::keep`] is what the app uses:** a link that is made again whenever it is lost, and
 //!   that asks after a press by itself ([`Kept`], `kept.rs`). It rests while the app is not in front.
 //! - **A host is not blamed for a network that leads nowhere** ([`Unreached::NoRelay`], `relay.rs`).
@@ -64,6 +66,7 @@ mod link;
 mod names;
 mod pairing;
 mod phone;
+mod push;
 mod relay;
 mod request;
 #[cfg(all(test, feature = "loopback"))]
@@ -84,7 +87,11 @@ pub use link::{Ended, Link};
 pub use names::{Family, LookUp, Names, NotFound};
 pub use pairing::{Code, Pair, PairError, Pairing};
 pub use phone::{Phone, ReachError, Side, Unreached};
+pub use push::{PushError, Pushed};
 pub use request::Request;
-pub use swarmed_protocol::{BadCode, CameOf, Door, Method, Press, Welcome};
+pub use swarmed_protocol::{
+    BadCode, CameOf, Door, Method, Press, PushAddress, PushKey, PushRegistration, PushSecret,
+    PushStanding, PushTried, Waiting, WaitingKind, Waits, Welcome,
+};
 pub use unpair::Unpaired;
 pub use way::Way;

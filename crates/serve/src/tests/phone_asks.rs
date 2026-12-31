@@ -228,6 +228,7 @@ async fn an_origin_a_cookie_and_a_token_are_refused_at_every_door_in_any_letters
         get("view", "/"),
         get("call", "/api"),
         get("call", "/api/events"),
+        get("push", "/"),
         get("no such door", "/"),
     ];
     let with = |mut head: Value, name: &str| {

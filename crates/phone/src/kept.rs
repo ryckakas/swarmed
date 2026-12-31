@@ -257,7 +257,7 @@ impl Kept {
         if request.only_reads() {
             return self.reads(on).await;
         }
-        let link = self.keeping.state.borrow().link()?;
+        let link = self.link_now()?;
         match (link.ask(request).await, request.press()) {
             (Err(AskError::NoAnswer), Some(press)) => {
                 drop(link);
@@ -291,6 +291,11 @@ impl Kept {
         state.send_if_modified(|state| state.ends(State::Stopped));
     }
 
+    /// The link there is now, for what is not to wait for one.
+    pub(crate) fn link_now(&self) -> Result<Arc<Link>, AskError> {
+        self.keeping.state.borrow().link()
+    }
+
     fn limits(&self) -> &crate::call::Limits {
         &self.keeping.caller.limits
     }
@@ -299,13 +304,15 @@ impl Kept {
     ///
     /// It gets the link itself, since of a borrow the compiler cannot tell that the whole stays
     /// [`Send`], as a call of the app has to be.
-    async fn reads<T, F>(&self, ask: impl Fn(Arc<Link>) -> F) -> Result<T, AskError>
+    pub(crate) async fn reads<T, E, F>(&self, ask: impl Fn(Arc<Link>) -> F) -> Result<T, E>
     where
-        F: Future<Output = Result<T, AskError>>,
+        E: From<AskError> + PartialEq,
+        F: Future<Output = Result<T, E>>,
     {
         let link = self.keeping.link(self.limits().link).await?;
         let answer = ask(Arc::clone(&link)).await;
-        let unanswered = matches!(answer, Err(AskError::NotSent | AskError::NoAnswer));
+        let unanswered = [AskError::NotSent, AskError::NoAnswer].map(E::from);
+        let unanswered = matches!(&answer, Err(error) if unanswered.contains(error));
         if !unanswered || link.has_ended().is_none() {
             return answer;
         }

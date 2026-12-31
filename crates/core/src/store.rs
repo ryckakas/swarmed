@@ -872,6 +872,29 @@ const MIGRATIONS: &[&str] = &[
         UNIQUE (agent, kind)
     );
 ",
+    // When each session's status itself last changed, in seconds since 1970, which its unread flag
+    // does not move as it moves `status_since` (`session_times.rs`). NULL until the status changes
+    // next, and then `status_since` stands for it. An older Swarmed writes a status without it, so
+    // it can be behind.
+    "ALTER TABLE sessions ADD COLUMN status_changed_at INTEGER;",
+    // Where and how a phone app gets its pushes, as it registered for them, and what it was last
+    // told (`phone_push.rs`). `push_address`, `push_key` and `push_secret` are all three there or
+    // none is: with them anybody could show notices on that phone. The latter two are in base64url.
+    // `push_off` is the kinds that are off on that phone, a list in JSON, and `push_signer` the
+    // SHA-256 of the public half of the signing key that the address belongs to, in hex. `push_lost`
+    // says that the push service does not take the address any more. `push_told` is what waited as
+    // the phone was last told, in JSON, and counts as nothing where it cannot be read. `push_number`
+    // is the last number given to a push. An older Swarmed reads past all of them, and sends none.
+    "
+    ALTER TABLE phone_apps ADD COLUMN push_address TEXT;
+    ALTER TABLE phone_apps ADD COLUMN push_key TEXT;
+    ALTER TABLE phone_apps ADD COLUMN push_secret TEXT;
+    ALTER TABLE phone_apps ADD COLUMN push_off TEXT;
+    ALTER TABLE phone_apps ADD COLUMN push_signer TEXT;
+    ALTER TABLE phone_apps ADD COLUMN push_lost INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE phone_apps ADD COLUMN push_told TEXT;
+    ALTER TABLE phone_apps ADD COLUMN push_number INTEGER;
+",
 ];
 
 /// Stands in [`MIGRATIONS`] for the one change SQL in a transaction cannot make: every
@@ -1752,6 +1775,44 @@ Build it.
         let kept = "SELECT COUNT(*) FROM phone_apps WHERE name = 'Pixel' AND paired_at = 5 \
                     AND last_seen_at = 6 AND connected_way = 'relay' AND connected_until = 7 \
                     AND app_version IS NULL AND app_speaks IS NULL";
+        assert_eq!(count(&conn, kept), 2);
+    }
+
+    #[test]
+    fn a_store_made_before_has_no_phone_registered_for_pushes() {
+        let mut conn = made_before("push_address");
+        // As a Swarmed of the version before pairs one, which it can do after the step too.
+        let pairs = "INSERT INTO phone_apps (id, name, phone_key, host_key_hash, paired_at) \
+                     VALUES (?1, 'Pixel', ?1, 'host', 5)";
+        conn.execute(pairs, [3]).expect("pairs");
+
+        migrate(&mut conn).expect("migrates");
+        conn.execute(pairs, [4]).expect("pairs");
+        let kept = "SELECT COUNT(*) FROM phone_apps WHERE name = 'Pixel' AND paired_at = 5 \
+                    AND push_address IS NULL AND push_key IS NULL AND push_secret IS NULL \
+                    AND push_off IS NULL AND push_signer IS NULL AND push_lost = 0 \
+                    AND push_told IS NULL AND push_number IS NULL";
+        assert_eq!(count(&conn, kept), 2);
+    }
+
+    #[test]
+    fn a_store_made_before_does_not_know_when_a_status_changed() {
+        let mut conn = made_before("status_changed_at");
+        conn.execute_batch(
+            "INSERT INTO projects (id, name, repo_path) VALUES (1, 'demo', '/repo');
+             INSERT INTO tasks (id, project_id, name, branch, base_ref, worktree_path, slot)
+                 VALUES (3, 1, 'one', 'b', 'main', '/w', 1);",
+        )
+        .expect("test setup");
+        // As a Swarmed of the version before makes one, which it can do after the step too.
+        let makes = "INSERT INTO sessions (id, task_id, supervision, status, status_since) \
+                     VALUES (?1, 3, 'ask', 'waiting', 7)";
+        conn.execute(makes, [3]).expect("makes");
+
+        migrate(&mut conn).expect("migrates");
+        conn.execute(makes, [4]).expect("makes");
+        let kept = "SELECT COUNT(*) FROM sessions WHERE status = 'waiting' AND status_since = 7 \
+                    AND status_changed_at IS NULL";
         assert_eq!(count(&conn, kept), 2);
     }
 

@@ -8,7 +8,6 @@ import {
     devicesListed,
     hasPhoneApp,
     inertProps,
-    keepAwakeLocked,
     leftToMac,
     listensSaid,
     ON_THE_MAC_TITLE,
@@ -26,9 +25,11 @@ import {
     shellSwitchLocked,
     shellsServed,
     showsAgainOnLink,
+    toDoSaid,
     toUpdateSaid,
     typedCode,
     viewsPortOf,
+    withPhonesLocked,
 } from "./remoteAccess";
 
 /** A link to the Mac that serves `served` alone. */
@@ -247,9 +248,33 @@ describe("a device's line", () => {
         expect(more).toEqual([]);
     });
 
-    it("has no mark for a browser, a phone never heard and one that fits", () => {
+    it("says that a phone has notices on, or has to be opened for them, before when it was paired", () => {
+        const phone: PairedDevice = { ...device, kind: "phone_app", app: { version: "0.4.41" } };
+        const [, on, paired, ...rest] = deviceParts({ ...phone, push: "on" }, now, true);
+        expect(on).toEqual({ said: "Notices on" });
+        expect(paired?.said).toMatch(/^Paired /);
+        expect(rest).toHaveLength(1);
+        for (const push of ["lost", "unusable_key"] as const) {
+            const [, stopped] = deviceParts({ ...phone, push }, now, true);
+            expect(stopped).toEqual({ said: "Notices stopped", mark: "notices_stopped" });
+        }
+        for (const without of [device, phone]) {
+            expect(deviceSaid(without, now, true)).not.toMatch(/notices/i);
+        }
+    });
+
+    it("says what to update before how the notices stand, as the line is cut at its end", () => {
+        const app = { version: "0.4.29", mark: "app_behind" } as const;
+        const phone: PairedDevice = { ...device, kind: "phone_app", app, push: "lost" };
+        expect(deviceSaid(phone, now, true)).toMatch(
+            /^Phone app 0\.4\.29 · Update in time · Notices stopped · Paired /,
+        );
+    });
+
+    it("has no mark for a browser, a phone never heard, one that fits and one with notices on", () => {
         const phone: PairedDevice = { ...device, kind: "phone_app" };
-        for (const fits of [device, phone, { ...phone, app: { version: "0.4.41" } }]) {
+        const fitting: PairedDevice = { ...phone, app: { version: "0.4.41" } };
+        for (const fits of [device, phone, fitting, { ...fitting, push: "on" as const }]) {
             const marks = deviceParts(fits, now, true).filter(({ mark }) => mark !== undefined);
             expect(marks).toEqual([]);
         }
@@ -285,6 +310,36 @@ describe("toUpdateSaid", () => {
         expect(away).toMatch(words);
         const here = toUpdateSaid({ ...marked(mark), connected: "relay" });
         expect(`${here} As of its last ${last}.`).toBe(away);
+    });
+});
+
+describe("toDoSaid", () => {
+    const phone: PairedDevice = {
+        id: 1,
+        name: "Pixel",
+        kind: "phone_app",
+        paired_at: 0,
+        last_seen_at: null,
+    };
+    const stopped = "Notices stopped: open the app on this phone once.";
+    const behind = { ...phone, app: { version: "0.4.29", mark: "app_behind" as const } };
+
+    it("has the app opened on a phone whose notices stopped, and says nothing for one with them on", () => {
+        expect(toDoSaid({ ...phone, push: "lost" })).toBe(stopped);
+        expect(toDoSaid({ ...phone, push: "on" })).toBeNull();
+        expect(toDoSaid(phone)).toBeNull();
+        expect(toDoSaid({ ...phone, kind: "browser" })).toBeNull();
+    });
+
+    it("has a key that cannot be used deleted before the app is opened", () => {
+        expect(toDoSaid({ ...phone, push: "unusable_key" })).toBe(
+            "Notices stopped: phone-push.key cannot be used. Delete it in the data directory, then open the app on this phone once.",
+        );
+    });
+
+    it("says what to update too, and that first", () => {
+        expect(toDoSaid(behind)).toBe(toUpdateSaid(behind));
+        expect(toDoSaid({ ...behind, push: "lost" })).toBe(`${toUpdateSaid(behind)} ${stopped}`);
     });
 });
 
@@ -375,15 +430,20 @@ describe("the phone app beside browsers", () => {
         expect(phonePairLocked({ remote_access: true, remote_phone: true })).toBeNull();
     });
 
-    it("has the Mac kept awake only with both on, and lets that be turned off at any time", () => {
-        for (const remote_access of [false, true]) {
-            for (const remote_phone of [false, true]) {
-                const settings = { remote_access, remote_phone };
-                expect(keepAwakeLocked(settings)).toBe(phonePairLocked(settings));
-                expect(keepAwakeLocked({ ...settings, remote_keep_awake: true })).toBeNull();
+    it.each(["remote_push", "remote_keep_awake"] as const)(
+        "has %s turned on only with both on, and off at any time, whatever the other is",
+        (which) => {
+            const other = which === "remote_push" ? "remote_keep_awake" : "remote_push";
+            for (const remote_access of [false, true]) {
+                for (const remote_phone of [false, true]) {
+                    const settings = { remote_access, remote_phone, [other]: true };
+                    expect(withPhonesLocked(settings, which)).toBe(phonePairLocked(settings));
+                    const on = { ...settings, [which]: true };
+                    expect(withPhonesLocked(on, which)).toBeNull();
+                }
             }
-        }
-    });
+        },
+    );
 });
 
 describe("what a window elsewhere leaves to the Mac", () => {

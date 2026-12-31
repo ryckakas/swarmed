@@ -5732,6 +5732,7 @@ dependencies = [
  "pty-process",
  "pulldown-cmark",
  "qrcode",
+ "ring",
  "rmcp",
  "rusqlite",
  "rustix",
@@ -5817,6 +5818,9 @@ dependencies = [
  "hyper-util",
  "iroh",
  "log",
+ "rcgen",
+ "reqwest",
+ "ring",
  "rusqlite",
  "serde",
  "serde_json",
@@ -5826,6 +5830,7 @@ dependencies = [
  "swarmed-protocol",
  "tempfile",
  "tokio",
+ "tokio-rustls",
  "tracing",
 ]
 

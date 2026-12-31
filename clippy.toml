@@ -61,9 +61,16 @@ allowed-duplicate-crates = [
 # expects this lint, with its reason; anywhere else an endpoint would open with those on. Early data
 # can be replayed, and comes before the other side's key is proven, so only a test expects that one,
 # to see that the host does not answer to it.
+#
+# The one HTTP client of a crate's own that leaves this machine sends the pushes to phones, and is made
+# in one function too: `https` alone, no redirect, no proxy. A client made in any other way follows
+# where it is led.
 disallowed-methods = [
     { path = "iroh::endpoint::Builder::bind", reason = "open the endpoint in the crate's one function for it" },
     { path = "iroh::Endpoint::bind", reason = "open the endpoint in the crate's one function for it" },
     { path = "iroh::endpoint::Accepting::into_0rtt", reason = "early data can be replayed, and comes before the phone's key is proven" },
     { path = "iroh::endpoint::Connecting::into_0rtt", reason = "early data can be replayed" },
+    { path = "reqwest::ClientBuilder::build", reason = "send pushes by the client of `swarmed-serve`'s `push/client.rs`" },
+    { path = "reqwest::Client::new", reason = "send pushes by the client of `swarmed-serve`'s `push/client.rs`" },
+    { path = "reqwest::get", reason = "it follows redirects and takes a proxy from the environment" },
 ]

@@ -24,6 +24,7 @@ hyper = { workspace = true }
 hyper-util = { workspace = true }
 iroh = { workspace = true }
 log = { workspace = true }
+reqwest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 sha2 = { workspace = true }
@@ -39,5 +40,9 @@ swarmed-phone = { path = "../phone", features = ["loopback"] }
 iroh = { workspace = true, features = ["test-utils"] }
 # Makes the store unreadable, as a damaged one is, while the server runs on it.
 rusqlite = { workspace = true }
+# What stands in for Google's push service, and what reads a push as a phone does.
+rcgen = { workspace = true }
+ring = { workspace = true }
 tempfile = { workspace = true }
 tokio = { workspace = true, features = ["rt-multi-thread", "test-util"] }
+tokio-rustls = { workspace = true }

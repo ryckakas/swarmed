@@ -23,6 +23,10 @@
 //! - **Once a phone is in, it asks** (`requests/`), and hears where the host is found (`telling.rs`), on
 //!   the stream of these messages, which is not finished for it. This stays with it until its
 //!   connection has ended.
+//! - **An app that is put away says goodbye,** and its user has seen what waits then, if it listened to
+//!   the events: an app that is shown does, and one that only says in the background where it gets its
+//!   pushes does not. What waits at that moment comes to the phone without a sound
+//!   (`Core::phone_push_seen`). A connection that ended in any other way says nothing of its user.
 //! - **What a paired phone says it is, is noted before the two are found to fit,** its version and
 //!   the numbers it speaks: the list of devices is where the user reads that a phone has to be updated,
 //!   above all one that is turned away for it. Nothing is noted of any other caller: who pairs says
@@ -35,8 +39,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use iroh::EndpointId;
-use iroh::endpoint::{Accepting, Connection, Incoming, SendStream};
-use swarmed_core::{Core, KEY_BYTES, PhoneCaller, PhoneHostKey};
+use iroh::endpoint::{Accepting, Connection, ConnectionError, Incoming, SendStream};
+use swarmed_core::{Core, KEY_BYTES, PhoneCaller, PhoneHostKey, PhonePushTime};
 use swarmed_protocol::{Answer, CloseCode, Hello};
 use tokio::time::{Instant, sleep, timeout, timeout_at};
 
@@ -120,6 +124,15 @@ pub(crate) async fn proven(
     None
 }
 
+/// Whether the app itself has ended its connection, as it does when its user puts it away, by why that
+/// ended. A phone that lost its network says nothing.
+fn says_goodbye(ended: Option<&ConnectionError>) -> bool {
+    let Some(ConnectionError::ApplicationClosed(close)) = ended else {
+        return false;
+    };
+    CloseCode::from_number(close.error_code.into_inner()) == Some(CloseCode::Done)
+}
+
 /// The device paired with this key, or what its connection is to end with. "Not paired" only when
 /// the core is sure that the user revoked it.
 pub(super) fn device(
@@ -191,12 +204,28 @@ impl Host {
             // A phone that takes no words is served all the same.
             std::future::pending::<()>().await;
         };
-        tokio::select! {
-            () = self.serves(phone) => {}
-            () = told => {}
-        }
+        let listened = tokio::select! {
+            listened = self.serves(phone) => listened,
+            () = told => false,
+        };
         self.phones.forget(&connection);
+        let goodbye = says_goodbye(connection.close_reason().as_ref());
+        if listened && goodbye && !self.phones.is_in(&key) {
+            self.was_put_away(key).await;
+        }
         self.notes(key).await;
+    }
+
+    /// Tells the core that the user has just put the phone's app away, having looked at it: what waits
+    /// now is no news to them. Before it is noted that the phone is gone, from when on it is told.
+    async fn was_put_away(&self, key: [u8; KEY_BYTES]) {
+        let Some(core) = self.core.upgrade() else {
+            return;
+        };
+        let under = self.key.clone();
+        let seen = move || core.phone_push_seen(&under, &key, PhonePushTime::now());
+        // Where it cannot be kept, what waits counts as new.
+        let _kept = tokio::task::spawn_blocking(seen).await;
     }
 
     /// Keeps the connection of a paired phone among those that are in.
@@ -261,5 +290,41 @@ impl Host {
             core.phone_app_said(&under, &key, &answer.version, &answer.speaks)
         });
         let _noted = noting.await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use iroh::endpoint::{ApplicationClose, VarInt};
+
+    use super::*;
+
+    #[test]
+    fn only_the_apps_own_end_is_a_goodbye() {
+        let closed = |code: u32| {
+            ConnectionError::ApplicationClosed(ApplicationClose {
+                error_code: VarInt::from_u32(code),
+                reason: "".into(),
+            })
+        };
+        assert!(says_goodbye(Some(&closed(CloseCode::Done.number()))));
+        let others = [
+            CloseCode::NotPaired,
+            CloseCode::TryAgain,
+            CloseCode::VersionsDoNotFit,
+            CloseCode::Going,
+            CloseCode::NotUnderstood,
+        ];
+        for other in others.map(CloseCode::number).into_iter().chain([99]) {
+            assert!(!says_goodbye(Some(&closed(other))), "{other}");
+        }
+        for lost in [
+            ConnectionError::TimedOut,
+            ConnectionError::Reset,
+            ConnectionError::LocallyClosed,
+        ] {
+            assert!(!says_goodbye(Some(&lost)), "{lost}");
+        }
+        assert!(!says_goodbye(None));
     }
 }

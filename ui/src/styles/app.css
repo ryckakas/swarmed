@@ -19166,7 +19166,7 @@ span.device-badge:hover {
     grid-row: 1 / span 2;
 }
 
-.remote-device-mark[data-mark$="_behind"] {
+.remote-device-mark:is([data-mark$="_behind"], [data-mark="notices_stopped"]) {
     color: var(--pollen);
 }
 

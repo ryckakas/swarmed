@@ -35,16 +35,11 @@
 //!   no other: nothing it says names a device. From then on it is a stranger.
 //! - **The host key** ([`PhoneHostKey`]) is what phones know this host by: [`KEY_BYTES`] random
 //!   bytes in a file of the data directory that only the user can read, the same for the app and
-//!   `swarmed serve`. Not the keychain, which asks for a password when a second program reads
-//!   an entry and is locked under launchd and ssh. A file that others can read, such as one put
-//!   back from a backup, is set back to the user alone as it is read, and not used if that fails.
-//!   The key is never logged, and its `Debug` shows nothing. Whoever has it can pretend to be
-//!   this host to its phones, and is let in nowhere.
-//! - **Made once, whole or not at all.** The key is written beside its place, flushed to the
-//!   disk, and moved there without ever replacing one that is there, so that of two Swarmeds
-//!   making it at once the second takes the first one's. It is made only when one is needed, as
-//!   a phone is paired. A file that is there but cannot be read, or is no key, is
-//!   [`Error::HostKeyUnusable`] and changes nothing: making another would unpair every phone.
+//!   `swarmed serve` (`key_file.rs`). The key is never logged, and its `Debug` shows nothing.
+//!   Whoever has it can pretend to be this host to its phones, and is let in nowhere.
+//! - **Made once,** and only when one is needed, as a phone is paired. A file that is there but
+//!   cannot be read, or is no key, is [`Error::HostKeyUnusable`] and changes nothing: making another
+//!   would unpair every phone.
 //! - **Deleting the file is how the user makes a new one**, and takes every phone off the list,
 //!   since none can reach the host under another key; paired browsers stay. For that each row
 //!   holds a hash of the host key it was paired under, and counts only while that key is the one
@@ -84,9 +79,6 @@
 
 use std::collections::HashSet;
 use std::fmt;
-use std::fs::File;
-use std::io::{ErrorKind, Read, Write};
-use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior, params};
@@ -95,6 +87,7 @@ use swarmed_protocol::{Fit, Older, SPOKEN, fit, noted};
 
 use crate::account_usage::seconds_now;
 use crate::error::{Error, Result};
+use crate::key_file::{self, Held};
 use crate::pairing::{DeviceKind, PairedDevice, hashed, hex, name_kept, random_bytes, seen_due};
 use crate::store::Store;
 use crate::{Core, Settings, lock};
@@ -266,68 +259,29 @@ pub enum PhoneCaller {
 }
 
 /// The key in the file at `path`, or none if there is no file. Anything else that is there is an
-/// error, never none: none is what a new one is made for. Only the user can read the file
-/// afterwards.
+/// error, never none: none is what a new one is made for.
 fn host_key_read(path: &Path) -> Result<Option<PhoneHostKey>> {
-    let unusable = |reason: String| Error::HostKeyUnusable {
+    key_file::read(path, KEY_BYTES, host_key_of).map_err(|reason| Error::HostKeyUnusable {
         path: path.to_path_buf(),
         reason,
-    };
-    let file = match File::open(path) {
-        Ok(file) => file,
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(unusable(format!("it cannot be read ({error})"))),
-    };
-    // One byte more than a key has, so that a longer file is seen to be one.
-    let mut held = Vec::with_capacity(KEY_BYTES + 1);
-    (&file)
-        .take(KEY_BYTES as u64 + 1)
-        .read_to_end(&mut held)
-        .map_err(|error| unusable(format!("it cannot be read ({error})")))?;
+    })
+}
+
+/// The key these bytes are, or why they are none.
+fn host_key_of(held: &[u8]) -> Held<PhoneHostKey> {
     let key = <[u8; KEY_BYTES]>::try_from(held)
-        .map_err(|_| unusable(format!("it is not {KEY_BYTES} bytes long")))?;
+        .map_err(|_| format!("it is not {KEY_BYTES} bytes long"))?;
     // What a disk may leave of a file it lost. As a key it would be one that anybody knows.
     if key == [0; KEY_BYTES] {
-        return Err(unusable("it holds nothing but zeros".to_string()));
+        return Err("it holds nothing but zeros".to_string());
     }
-    users_alone(&file).map_err(|error| {
-        unusable(format!(
-            "others can read it, and that cannot be changed ({error})"
-        ))
-    })?;
-    Ok(Some(PhoneHostKey(key)))
+    Ok(PhoneHostKey(key))
 }
 
-/// Takes from everyone but the user what the file's mode lets them do. On the open file, so that
-/// it is the one the key was read from.
-fn users_alone(file: &File) -> std::io::Result<()> {
-    let mut allowed = file.metadata()?.permissions();
-    let for_others = allowed.mode() & 0o077;
-    if for_others != 0 {
-        allowed.set_mode(0o600);
-        file.set_permissions(allowed)?;
-    }
-    Ok(())
-}
-
-/// Makes a key at `path`, whole or not at all, and never in place of one that is there: the key
-/// that is there afterwards, which another process may have made meanwhile.
+/// Makes a key at `path`, unless one is there: the key that is there afterwards, which another
+/// process may have made meanwhile.
 fn host_key_made(path: &Path) -> Result<PhoneHostKey> {
-    let folder = path.parent().unwrap_or_else(|| Path::new("."));
-    std::fs::create_dir_all(folder)?;
-    // Only the user can read a file made this way, from its first moment.
-    let mut beside = tempfile::Builder::new()
-        .prefix(".phone-host")
-        .tempfile_in(folder)?;
-    beside.write_all(&random_bytes(KEY_BYTES)?)?;
-    // On the disk before it has its name, so that no crash leaves half a key under it.
-    beside.as_file().sync_all()?;
-    match beside.persist_noclobber(path) {
-        // The name too, as well as the disk allows.
-        Ok(_) => drop(File::open(folder).and_then(|folder| folder.sync_all())),
-        Err(refused) if refused.error.kind() == ErrorKind::AlreadyExists => {}
-        Err(refused) => return Err(refused.error.into()),
-    }
+    key_file::put_if_none(path, &random_bytes(KEY_BYTES)?)?;
     host_key_read(path)?.ok_or_else(|| Error::HostKeyUnusable {
         path: path.to_path_buf(),
         reason: "it was gone again as soon as it was made".to_string(),
@@ -358,6 +312,11 @@ fn connected_at(now: i64, way: Option<&str>, until: Option<i64>) -> Option<Phone
     way.filter(|_| counts).and_then(PhoneWay::parse)
 }
 
+/// Until when a phone counts as connected, if it is at `now`, by the same note.
+pub(crate) fn connected_until(now: i64, way: Option<&str>, until: Option<i64>) -> Option<i64> {
+    connected_at(now, way, until).and(until)
+}
+
 fn phone_from_row(row: &Row<'_>) -> rusqlite::Result<PairedDevice> {
     let way: Option<String> = row.get(4)?;
     let speaks: Option<String> = row.get(7)?;
@@ -369,6 +328,8 @@ fn phone_from_row(row: &Row<'_>) -> rusqlite::Result<PairedDevice> {
         last_seen_at: row.get(3)?,
         connected: connected_at(seconds_now(), way.as_deref(), row.get(5)?),
         app: PhoneAppSaid::kept(SPOKEN, row.get(6)?, speaks.as_deref()),
+        // It takes the settings and the signing key to say (`Core::phone_apps_listed`).
+        push: None,
     })
 }
 
@@ -782,7 +743,12 @@ impl Core {
             Ok(None) => return Ok(Vec::new()),
             Err(_) => None,
         };
-        self.store().phone_apps(under.as_deref())
+        let mut phones = self.store().phone_apps(under.as_deref())?;
+        let pushes = self.phone_pushes()?;
+        for phone in &mut phones {
+            phone.push = pushes.get(&phone.id).copied();
+        }
+        Ok(phones)
     }
 
     /// Whether a phone is paired under the host key there is. An error when that cannot be told: the
@@ -858,6 +824,8 @@ impl Core {
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
     use super::*;
 
     fn unusable(read: Result<Option<PhoneHostKey>>) -> String {

@@ -2,12 +2,12 @@ import { useState } from "react";
 import { api } from "../api";
 import type { PhoneRelay, Settings } from "../api/types";
 import {
-    keepAwakeLocked,
     PHONE_LABELS,
     phonePairLocked,
     phoneSwitchLocked,
     reachLines,
     relaysSaid,
+    withPhonesLocked,
 } from "../remoteAccess";
 import { useStore } from "../store";
 import { PhonePairingDialog } from "./PhonePairingDialog";
@@ -129,16 +129,49 @@ export function PhonePairRow({ settings }: { settings: Settings }) {
     );
 }
 
+/**
+ * The switch for telling a phone that sessions wait while its app is closed (`remote_push`), with
+ * what goes to Google for that. Turned on only where it counts, but off at any time
+ * (`withPhonesLocked`).
+ */
+export function NoticesSwitch({ settings }: { settings: Settings }) {
+    const change = useStore((state) => state.changeSettings);
+    const locked = withPhonesLocked(settings, "remote_push");
+    return (
+        <ChangesRow
+            label={PHONE_LABELS.push}
+            said="Tells a paired phone that sessions wait for you, also while the app is closed: one that needs you, stopped with an error, or finished. Each phone turns it on in the app too."
+            changes={[
+                "Notices go to Google's push service, fcm.googleapis.com, and nowhere else.",
+                "Google cannot read them. It learns that the phone has the app, this Mac's IP address, a key that stands for this Mac, when a notice is sent, and whether it is urgent.",
+                "A notice names the session, its repository and its task. An agent may have chosen such a name. Nothing else that an agent said is in it, nor which tool it asks about. A session without a name of its own is called by the beginning of your first message.",
+                "The phone may show those names while it is locked, as its own settings say.",
+                "What is quiet, off, muted or snoozed here is not sent, and nothing goes to a phone that has the app open.",
+                "While this Mac sleeps, nothing is sent.",
+            ]}
+            after="Agents cannot turn it on."
+        >
+            <Switch
+                label={PHONE_LABELS.push}
+                checked={settings.remote_push === true}
+                disabled={locked !== null}
+                title={locked ?? undefined}
+                onChange={(remote_push) => void change(api, { remote_push })}
+            />
+        </ChangesRow>
+    );
+}
+
 /** What a Mac kept awake does as its lid is closed. `docs/configuration.md` says the same. */
 const LID_CLOSED = "With the lid closed it goes to sleep all the same.";
 
 /**
  * The switch that keeps this Mac awake for the phone app (`remote_keep_awake`). Like the phone app's
- * own it is turned on only where it counts, but off at any time (`keepAwakeLocked`).
+ * own it is turned on only where it counts, but off at any time (`withPhonesLocked`).
  */
 export function KeepAwakeSwitch({ settings }: { settings: Settings }) {
     const change = useStore((state) => state.changeSettings);
-    const locked = keepAwakeLocked(settings);
+    const locked = withPhonesLocked(settings, "remote_keep_awake");
     return (
         <ChangesRow
             label={PHONE_LABELS.awake}
