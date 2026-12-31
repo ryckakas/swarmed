@@ -25,6 +25,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLog
 import org.robolectric.shadows.ShadowSystemClock
 import java.time.Duration
 import java.util.Collections
@@ -237,6 +238,21 @@ internal class PushReceiverTest : StartsApp() {
             allIsDone(token)
             assertEquals("nobody reads it", 1, read.size)
             assertEquals(1, titles().size)
+        }
+
+    private fun logged() = ShadowLog.getLogsForTag("Swarmed").map { it.msg to it.throwable }
+
+    @Test
+    fun `what breaks leaves its kind alone in the log, and the next push is shown`() =
+        onPhone { token ->
+            ranBefore()
+            app.starts()
+            app.madeUp.reads = { error("a secret") }
+            pushes(token)
+            until { logged().isNotEmpty() }
+            val said = "What the push library brought was not done: IllegalStateException"
+            assertEquals(listOf(said to null), logged())
+            allIsDone(token)
         }
 
     @Test

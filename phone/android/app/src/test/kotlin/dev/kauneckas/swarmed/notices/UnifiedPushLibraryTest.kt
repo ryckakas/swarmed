@@ -1,6 +1,7 @@
 package dev.kauneckas.swarmed.notices
 
 import android.app.Application
+import android.content.Context
 import android.content.Intent
 import androidx.core.content.edit
 import org.junit.Assert.assertEquals
@@ -103,6 +104,40 @@ internal class UnifiedPushLibraryTest {
         assertEquals(others, phone.kept.all.keys)
         phone.library.keepsOnly(emptySet())
         assertEquals(setOf("something else"), phone.kept.all.keys)
+    }
+
+    /** By the library's own names for it, of which a new version may have others. */
+    @Test
+    fun `what goes is what the library itself keeps of a host's key`() {
+        listOf("a", "b").forEach { keepsItself(it, A_REAL_KEY) }
+        keepsItself("c", ANOTHER_REAL_KEY)
+
+        fun keys() =
+            phone.kept.all.values
+                .toList()
+                .sortedBy { "$it" }
+        assertEquals(listOf(A_REAL_KEY, A_REAL_KEY, ANOTHER_REAL_KEY), keys())
+        phone.library.isOver("a")
+        assertEquals(listOf(A_REAL_KEY, ANOTHER_REAL_KEY), keys())
+        phone.library.keepsOnly(setOf(ANOTHER_REAL_KEY))
+        assertEquals(listOf(ANOTHER_REAL_KEY), keys())
+    }
+
+    /** What the part of the library does that asks Google, right before it asks. */
+    private fun keepsItself(
+        token: String,
+        key: String,
+    ) {
+        val utils = Class.forName("org.unifiedpush.android.embedded_fcm_distributor.Utils")
+        val text = String::class.java
+        utils
+            .getMethod("saveVapid", Context::class.java, text, text)
+            .invoke(
+                utils.getField("INSTANCE")[null],
+                RuntimeEnvironment.getApplication(),
+                token,
+                key,
+            )
     }
 
     private fun keyOf(token: String) = "UP-embedded_fcm:vapid:$token"

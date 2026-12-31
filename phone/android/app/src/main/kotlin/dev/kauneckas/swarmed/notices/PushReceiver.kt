@@ -3,6 +3,7 @@ package dev.kauneckas.swarmed.notices
 import android.content.Context
 import android.content.Intent
 import android.os.SystemClock
+import android.util.Log
 import dev.kauneckas.swarmed.SwarmedApp
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -44,16 +45,15 @@ class PushReceiver : MessagingReceiver() {
     ) {
         val pending = goAsync()
         val latest = SystemClock.uptimeMillis() + LONGEST.inWholeMilliseconds
-        // As the library does it: what breaks in there ends the broadcast, and not the app.
         ONE.submit {
             isOfOneKept = false
             end = latest
-            try {
+            // As the library does it: what breaks in there ends the broadcast, and not the app.
+            runCatching {
                 super.onReceive(context, intent)
                 isOver(context, intent)
-            } finally {
-                pending.finish()
-            }
+            }.onFailure(::broke)
+            pending.finish()
         }
     }
 
@@ -119,6 +119,11 @@ class PushReceiver : MessagingReceiver() {
                     ?.does(what)
             }
         }
+    }
+
+    /** Else a notice that never came would leave no trace. What it says itself may name a secret. */
+    private fun broke(why: Throwable) {
+        Log.w("Swarmed", "What the push library brought was not done: ${why.javaClass.simpleName}")
     }
 
     private fun Context.swarmed() = applicationContext as SwarmedApp
