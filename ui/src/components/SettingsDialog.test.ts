@@ -111,25 +111,53 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
-describe("keeping the Mac awake while Swarmed runs", () => {
-    it("is off, turned on and off with nothing else on, and says that it holds on battery", () => {
+describe("keeping the Mac awake for its agents", () => {
+    const LABEL = "Keep this Mac awake";
+    const KEPT = {
+        off: { keep_awake: false, keep_awake_while_working: false },
+        working: { keep_awake: false, keep_awake_while_working: true },
+        running: { keep_awake: true, keep_awake_while_working: false },
+    };
+
+    /** The choice as it is drawn with `kept` in the settings, and with nothing else on. */
+    const drawnWith = (kept: Partial<Settings>) => {
+        initial.settings = { ...settings, remote_access: false, ...kept };
+        const html = opened("sessions", "general");
+        const choice = parts.drawn.find(({ does }) => does.label === LABEL && "options" in does);
+        return { html, choice: choice?.does ?? {} };
+    };
+
+    it("is off, and any of three can be chosen from any other", () => {
         const change = vi.fn(async () => undefined);
-        for (const keep_awake of [false, true]) {
-            const alone = { ...settings, remote_access: false, keep_awake };
-            Object.assign(initial, { changeSettings: change, settings: alone });
-            expect(opened("sessions", "general")).toContain("until the battery is empty");
-            const { onChange, ...drawnAs } =
-                parts.drawn.find(
-                    ({ does }) => does.label === "Keep this Mac awake" && "checked" in does,
-                )?.does ?? {};
-            expect(drawnAs).toEqual({ label: "Keep this Mac awake", checked: keep_awake });
+        initial.changeSettings = change;
+        expect(drawnWith({}).choice.value).toBe("off");
+        for (const [chosen, kept] of Object.entries(KEPT)) {
+            const { value, options, onChange } = drawnWith(kept).choice;
+            expect(value).toBe(chosen);
+            expect(options).toEqual([
+                ["off", "Off"],
+                ["working", "While there is work"],
+                ["running", "While Swarmed runs"],
+            ]);
             if (typeof onChange !== "function") {
-                throw new Error("the switch takes no press");
+                throw new Error("the choice takes no press");
             }
-            onChange(!keep_awake);
-            expect(change).toHaveBeenLastCalledWith(expect.anything(), { keep_awake: !keep_awake });
+            for (const [next, written] of Object.entries(KEPT)) {
+                onChange(next);
+                expect(change).toHaveBeenLastCalledWith(expect.anything(), written);
+            }
         }
-        expect(settings.keep_awake).toBe(false);
+    });
+
+    it("says that it holds on battery, that an hour follows, and what the lid does", () => {
+        const said = drawnWords(drawnWith({}).html);
+        for (const words of [
+            "On battery too.",
+            "While there is work includes the hour after it ends.",
+            "With the lid closed it goes to sleep on battery, and may go on running on its power adapter.",
+        ]) {
+            expect(said).toContain(words);
+        }
     });
 });
 
@@ -375,12 +403,19 @@ describe("once the phone app is on or a phone is paired", () => {
     });
 
     it("says of keeping the Mac awake for it that it is awake anyway, only while it is", () => {
-        const said = (keep_awake: boolean) => {
-            initial.settings = { ...settings, keep_awake };
-            return opened("remote", "phone").includes("it stays awake whatever this is");
+        const said = (kept: Partial<Settings>) => {
+            initial.settings = { ...settings, ...kept };
+            const [, when] =
+                /cannot turn it on\. ([^.]*) it stays awake whatever this is/.exec(
+                    drawnWords(opened("remote", "phone")),
+                ) ?? [];
+            return when;
         };
-        expect(said(false)).toBe(false);
-        expect(said(true)).toBe(true);
+        expect(said({})).toBeUndefined();
+        expect(said({ keep_awake: true })).toBe("For as long as Swarmed runs");
+        expect(said({ keep_awake_while_working: true })).toBe(
+            "While there is work, and for an hour after,",
+        );
     });
 
     it("says what of notices goes to Google and what the phone may show, and what is not sent", () => {

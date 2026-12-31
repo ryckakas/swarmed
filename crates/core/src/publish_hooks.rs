@@ -543,6 +543,11 @@ impl PublishHooks {
         of_task.cloned().collect()
     }
 
+    /// Whether a run of any task is not over.
+    pub(crate) fn any_under_way(&self) -> bool {
+        lock(&self.runs).iter().any(|run| !run.is_over())
+    }
+
     /// The runs of task `task` that are kept, by number.
     fn kept(&self, task: i64) -> Vec<Arc<Run>> {
         let mut runs = lock(&self.runs).clone();
