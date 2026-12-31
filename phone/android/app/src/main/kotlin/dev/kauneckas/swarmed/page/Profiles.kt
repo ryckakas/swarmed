@@ -49,8 +49,16 @@ internal interface OwnProfiles {
  * - **A name can stay in WebView's list without a folder,** where the process ended right after WebView
  *   deleted that profile. That does no harm, and nothing is done about it: the name is a random one that
  *   says nothing of any host, and WebView does not give its number again.
+ * - **One more file goes by the folder's number and is left,** among the app's `shared_prefs`: its name
+ *   begins with `WebViewProfilePrefs` and ends in that of the folder, and the next profile with the
+ *   number opens it again. It holds only what the user answered to a page that asks where they are. The
+ *   app has that turned off (`PageView.kt`) and refuses it each time ([RefusesAll]), so nothing is in
+ *   it. Whoever has WebView keep something there has to see to it here too.
  *
- * All of it is for Android's main thread, and there may be only one of these in a process.
+ * All of it is for Android's main thread. The app has one of these in a process. Another one there, as in
+ * tests, deletes nothing that is in use, since WebView's names and its list have to be the same. That
+ * would not hold for a profile that is deleted and made again under the same name before WebView has
+ * written its list, which the app never does: each pairing has a new name.
  */
 internal class Profiles(
     private val own: OwnProfiles,

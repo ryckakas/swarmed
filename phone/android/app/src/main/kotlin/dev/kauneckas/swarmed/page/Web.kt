@@ -89,7 +89,7 @@ class AndroidWeb(
     private var isShutOff = false
     private val proxy = OnlyProxy(::sets)
 
-    /** One, as there is one of this in the app: it looks at WebView's folders once in a process. */
+    /** The app has one, as it has one of this. It looks at WebView's folders once. */
     internal val profiles =
         Profiles(
             AndroidProfiles,
