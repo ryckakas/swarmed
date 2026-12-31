@@ -1530,6 +1530,24 @@ mod tests {
         assert_eq!(count(&conn, "PRAGMA foreign_keys"), 1);
     }
 
+    #[test]
+    fn the_tasks_that_are_listed_by_id_are_those_that_are_not_removed() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let store = Store::open(&dir.path().join("swarmed.db")).expect("opens");
+        store
+            .conn
+            .execute_batch(
+                "INSERT INTO projects (id, name, repo_path) VALUES (1, 'demo', '/r');
+                 INSERT INTO tasks (id, project_id, name, branch, base_ref, worktree_path, slot)
+                     VALUES (3, 1, 'one', 'b1', 'main', '/w1', 1),
+                            (4, 1, 'two', 'b2', 'main', '/w2', 2);",
+            )
+            .expect("test setup");
+        assert_eq!(store.task_ids().expect("reads"), [3, 4]);
+        store.task_archive(3).expect("archives");
+        assert_eq!(store.task_ids().expect("reads"), [4]);
+    }
+
     /// The ids of a table's rows in the order its positions give, `WHERE` `filter`.
     fn in_order(conn: &Connection, table: &str, filter: &str) -> Vec<i64> {
         let sql = format!("SELECT id FROM {table} WHERE {filter} ORDER BY position");
