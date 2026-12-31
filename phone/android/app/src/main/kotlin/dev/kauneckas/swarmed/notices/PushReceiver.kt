@@ -2,6 +2,7 @@ package dev.kauneckas.swarmed.notices
 
 import android.content.Context
 import android.content.Intent
+import android.os.SystemClock
 import dev.kauneckas.swarmed.SwarmedApp
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -25,19 +26,25 @@ import kotlin.time.Duration.Companion.seconds
  *
  * So it ends by itself after [LONGEST] too. What was not done by then is lost, and the next push has all
  * that waits. One comes after the other, on a thread of its own: the library reads the disk and decrypts.
+ * The time counts from when a broadcast comes and not from its turn, since Android waits for all of them.
  */
 class PushReceiver : MessagingReceiver() {
     /** Whether what this one brings is about an instance that the library still had. */
     private var isOfOneKept = false
+
+    /** When the time of this one is up, by [SystemClock.uptimeMillis]. */
+    private var end = 0L
 
     override fun onReceive(
         context: Context,
         intent: Intent,
     ) {
         val pending = goAsync()
+        val latest = SystemClock.uptimeMillis() + LONGEST.inWholeMilliseconds
         // As the library does it: what breaks in there ends the broadcast, and not the app.
         ONE.submit {
             isOfOneKept = false
+            end = latest
             try {
                 super.onReceive(context, intent)
                 isOver(context, intent)
@@ -101,7 +108,7 @@ class PushReceiver : MessagingReceiver() {
     ) {
         val app = context.swarmed()
         runBlocking {
-            withTimeoutOrNull(LONGEST) {
+            withTimeoutOrNull(end - SystemClock.uptimeMillis()) {
                 app.rust.first { it != null }
                 app.running.value
                     ?.notices
@@ -114,7 +121,7 @@ class PushReceiver : MessagingReceiver() {
     private fun Context.swarmed() = applicationContext as SwarmedApp
 
     private companion object {
-        /** Less than the ten seconds of the library, which has decrypted by then. */
+        /** Less than the ten seconds for which the library keeps the phone awake. */
         val LONGEST = 8.seconds
         val ONE: ExecutorService = Executors.newSingleThreadExecutor()
 

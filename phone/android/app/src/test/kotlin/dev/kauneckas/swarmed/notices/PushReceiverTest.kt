@@ -25,6 +25,10 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowSystemClock
+import java.time.Duration
+import java.util.Collections
+import java.util.concurrent.CountDownLatch
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 
@@ -76,10 +80,12 @@ internal class PushReceiverTest : StartsApp() {
         shadowOf(Looper.getMainLooper()).idle()
     }
 
+    private fun encrypted(text: String) =
+        encryptedAsAHost(text.toByteArray(), address.key, address.secret)
+
     private fun pushes(
         token: String,
-        bytes: ByteArray =
-            encryptedAsAHost("what waits".toByteArray(), address.key, address.secret),
+        bytes: ByteArray = encrypted("what waits"),
     ) = brings("MESSAGE", token) { putExtra("bytesMessage", bytes) }
 
     /** The receiver works beside the main thread, and what it does may need that. */
@@ -162,12 +168,39 @@ internal class PushReceiverTest : StartsApp() {
         }
 
     @Test
+    fun `the time for a push counts from when it came, and one that is too late says nothing`() =
+        onPhone { token ->
+            ranBefore()
+            app.starts()
+            val isHeldUp = CountDownLatch(1)
+            val read = Collections.synchronizedList(mutableListOf<String>())
+            app.madeUp.reads = { bytes ->
+                read += String(bytes)
+                when (read.last()) {
+                    "the first" -> waits().also { isHeldUp.await() }
+                    "the second" -> Pushed.SomethingWaits
+                    else -> Pushed.Sample
+                }
+            }
+            pushes(token, encrypted("the first"))
+            until { read.size == 1 }
+            pushes(token, encrypted("the second"))
+            ShadowSystemClock.advanceBy(Duration.ofSeconds(9))
+            isHeldUp.countDown()
+            until { titles().isNotEmpty() }
+            pushes(token, encrypted("the last"))
+            until { titlesAndTexts().any { "reach this phone" in it } }
+            assertEquals(listOf("the first", "the last"), read)
+            assertEquals("nor does it say that something waits", 2, titles().size)
+        }
+
+    @Test
     fun `what the phone cannot decrypt is not shown, and the address is not used again`() =
         onPhone { token ->
             ranBefore()
             says(waits())
             app.starts()
-            val broken = encryptedAsAHost("what waits".toByteArray(), address.key, address.secret)
+            val broken = encrypted("what waits")
             broken[broken.lastIndex] = (broken.last() + 1).toByte()
             pushes(token, broken)
             until { kept().place?.isSpent == true }
