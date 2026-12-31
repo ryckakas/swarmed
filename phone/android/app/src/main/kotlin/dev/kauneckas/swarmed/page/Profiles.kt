@@ -38,7 +38,7 @@ internal interface OwnProfiles {
  * with all that the page kept, and WebView knows of no such profile: it gives the number, and the folder
  * with what is in it, to the next new one, which may be another host's.
  *
- * - **So what is in no profile's folder goes before the app uses any** ([areReady]): that is the first
+ * - **So the folders that are no profile's go before the app uses any** ([areReady]). That is the first
  *   thing done with profiles in a process, since what is made after it is not in the list yet. It loads
  *   WebView, so it waits until something else needs that: not for a locked app, nor for a push.
  * - **Where it is not certain whose a folder is, it stays,** and so does what WebView did not say. A

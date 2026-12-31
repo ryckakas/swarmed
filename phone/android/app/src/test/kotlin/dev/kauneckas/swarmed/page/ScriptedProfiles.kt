@@ -28,10 +28,10 @@ class ScriptedProfiles(
     var answers: (Set<String>) -> Set<String>? = { it }
 
     init {
-        if (list.exists()) {
-            val profile = JSONObject(list.readText()).getJSONObject("profile")
-            count = profile.getInt("counter")
-            val all = profile.getJSONArray("list")
+        val written = if (list.exists()) JSONObject(list.readText()) else JSONObject()
+        written.optJSONObject("profile")?.let { profile ->
+            count = profile.optInt("counter")
+            val all = profile.optJSONArray("list") ?: JSONArray()
             for (at in 0 until all.length()) {
                 val one = all.getJSONObject(at)
                 folders[one.getString("name")] = one.getString("path")

@@ -277,6 +277,42 @@ class ProfilesTest {
     }
 
     @Test
+    fun `nor where WebView names none, but its list does or cannot be read`() {
+        val lists =
+            mapOf(
+                "it names two" to null,
+                "it is empty" to "",
+                "its profiles have another form" to """{"profile":["$STUDIO","$MAC"]}""",
+                "its names have another form" to """{"profile":{"list":{"$STUDIO":"Profile 1"}}}""",
+            )
+        for ((what, now) in lists) {
+            assertNotSure(what) {
+                if (now != null) list.writeText(now)
+                it.answers = { emptySet() }
+            }
+        }
+    }
+
+    @Test
+    fun `a list that is not there yet names none, whatever else WebView has written`() {
+        val lists =
+            listOf(
+                """{"other":1}""",
+                """{"other":1,"profile":{"counter":1}}""",
+                """{"other":1,"profile":{"counter":1,"list":[]}}""",
+            )
+        for (now in lists) {
+            File(data, "Profile 1/Local Storage/kept").put("lilies")
+            list.writeText(now)
+            val next = Process()
+            assertNull(now, next.opens(MAC))
+            assertEquals(now, true, next.profiles.isSure)
+            assertEquals(now, emptyList<String>(), with("lilies"))
+        }
+        assertEquals(emptyList<String>(), said())
+    }
+
+    @Test
     fun `what cannot be deleted is not said to be gone, until a start can`() {
         lost(STUDIO, "roses")
         val holds = File(data, "Profile 1/Local Storage")
