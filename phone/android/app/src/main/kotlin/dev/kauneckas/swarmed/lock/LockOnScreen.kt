@@ -81,7 +81,7 @@ internal class LockOnScreen(
 
     /** The screen is behind, and the lock was told so. */
     fun leaves() {
-        if (lock.isInFront) return
+        if (lock.isInFront.value) return
         screen.windowManager.setsOthers(hidden = true, secure = !isOpen)
         // Not the screen's own, which would keep it.
         lock.hidesWhatOpensBehind(screen.application.getSystemService(WindowManager::class.java))

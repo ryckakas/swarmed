@@ -29,7 +29,6 @@ import kotlinx.coroutines.InternalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -65,7 +64,7 @@ open class StartsApp : StartsHosts() {
         isOpen: Boolean,
     ) {
         val root get() = phone.root
-        val watched = MadeUpWatch(test.backgroundScope).apply { inUse.value = isOpen }
+        val watched = MadeUpWatch(test.backgroundScope).apply { if (!isOpen) hasNoScreen() }
         val rust = MadeUpRust()
         val web = ScriptedWeb(phone.profiles)
         val hosts =
@@ -105,7 +104,7 @@ open class StartsApp : StartsHosts() {
         private suspend fun HostPage.runs() =
             sight.map { it.isLoaded }.distinctUntilChanged().collectLatest {
                 val screen = RuntimeEnvironment.getApplication()
-                if (it) PageOnScreen(this, web, flowOf(true)).run(screen)
+                if (it) PageOnScreen(this, web, watched.inUse).run(screen)
             }
 
         private fun scope() = CoroutineScope(test.backgroundScope.coroutineContext + beside())

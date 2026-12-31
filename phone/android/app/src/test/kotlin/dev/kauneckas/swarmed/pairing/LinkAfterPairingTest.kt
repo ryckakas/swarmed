@@ -40,8 +40,10 @@ class LinkAfterPairingTest {
     @get:Rule
     val folder = TemporaryFolder()
 
-    private fun TestScope.watch() =
-        Watch(MutableStateFlow(true), { MutableStateFlow(Network.There(1)) }, backgroundScope)
+    private fun TestScope.watch(): Watch {
+        val isThere = MutableStateFlow(true)
+        return Watch(isThere, isThere, { MutableStateFlow(Network.There(1)) }, backgroundScope)
+    }
 
     private fun TestScope.hosts(rust: Rust): KeptHosts {
         val phones = Phones(rust, MadeUpSafe(), "1")

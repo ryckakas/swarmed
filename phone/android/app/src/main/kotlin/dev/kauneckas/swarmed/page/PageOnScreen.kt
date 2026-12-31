@@ -27,7 +27,8 @@ import kotlin.time.TimeSource
  * A host's page on one screen: the WebView that it is in, the next one when that is of no use any
  * more, and how it stands. All of it is for Android's main thread.
  *
- * - **There is a WebView only once the page may be loaded,** and once there is something to load.
+ * - **There is a WebView only once the page may be loaded,** and once there is something to load. Before
+ *   the app is open WebView is not even asked whether it will do, as Android loads it to answer that.
  * - **The app's own screen stays over it until the page says that its screens are drawn,** and says
  *   why if it does not. So nobody ever looks at an empty page, and the page comes once.
  * - **A new WebView has a new page in it,** without what was typed into the last one. So there is one
@@ -77,6 +78,7 @@ internal class PageOnScreen(
 
     /** Shows the page on [screen], an activity, until this is cancelled. */
     suspend fun run(screen: Context) {
+        inUse.first { it }
         while (true) {
             how.value = PageStands.Comes
             val why = whyNot() ?: show(screen)

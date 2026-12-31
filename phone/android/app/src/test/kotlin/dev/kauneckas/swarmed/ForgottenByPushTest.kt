@@ -113,7 +113,7 @@ class ForgottenByPushTest : StartsApp() {
                 assertEquals("no link", emptyList<String>(), app.rust.links.flatMap { it.looks })
                 assertFalse("no call", app.rust.phones.any { it.isOpen })
 
-                app.watched.inUse.value = true
+                app.watched.opens()
                 runCurrent()
                 assertNull("until somebody opens it", phone.profiles[own])
                 assertEquals(before, phone.of(other, others))

@@ -141,6 +141,8 @@ data class Wanted(
  *   was asked is how things are, and no change.
  */
 class Watch(
+    /** Whether the user has the app before them, open or locked. No link goes by it. */
+    val isInFront: Flow<Boolean>,
     /** Whether the user has the app before them, and it is open. */
     val inUse: Flow<Boolean>,
     private val networks: Networks,

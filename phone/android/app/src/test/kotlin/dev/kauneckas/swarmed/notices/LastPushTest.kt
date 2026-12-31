@@ -27,6 +27,7 @@ import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -131,6 +132,11 @@ internal class LastPushTest : StartsApp() {
         assertGone()
         shadowOf(Looper.getMainLooper()).idle()
         assertFalse("WebView", app.web.isLoaded)
+        assertNull(
+            "a page",
+            checkNotNull(app.running.value)
+                .pages.alive.value.shown,
+        )
         assertFalse("a call", app.madeUp.phones.any { it.isOpen })
         assertEquals("a link", emptyList<String>(), app.madeUp.links.flatMap { it.looks })
         assertEquals("the network", 0, app.networksWatched)

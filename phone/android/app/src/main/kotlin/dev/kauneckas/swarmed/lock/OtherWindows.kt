@@ -67,7 +67,8 @@ internal fun WindowManager.setsOthers(
 internal fun AppLock.hidesWhatOpensBehind(windows: WindowManager) {
     scope.launch {
         delay(PAGE_CAN_OPEN_FOR)
-        if (!isInFront) windows.setsOthers(hidden = true, secure = stands.value != LockStands.Open)
+        if (isInFront.value) return@launch
+        windows.setsOthers(hidden = true, secure = stands.value != LockStands.Open)
     }
 }
 

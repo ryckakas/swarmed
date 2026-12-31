@@ -60,6 +60,9 @@ import kotlin.time.toJavaDuration
  *
  * There is one exception, which [AddressJob] tells of: a host whose notices go somewhere else now is told
  * that, and nothing else.
+ *
+ * What the app has in memory by then is the object of the page, made ready so that the page is there as
+ * soon as before the lock. It is in no WebView, and none is loaded for it.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -142,6 +145,25 @@ class NothingBeforeTheProofTest : StartsApp() {
             assertEquals(Did(), did())
             provesInTheDialog()
             assertEquals(once, did().copy(saysOfTheHost = emptyList()))
+        }
+    }
+
+    @Test
+    fun `before the proof the page is an object in memory, and WebView is not even loaded`() {
+        opens().use {
+            val pages = checkNotNull(app.running.value).pages
+            val page = checkNotNull(pages.alive.value.shown) { "the user would wait for it" }
+            assertTrue("it has what the phone keeps", page.sight.value.isLoaded)
+            assertFalse("WebView", app.web.isLoaded)
+            assertEquals(Did(), did())
+            provesInTheDialog()
+            compose.waitForIdle()
+            assertTrue(app.web.isLoaded)
+            assertSame(
+                page,
+                pages.alive.value.all
+                    .single(),
+            )
         }
     }
 

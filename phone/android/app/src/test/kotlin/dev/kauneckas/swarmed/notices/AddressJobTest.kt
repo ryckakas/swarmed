@@ -28,6 +28,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -193,7 +194,12 @@ internal class AddressJobTest : StartsApp() {
         assertEquals(A_REAL_KEY, registration.signer)
         assertEquals(HostHas.Yes, hostHas())
 
-        assertEquals("a WebView", 0, app.web.opened.size)
+        assertFalse("WebView", app.web.isLoaded)
+        assertNull(
+            "a page",
+            checkNotNull(app.running.value)
+                .pages.alive.value.shown,
+        )
         assertFalse("a link", app.madeUp.phones.any { it.isOpen })
         assertEquals("a link", emptyList<String>(), app.madeUp.links.flatMap { it.looks })
         assertEquals("the network", 0, app.networksWatched)

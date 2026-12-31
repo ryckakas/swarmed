@@ -223,6 +223,10 @@ it works is in the comments of `lock/`. The rules:
   host called while the app is not in use, to tell it [another push address](#notices), and the
   compiler refuses that to all others (`@BeforeTheProof`). Whatever else a host is to hear waits for
   the user. `NothingBeforeTheProofTest` counts these calls too.
+- **`AppLock.isInFront` says no more than that a screen is there, open or locked.** By it goes only
+  what is made ready in memory: the object of the page (`HostPages.kt`). Made as the app opens, it
+  would wait for the first picture, and the page would come later. Nothing has Android load WebView
+  before the app is open, not even the question whether it will do (`PageOnScreen.kt`).
 - **What is to open something for the user waits for the lock,** with `inUse.first { it }`, and has
   in memory until then what that is, as `Pairer.kt` does with a scanned code.
 - **What runs without a screen never asks the lock, and no key of the app depends on it.** The keys
@@ -268,7 +272,7 @@ rules:
   (`Hosts.notPaired`): the phone may have been paired anew meanwhile. What the host's folder has,
   unsent text among it, is gone before the broadcast is over, since Android may end the app after
   that (`HostPages.forgottenGo`). WebView is not loaded for it, so the page's profile goes once the
-  app is opened.
+  app is opened, or at the next start if a screen had come before that and was still locked.
 - **First the screen, then the disk,** and one thing at a time for all hosts. So an app that is
   killed in between shows a notice twice rather than never, and none comes for a host whose notices
   were turned off just before. `ShowsNotices.kt` sees to both, so nothing else in the app posts a

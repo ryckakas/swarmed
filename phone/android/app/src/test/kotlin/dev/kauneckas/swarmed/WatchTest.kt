@@ -23,7 +23,9 @@ class WatchTest {
     private var watched = 0
     private val networks = Networks { android.also { watched++ } }
 
-    private fun TestScope.watch() = Watch(inUse, networks, backgroundScope).also { runCurrent() }
+    /** A screen of the app is there all the time, maybe a locked one, which is no reason for a link. */
+    private fun TestScope.watch() =
+        Watch(MutableStateFlow(true), inUse, networks, backgroundScope).also { runCurrent() }
 
     /** Whether there are links now, and how often each was to be tried. */
     private val Watch.now get() = wanted.value.isUp to wanted.value.times

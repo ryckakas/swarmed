@@ -22,13 +22,13 @@ class ScriptedWeb(
     var isAskedToDelete = false
         private set
 
-    /** Whether it was needed for anything, by which Android loads it. */
+    /** Whether it was needed or asked for anything, by which Android loads it. */
     var isLoaded = false
         private set
 
-    override fun misfit(): Misfit? = misfit
+    override fun misfit(): Misfit? = misfit.also { isLoaded = true }
 
-    override suspend fun shutOff(): Boolean = shutsOff
+    override suspend fun shutOff(): Boolean = shutsOff.also { isLoaded = true }
 
     override fun open(
         screen: Context,

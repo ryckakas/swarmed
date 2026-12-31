@@ -21,6 +21,7 @@ import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -163,7 +164,12 @@ internal class PushReceiverTest : StartsApp() {
             until { kept().told.number == 1L }
             assertEquals("keeps only [$A_REAL_KEY]", app.google.log.first())
 
-            assertEquals("a WebView", 0, app.web.opened.size)
+            assertFalse("WebView", app.web.isLoaded)
+            assertNull(
+                "a page",
+                checkNotNull(app.running.value)
+                    .pages.alive.value.shown,
+            )
             assertFalse("a link", app.madeUp.phones.any { it.isOpen })
             assertEquals("a link", emptyList<String>(), app.madeUp.links.flatMap { it.looks })
             assertEquals("the network", 0, app.networksWatched)

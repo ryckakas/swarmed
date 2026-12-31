@@ -223,7 +223,8 @@ class SwitchingTest {
             app.watch.inUse.value = false
             app.shows(studio)
             val page = app.shown
-            app.asOneMayOpen = page::goesAway
+            // The first time only WebView is asked whether it will do.
+            app.asOneMayOpen = { app.asOneMayOpen = page::goesAway }
             app.watch.inUse.value = true
             runCurrent()
             assertNull("it did come to that", app.asOneMayOpen)
