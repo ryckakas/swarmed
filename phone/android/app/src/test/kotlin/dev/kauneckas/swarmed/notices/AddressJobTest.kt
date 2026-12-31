@@ -44,6 +44,7 @@ import java.time.Duration
 import java.util.Collections
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
+import org.junit.After as AfterEach
 
 /**
  * The job as Android runs it, in an app that is only started for it, over what an earlier start left on
@@ -64,6 +65,14 @@ internal class AddressJobTest : StartsApp() {
     @Volatile
     private var answers: suspend (Job) -> PushDone = { PushDone.Done }
     private val notSent = PushFailed.Asked(AskFailed.NotSent)
+    private val began = mutableListOf<Run>()
+
+    /** That one runs is known to the whole process, which goes on to the next test. */
+    @AfterEach
+    fun allEnd() {
+        began.forEach { it.isStopped() }
+        passes(Duration.ofSeconds(2))
+    }
 
     /** The app pairs with a host, is given another address for it, and is ended. */
     private fun ranBefore(place: Place = Place(Instance("an instance", A_REAL_KEY), address)) =
@@ -122,6 +131,7 @@ internal class AddressJobTest : StartsApp() {
         val comesAgain get() = shadowOf(job).isRescheduleNeeded
 
         init {
+            began += this
             assertTrue("it goes on beside the main thread", job.onStartJob(params))
         }
 
