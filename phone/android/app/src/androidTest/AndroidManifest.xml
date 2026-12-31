@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- The build adds the rest. The runner takes its listener from here in each run, whoever starts it
+         and with whichever tests. -->
+    <instrumentation android:name="androidx.test.runner.AndroidJUnitRunner">
+        <meta-data
+            android:name="listener"
+            android:value="dev.kauneckas.swarmed.lock.LockIsOff" />
+    </instrumentation>
+</manifest>
