@@ -828,14 +828,21 @@ configuration](docs/configuration.md#the-apps-lock).
   and in the dialog the same face is enough. For the dialog the app has the permission
   `USE_BIOMETRIC`, which Android gives without asking you.
 - **Pictures of the app.** While the lock is on, Android keeps none for the list of recent apps.
-  From Android 13 on you can take screenshots all the same, but not while the app is locked, nor
-  while something of another app's lies over it, such as Android's photo picker. Android 10 to 12
-  can keep a picture out of that list only together with every screenshot and recording of the
-  screen: so on these you can take none for as long as the lock is on.
+  If you go there straight from the app, its card is the app itself, still open, until you go
+  elsewhere. From Android 13 on you can take screenshots all the same, but not while the app is
+  locked, nor while something of another app's lies over it, such as Android's photo picker. Android
+  10 to 12 can keep a picture out of that list only together with every screenshot and recording of
+  the screen: so on these you can take none for as long as the lock is on. While the phone has no
+  screen lock, Android does keep a picture. The one from then stays in that list after you set a
+  screen lock, until you open the app again.
 - **What goes on behind the lock** is what goes on while you use another app: a pairing that waits
   for your yes, and what an MCP server's app has open to an address that you pressed **Show** for,
   both told below. The page that you had open stays in the phone's memory, so that it is as you left
-  it.
+  it. If you left the app while you were choosing a photo for a message or taking one, the photo goes
+  to that page as you return, also before the proof. Nobody sees it there, and nothing is sent, as
+  the app has no connection until it is open. So whoever holds the phone then could add a photo to
+  the message that you had open, but could neither see that message nor send it. You find the photo
+  in it once you have unlocked the app.
 - **One case is known in which a little of a page can be seen first.** For some seconds after your
   last touch a page can open a small window by itself, such as the calendar of a date. It could be
   seen for a moment if the phone falls asleep right after you left the app and you come back as it

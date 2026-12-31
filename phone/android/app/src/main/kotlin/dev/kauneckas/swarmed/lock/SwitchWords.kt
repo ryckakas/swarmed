@@ -38,4 +38,8 @@ private fun Says.sentences(android: Int): List<Int> =
         Says.NotKept -> {
             listOf(R.string.lock_row_not_kept)
         }
+
+        Says.CannotAsk -> {
+            listOf(R.string.lock_row_cannot_ask)
+        }
     }

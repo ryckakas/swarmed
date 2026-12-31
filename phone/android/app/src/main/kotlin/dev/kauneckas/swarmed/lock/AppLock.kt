@@ -39,7 +39,8 @@ internal sealed interface LockStands {
  *   that returns: the first picture goes by it. Until the next [comes] it stays as it was, so nothing
  *   may go by [stands] while the app is behind. Whatever does more than draw goes by [inUse].
  * - **What it has to ask the disk and Android it asks beside the main thread,** and closes the app until
- *   it knows. After [LONGEST_LOOK] it asks the user instead. What comes later changes nothing.
+ *   it knows. After [LONGEST_LOOK] it asks the user instead. What Android says later changes nothing.
+ *   The switch is read to its end, and counts from when it is there: at the next press or answer.
  * - **"Last open" is one time:** when the app left the front while it was open, or when there was a proof
  *   last. So a proof that comes before the app is back in front opens it as it comes.
  * - **It opens the dialog by itself once in each visit.** After that only the button does, so nothing
@@ -126,6 +127,7 @@ class AppLock internal constructor(
         } else {
             dialog.ends()
             visit = Visit()
+            switch.asked(couldAsk = true)
         }
         decides()
         looks()
@@ -165,6 +167,7 @@ class AppLock internal constructor(
         val over = asks ?: return
         visit.wasAsked = true
         visit.says = null
+        switch.asked(couldAsk = true)
         dialog.opens(over, what) { hears(what, it) }
         decides()
     }
@@ -179,6 +182,7 @@ class AppLock internal constructor(
             if (what == AsksFor.TurningOff) switch.turns(isOn = false)
         }
         visit.says = (answer as? Answer.Failed)?.says
+        if (what == AsksFor.TurningOff) switch.asked(couldAsk = answer !is Answer.Failed)
         // Else it is decided as the app comes.
         if (isInFront) {
             if (answer is Answer.Failed) looks()

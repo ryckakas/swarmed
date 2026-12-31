@@ -39,7 +39,7 @@ internal class PageOnScreen(
     private val page: HostPage,
     private val web: Web,
     /** Whether the user has the app before them, and it is open. */
-    private val inFront: Flow<Boolean>,
+    private val inUse: Flow<Boolean>,
     time: TimeSource = TimeSource.Monotonic,
 ) {
     /** A WebView, and what the app knows of the page in it. */
@@ -119,7 +119,7 @@ internal class PageOnScreen(
         }
         do {
             // In the background Android may end each renderer as soon as it is there.
-            combine(inFront, page.waits) { inFront, waits -> inFront && !waits }.first { it }
+            combine(inUse, page.waits) { inUse, waits -> inUse && !waits }.first { it }
             // That is heard a moment after it was so, and another host may be shown by then.
         } while (page.waits.value)
         return page.inView {
@@ -212,10 +212,10 @@ internal class PageOnScreen(
                 now.view.drew,
                 page.ui.opens,
                 isWhole,
-                inFront,
-            ) { begun, drew, opens, isWhole, inFront ->
+                inUse,
+            ) { begun, drew, opens, isWhole, inUse ->
                 val isEmpty = drew == 0 || begun > drew
-                begun.takeIf { isEmpty && opens && isWhole && inFront }
+                begun.takeIf { isEmpty && opens && isWhole && inUse }
             }.distinctUntilChanged().collectLatest { load ->
                 late.value = false
                 if (load != null) {

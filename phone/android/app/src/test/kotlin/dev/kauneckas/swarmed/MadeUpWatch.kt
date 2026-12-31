@@ -10,9 +10,9 @@ import kotlinx.coroutines.flow.StateFlow
 class MadeUpWatch(
     scope: CoroutineScope,
 ) {
-    val inFront = MutableStateFlow(true)
+    val inUse = MutableStateFlow(true)
     val network = MutableStateFlow<Network>(Network.There(1))
-    val watch = Watch(inFront, { network }, scope)
+    val watch = Watch(inUse, { network }, scope)
 }
 
 /** What Android gives an app on a phone with much memory, in bytes. */

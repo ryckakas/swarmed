@@ -31,6 +31,8 @@ class SwitchWordsTest {
                 "This phone has no screen lock, so anyone who holds it can use your hosts. Set " +
                 "one in the phone's settings, and Swarmed asks for it.",
             Says.NotKept to "It was not kept. Check that the phone has free storage.",
+            Says.CannotAsk to
+                "Android could not ask, so the lock stays on. Press it to try again.",
         )
 
     @Test

@@ -131,7 +131,7 @@ class HostPage internal constructor(
         link: StateFlow<Standing?>,
         watch: Watch,
     ) = coroutineScope {
-        launch { watch.inFront.collectLatest { if (it) staysAWhile() } }
+        launch { watch.inUse.collectLatest { if (it) staysAWhile() } }
         launch { mayBeTypedOn(watch) }
         combine(link, watch.network, ui.opens, late, own.isOpen, Sight::Known)
             .collect { seen.value = seen.value.next(it) }
@@ -140,7 +140,7 @@ class HostPage internal constructor(
     /** Until this is cancelled, as another host is shown. */
     private suspend fun mayBeTypedOn(watch: Watch) {
         try {
-            watch.inFront.collect(ui.drafts::isInUse)
+            watch.inUse.collect(ui.drafts::isInUse)
         } finally {
             ui.drafts.isInUse(typing = false)
         }

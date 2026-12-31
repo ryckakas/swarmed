@@ -2,10 +2,13 @@ package dev.kauneckas.swarmed.lock
 
 import android.app.Activity
 import android.app.KeyguardManager
+import android.content.Intent
 import android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK
 import android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL
 import android.hardware.biometrics.BiometricPrompt
 import android.os.Build
+import android.os.Bundle
+import android.os.CancellationSignal
 import android.os.Looper
 import androidx.activity.ComponentActivity
 import org.junit.Assert.assertEquals
@@ -19,8 +22,11 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.Implementation
+import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowActivity.IntentForResult
 import org.robolectric.shadows.ShadowBiometricPrompt
+import java.util.concurrent.Executor
 
 /** Which of Android's two ways asks, how each is asked, and what the app makes of its answers. */
 @RunWith(RobolectricTestRunner::class)
@@ -205,6 +211,48 @@ class AsksTest {
         shadowOf(screen.application).checkActivities(false)
         asks(android = 29)
         assertNotNull(opened())
+    }
+
+    /** Else the app ends by it as it comes, and again each time that it is opened. */
+    @Test
+    @Config(shadows = [NoDialog::class])
+    fun `a dialog that Android throws at is an answer, and not the end of the app`() {
+        asks(android = 36)
+        assertEquals(listOf(Answer.Failed(null)), heard)
+        ends()
+        idle()
+        assertEquals("nothing comes after it", listOf(Answer.Failed(null)), heard)
+    }
+
+    @Test
+    fun `so is a screen for the PIN that nobody may open`() {
+        val refused = Robolectric.buildActivity(NoPinScreen::class.java).setup().get()
+        ends = asksOver(refused, android = 29).asks(AsksFor.Unlocking) { heard += it }
+        assertEquals(listOf(Answer.Failed(null)), heard)
+        ends()
+        idle()
+        assertEquals("nothing comes after it", listOf(Answer.Failed(null)), heard)
+    }
+
+    /** Android's dialog on a phone that has none for this app, whatever the reason. */
+    @Implements(BiometricPrompt::class)
+    class NoDialog {
+        @Implementation
+        fun authenticate(
+            ends: CancellationSignal,
+            on: Executor,
+            hears: BiometricPrompt.AuthenticationCallback,
+        ): Unit = throw SecurityException("not for $hears on $on, nor $ends")
+    }
+
+    /** A screen of the app that may not open the system's own. */
+    class NoPinScreen : ComponentActivity() {
+        @Deprecated("As the one that it takes the place of.")
+        override fun startActivityForResult(
+            intent: Intent,
+            requestCode: Int,
+            options: Bundle?,
+        ): Unit = throw SecurityException("not $intent")
     }
 
     private companion object {

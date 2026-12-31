@@ -63,6 +63,9 @@ internal class Beside : CoroutineDispatcher() {
         waiting.clear()
         all.forEach(Runnable::run)
     }
+
+    /** What was begun last comes to its end before all that was begun earlier. */
+    fun lastGoesOn() = waiting.removeAt(waiting.lastIndex).run()
 }
 
 /** The app's lock on a phone that does what a test says. Its clock is that of the [test]. */

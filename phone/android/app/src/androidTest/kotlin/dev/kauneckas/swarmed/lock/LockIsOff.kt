@@ -5,7 +5,6 @@ import dev.kauneckas.swarmed.SwarmedApp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import org.junit.runner.Description
-import org.junit.runner.Result
 import org.junit.runner.notification.RunListener
 import java.io.File
 
@@ -17,32 +16,38 @@ import java.io.File
  *   runner, which has it here before the first test of each run.
  * - **The app has read its switch before there is a screen.** So it is open from the first moment on, and
  *   the lock's own window is never in the way of what a test puts on the screen.
- * - **What the switch was before comes back at the end.** Until then it lies beside it. If a run breaks
- *   off, that is still there, and phone/device-test.sh or the next run puts it back.
+ * - **The switch's file is as it was before any test runs,** so a run may break off at any time. The app
+ *   reads it once in each start, and goes by what it read.
  */
 class LockIsOff : RunListener() {
     private val app =
         InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as SwarmedApp
-    private val switch = File(app.noBackupFilesDir, "lock")
-
-    /** Empty where there was no switch yet. */
-    private val before = File(app.noBackupFilesDir, "lock-before-the-tests")
 
     override fun testRunStarted(description: Description) {
-        // One that is there is of a run that broke off, and the switch is what that made of it.
-        if (!before.exists()) {
-            if (switch.exists()) switch.copyTo(before) else before.createNewFile()
+        val file = app.switchFile
+        file.staysAsItWas {
+            // The app would write to it by itself, once there is a PIN, for some of what can be in there.
+            file.delete()
+            check(SwitchFile(file).turns(isOn = false)) { "the lock's switch is not kept" }
+            val isOn =
+                runBlocking(Dispatchers.Main) {
+                    app.lock.switch.reads()
+                    app.lock.switch.isOn
+                }
+            check(isOn == false) { "the app has read its lock's switch before" }
         }
-        check(SwitchFile(switch).turns(isOn = false)) { "the lock's switch is not kept" }
-        runBlocking(Dispatchers.Main) { app.lock.switch.reads() }
     }
+}
 
-    override fun testRunFinished(result: Result) {
-        if (before.length() > 0) {
-            check(before.renameTo(switch)) { "the lock's switch does not come back" }
-        } else {
-            switch.delete()
-            before.delete()
-        }
+/** Where the app keeps its lock's switch. */
+internal val SwarmedApp.switchFile get() = File(noBackupFilesDir, "lock")
+
+/** Whatever [does] writes to this file is gone after it, also where there was no file. */
+internal fun File.staysAsItWas(does: () -> Unit) {
+    val was = if (exists()) readBytes() else null
+    try {
+        does()
+    } finally {
+        if (was == null) delete() else writeBytes(was)
     }
 }

@@ -111,7 +111,7 @@ class HostPages(
     init {
         scope.launch {
             filesOfForgottenGo()
-            watch.inFront.first { it }
+            watch.inUse.first { it }
             // Before any page: WebView deletes no profile that was used since the start.
             profilesOfForgottenGo()
             hears()

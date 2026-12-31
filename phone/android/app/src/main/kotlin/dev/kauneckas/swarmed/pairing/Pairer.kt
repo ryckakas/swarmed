@@ -106,13 +106,13 @@ class Pairer internal constructor(
         if (opens.value) return
         begin(first = { opens.value = true }) {
             val scanned =
-                scanner.scanOnceThere(watch.inFront) {
+                scanner.scanOnceThere(watch.inUse) {
                     opens.value = false
                     stands.value = Step.WaitingForScanner
                 }
             // The app may be locked behind the camera by now. It calls no host before it is open again,
             // and has the code in here alone until then.
-            if (scanned is Scanned.Text) watch.inFront.first { it }
+            if (scanned is Scanned.Text) watch.inUse.first { it }
             opens.value = false
             when (scanned) {
                 is Scanned.Text -> {

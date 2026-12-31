@@ -27,6 +27,8 @@ class LockSwitchTest {
     private val on = SwitchStands(isOn = true, Says.On)
     private val off = SwitchStands(isOn = false, Says.Off)
     private val without = SwitchStands(isOn = false, Says.NoScreenLock)
+    private val cannotAsk = SwitchStands(isOn = true, Says.CannotAsk)
+    private val notKept = SwitchStands(isOn = true, Says.NotKept)
 
     private val ScriptedLock.row get() = lock.switch.stands.value
     private val ScriptedLock.waits get() = lock.switch.saysNoScreenLock.value
@@ -168,7 +170,7 @@ class LockSwitchTest {
             File(inTheWay, "x").mkdirs()
             lock.turnOff()
             answers(Answer.Proven)
-            assertEquals(SwitchStands(isOn = true, Says.NotKept), row)
+            assertEquals(notKept, row)
             assertTrue(hides)
             inTheWay.deleteRecursively()
             lock.turnOff()
@@ -183,6 +185,87 @@ class LockSwitchTest {
             assertEquals("as the file has it", LockStands.Open, stands)
         }
     }
+
+    @Test
+    fun `where Android could not ask it stays on and says so, until the next press or visit`() =
+        started {
+            comes()
+            answers(Answer.Failed("Too many attempts."))
+            assertEquals("the lock's own screen says that", on, row)
+            lock.unlock()
+            answers(Answer.Proven)
+            for (ends in listOf({ lock.turnOff() }, { returns(after = 1) }, { returns() })) {
+                lock.turnOff()
+                answers(Answer.Failed(null))
+                assertEquals(cannotAsk, row)
+                assertTrue(hides)
+                ends()
+                assertEquals(on, row)
+            }
+        }
+
+    @Test
+    fun `it does not say so of a dialog that was closed`() =
+        started {
+            opens()
+            lock.turnOff()
+            answers(Answer.Closed)
+            assertEquals(on, row)
+        }
+
+    @Test
+    fun `a press that was not kept goes before that, and no screen lock before both`() {
+        val inTheWay = File(file.path + BESIDE)
+        started {
+            opens()
+            File(inTheWay, "x").mkdirs()
+            lock.turnOff()
+            answers(Answer.Proven)
+            lock.turnOff()
+            answers(Answer.Failed("Too many attempts."))
+            assertEquals(notKept, row)
+            hasScreenLock = false
+            lock.turnOff()
+            answers(Answer.Failed("No PIN is set."))
+            assertEquals(without, row)
+        }
+    }
+
+    /** The app asks by then, and does not open by itself at some moment. The next press does it. */
+    @Test
+    fun `a file that is read only after the app gave up waiting for it counts all the same`() {
+        SwitchFile(file).turns(isOn = false)
+        started {
+            beside.isHeldUp = true
+            comes()
+            passes(AppLock.LONGEST_LOOK)
+            assertEquals(LockStands.Asking(), stands)
+            assertEquals(on, row)
+            beside.isHeldUp = false
+            assertEquals(off, row)
+            assertFalse(hides)
+            assertEquals("not by itself", LockStands.Asking(), stands)
+            answers(Answer.Closed)
+            assertEquals(LockStands.Open, stands)
+        }
+    }
+
+    @Test
+    fun `what was pressed while the file was still being read is newer than what it says`() =
+        started {
+            beside.isHeldUp = true
+            comes()
+            passes(AppLock.LONGEST_LOOK)
+            answers(Answer.Proven)
+            lock.turnOff()
+            answers(Answer.Proven)
+            beside.lastGoesOn()
+            assertEquals(off, row)
+            // As the slow one had read it before the press.
+            SwitchFile(file).turns(isOn = true)
+            beside.isHeldUp = false
+            assertEquals(off, row)
+        }
 
     @Test
     fun `the last press counts, however slow the disk is`() {

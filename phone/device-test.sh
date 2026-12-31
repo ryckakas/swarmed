@@ -61,10 +61,6 @@ cleanup() {
         "${adb}" -s "${serial}" shell "run-as ${app} sh -c 'rm -f no_backup/hosts/${nobody}*'" \
             </dev/null 2>/dev/null || true
     fi
-    # The app's own lock, as LockIsOff.kt found it. An empty file says that there was none.
-    "${adb}" -s "${serial}" shell "run-as ${app} sh -c 'cd no_backup && [ -e lock-before-the-tests ] || exit 0
-        if [ -s lock-before-the-tests ]; then mv lock-before-the-tests lock; else rm -f lock lock-before-the-tests; fi'" \
-        </dev/null 2>/dev/null || true
     if [ -n "${flagged}" ]; then
         "${adb}" -s "${serial}" shell rm -f "${flags}" </dev/null || true
     fi
