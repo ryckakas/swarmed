@@ -243,13 +243,14 @@ rules:
   (crbug.com/404563944), but not at once: with 14 views at the same time the files once waited for
   2.2 seconds. The wait in line has no limit of its own, since what waits there comes by itself once
   the link is back.
-- **WebView's cache is emptied as a page closes and before one loads** (`PageView.kt`). It is told to
+- **WebView's cache is emptied as a page closes and as one is made** (`PageView.kt`). It is told to
   take nothing from there, but keeps what an MCP app was sent all the same, and Android mostly ends
   the app without closing a page.
 - **A frame of the page shows a view or an MCP app, and nothing else** (`OWN_FRAMES` in `Given.kt`),
   whatever the host's policy says. Each of them can take its own frame elsewhere, and only the page's
   policy says to where. At a file of the page it would be without the policy that each view has, and
-  at an origin that an app declared without anything of the app's. To another view it may go.
+  at an origin that an app declared without anything of the app's. Where WebView goes by the list of
+  each, that keeps it even from another view.
 - **Of the host's headers a view gets two, and the app sees to both** (`Given.kt`): the policy, with
   the app's own beside it, and the list of what it may connect to, written anew from what the app
   read in it. A list that is missing or cannot be read becomes the one that lets nothing through.
