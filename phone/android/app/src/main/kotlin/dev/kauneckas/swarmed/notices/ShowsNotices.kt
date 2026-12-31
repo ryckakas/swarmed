@@ -82,11 +82,26 @@ internal class ShowsNotices(
     /** The user has the host [id] before them, and sees what waits there. */
     suspend fun isSeen(id: HostId) = alone { tray.somethingGoes(id.hashed()) }
 
-    /** Takes away all of the hosts whose notices are not on, or that are gone. */
+    /**
+     * Takes away what no push ever would: all of the hosts whose notices are not on, or that are gone, and
+     * the sessions of which nothing is kept, as of before a host was paired anew.
+     */
     suspend fun othersGo() =
         alone {
-            val on = hosts.notices.all().filterValues { it.now.value.isOn }
-            tray.keepsOnly(on.keys.map { it.hashed() }.toSet())
+            val on =
+                hosts.notices
+                    .all()
+                    .mapValues { (_, disk) ->
+                        disk.now.value
+                    }.filterValues { it.isOn }
+            tray.keepsOnly(
+                on.entries.associate { (id, kept) ->
+                    id.hashed() to
+                        kept.told.waits
+                            .map { it.session }
+                            .toSet()
+                },
+            )
         }
 
     /** Of so [many] more that wait, only what the page has too and what has no notice. */

@@ -100,6 +100,22 @@ internal class NoticesTest : HasNotices() {
         assertTrue("unregister $name" in compose.app.google.log)
     }
 
+    /** Its key was lost. The list of what was told begins anew, so no later one would take them away. */
+    @Test
+    fun `a host that is paired anew keeps its switch, and those of before go`() {
+        isLinked(studio)
+        pushes(screen.list(5, screen.roses, screen.hedge, more = 2))
+        pushes(screen.list(1, screen.roses, screen.fence), mac)
+        runBlocking { disk(studio).change { it.pairedAnew() } }
+        compose.waitForIdle()
+        assertTrue(disk(studio).now.value.isOn)
+        assertEquals(emptyList<String>(), screen.said(studio))
+        assertEquals("the other's stay, with their line", 3, screen.onScreen(mac).size)
+        isLinked(studio)
+        pushes(screen.list(1, screen.fence))
+        assertEquals("and the next list begins anew", 1, screen.onScreen(studio).size)
+    }
+
     @Test
     fun `what the page says of its host takes away what waits no more, while it is connected`() {
         isLinked(studio)

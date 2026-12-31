@@ -112,21 +112,25 @@ class Notices internal constructor(
             ?.let { shows.heldTo(host, it, sessions) }
     }
 
-    /** The hosts whose notices are on. */
+    /**
+     * The hosts whose notices are on, and whether the user was told of anything there. That begins anew
+     * where one is paired anew.
+     */
     @OptIn(ExperimentalCoroutinesApi::class)
-    private fun on(): Flow<Set<HostId>> =
+    private fun on(): Flow<Map<HostId, Boolean>> =
         hosts.notices.hosts
             .flatMapLatest(::onAmong)
             .distinctUntilChanged()
 
-    private fun onAmong(all: Map<HostId, NoticesDisk>): Flow<Set<HostId>> {
-        val each = all.map { (id, disk) -> disk.now.map { kept -> id.takeIf { kept.isOn } } }
+    private fun onAmong(all: Map<HostId, NoticesDisk>): Flow<Map<HostId, Boolean>> {
+        val each =
+            all.map { (id, disk) ->
+                disk.now.map { kept -> (id to (kept.told.number != null)).takeIf { kept.isOn } }
+            }
         return if (each.isEmpty()) {
-            flowOf(
-                emptySet(),
-            )
+            flowOf(emptyMap())
         } else {
-            combine(each) { it.filterNotNull().toSet() }
+            combine(each) { it.filterNotNull().toMap() }
         }
     }
 

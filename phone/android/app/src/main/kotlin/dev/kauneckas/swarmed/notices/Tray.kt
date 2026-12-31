@@ -86,12 +86,19 @@ internal class Tray(
         listOf(LINE, SOMETHING, SAMPLE).forEach { android.cancel(host.hash, it) }
     }
 
-    /** Takes away the notices of every host that is not among these [hosts]. */
-    fun keepsOnly(hosts: Set<String>) {
+    /** Takes away the notices of every host that is not among these [hosts], and of every other session. */
+    fun keepsOnly(hosts: Map<String, Set<Long>>) {
         android.activeNotifications
-            .filter { it.id in ALL && it.host() !in hosts }
+            .filter { it.id in ALL && !it.isOf(hosts[it.host()]) }
             .forEach { android.cancel(it.tag, it.id) }
     }
+
+    private fun StatusBarNotification.isOf(sessions: Set<Long>?): Boolean =
+        when (id) {
+            SESSION -> sessions != null && session() in sessions
+            LINE -> !sessions.isNullOrEmpty()
+            else -> sessions != null
+        }
 
     private fun of(host: NoticeHost): List<StatusBarNotification> =
         android.activeNotifications.filter { it.host() == host.hash }
