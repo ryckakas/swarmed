@@ -183,12 +183,13 @@ How the crates fit together with the core and the server is in
 - **No test and no agent sends a push to Google, or registers the app there.** The tests of
   `swarmed-serve` have a stand-in for its push service on `127.0.0.1` (`push_world.rs`), and in a
   test build the client looks up no name and reaches this computer alone. In the app only
-  `PushLibrary` has Google asked for an address, and a test puts another in its place
-  (`SwarmedApp.pushes`) before any host has its notices on. That holds on a device too, where the
-  app is the real one. `NoTestReachesGoogleTest` goes through the apps that are made for the unit
-  tests: a new one goes into its list. What tests the library itself does it in `LibraryAlone`,
-  which catches what would go on to Google. An agent who tries a build out leaves the switch for a
-  host's notices off, unless the maintainer said yes to that very trial.
+  `PushLibrary` has Google asked for an address, and tests have another in its place
+  (`SwarmedApp.pushes`). On a device, where the app is the real one, `AsksNobody` sees to that
+  before the app starts, and a test there has nothing to do for it. `NoTestReachesGoogleTest` goes
+  through the apps that are made for the unit tests: a new one goes into its list. What tests the
+  library itself does it in `LibraryAlone`, which catches what would go on to Google, and on a
+  device by `LibraryKnows`, which asks nobody. An agent who tries a build out leaves the switch for
+  a host's notices off, unless the maintainer said yes to that very trial.
 - **Only a break moves the protocol number.** A break is a change after which something old would be
   misread; a new field, message or request is none. Each side speaks the newest number and the one
   before, so a break never cuts an app off at once. A security hole is the one reason to drop the
@@ -267,8 +268,10 @@ rules:
   for other apps that deliver pushes is taken out, and so is its search for them: one of them could
   be sent the pushes. `ManifestTest` names each part, each permission and each app searched for,
   those of every other library too. So what a new version brings fails there until somebody has
-  decided about it. No test notices where the part that asks Google keeps the hosts' keys (`KEPT` in
-  `PushLibrary.kt`): look at that with each new version.
+  decided about it. Look at two more things with each new version. No test notices where the part
+  that asks Google keeps the hosts' keys (`KEPT` in `PushLibrary.kt`). And `LibraryKnows`, for the
+  tests on a device, writes into the library's own store by reflection, which a new version may
+  break.
 - **Android asks the user whether the app may show notices as they turn a host's on,** and at no
   other time (`NoticesOfHost.kt`). It is the one permission of the app's that they are asked about.
 - **Each notice has two sides,** and the one for a locked phone has no name in it: of no session,

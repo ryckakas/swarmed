@@ -143,6 +143,13 @@ none needs a host:
 - the app's lock with a PIN: without a recent unlock of the phone the app stays locked, and shows
   and loads nothing of a host, until the PIN is typed into Android's dialog. The phone's own unlock
   opens the app with no dialog;
+- a push that is encrypted as a host does it opens with the phone's own key, and only whole. The
+  broadcast of one reaches the app, which gives up an instance that no host has. The app writes
+  where a host's pushes go only encrypted, and reads it again after a new start;
+- what a push says is shown as a notice, whose side for a locked phone names nothing, and it goes
+  with the next push that does not have it. Pressed, it opens the app and tells it which session. No
+  test on a device goes the whole way from the broadcast to the notice: `PushReceiverTest` does,
+  without one;
 - the page in the app's WebView, with a small test page in the tests' `assets` in place of a host's:
   none of the ways that it tries to another address leads out of the app, only the page itself is
   heard, links lead out only after a touch, Back closes its layers, it is there again after its
@@ -183,6 +190,10 @@ delete. In the first run that test prints that this is not checked there, as it 
 would else wait at Android's dialog for ever. `LockIsOff` turns it off in the test build's own data
 before the first test of each run, and puts back at the end what was there.
 
+**No test on a device asks Google for an address,** whatever it does with the app. `AsksNobody`
+puts another push library in the place of the real one before the app starts, for every test: the
+tests' manifest names it to the runner, beside `LockIsOff`.
+
 **The tests of the lock set a PIN,** 1234, and take it away again. So they run only on an emulator
 that has no screen lock, and print elsewhere that this is not checked there. The command runs each
 of them in a new process, since an app that was open stays so for five minutes, whatever the key
@@ -196,6 +207,11 @@ build as told below:
 ```sh
 adb -s <serial> shell locksettings clear --old 1234
 ```
+
+**The permission to show notices stays with the test build.** From Android 13 on
+`NoticesOnAndroidTest` gives it to that, and to take it back would end the app, and the tests with
+it. So to see Android's question at the switch for a host's notices, remove the test build first, as
+told below.
 
 On a test image (a `userdebug` build of Android, as Google's emulator images without the Play Store
 are) the command sets flags for the WebView, and takes them away at the end:
