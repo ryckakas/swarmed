@@ -21,7 +21,7 @@ use std::sync::Mutex;
 use crate::agent::{AgentCommand, AgentEvent, Auth, RemoteState};
 use crate::agents::CLAUDE;
 use crate::error::{Error, Result};
-use crate::sessions::{Live, Session};
+use crate::sessions::{Live, Session, Untold};
 use crate::store::Store;
 use crate::{Core, lock};
 
@@ -209,13 +209,14 @@ pub(crate) fn reported(
     (latest.as_ref() != Some(&event)).then_some(event)
 }
 
-/// Records that the agent of session `id`, which had Remote Control on, has gone: it is
-/// turned on again when the agent starts again.
-pub(crate) fn paused(store: &Mutex<Store>, live: &Live, id: i64) {
-    if live.remote_ends(id) {
+/// Records that the agent of session `id`, if it had Remote Control on, has gone: it is
+/// turned on again when the agent starts again. Before another can start, whose own report would
+/// stand before this one otherwise; it is published after the agent's end.
+pub(crate) fn paused(store: &Mutex<Store>, live: &Live, id: i64) -> Option<Untold> {
+    live.remote_ends(id).then(|| {
         let paused = stamped(store, id, remote(RemoteState::Paused, None));
-        live.note(store, id, paused).ok();
-    }
+        live.note_untold(store, id, paused)
+    })
 }
 
 /// `event` with the session on claude.ai and its address filled in from the session's latest

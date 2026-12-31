@@ -8,10 +8,10 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use swarmed_core::agent::{AgentEvent, Auth, FakeBackend};
+use swarmed_core::agent::{AgentEvent, Auth, ClaudeBackend, FakeBackend};
 use swarmed_core::{
-    CheckOutcome, Core, NewTaskOptions, PullChange, PullFix, PullFixes, PullState, SessionEvent,
-    SessionOptions, SessionStatus, Settings, hooks,
+    Attached, CheckOutcome, Core, NewTaskOptions, PullChange, PullFix, PullFixes, PullState,
+    SessionEvent, SessionOptions, SessionStatus, Settings, hooks,
 };
 
 use crate::common::{self, fixture, git, minutes_pass, turn};
@@ -968,6 +968,85 @@ async fn a_failure_and_new_comments_are_sent_once_each_as_data() {
     let fixes = fixes.expect("kept");
     assert_eq!((fixes.paused, fixes.sent_last_hour), (false, 2));
     assert!(fixes.last_sent_at.is_some());
+}
+
+/// Claude Code that ends on the first thing it reads, each time, and notes each start.
+const ENDS: &str = r#"#!/bin/sh
+echo started >>"$0.starts"
+read -r _
+exit 143
+"#;
+
+/// A scene with news to send, and a Swarmed on it whose agents are [`ENDS`].
+async fn news_for_what_ends() -> (Scene, Core) {
+    let (scene, core) = stock_taken(3).await;
+    drop(core);
+    common::executable(&scene.gh.tools.join("claude"), ENDS);
+    scene.lists_fixing("FAILURE", false, T0);
+    let core = on_what_ends(&scene);
+    (scene, core)
+}
+
+fn on_what_ends(scene: &Scene) -> Core {
+    let program = scene.gh.tools.join("claude");
+    let backend = Arc::new(ClaudeBackend { program });
+    let mut core = Core::with_backend(scene.fx.paths.clone(), backend).expect("opens");
+    core.set_tool_dirs(vec![scene.gh.tools.clone()]);
+    core.arrive().expect("arrives");
+    core
+}
+
+/// How often [`ENDS`] was started.
+fn starts(scene: &Scene) -> usize {
+    let noted = std::fs::read_to_string(scene.gh.tools.join("claude.starts"));
+    noted.unwrap_or_default().lines().count()
+}
+
+#[tokio::test]
+async fn news_starts_no_agent_for_a_message_one_ended_on() {
+    let (scene, core) = news_for_what_ends().await;
+    let mut bus = core.subscribe();
+    let sent = core.session_message(
+        scene.written,
+        "hello",
+        &Attached::default(),
+        Auth::default(),
+    );
+    sent.expect("sends");
+    while core.running_sessions().contains(&scene.written) {
+        common::next(&mut bus).await;
+    }
+    core.pulls_follow().await.expect("follows");
+    assert_eq!(core.running_sessions(), Vec::<i64>::new());
+    assert_eq!(starts(&scene), 1);
+    let queue = core.session_queue(scene.written).expect("reads");
+    let waiting: Vec<_> = queue.iter().map(|it| it.pull_fix.is_some()).collect();
+    assert_eq!(
+        (queue[0].text.as_str(), waiting),
+        ("hello", vec![false, true])
+    );
+}
+
+#[tokio::test]
+async fn an_agent_that_ends_on_the_news_is_not_started_for_it_again() {
+    let (scene, core) = news_for_what_ends().await;
+    let mut bus = core.subscribe();
+    core.pulls_follow().await.expect("follows");
+    while core.running_sessions().contains(&scene.written) {
+        common::next(&mut bus).await;
+    }
+    assert_eq!(starts(&scene), 1);
+    let queue = core.session_queue(scene.written).expect("reads");
+    assert_eq!(queue.len(), 1, "{queue:?}");
+    assert_eq!(queue[0].pull_fix.as_ref().map(|fix| fix.checks), Some(1));
+
+    // Looked at again, here and by a Swarmed started again: sent already.
+    core.pulls_follow().await.expect("follows");
+    drop(core);
+    let core = on_what_ends(&scene);
+    core.pulls_follow().await.expect("follows");
+    assert_eq!(core.running_sessions(), Vec::<i64>::new());
+    assert_eq!(starts(&scene), 1);
 }
 
 #[tokio::test]

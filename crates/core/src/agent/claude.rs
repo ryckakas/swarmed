@@ -18,10 +18,11 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
-use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command};
+use tokio::io::AsyncWriteExt;
+use tokio::process::{ChildStdin, Command};
 use tokio::sync::mpsc;
 
+use super::process::AgentProcess;
 use super::{
     AgentBackend, AgentCommand, AgentEvent, AgentHandle, Auth, BackgroundState,
     COMMIT_INSTRUCTIONS, GUIDE_INSTRUCTIONS, GUIDE_TIMEOUT, HelperHeard, HelperLaunch,
@@ -42,9 +43,6 @@ mod screens;
 mod tokens;
 // Read to take in a conversation started outside Swarmed (`outside.rs`).
 pub(crate) mod transcripts;
-
-/// How much of the process's stderr is kept for [`AgentEvent::Exited`].
-const STDERR_TAIL_CHARS: usize = 2000;
 
 /// Runs sessions with the Claude Code CLI.
 #[derive(Debug, Clone)]
@@ -616,10 +614,6 @@ pub(crate) fn apply_auth(
     }
 }
 
-fn missing_pipe() -> Error {
-    Error::Io(std::io::Error::other("the agent's pipes are missing"))
-}
-
 impl ClaudeBackend {
     /// The executable to start. A bare name is looked for where installers put programs as
     /// well as on the `PATH`, each time: an app started from the Dock has a shorter `PATH`
@@ -716,11 +710,9 @@ impl AgentBackend for ClaudeBackend {
             command.env(ARTIFACT_ENV, flag);
         }
 
-        let mut child = command.spawn().map_err(|error| self.not_started(error))?;
+        let child = command.spawn().map_err(|error| self.not_started(error))?;
         let pid = child.id();
-        let stdin = child.stdin.take().ok_or_else(missing_pipe)?;
-        let stdout = child.stdout.take().ok_or_else(missing_pipe)?;
-        let stderr = child.stderr.take().ok_or_else(missing_pipe)?;
+        let (process, stdin) = AgentProcess::follow(child)?;
 
         let (event_tx, events) = mpsc::unbounded_channel();
         let (commands, command_rx) = mpsc::unbounded_channel();
@@ -732,13 +724,7 @@ impl AgentBackend for ClaudeBackend {
             (command_rx, ask_rx),
             (pending.clone(), event_tx.clone()),
         ));
-        let reading = tokio::spawn(read_events(
-            (child, servers),
-            (stdout, stderr),
-            event_tx,
-            pending,
-            asks,
-        ));
+        let reading = tokio::spawn(read_events((process, servers), event_tx, pending, asks));
         Ok(AgentHandle {
             events,
             commands,
@@ -748,28 +734,22 @@ impl AgentBackend for ClaudeBackend {
     }
 }
 
-/// Forwards the process's output as events until it exits, then reports the exit.
+/// Forwards the process's output as events until it exits, then reports the exit
+/// (`process.rs`).
 ///
 /// The process and the file its MCP servers are written in are held here, so both go when
 /// this ends, however it ends: the process is killed if it still runs, the file removed.
 async fn read_events(
-    (mut child, _servers): (Child, Option<PrivateFile>),
-    (stdout, mut stderr): (ChildStdout, ChildStderr),
+    (mut process, _servers): (AgentProcess, Option<PrivateFile>),
     events: mpsc::UnboundedSender<AgentEvent>,
     pending: Pending,
     asks: mpsc::UnboundedSender<Value>,
 ) {
-    let stderr_text = tokio::spawn(async move {
-        let mut text = String::new();
-        stderr.read_to_string(&mut text).await.ok();
-        text
-    });
-    let mut lines = BufReader::new(stdout).lines();
     let mut point = None;
     let mut started = false;
     let mut counts = tokens::Counts::default();
     let mut artifacts = artifacts::Calls::default();
-    while let Ok(Some(line)) = lines.next_line().await {
+    while let Some(line) = process.next_line().await {
         let parsed = serde_json::from_str::<Value>(&line).ok();
         let questions = parsed
             .as_ref()
@@ -795,13 +775,11 @@ async fn read_events(
             .into_iter()
             .any(|event| events.send(event).is_err())
         {
-            // Nobody is listening any more; dropping `child` kills the process.
+            // Nobody is listening any more; dropping `process` kills it.
             return;
         }
     }
-    let code = child.wait().await.ok().and_then(|status| status.code());
-    let stderr = tail(&stderr_text.await.unwrap_or_default(), STDERR_TAIL_CHARS);
-    events.send(AgentEvent::Exited { code, stderr }).ok();
+    events.send(process.exited().await).ok();
 }
 
 /// Turns commands into protocol lines. Ends, closing stdin and so the process, when the
@@ -1773,11 +1751,6 @@ fn block_text(block: &Value, taking: &mut Taking) -> String {
         }
         _ => format!("[{kind}]"),
     }
-}
-
-fn tail(text: &str, max_chars: usize) -> String {
-    let count = text.chars().count();
-    text.chars().skip(count.saturating_sub(max_chars)).collect()
 }
 
 /// Waits until the agent of `handle` has said it exited, or said nothing more.

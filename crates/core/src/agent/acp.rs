@@ -43,8 +43,8 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader, Lines};
-use tokio::process::{Child, ChildStderr, ChildStdin, ChildStdout, Command};
+use tokio::io::AsyncWriteExt;
+use tokio::process::{ChildStdin, Command};
 use tokio::sync::mpsc;
 
 use self::children::Children;
@@ -52,6 +52,7 @@ use self::printed::Printed;
 use self::replay::Recording;
 use self::shells::Shells;
 use self::spend::Spend;
+use super::process::AgentProcess;
 use super::{
     AgentBackend, AgentCommand, AgentEvent, AgentHandle, Effort, InAuto, Listing, McpServerInfo,
     PLAN_TOOL, Replay, SessionSpec, Supervision, Tokens,
@@ -70,8 +71,6 @@ mod shells;
 mod spend;
 mod usage;
 
-/// How much of the process's stderr is kept for [`AgentEvent::Exited`].
-const STDERR_TAIL_CHARS: usize = 2000;
 /// JSON-RPC's code for a method the receiver does not implement.
 const METHOD_NOT_FOUND: i64 = -32601;
 /// ACP's code for a request the agent refuses until it is signed in.
@@ -106,10 +105,6 @@ pub struct AcpBackend {
     /// Whether it is known to ask in Auto: what it asks for is then shown there, whatever modes
     /// it reports.
     pub in_auto: InAuto,
-}
-
-fn missing_pipe() -> Error {
-    Error::Io(std::io::Error::other("the agent's pipes are missing"))
 }
 
 impl AcpBackend {
@@ -159,7 +154,7 @@ impl AcpBackend {
         hold_limit: Duration,
         recording: Option<Recording>,
     ) -> Result<AgentHandle> {
-        let mut child = Command::new(&self.program)
+        let child = Command::new(&self.program)
             .args(&self.args)
             .env("PATH", crate::shellenv::path())
             .envs(spec.env.0.iter().map(|(name, value)| (name, value)))
@@ -173,9 +168,7 @@ impl AcpBackend {
             .spawn()
             .map_err(|error| self.not_started(error))?;
         let pid = child.id();
-        let stdin = child.stdin.take().ok_or_else(missing_pipe)?;
-        let stdout = child.stdout.take().ok_or_else(missing_pipe)?;
-        let stderr = child.stderr.take().ok_or_else(missing_pipe)?;
+        let (process, stdin) = AgentProcess::follow(child)?;
 
         let (event_tx, events) = mpsc::unbounded_channel();
         let (commands, command_rx) = mpsc::unbounded_channel();
@@ -183,7 +176,7 @@ impl AcpBackend {
         session.hold_limit = hold_limit;
         session.recording = recording;
         // The task holds the process, which is killed when the task goes.
-        let driving = tokio::spawn(drive(session, child, stdout, stderr, command_rx));
+        let driving = tokio::spawn(drive(session, process, command_rx));
         Ok(AgentHandle {
             events,
             commands,
@@ -1671,52 +1664,46 @@ const QUIET: Duration = Duration::from_secs(20);
 /// whatever it runs with.
 const HOLD_LIMIT: Duration = Duration::from_secs(30);
 
-/// Runs a session until the agent exits or cannot be set up, then reports how it ended; or, for
-/// a conversation opened to record its replay, until that is had, when it ends unreported.
+/// Runs a session until the agent exits (`process.rs`) or cannot be set up, then reports how it
+/// ended; or, for a conversation opened to record its replay, until that is had, when it ends
+/// unreported.
 async fn drive(
     mut session: Conversation,
-    mut child: Child,
-    stdout: ChildStdout,
-    mut stderr: ChildStderr,
+    mut process: AgentProcess,
     mut commands: mpsc::UnboundedReceiver<AgentCommand>,
 ) {
-    let stderr_text = tokio::spawn(async move {
-        let mut text = String::new();
-        stderr.read_to_string(&mut text).await.ok();
-        text
-    });
-    let mut lines = BufReader::new(stdout).lines();
     session.initialize().await;
     let goes_on = |session: &Conversation| session.failure.is_none() && !session.recorded();
-    while goes_on(&session) && step(&mut session, &mut lines, &mut commands).await {}
+    while goes_on(&session) && step(&mut session, &mut process, &mut commands).await {}
 
     if let Some(reason) = session.failure.take() {
-        // Dropping `child` kills the agent, which never got as far as a conversation.
+        // Dropping `process` kills the agent, which never got as far as a conversation.
         return session.emit(AgentEvent::Exited {
             code: Some(1),
             stderr: reason,
         });
     }
     if session.recorded() {
-        // Dropping `child` kills the agent too: it was there only for the replay, which is had.
+        // Dropping `process` kills the agent too: it was there only for the replay, which is had.
         return;
     }
-    let code = child.wait().await.ok().and_then(|status| status.code());
-    let stderr = tail(&stderr_text.await.unwrap_or_default(), STDERR_TAIL_CHARS);
-    session.emit(AgentEvent::Exited { code, stderr });
+    // It may have ended in the middle of its first thought, which is then all that shows that it
+    // had begun on its message.
+    session.flush_text(None);
+    session.emit(process.exited().await);
 }
 
-/// Handles one line from the agent or one command from Swarmed; `false` once the agent's
-/// output has ended.
+/// Handles one line from the agent or one command from Swarmed; `false` once no more lines
+/// come.
 async fn step(
     session: &mut Conversation,
-    lines: &mut Lines<BufReader<ChildStdout>>,
+    process: &mut AgentProcess,
     commands: &mut mpsc::UnboundedReceiver<AgentCommand>,
 ) -> bool {
     tokio::select! {
-        line = lines.next_line() => match line {
-            Ok(Some(line)) => session.on_line(&line).await,
-            _ => return false,
+        line = process.next_line() => match line {
+            Some(line) => session.on_line(&line).await,
+            None => return false,
         },
         command = commands.recv(), if session.stdin.is_some() => match command {
             Some(command) => session.on_command(command).await,
@@ -2111,11 +2098,6 @@ fn block_said(content: &Value, taking: &mut Taking) -> Option<String> {
     }
     let data = str_of(content, "data").filter(|_| str_of(content, "type") == Some("image"))?;
     Some(taking.image(str_of(content, "mimeType").unwrap_or_default(), data))
-}
-
-fn tail(text: &str, max_chars: usize) -> String {
-    let count = text.chars().count();
-    text.chars().skip(count.saturating_sub(max_chars)).collect()
 }
 
 #[cfg(test)]

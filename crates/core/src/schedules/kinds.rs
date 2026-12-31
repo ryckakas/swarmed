@@ -124,7 +124,8 @@ impl PausedKind {
 pub enum RunKind {
     /// Sent into its session at once.
     Sent,
-    /// Last in its session's queue, behind a turn, to go when it sends.
+    /// In its session's queue, behind a turn or because its agent ended first, to go when it
+    /// sends.
     Queued,
     /// Into a new session, made for it.
     StartedSession,

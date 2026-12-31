@@ -10,6 +10,9 @@
 //!   once only when the session is idle and its queue sends, which it does not while a setup
 //!   here holds it or the user edits its first message. A busy session, or one another Swarmed
 //!   runs, sends it when its turn ends.
+//! - **Never for a message an agent ended on by itself:** while one waits first in the queue of a
+//!   session that is not at work, the prompt only waits behind it ([`Went::Left`]). Each would
+//!   start an agent that ends on that message again, and it is the user's to send.
 //! - **Recorded as what the user wrote** ([`Origin`]): the prompt as written is the message;
 //!   who sent it, and what a watch's agent is told in its place, go with it.
 //! - **A new session made for nothing goes again:** one that fails to start, or to be sent
@@ -60,6 +63,10 @@ pub(crate) enum Went {
     Sent(i64),
     /// Last in the session's queue, to go when it sends.
     Queued(i64),
+    /// In the session's queue, whose agent ended before it had it, or ended on the message that
+    /// waits first there: it goes once the user has the session go on, and nothing else sent by
+    /// itself starts an agent for what an agent ended on.
+    Left(i64),
     /// Into a new session, made for it.
     Started(i64),
     /// Into a new task, with its first session.
@@ -86,6 +93,7 @@ impl Went {
             }
             Self::Paused(pause) => return pause.not_sent(),
             Self::Queued(_) => "Queued behind a turn".to_string(),
+            Self::Left(_) => "Queued, as its agent ended".to_string(),
             Self::Started(id) => format!("Started session {id}"),
             Self::StartedTask { name, .. } => format!("Started task {name}"),
         };
@@ -100,7 +108,7 @@ impl Went {
     const fn kind(&self) -> RunKind {
         match self {
             Self::Sent(_) => RunKind::Sent,
-            Self::Queued(_) => RunKind::Queued,
+            Self::Queued(_) | Self::Left(_) => RunKind::Queued,
             Self::Started(_) => RunKind::StartedSession,
             Self::StartedTask { .. } => RunKind::StartedTask,
             Self::Paused(_) => RunKind::NotSent,
@@ -110,7 +118,7 @@ impl Went {
     /// The session it went to or started.
     pub(crate) const fn session(&self) -> Option<i64> {
         match self {
-            Self::Sent(id) | Self::Queued(id) | Self::Started(id) => Some(*id),
+            Self::Sent(id) | Self::Queued(id) | Self::Left(id) | Self::Started(id) => Some(*id),
             Self::StartedTask { session, .. } => Some(*session),
             Self::Paused(_) => None,
         }
@@ -223,7 +231,17 @@ impl Core {
             self.queued_for(id);
             return Ok(Went::Queued(id));
         }
+        if self.stands_on_first(id) {
+            // With no agent started for it.
+            return self.through_queue(id, prompt, origin);
+        }
         self.started_through_queue(id, prompt, origin)
+    }
+
+    /// Whether session `id` is not at work and an agent ended by itself on the first message of its
+    /// queue: that is the user's to send, and what waits behind it goes after it.
+    fn stands_on_first(&self, id: i64) -> bool {
+        self.live.queues.agent_died_on_first(id) && !self.live.engaged(&self.store, id)
     }
 
     /// Starts session `id`'s agent if it is not running, and sends it `prompt` through its queue.
@@ -239,8 +257,9 @@ impl Core {
     }
 
     /// Puts `prompt` last in session `id`'s queue and, if the session is idle, sends from its
-    /// queue as a turn's end does: not while its task's setup here holds it. Says whether it
-    /// left the queue.
+    /// queue as a turn's end does: not while its task's setup here holds it. Says whether an agent
+    /// has it: one that ended before that leaves it waiting, which is no failure. Whoever sent it
+    /// would take one for a prompt that went nowhere, and send it again.
     fn through_queue(&self, id: i64, prompt: &str, origin: Origin) -> Result<Went> {
         // Held until the message has gone or waits: a turn that ends meanwhile sends it then.
         let _pressing = self.live.queues.pressing();
@@ -248,13 +267,25 @@ impl Core {
         let busy = self
             .session(id)
             .is_ok_and(|session| is_busy_status(session.status));
-        if !busy {
-            queue::send_next_by_itself(&self.outbox(), id)?;
+        if busy {
+            return Ok(Went::Queued(id));
         }
-        if self.live.queues.holds(id, message) {
-            Ok(Went::Queued(id))
-        } else {
-            Ok(Went::Sent(id))
+        // Also asked here, where nothing else sends meanwhile: an agent may have ended on it as
+        // another was being started for this.
+        if self.stands_on_first(id) {
+            return Ok(Went::Left(id));
+        }
+        match queue::send_next_by_itself(&self.outbox(), id) {
+            Ok(Some(sent)) if sent == message => Ok(Went::Sent(id)),
+            // It put another before it back, or this one.
+            Ok(None) if !self.live.is_running(id) => Ok(Went::Left(id)),
+            Ok(_) => Ok(Went::Queued(id)),
+            Err(Error::SessionNotRunning(_) | Error::AgentStopped(_))
+                if self.live.queues.holds(id, message) =>
+            {
+                Ok(Went::Left(id))
+            }
+            Err(error) => Err(error),
         }
     }
 

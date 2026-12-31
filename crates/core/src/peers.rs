@@ -58,7 +58,9 @@ use crate::devices::agents as device_agents;
 use crate::error::{Error, Result};
 use crate::queue::Handed;
 use crate::roles::Role;
-use crate::sessions::{ClosedBy, Origin, Session, SessionOptions, SessionStatus, is_busy_status};
+use crate::sessions::{
+    ClosedBy, Origin, Reached, Session, SessionOptions, SessionStatus, is_busy_status,
+};
 use crate::skills::calling;
 use crate::store::Project;
 use crate::toolserver::{
@@ -160,6 +162,9 @@ pub enum Delivery {
     /// The session is idle, but its agent's program is being replaced (`agent_upkeep.rs`); the
     /// message waits in its queue until that is done.
     Updating,
+    /// The session's agent ended by itself before it had the message, which waits first in its
+    /// queue and goes once the session goes on (`sessions/handover.rs`).
+    Left,
     /// The session was closed, and is open again and has started on it (`peer_reopen`).
     Reopened,
 }
@@ -175,6 +180,12 @@ impl Delivery {
             Self::Updating => {
                 "That session's agent is being updated. Your message is in its queue and arrives \
                  once that is done, in a moment."
+            }
+            Self::Left => {
+                "Not taken in: that session's agent ended by itself before it had your message, \
+                 which waits first in its queue and arrives once that session goes on. That is \
+                 for the user to decide. Do not send it again, or it arrives twice: go on with \
+                 what does not need that session, or tell the user."
             }
             Self::Reopened => {
                 "Reopened: that session is back in the sidebar, and its agent has started on your \
@@ -993,13 +1004,16 @@ impl Core {
             self.enqueue_as(to, &message, origin)?;
             return Ok(Delivery::Queued);
         }
-        if !self.session_start_unless_updating(to, Auth::Subscription)? {
-            self.enqueue_as(to, &message, origin)?;
-            self.goes_once_it_can(to);
-            return Ok(Delivery::Updating);
+        match self.send_starting((to, Auth::Subscription), &message, &origin) {
+            Err(Error::AgentUpdating(_)) => {
+                self.enqueue_as(to, &message, origin)?;
+                self.goes_once_it_can(to);
+                Ok(Delivery::Updating)
+            }
+            Ok(Reached::Agent) => Ok(Delivery::Sent),
+            Ok(Reached::Queue) => Ok(Delivery::Left),
+            Err(error) => Err(error),
         }
-        self.send_as(to, &message, origin)?;
-        Ok(Delivery::Sent)
     }
 
     /// Reopens session `id` for session `from` and leaves it `text`, as [`Core::peer_message`]
@@ -1038,7 +1052,7 @@ impl Core {
         self.store().session_reopen(id)?;
         match self.peer_message(from, id, text) {
             // It has not started on it yet.
-            Ok(Delivery::Updating) => Ok(Delivery::Updating),
+            Ok(waits @ (Delivery::Updating | Delivery::Left)) => Ok(waits),
             Ok(_) => Ok(Delivery::Reopened),
             Err(error) => {
                 self.close_kept(id, by)?;
@@ -1128,12 +1142,14 @@ impl Core {
 
     /// Starts the agent of `child`, which another's agent just made, and sends it its first
     /// message. While the agent's program is being replaced, that waits in `child`'s queue until it
-    /// is done (`elsewhere.rs`).
+    /// is done (`elsewhere.rs`), and it waits there too if the agent ends before it has it.
     fn first_message(&self, child: &Session, message: &str) -> Result<()> {
-        if self.session_start_unless_updating(child.id, Auth::Subscription)? {
-            // As typed: a prompt that begins like a command is the starting agent's words, never
-            // a command of the user's, which could turn Remote Control on with nobody asked.
-            return self.session_send_as_typed(child.id, message);
+        // As it is: a prompt that begins like a command is the starting agent's words, never a
+        // command of the user's, which could turn Remote Control on with nobody asked.
+        let on = (child.id, Auth::Subscription);
+        match self.send_starting(on, message, &Origin::default()) {
+            Err(Error::AgentUpdating(_)) => {}
+            sent => return sent.map(drop),
         }
         if child.title.is_empty() {
             self.name_later(child.id, message);
@@ -1424,7 +1440,29 @@ impl Core {
             .inspect_err(|_| self.queue_hand_back(from, handed))
     }
 
-    fn peer_call(&self, from: i64, tool: &str, arguments: &Value) -> Result<String> {
+    /// Starts the session `spawn_session` asks for with `arguments`, and says so to session `from`,
+    /// whose agent called it: also that it has not begun, where its prompt waits in its queue.
+    fn spawn_said(&self, from: i64, arguments: &Value) -> Result<String> {
+        let asked = PeerSpawn::asked(arguments);
+        let session = self.peer_spawn_asked(from, asked)?;
+        let runs_on = self.started_said(&session, asked.model)?;
+        let id = session.id;
+        let what = session
+            .role
+            .map_or_else(String::new, |role| format!(" (role: {role})"));
+        let goes = if self.live.queues.is_waiting(id) {
+            "It has not begun: your prompt waits in its queue, because its agent ended by itself \
+             before it had it, or is being updated. After an update it begins by itself, in a \
+             moment; if its agent ended, that is for the user to decide. Do not start another for \
+             the same work: go on with what does not need it, or tell the user."
+        } else {
+            "It works beside you in this worktree and will report back with a message when it is \
+             done."
+        };
+        Ok(format!("Started session {id}{what}, {runs_on}. {goes}"))
+    }
+
+    pub(crate) fn peer_call(&self, from: i64, tool: &str, arguments: &Value) -> Result<String> {
         let number = |key: &str| arguments.get(key).and_then(Value::as_i64);
         let word = |key: &str| arguments.get(key).and_then(Value::as_str);
         let other = || number("session_id").ok_or_else(|| refused("`session_id` is missing"));
@@ -1435,19 +1473,7 @@ impl Core {
                 let delivery = self.peer_send(from, other()?, text, reopens(arguments))?;
                 Ok(delivery.said().to_string())
             }
-            SPAWN_SESSION => {
-                let asked = PeerSpawn::asked(arguments);
-                let session = self.peer_spawn_asked(from, asked)?;
-                let runs_on = self.started_said(&session, asked.model)?;
-                let what = session
-                    .role
-                    .map_or_else(String::new, |role| format!(" (role: {role})"));
-                Ok(format!(
-                    "Started session {}{what}, {runs_on}. It works beside you in this worktree \
-                     and will report back with a message when it is done.",
-                    session.id
-                ))
-            }
+            SPAWN_SESSION => self.spawn_said(from, arguments),
             "close_session" => {
                 let closed = other()?;
                 self.peer_close(from, closed)?;

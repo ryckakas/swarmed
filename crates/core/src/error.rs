@@ -712,6 +712,10 @@ pub enum Error {
     /// The session's agent has not been started, or has exited.
     #[error("session {0} is not running")]
     SessionNotRunning(i64),
+    /// The user stopped the session's agent before it had the message, which is recorded and
+    /// waits nowhere.
+    #[error("session {0} was stopped before its agent had the message")]
+    AgentStopped(i64),
     /// A conversation started outside Swarmed could not be taken in: it was not found, its
     /// agent could not list it, it goes elsewhere than asked, the folder it ran in is gone or
     /// left out, or that folder's changes could not be copied (`outside.rs`). Says why.
