@@ -510,12 +510,7 @@ async fn an_agent_can_neither_turn_remote_access_or_its_terminals_on_nor_propose
         "remote_keep_awake": true, "remote_push": true, "remote_push_always": true,
         "remote_relays": ["https://relay.example/"] });
     let (_, said) = configure(&socket, session.id, among).await;
-    assert!(!said.contains("remote_access"), "{said}");
-    assert!(!said.contains("remote_shell"), "{said}");
-    assert!(!said.contains("remote_phone"), "{said}");
-    assert!(!said.contains("remote_keep_awake"), "{said}");
-    assert!(!said.contains("remote_push"), "{said}");
-    assert!(!said.contains("remote_relays"), "{said}");
+    assert!(!said.contains("remote_"), "{said}");
 
     // Nor is there a kind of its own, to save, list or propose, and the refusal says why.
     let kinds = [
