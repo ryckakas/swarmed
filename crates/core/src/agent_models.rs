@@ -1,7 +1,9 @@
 //! Asking an ACP agent which models it offers, so nobody has to type them in.
 //!
-//! The agent is started, greeted, and asked to open a session, which is when it says what it
-//! can run on. Nothing is sent to a model, and the agent is stopped as soon as it has answered.
+//! Most agents say what they can run on as they open a session. Cursor (2026.12.29) requires
+//! workspace trust for that, even in the temporary folder. It identifies itself by the sign-in
+//! method in its greeting and can list models without a session. Only a Cursor that does not
+//! know that request is asked to open a session. Nothing is sent to a model.
 //!
 //! Starting an agent briefly to ask it something is [`Brief`], which listing its own
 //! conversations uses too (`agent/acp/listed.rs`): it runs in the system's temporary folder, on
@@ -19,6 +21,9 @@ use tokio::process::{Child, ChildStdin, ChildStdout, Command};
 /// How long an agent started briefly may take to answer all it is asked.
 pub(crate) const ANSWER_TIMEOUT: Duration = Duration::from_secs(45);
 
+/// JSON-RPC's code for a method the server does not have.
+const METHOD_NOT_FOUND: i64 = -32601;
+
 /// The models `program` offers when started with `args` and the variables `env`, as it names
 /// them. An `Err` says, in words for the user, why they could not be had.
 ///
@@ -29,20 +34,28 @@ pub(crate) async fn offered(
     args: &[String],
     env: &[(&str, &str)],
 ) -> Result<Vec<String>, String> {
-    let opened = in_time(ANSWER_TIMEOUT, ask(program, args, env)).await?;
-    let models = models_in(&opened);
+    let models = in_time(ANSWER_TIMEOUT, ask(program, args, env)).await?;
     if models.is_empty() {
         return Err("it did not say which models it offers".to_string());
     }
     Ok(models)
 }
 
-/// Starts the agent and returns what it answers to opening a session.
-async fn ask(program: &Path, args: &[String], env: &[(&str, &str)]) -> Result<Value, String> {
+async fn ask(program: &Path, args: &[String], env: &[(&str, &str)]) -> Result<Vec<String>, String> {
     let mut agent = Brief::start(program, args, env)?;
-    agent.call("initialize", &greeting()).await?;
+    let greeted = agent.call("initialize", &greeting()).await?;
+    let methods = greeted.get("authMethods").and_then(Value::as_array);
+    if methods.is_some_and(|methods| methods.iter().any(|m| m["id"] == "cursor_login")) {
+        let reply = agent
+            .request("cursor/list_available_models", &json!({}))
+            .await?;
+        if reply.pointer("/error/code").and_then(Value::as_i64) != Some(METHOD_NOT_FOUND) {
+            return Ok(named(answer_of(&reply)?.get("models"), "value"));
+        }
+    }
     let session = json!({ "cwd": Brief::cwd(), "mcpServers": [] });
-    agent.call("session/new", &session).await
+    let opened = agent.call("session/new", &session).await?;
+    Ok(models_in(&opened))
 }
 
 /// What `asking` comes to, if it comes within `limit`; else that the agent did not answer in
@@ -103,6 +116,11 @@ impl Brief {
     /// why there is none. What it says in between, to nobody in particular, is passed over, as
     /// is a request of its own that happens to carry the same id.
     pub(crate) async fn call(&mut self, method: &str, params: &Value) -> Result<Value, String> {
+        answer_of(&self.request(method, params).await?)
+    }
+
+    /// Keep the error code when an older agent might not know the request.
+    async fn request(&mut self, method: &str, params: &Value) -> Result<Value, String> {
         self.asked += 1;
         let id = self.asked;
         let request = json!({ "jsonrpc": "2.0", "id": id, "method": method, "params": params });
@@ -114,15 +132,14 @@ impl Brief {
     }
 }
 
-/// The result of the agent's answer to its request `id`, read off `lines`, or the agent's own
-/// words for why there is none.
+/// The whole reply, ignoring notifications and the agent's own requests.
 async fn answer_to(lines: &mut Lines<BufReader<ChildStdout>>, id: u64) -> Result<Value, String> {
     let gone = |_| "it stopped before answering".to_string();
     while let Some(line) = lines.next_line().await.map_err(gone)? {
         let message: Value = serde_json::from_str(&line).unwrap_or_default();
         let answers = message.get("method").is_none();
         if answers && message.get("id").and_then(Value::as_u64) == Some(id) {
-            return answer_of(&message);
+            return Ok(message);
         }
     }
     Err("it stopped before answering".to_string())
@@ -151,14 +168,15 @@ fn answer_of(message: &Value) -> Result<Value, String> {
     Err(reason.unwrap_or("it refused").to_string())
 }
 
+fn named(list: Option<&Value>, key: &str) -> Vec<String> {
+    let items = list.and_then(Value::as_array);
+    let name = |item: &Value| item.get(key)?.as_str().map(String::from);
+    items.map_or_else(Vec::new, |items| items.iter().filter_map(name).collect())
+}
+
 /// The models named in what an agent answers to opening a session: the values of its `model`
 /// option, or, for agents that have no such option, its list of available models.
 pub(crate) fn models_in(opened: &Value) -> Vec<String> {
-    let named = |list: Option<&Value>, key: &str| -> Vec<String> {
-        let items = list.and_then(Value::as_array);
-        let name = |item: &Value| item.get(key)?.as_str().map(String::from);
-        items.map_or_else(Vec::new, |items| items.iter().filter_map(name).collect())
-    };
     let options = opened.get("configOptions").and_then(Value::as_array);
     let is_model = |option: &&Value| option.get("id").and_then(Value::as_str) == Some("model");
     let model = options.and_then(|options| options.iter().find(is_model));
