@@ -33,6 +33,8 @@ data class LastTold(
  *   and what was told before comes without a sound.
  * - **A page of the host that is connected knows better than a push that was under way.** So for as long
  *   as its list counts, nothing is posted that is not on it. It never has anything posted itself.
+ * - **Whatever waits no more goes, also what nobody knows to have told:** the disk may not have taken that.
+ *   Nothing else would take it away, since a notice does not go as it is pressed.
  */
 internal class ToShow(
     /** The most pressing first. */
@@ -68,6 +70,8 @@ internal fun LastTold.after(
     start: Long,
     /** The sessions that wait by the page's list, or null while there is none that counts. */
     onPage: Set<Long>?,
+    /** The sessions that have a notice on the screen. */
+    there: Set<Long>,
 ): ToShow {
     if (number != null && list.number <= number) return unchanged()
     // A host has a session in it once. Of one that has not, the most pressing counts.
@@ -78,14 +82,20 @@ internal fun LastTold.after(
     return ToShow(
         posts = posted.map { Post(it, hasSound = !it.quiet && it.wait !in waits) },
         leaves = if (start == this.start) known.sessions() else emptySet(),
-        takesAway = waits.sessions() - shown.sessions(),
+        takesAway = waits.sessions() + there - shown.sessions(),
         told = LastTold(list.number, start, toldOf(listed, shown)),
     )
 }
 
-/** What the page's list changes, by which these sessions still wait and are not open before the user. */
-internal fun LastTold.heldTo(onPage: Set<Long>): ToShow {
-    val (stay, go) = waits.sessions().partition { it in onPage }
+/**
+ * What the page's list changes, by which these sessions still wait and are not open before the user. Those
+ * that are [there] have a notice on the screen.
+ */
+internal fun LastTold.heldTo(
+    onPage: Set<Long>,
+    there: Set<Long>,
+): ToShow {
+    val (stay, go) = (waits.sessions() + there).partition { it in onPage }
     return ToShow(posts = emptyList(), leaves = stay.toSet(), takesAway = go.toSet(), told = this)
 }
 

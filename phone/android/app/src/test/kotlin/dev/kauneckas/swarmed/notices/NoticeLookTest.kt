@@ -3,6 +3,7 @@ package dev.kauneckas.swarmed.notices
 import android.app.Application
 import android.app.Notification
 import android.app.PendingIntent
+import dev.kauneckas.swarmed.hosts.KnownHost
 import dev.kauneckas.swarmed.rust.Pushed
 import dev.kauneckas.swarmed.rust.WaitingKind
 import kotlinx.coroutines.runBlocking
@@ -56,6 +57,21 @@ internal class NoticeLookTest : StartsNotices() {
             assertTrue(sides.all { it.extras.getBoolean(Notification.EXTRA_SHOW_WHEN) })
         }
 
+    /** The rest goes as the session is open or waits no more, whether it was pressed or not. */
+    @Test
+    fun `only what is of no session goes as it is pressed`() =
+        runBlocking {
+            val shows = shows()
+            shows.says(list(1, roses, hedge))
+            shows.says(Pushed.Sample, mac)
+            shows.says(Pushed.SomethingWaits, mac)
+
+            fun goes(host: KnownHost) =
+                onScreen(host).map { it.flags and Notification.FLAG_AUTO_CANCEL != 0 }
+            assertEquals(listOf(false, false, false), goes(studio))
+            assertEquals(listOf(true, true), goes(mac))
+        }
+
     /** The most that a locked phone shows, if the user has Android hide there what is private. */
     @Test
     fun `its other side has no name in it, of a session, a repository, a task or a host`() =
@@ -107,7 +123,6 @@ internal class NoticeLookTest : StartsNotices() {
                     assertFalse(
                         checkNotNull(notice.publicVersion).allowSystemGeneratedContextualActions,
                     )
-                    assertTrue(notice.flags and Notification.FLAG_AUTO_CANCEL != 0)
                     val leads = shadowOf(notice.contentIntent)
                     assertTrue(leads.flags and PendingIntent.FLAG_IMMUTABLE != 0)
                     val intent = leads.savedIntent

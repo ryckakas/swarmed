@@ -27,6 +27,8 @@ internal class NoticeHost(
  *   a locked one if the user has Android hide there what is private.
  * - **What others wrote is only read.** No notice has a button, and Android may not make one from the
  *   words: a title could have an address or a number that somebody wants pressed.
+ * - **What is of a session does not go as it is pressed,** nor does the line over it. The user may turn back
+ *   at the lock, and the host may not be reached. It goes as the session is open or waits no more ([ToShow]).
  */
 internal class NoticeLook(
     private val context: Context,
@@ -102,6 +104,8 @@ internal class NoticeLook(
         begun(channels.ofAny(), context.getString(wordsAlone))
             .says(context.getString(words, host.called()))
             .setContentIntent(NoticeTapped.leadsTo(context, host.hash, null))
+            // A press says that it was read, and there is no session that it could wait for.
+            .setAutoCancel(true)
             .build()
 
     /** With its other side, which says [alone]. What names nothing is the same on [both]. */
@@ -123,7 +127,6 @@ internal class NoticeLook(
             .setSmallIcon(R.drawable.notice)
             .setColor(context.getColor(R.color.focus))
             .setAllowSystemGeneratedContextualActions(false)
-            .setAutoCancel(true)
 
     /** All of [text] is there once the user pulls the notice open. */
     private fun Notification.Builder.says(text: String) =

@@ -28,7 +28,10 @@ class ToShowTest {
         list: Pushed.Waits,
         onPage: Set<Long>? = null,
         start: Long = THIS_START,
-    ) = after(list, start, onPage)
+        there: Set<Long> = emptySet(),
+    ) = after(list, start, onPage, there)
+
+    private fun LastTold.heldTo(onPage: Set<Long>) = heldTo(onPage, there = emptySet())
 
     /** What was told once these waited. */
     private fun told(vararg waits: Wait) = LastTold(number = 1, THIS_START, waits.toSet())
@@ -133,6 +136,18 @@ class ToShowTest {
             .told
             .heldTo(onPage)
             .assertIs(leaves = setOf(15), takesAway = setOf(12))
+    }
+
+    /** As when the disk took nothing after it was posted. */
+    @Test
+    fun `what is on the screen and was never told goes with the rest`() {
+        val there = setOf(12L, 15L)
+        val next = LastTold.Nothing.after(list(1, hedge), there = there)
+        next.assertIs(loud = listOf(hedge), takesAway = setOf(12))
+        val held = LastTold.Nothing.heldTo(setOf(15), there)
+        held.assertIs(leaves = setOf(15), takesAway = setOf(12))
+        val late = told(roses).after(list(1, roses), there = there)
+        late.assertIs(leaves = setOf(12))
     }
 
     @Test

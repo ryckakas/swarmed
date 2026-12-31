@@ -24,6 +24,9 @@ internal class Tray(
 
     fun lets(): AndroidLets = channels.lets()
 
+    /** The sessions of this [host] that have a notice on the screen. */
+    fun sessions(host: NoticeHost): Set<Long> = of(host).mapNotNull { it.session() }.toSet()
+
     /**
      * Does what [show] says for this [host]. [more] says how many more wait than have a notice then, of
      * how many it was before.
@@ -38,7 +41,7 @@ internal class Tray(
         show.posts.forEach {
             android.notify(host.tag(it.waiting.wait.session), SESSION, look.session(host, it))
         }
-        val there = before.filter { it.id == SESSION }.mapNotNull { it.session() }
+        val there = before.mapNotNull { it.session() }
         val posted = show.posts.map { it.waiting.wait.session }
         lines(host, before.find { it.id == LINE }, there - show.takesAway + posted, more)
     }
@@ -81,8 +84,7 @@ internal class Tray(
         host: NoticeHost,
         sessions: Collection<Long>,
     ) {
-        val named = of(host).mapNotNull { it.session() }
-        (named + sessions).toSet().forEach { android.cancel(host.tag(it), SESSION) }
+        (sessions(host) + sessions).forEach { android.cancel(host.tag(it), SESSION) }
         listOf(LINE, SOMETHING, SAMPLE).forEach { android.cancel(host.hash, it) }
     }
 
@@ -103,9 +105,6 @@ internal class Tray(
     private fun of(host: NoticeHost): List<StatusBarNotification> =
         android.activeNotifications.filter { it.host() == host.hash }
 
-    /** [host] and [session] read it. */
-    private fun NoticeHost.tag(session: Long) = "$hash $session"
-
     private companion object {
         /** What is under one tag, each with a number that says what it is. */
         const val SESSION = 1
@@ -115,6 +114,9 @@ internal class Tray(
         val ALL = SESSION..SAMPLE
     }
 }
+
+/** What tells the notice of a [session] from all others. The two below read it. */
+private fun NoticeHost.tag(session: Long) = "$hash $session"
 
 private fun StatusBarNotification.host(): String? = tag?.substringBefore(' ')
 

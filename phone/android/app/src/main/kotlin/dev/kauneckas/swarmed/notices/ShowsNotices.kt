@@ -57,7 +57,7 @@ internal class ShowsNotices(
         list: Pushed.Waits,
     ) {
         val waits = onPage(host.id)
-        val show = before.after(list, start(), waits)
+        val show = before.after(list, start(), waits, tray.sessions(host))
         if (show.told === before) return
         tray.shows(host, show) { _, onScreen -> waits.atMost(list.more, onScreen) }
         tray.somethingGoes(host.hash)
@@ -73,7 +73,7 @@ internal class ShowsNotices(
         val kept = disk.now.value
         val host = hosted(id)
         if (host != null && kept.isOn) {
-            val show = kept.told.heldTo(sessions)
+            val show = kept.told.heldTo(sessions, tray.sessions(host))
             tray.shows(host, show) { before, onScreen -> sessions.atMost(before, onScreen) }
             tray.somethingGoes(host.hash)
         }

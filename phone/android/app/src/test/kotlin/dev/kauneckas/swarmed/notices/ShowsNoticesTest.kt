@@ -114,6 +114,25 @@ internal class ShowsNoticesTest : StartsNotices() {
             assertEquals(2L, disk.now.value.told.number)
         }
 
+    /** A press takes none away, so one that is not known to be there would stay for good. */
+    @Test
+    fun `what the disk did not take goes as well, by the next push and by the page`() =
+        runBlocking {
+            val shows = shows()
+            val ends =
+                listOf<suspend () -> Unit>(
+                    { shows.says(list(2)) },
+                    { shows.heldTo(studio.id, studio.disk(), emptySet()) },
+                )
+            disks.getValue(studio.id).isFull = true
+            for (end in ends) {
+                shows.says(list(1, roses, hedge))
+                assertEquals(3, onScreen().size)
+                end()
+                assertEquals(emptyList<String>(), titles())
+            }
+        }
+
     /** Whoever comes first, the push or the user who turns them off, nothing is left at the end. */
     @Test
     fun `nothing is on the screen of a host whose notices were turned off just now`() {
