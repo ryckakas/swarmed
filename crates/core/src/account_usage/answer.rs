@@ -49,13 +49,18 @@ impl Core {
         let ask = self.session_usage_refresh(id, auth)?;
         let held_back = ask.waits_until.map_or(0, |until| until - millis_now());
         let wait = Duration::from_millis(u64::try_from(held_back).unwrap_or(0)) + ANSWER_WAIT;
-        // One that is not held back went at once.
-        let gone = move || ask.waits_until.is_none_or(|at| millis_now() >= at);
+        let gone = move || gone_by(ask.waits_until, millis_now());
         tokio::time::timeout(wait, answered(reader, bus, id, gone))
             .await
             .map_err(|_| Error::UsageNotAnswered(agent.clone()))??;
         self.live.usage.of(&self.store, reader, account.as_deref())
     }
+}
+
+/// Whether a question that `waits_until` then has gone by `now`. One that is not held back went at
+/// once.
+fn gone_by(waits_until: Option<i64>, now: i64) -> bool {
+    waits_until.is_none_or(|at| now >= at)
 }
 
 /// Waits until session `id` has recorded the reader's whole answer to a question, listening on
@@ -101,5 +106,19 @@ async fn next(bus: &mut Receiver<SessionEvent>, id: i64) -> AgentEvent {
             Ok(_) | Err(RecvError::Lagged(_)) => {}
             Err(RecvError::Closed) => std::future::pending().await,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::gone_by;
+
+    #[test]
+    fn a_question_has_gone_from_the_moment_it_was_held_back_until() {
+        let at = 1_000;
+        assert!(!gone_by(Some(at), at - 1));
+        assert!(gone_by(Some(at), at));
+        assert!(gone_by(Some(at), at + 1));
+        assert!(gone_by(None, at), "it was never held back");
     }
 }
