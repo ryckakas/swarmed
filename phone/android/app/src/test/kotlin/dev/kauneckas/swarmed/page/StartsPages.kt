@@ -124,8 +124,13 @@ class Bridged private constructor(
         private set
     private val wishes = PageCalls.Wishes(leaves = { left++ }, tries = { tried++ })
 
+    /** Each time that a page said which sessions wait, with those. */
+    val waiting = mutableListOf<Set<Long>>()
+    internal val notices = PageNotices { waiting += it }
+
     /** A page that has said nothing yet. */
-    fun loads(): ScriptedPage = ScriptedPage(test) { post -> way.page(ui, files, wishes, post) }
+    fun loads(): ScriptedPage =
+        ScriptedPage(test) { post -> way.page(ui, files, wishes, notices, post) }
 
     /** A page after its hello, which was answered. */
     fun opens(): ScriptedPage =

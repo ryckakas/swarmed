@@ -29,7 +29,7 @@ class Loading(
         ).to(host)
     val loads =
         PageLoads(ui::open, way::views) { page, post ->
-            way.page(page, ui, PageCalls.Wishes(), post)
+            way.page(page, ui, PageCalls.Wishes(), PageNotices(), post)
         }
 
     /** All that was said back, each with the way that it went. */

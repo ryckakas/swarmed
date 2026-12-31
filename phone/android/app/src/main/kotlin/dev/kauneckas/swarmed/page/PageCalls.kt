@@ -146,6 +146,8 @@ class PageCalls internal constructor(
 
             says is PageSays.Choosing -> post(AppSays.choose(word.next()))
 
+            says is PageSays.Waiting -> page.notices.waits(says.sessions)
+
             says is PageSays.OfAnAsk -> now.asks.takes(says)
         }
     }
@@ -189,6 +191,7 @@ class PageCalls internal constructor(
             scope.launch(start = UNDISPATCHED) {
                 page.newer.filterNotNull().collect { post(AppSays.ui(it)) }
             }
+            scope.launch(start = UNDISPATCHED) { page.notices.tells { post(AppSays.open(it)) } }
             scope.launch(start = UNDISPATCHED) {
                 host.collect { if (it.asks === NoLink) asks.linkGone() }
             }
@@ -212,7 +215,7 @@ class PageCalls internal constructor(
 
     /**
      * What a page is told of the files that it was loaded from, [OpenPage.ui] and [OpenPage.newer], and
-     * what lies beside them: the look, and what was typed.
+     * what lies beside them: the look, and what was typed. And what it and the app say of notices.
      */
     internal class ItsUi(
         val fingerprint: String,
@@ -220,6 +223,7 @@ class PageCalls internal constructor(
         val look: KeptLook,
         val drafts: KeptDrafts,
         val wishes: Wishes = Wishes(),
+        val notices: PageNotices = PageNotices(),
     )
 
     /** What the user may ask of the app itself on the page. Each is called on a thread of the app's. */

@@ -52,18 +52,21 @@ class Bridge(
          * What stands behind a page that is about to be loaded from [page]. Close the one before first.
          *
          * [files] has what the phone keeps for the host's pages. [wishes] are what the user asks of the
-         * app there. [post] gives the page a text. All of them are called on a thread of the app's,
-         * never by two at once, and must neither wait nor change the order: WebView takes a message on
-         * Android's main thread alone, so [post] hands each one over to that. It is not called before
-         * the page has said hello.
+         * app there, and [notices] what it and the app say of those. [post] gives the page a text. All
+         * of them are called on a thread of the app's, never by two at once, and must neither wait nor
+         * change the order: WebView takes a message on Android's main thread alone, so [post] hands
+         * each one over to that. It is not called before the page has said hello.
          */
         fun page(
             page: OpenPage,
             files: HostUi,
             wishes: PageCalls.Wishes,
+            notices: PageNotices,
             post: (String) -> Unit,
-        ): PageCalls =
-            page(PageCalls.ItsUi(page.ui, page.newer, files.look, files.drafts, wishes), post)
+        ): PageCalls {
+            val (look, drafts) = files.look to files.drafts
+            return page(PageCalls.ItsUi(page.ui, page.newer, look, drafts, wishes, notices), post)
+        }
 
         fun page(
             ui: PageCalls.ItsUi,
