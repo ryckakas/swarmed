@@ -90,23 +90,112 @@ async fn how_notices_stand_comes_with_the_key_as_text() {
     assert_eq!(off.await, Ok(nothing));
 }
 
+/// Sees that the host was told all that [`registration`] has.
+#[track_caller]
+fn is_the_registration(method: Method, path: &str, body: &[u8]) {
+    assert_eq!((method, path), (Method::Post, "/"));
+    let read = theirs::PushRegistration::read(body).expect("a registration");
+    let given = registration();
+    assert_eq!(read.address.as_str(), given.address);
+    assert_eq!(read.signer.written(), given.signer);
+    assert_eq!(read.key.written(), given.key);
+    assert_eq!(read.secret.written(), given.secret);
+    let off = [theirs::WaitingKind::Failed, theirs::WaitingKind::Finished];
+    assert_eq!(read.off, off.into());
+}
+
 #[tokio::test]
 async fn a_registration_reaches_the_host_with_all_that_it_has() {
-    let sees = |method, path: &str, body: &[u8]| {
-        assert_eq!((method, path), (Method::Post, "/"));
-        let read = theirs::PushRegistration::read(body).expect("a registration");
-        let given = registration();
-        assert_eq!(read.address.as_str(), given.address);
-        assert_eq!(read.signer.written(), given.signer);
-        assert_eq!(read.key.written(), given.key);
-        assert_eq!(read.secret.written(), given.secret);
-        let off = [theirs::WaitingKind::Failed, theirs::WaitingKind::Finished];
-        assert_eq!(read.off, off.into());
-    };
-    let done = answered((200, "{}"), sees, async |kept| {
+    let done = answered((200, "{}"), is_the_registration, async |kept| {
         kept.push_register(registration()).await
     });
     assert_eq!(done.await, Ok(()));
+}
+
+/// What comes of telling the host at rest, where it answers so and stays until the phone is gone.
+async fn answered_at_rest(small: &SmallHost, kept: &Kept, status: u16, body: &str) -> Told {
+    let host = async {
+        let connection = small.welcomes().await;
+        let was = answers(&connection, status, body).await;
+        is_the_registration(was.head.method, &was.head.path, &was.body);
+        connection.closed().await;
+    };
+    let app = kept.push_register_at_rest(registration());
+    soon(async { tokio::join!(app, host) }).await.0
+}
+
+type Told = Result<(), PushError>;
+
+const fn because(why: AskError) -> Told {
+    Err(PushError::Asked { why })
+}
+
+#[tokio::test]
+async fn a_link_at_rest_tells_the_host_and_hears_how_it_refuses() {
+    let small = SmallHost::new().await;
+    let engine = engine();
+    let phone = phone(&engine);
+    let kept = phone.keep_at_rest(&small.found());
+    assert_eq!(answered_at_rest(&small, &kept, 200, "{}").await, Ok(()));
+    let nothing_here = r#"{"error":"Nothing is here."}"#;
+    let old = answered_at_rest(&small, &kept, 404, nothing_here);
+    assert_eq!(old.await, Err(PushError::TooOld));
+    let off = r#"{"error":"Notices are off."}"#;
+    let refused = AskError::Refused {
+        status: 409,
+        error: "Notices are off.".into(),
+    };
+    let newer = answered_at_rest(&small, &kept, 409, off);
+    assert_eq!(newer.await, because(refused));
+
+    let unreadable = PushRegistration {
+        key: String::new(),
+        ..registration()
+    };
+    let unreadable = soon(kept.push_register_at_rest(unreadable)).await;
+    assert_eq!(unreadable, Err(PushError::Unreadable));
+}
+
+#[tokio::test]
+async fn a_link_that_is_wanted_leaves_it_to_the_app_and_so_does_one_that_is_woken() {
+    let small = SmallHost::new().await;
+    let engine = engine();
+    let wanted = phone(&engine).keep(&small.found());
+    let told = soon(wanted.push_register_at_rest(registration())).await;
+    assert_eq!(told, because(AskError::NotSent));
+
+    let small = SmallHost::new().await;
+    let kept = phone(&engine).keep_at_rest(&small.found());
+    let host = async {
+        let connection = small.welcomes().await;
+        let _asked = asked(&connection).await;
+        assert_eq!(kept.try_now(), Ok(()));
+        small.welcomes().await
+    };
+    let app = kept.push_register_at_rest(registration());
+    let (told, _up) = soon(async { tokio::join!(app, host) }).await;
+    assert_eq!(told, because(AskError::NoAnswer));
+}
+
+/// As the system stops the job, and Kotlin gives up the call.
+#[tokio::test]
+async fn telling_the_host_at_rest_ends_once_kotlin_gives_it_up() {
+    let small = SmallHost::new().await;
+    let engine = engine();
+    let phone = phone(&engine);
+    let kept = phone.keep_at_rest(&small.found());
+    let host = async {
+        let connection = small.welcomes().await;
+        let _asked = asked(&connection).await;
+        connection
+    };
+    let connection = tokio::select! {
+        told = kept.push_register_at_rest(registration()) => panic!("nobody answered: {told:?}"),
+        connection = soon(host) => connection,
+    };
+    soon(connection.closed()).await;
+    let again = answered_at_rest(&small, &kept, 200, "{}").await;
+    assert_eq!(again, Ok(()));
 }
 
 #[tokio::test]

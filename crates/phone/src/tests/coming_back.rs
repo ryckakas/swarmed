@@ -20,9 +20,9 @@ use crate::relay::Relay as Way;
 use crate::{AskError, Kept, Phone, PhoneKey, ReachError, Standing};
 
 /// How soon a phone is to have its link again.
-const SOON: Duration = Duration::from_secs(2);
+pub(super) const SOON: Duration = Duration::from_secs(2);
 
-const REACHING: Standing = Standing::Reaching(None);
+pub(super) const REACHING: Standing = Standing::Reaching(None);
 
 /// Whether `phone` has an endpoint.
 async fn is_open(phone: &Phone) -> bool {
@@ -30,7 +30,7 @@ async fn is_open(phone: &Phone) -> bool {
 }
 
 /// Waits until `phone` has no endpoint any more.
-async fn has_nothing_open(phone: &Phone) {
+pub(super) async fn has_nothing_open(phone: &Phone) {
     let gone = async {
         while is_open(phone).await {
             sleep(Duration::from_millis(5)).await;
@@ -40,7 +40,7 @@ async fn has_nothing_open(phone: &Phone) {
 }
 
 /// Has `kept` rest, and waits until nothing of the phone is open.
-async fn comes_to_rest(phone: &Phone, kept: &Kept) {
+pub(super) async fn comes_to_rest(phone: &Phone, kept: &Kept) {
     kept.rest();
     stands(kept, &REACHING).await;
     has_nothing_open(phone).await;

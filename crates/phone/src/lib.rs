@@ -31,7 +31,8 @@
 //! - **It says where its notices go while the app is closed,** and reads those that come (`push.rs`).
 //!   The app decrypts them, with a key that this never sees.
 //! - **[`Phone::keep`] is what the app uses:** a link that is made again whenever it is lost, and
-//!   that asks after a press by itself ([`Kept`], `kept.rs`). It rests while the app is not in front.
+//!   that asks after a press by itself ([`Kept`], `kept.rs`). It rests while the app is not in front,
+//!   and then does no more than tell the host another push address, if the app asks for that.
 //! - **A host is not blamed for a network that leads nowhere** ([`Unreached::NoRelay`], `relay.rs`).
 //! - **All answers that arrive share one room,** so that no page makes the app run out of memory
 //!   (`answer.rs`).

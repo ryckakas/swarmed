@@ -9,6 +9,8 @@
 //! - **How they stand only reads,** so over a [`Kept`] link it waits for one and is asked once more. The
 //!   others are asked once, as whatever does something is. All of them may be asked again by the app:
 //!   the same registration changes nothing, and what has ended is ended.
+//! - **Another address reaches the host also while the app is closed,** over a connection of its own
+//!   ([`Kept::push_register_at_rest`], `kept/at_rest.rs`).
 //! - **A sample may take half a minute,** since the host waits for Google's answer.
 //! - **A push that cannot be read says that something waits** ([`Pushed::SomethingWaits`]): the host
 //!   sent it for a reason, and nobody can be asked back.

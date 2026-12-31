@@ -14,7 +14,7 @@ const OFF: &str = r#"{"on":false,"registered":false}"#;
 
 const ADDRESS: &str = "https://fcm.googleapis.com/wp/a-phone";
 
-fn registration() -> PushRegistration {
+pub(super) fn registration() -> PushRegistration {
     let mut point = [7; 65];
     point[0] = 4;
     let mut host = point;

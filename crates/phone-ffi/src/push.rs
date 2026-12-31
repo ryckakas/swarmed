@@ -140,6 +140,24 @@ impl Kept {
         registered.await?
     }
 
+    /// The same while the link rests ([`Kept::rest`]), for a job that runs while the app is closed:
+    /// over a connection of its own, of which nobody else hears, and which ends with this. It is over
+    /// within about twenty seconds, and is not tried again.
+    ///
+    /// It is [`AskError::NotSent`] at once while the link does not rest, and where
+    /// [`Kept::try_now`] or anything else ends it before the host has let the phone in. After that
+    /// nobody knows: [`AskError::NoAnswer`]. The link rests on whatever comes of it, also after
+    /// [`AskError::NotPaired`].
+    ///
+    /// Given up, it ends here, and the host may have been told by then.
+    pub async fn push_register_at_rest(&self, to: PushRegistration) -> Result<(), PushError> {
+        let registered = self.link.call(async move |kept| {
+            let to = to.read().ok_or(PushError::Unreadable)?;
+            Ok(kept.push_register_at_rest(&to).await?)
+        });
+        registered.await?
+    }
+
     /// Has the host forget where this phone gets its pushes, and send it none.
     pub async fn push_end(&self) -> Result<(), PushError> {
         let ended = self.link.call(async |kept| kept.push_end().await);
