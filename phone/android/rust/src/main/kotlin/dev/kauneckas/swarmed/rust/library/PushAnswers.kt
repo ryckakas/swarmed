@@ -37,9 +37,30 @@ internal fun RustPushTried.told(): PushTried =
 internal fun PushException.told(): PushFailed =
     when (this) {
         is PushException.TooOld -> PushFailed.TooOld
-        is PushException.Unreadable -> PushFailed.Asked(Broke("Pushes.pushRegister"))
+        is PushException.Unreadable -> PushFailed.Asked(Broke("Kept.pushRegister"))
         is PushException.Asked -> PushFailed.Asked(why.told())
     }
+
+/** Does [work], a [call] about notices, or has [failed] say why the host did not do it. */
+internal inline fun <T> pushAsked(
+    call: String,
+    failed: (PushFailed) -> T,
+    work: () -> T,
+): T =
+    orBroke(call, { failed(PushFailed.Asked(it)) }) {
+        try {
+            work()
+        } catch (error: PushException) {
+            failed(error.told())
+        }
+    }
+
+/** What a push says that [read] reads. If that breaks, something waits all the same. */
+internal inline fun pushSays(read: () -> RustPushed): Pushed {
+    var says: Pushed = Pushed.SomethingWaits
+    orLog("Rust.pushed") { says = read().told() }
+    return says
+}
 
 internal fun RustPushed.told(): Pushed =
     when (this) {

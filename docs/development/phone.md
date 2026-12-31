@@ -445,6 +445,8 @@ in the comments there. The rules:
   - **Six calls give nothing back,** and go on as if they had been done: `Phone.close`,
     `Kept.tryNow`, `Kept.rest`, `Kept.end`, `Pairing.tryNow` and `Pairing.end`. One that broke
     leaves one line in the app's log, with the place and nothing else.
+  - **`Rust.pushed` leaves that line too, and gives something all the same:** a push that Rust broke
+    on says that something waits, since the host had a reason to send it.
   - **Three calls have no case for it,** since nothing in them is known to panic: `Rust.phone`,
     `Phone.keep` and `PhoneKey.bytes`. Should one break all the same, it throws, and names the call
     and never what Rust said.

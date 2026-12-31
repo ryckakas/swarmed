@@ -26,6 +26,7 @@ import dev.kauneckas.swarmed.rust.Paired
 import dev.kauneckas.swarmed.rust.Pairing
 import dev.kauneckas.swarmed.rust.Phone
 import dev.kauneckas.swarmed.rust.PhoneKey
+import dev.kauneckas.swarmed.rust.Pushed
 import dev.kauneckas.swarmed.rust.Rust
 import dev.kauneckas.swarmed.rust.Unpaired
 import kotlinx.coroutines.CompletableDeferred
@@ -42,6 +43,11 @@ class ScriptedRust(
     override fun code(text: String): CodeRead = reads(text)
 
     override fun fit(speaks: List<UInt>): Fit = madeUpFit(speaks)
+
+    /** What it reads in a push. */
+    var readsPush: (ByteArray) -> Pushed = { error(NOT_HERE) }
+
+    override fun pushed(decrypted: ByteArray): Pushed = readsPush(decrypted)
 
     override fun newKey(): KeyRead = error(NOT_HERE)
 

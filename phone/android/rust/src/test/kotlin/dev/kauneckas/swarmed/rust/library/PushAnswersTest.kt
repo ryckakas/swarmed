@@ -26,7 +26,7 @@ class PushAnswersTest {
         val refused = PushException.Asked(AskException.Refused(409u, WORDS))
         everyCaseOf(
             PushException.TooOld() to "TooOld",
-            PushException.Unreadable() to "Asked(Broke(place=Pushes.pushRegister))",
+            PushException.Unreadable() to "Asked(Broke(place=Kept.pushRegister))",
             refused to "Asked(Refused(409))",
         ) { it.told().toString() }
         val why = (refused.told() as PushFailed.Asked).why

@@ -11,7 +11,7 @@ package dev.kauneckas.swarmed.rust
  *   the call, and never what Rust said.
  * - **What gives nothing back goes on as if it had been done,** also when it broke: [Phone.close],
  *   [Kept.tryNow], [Kept.rest], [Kept.end], [Pairing.tryNow] and [Pairing.end]. Where it broke stands
- *   in the app's log.
+ *   in the app's log. So it does for [pushed], which gives something all the same.
  * - **Cancelling a call ends its work in Rust too.** The host may have done by then what was asked.
  * - **No content in any text.** `toString` of what holds a key, an address or the user's words
  *   shows none of it, so that no log can.
@@ -34,6 +34,12 @@ interface Rust {
 
     /** Reads a pairing code as it was scanned, pasted or typed. */
     fun code(text: String): CodeRead
+
+    /**
+     * Reads what a push says, once it is decrypted. One that Rust broke on is
+     * [Pushed.SomethingWaits]: the host sent it for a reason, and the user is told no less for a bug.
+     */
+    fun pushed(decrypted: ByteArray): Pushed
 
     /** The host with this ID, on whichever of [relays] it is connected to. */
     fun host(

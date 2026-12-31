@@ -66,7 +66,7 @@ sealed interface Unpaired {
  *
  * What is asked after that still gets its answer: [AskFailed.NotSent], and [Standing.Stopped].
  */
-interface Kept {
+interface Kept : Pushes {
     /**
      * How the link stands, from now on. It ends after [Standing.Over], [Standing.Stopped] or
      * [Broke], since nothing comes after those.

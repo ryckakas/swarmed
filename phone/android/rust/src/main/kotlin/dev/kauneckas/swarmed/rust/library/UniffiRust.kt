@@ -6,12 +6,14 @@ import dev.kauneckas.swarmed.rust.HostRead
 import dev.kauneckas.swarmed.rust.KeyRead
 import dev.kauneckas.swarmed.rust.Phone
 import dev.kauneckas.swarmed.rust.PhoneKey
+import dev.kauneckas.swarmed.rust.Pushed
 import dev.kauneckas.swarmed.rust.Rust
 import dev.kauneckas.swarmed.rust.generated.BadCode
 import dev.kauneckas.swarmed.rust.generated.BadHost
 import dev.kauneckas.swarmed.rust.generated.BadKey
 import dev.kauneckas.swarmed.rust.generated.Engine
 import dev.kauneckas.swarmed.rust.generated.Lookup
+import dev.kauneckas.swarmed.rust.generated.readPush
 import dev.kauneckas.swarmed.rust.generated.Code as RustCode
 import dev.kauneckas.swarmed.rust.generated.Host as RustHost
 import dev.kauneckas.swarmed.rust.generated.PhoneKey as RustKey
@@ -56,6 +58,8 @@ internal class UniffiRust(
                 error.told()
             }
         }
+
+    override fun pushed(decrypted: ByteArray): Pushed = pushSays { readPush(decrypted) }
 
     override fun host(
         id: ByteArray,
