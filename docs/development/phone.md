@@ -131,7 +131,10 @@ How the crates fit together with the core and the server is in
 - **A host that cannot be read is not a forgotten one.** Its file may be a newer app's, or the disk
   may fail just then. So a start deletes what there is of a host elsewhere only if that host was
   forgotten or has no file at all, and nothing where the files cannot be listed
-  (`Hosts.namesInUse`).
+  (`Hosts.namesInUse`). The same holds for its [notices](#notices), at any time: while a file was
+  not read, or the files cannot be listed, no address is given up as nobody's and no key is taken
+  from the push library, and the notices of a host whose file is there stay on the screen. A push
+  for an instance that none of the hosts that were read has is still not shown.
 - **There is a link only while the user has the app before them, and it is not locked.** `Watch` in
   `Network.kt` is the one place that says when there is to be one and when to try at once, and
   whatever wants a link goes by that. While the user is elsewhere, or the app is
@@ -284,7 +287,8 @@ rules:
   get into a notice by `NoticeWords` alone.
 - **A pressed notice leads into the app by `NoticeTapped`,** which no other app reaches.
   `MainActivity` still reads no intent. What was pressed is in memory alone until the app is open,
-  and only then is its host shown and its page told (`LeadsToSession.kt`).
+  and only then is its host shown and its page told (`LeadsToSession.kt`). The press itself takes no
+  session's notice away: the user may not get past the lock, or the host may not be reached.
 - **The page only takes notices away.** It does so for its own host alone, and only by what it said
   over the link there is (`PageList.kt`): it may have been there for hours, and know nothing of what
   came meanwhile.
