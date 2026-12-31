@@ -869,9 +869,11 @@ too. So it treats the page as somebody else's code:
   cannot tell a page that adds your photo to a message from one that does something else with it.
   The page gets no other kind of file, no folder and no place to save something. A view or an MCP
   server's app in the page gets no photo: once there is one, the app opens the two only for the
-  page's own field, which it knows by a random word that it gave the page for this one time. The app
-  also looks at what it is given in answer, and passes on none of its own files, whichever app you
-  picked with.
+  page's own field, which it knows by a random word that it gave the page for this one time. While
+  one of them keeps asking for files, the plus beside the message box may need a second press: when
+  more than four such requests wait in the page, WebView drops the page's own and says nothing. No
+  view and no app gets a photo by that. The phone app also looks at what it is given in answer, and
+  passes on none of its own files, whichever app you picked with.
 - **A link leads out of the app only after a touch.** The app goes by what Android says of that, and
   to Android a touch counts for a few seconds. So in those the page can open a website by itself. A
   website opens in the phone's browser, or in the app that Android opens such an address with, and
