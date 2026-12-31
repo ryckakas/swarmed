@@ -51,10 +51,11 @@ use crate::{Core, lenient, lock};
 /// app, or will not.
 const TOLD_WITHIN: i64 = 7 * 24 * 60 * 60;
 
-/// By how many seconds the clock that an end was written by may be ahead of the one it is read by. A look
-/// takes its time before it reads the store, and a phone can be revoked in between, by another process
-/// too. A clock is also set right by a little now and then.
-const AHEAD_AT_MOST: i64 = 60;
+/// By how many seconds the clock that an end was written by may be ahead of the one it is read by, so that
+/// a clock which is set right by some minutes ends nothing. A look also takes its time before it reads
+/// the store, and a phone can be revoked in between, by another process too. A clock that was years ahead
+/// still ends it.
+const AHEAD_AT_MOST: i64 = 60 * 60;
 
 /// That a phone which is revoked now is to be told so.
 pub(crate) struct LastPush {

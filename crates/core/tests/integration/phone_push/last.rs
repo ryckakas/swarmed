@@ -367,7 +367,7 @@ async fn after_seven_days_nothing_is_kept_and_nor_is_it_by_a_clock_that_was_wron
 
     let until = now_in_seconds() + i64::try_from(WITHIN).expect("fits");
     for (until, why) in [
-        (Some(until + 120), "the clock was ahead"),
+        (Some(until + 60 * 60 * 2), "the clock was ahead"),
         (Some(until + 60 * 60 * 24 * 365), "it was a year ahead"),
         (Some(i64::MAX), "nobody wrote that"),
         (Some(i64::MIN), "nor that"),
@@ -383,14 +383,17 @@ async fn after_seven_days_nothing_is_kept_and_nor_is_it_by_a_clock_that_was_wron
     }
 }
 
-/// A look takes its time first, and only then finds what another process wrote a moment later.
+/// A look takes its time first, and only then finds what another process wrote a moment later. And a clock
+/// that is set right goes back by some minutes.
 #[tokio::test]
-async fn one_that_was_revoked_while_a_look_was_under_way_is_told() {
-    let fx = fixture();
-    let core = revoked(&fx).await;
-    let sql = "UPDATE phone_apps_revoked SET push_until = push_until + 30";
-    db(&fx).execute(sql, []).expect("writes");
-    last(&core, PhonePushTime::now());
+async fn one_that_was_revoked_a_little_later_than_now_is_told() {
+    for ahead in [30, 60 * 59] {
+        let fx = fixture();
+        let core = revoked(&fx).await;
+        let sql = "UPDATE phone_apps_revoked SET push_until = push_until + ?1";
+        db(&fx).execute(sql, [ahead]).expect("writes");
+        last(&core, PhonePushTime::now());
+    }
 }
 
 #[tokio::test]
