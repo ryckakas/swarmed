@@ -159,6 +159,8 @@ internal class MadeUpHost(
 internal class MadeUpDisk {
     val now = MutableStateFlow(KeptNotices())
     var isFull = false
+    var writes = 0
+        private set
 
     fun by(life: Life) =
         object : NoticesDisk {
@@ -174,7 +176,10 @@ internal class MadeUpDisk {
                         val before = now.value
                         val next = does(before)
                         if (next === before) return@withLock true
-                        life.does { if (!isFull) this@MadeUpDisk.now.value = next }
+                        life.does {
+                            writes++
+                            if (!isFull) this@MadeUpDisk.now.value = next
+                        }
                         !isFull
                     }
                 }

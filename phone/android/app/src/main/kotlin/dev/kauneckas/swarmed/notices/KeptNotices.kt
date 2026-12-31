@@ -80,10 +80,15 @@ internal class KeptNotices(
     private fun withoutPlace(): KeptNotices =
         KeptNotices(isOn, null, left + listOfNotNull(place?.instance), isOffThere, told, isGone)
 
+    /** The same one where all of it is as it was, so that nothing is written on each link. */
     fun with(
         place: Place? = this.place,
         left: List<Instance> = this.left,
         isOffThere: Boolean = this.isOffThere,
         told: LastTold = this.told,
-    ): KeptNotices = KeptNotices(isOn, place, left, isOffThere, told, isGone)
+    ): KeptNotices {
+        val isPlaceSame = place === this.place && isOffThere == this.isOffThere
+        val isSame = isPlaceSame && left == this.left && told == this.told
+        return if (isSame) this else KeptNotices(isOn, place, left, isOffThere, told, isGone)
+    }
 }

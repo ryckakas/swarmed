@@ -59,6 +59,30 @@ class RegisteringTest {
         }
 
     @Test
+    fun `a link that finds all as it was has nothing written`() =
+        runTest {
+            val each =
+                listOf<World.() -> Unit>(
+                    {},
+                    { host.isOn = false },
+                    { host.standing = { PushFailed.TooOld } },
+                    { host.registers = { refused(NEVER_TAKEN) } },
+                    { google.says = { AddressGot.NoPlayServices } },
+                )
+            for ((number, stands) in each.withIndex()) {
+                val world = World(this).apply(stands)
+                val app = world.setUp()
+                val before = world.disk.writes
+                app.linked()
+                world.starts().linked()
+                assertEquals("$number", before, world.disk.writes)
+            }
+            val off = World(this)
+            off.starts().linked()
+            assertEquals("while they are off", 0, off.disk.writes)
+        }
+
+    @Test
     fun `a host that is too old is told apart, and set up once it is not any more`() =
         runTest {
             val world = World(this)
