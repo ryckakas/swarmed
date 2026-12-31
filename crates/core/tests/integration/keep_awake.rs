@@ -550,6 +550,12 @@ async fn a_session_that_waits_for_the_user_is_no_work_also_through_an_architect(
     let runs = all.house.inbox().expect("reads").runs;
     assert_eq!(runs.len(), 1, "for the user the worker goes on");
     assert!(!all.awake_at(10));
+
+    // While the architect works on its answer, that is the work.
+    stops_working(&all.house, architect).await;
+    works(&all.house, architect).await;
+    assert!(all.awake_at(20));
+    assert!(waits(&all.house.session(worker).expect("reads")));
 }
 
 #[tokio::test]
