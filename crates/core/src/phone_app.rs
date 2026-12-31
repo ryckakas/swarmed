@@ -30,7 +30,9 @@
 //!   (`phone_pairing.rs`). [`Core::phone_caller`] says who calls, by the key alone. A
 //!   phone the user revoked has to be told, so its key is kept (`phone_apps_revoked`), without
 //!   name or time, until it is paired again or a new host key is made. That key lets nobody in.
-//!   Only the user's revoke keeps one: a phone that unpairs itself knows, and leaves none.
+//!   Only the user's revoke keeps one: a phone that unpairs itself knows, and leaves none. Beside the
+//!   key stands, for seven days at most, what it takes to tell the phone while its app is closed
+//!   (`phone_push/last.rs`).
 //! - **A phone takes itself off the list** ([`Core::phone_app_unpair`]), by the key it proved and
 //!   no other: nothing it says names a device. From then on it is a stranger.
 //! - **The host key** ([`PhoneHostKey`]) is what phones know this host by: [`KEY_BYTES`] random
@@ -89,6 +91,7 @@ use crate::account_usage::seconds_now;
 use crate::error::{Error, Result};
 use crate::key_file::{self, Held};
 use crate::pairing::{DeviceKind, PairedDevice, hashed, hex, name_kept, random_bytes, seen_due};
+use crate::phone_push::LastPush;
 use crate::store::Store;
 use crate::{Core, Settings, lock};
 
@@ -519,12 +522,15 @@ impl Store {
 
     /// Deletes phone `id` and keeps its key as a revoked one; says whether it was there. The key
     /// is kept under the host key the phone was paired under, which its row alone knows while the
-    /// key's file cannot be read.
-    pub(crate) fn phone_app_revoke(&self, id: i64) -> Result<bool> {
+    /// key's file cannot be read. With `last`, what it takes to tell the phone is kept too.
+    pub(crate) fn phone_app_revoke(&self, id: i64, last: Option<&LastPush>) -> Result<bool> {
         let revoking = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         let kept = "INSERT OR IGNORE INTO phone_apps_revoked (phone_key, host_key_hash) \
                     SELECT phone_key, host_key_hash FROM phone_apps WHERE id = ?1";
         revoking.execute(kept, params![id])?;
+        if let Some(last) = last {
+            last.kept_on(&revoking, id)?;
+        }
         let gone = revoking.execute("DELETE FROM phone_apps WHERE id = ?1", params![id])?;
         revoking.commit()?;
         Ok(gone > 0)

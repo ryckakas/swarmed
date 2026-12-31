@@ -1,5 +1,6 @@
 //! What the store has of a phone's pushes, in the phone's own row (`phone_apps`), so that it goes with
-//! the phone: as it is revoked, unpairs itself, or a new host key is made.
+//! the phone: as it is revoked, unpairs itself, or a new host key is made. Of a phone that is revoked
+//! some of it is kept elsewhere for a while (`last.rs`), and nothing here reads that.
 //!
 //! - **The address, the key and the secret of a phone are read here and handed to what encrypts and
 //!   sends,** and are in no `Debug`: a row that holds them has none.
@@ -59,7 +60,9 @@ impl Kept {
 }
 
 /// Those of a list in JSON that this version knows. One of a newer Swarmed costs only itself.
-fn each_known<Known: DeserializeOwned, All: FromIterator<Known>>(listed: Option<&str>) -> All {
+pub(super) fn each_known<Known: DeserializeOwned, All: FromIterator<Known>>(
+    listed: Option<&str>,
+) -> All {
     let listed: Vec<Value> = listed
         .and_then(|listed| serde_json::from_str(listed).ok())
         .unwrap_or_default();

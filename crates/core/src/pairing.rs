@@ -413,7 +413,9 @@ impl Core {
         Ok(devices)
     }
 
-    /// Revokes device `id`, a browser or a phone app: its token or key is unknown from now on.
+    /// Revokes device `id`, a browser or a phone app: its token or key is unknown from now on. A phone
+    /// app that gets notices is told so by a last push, which the Swarmed that keeps house sends
+    /// (`phone_push/last.rs`).
     pub fn pairing_revoke(&self, id: i64) -> Result<()> {
         if !self.paired_device_gone(id)? {
             return Err(Error::DeviceNotPaired(id));
@@ -424,8 +426,9 @@ impl Core {
 
     /// Deletes device `id`, whichever kind it is; says whether it was there.
     fn paired_device_gone(&self, id: i64) -> Result<bool> {
+        let last = self.phone_push_last_kept(seconds_now());
         let store = self.store();
-        Ok(store.paired_device_delete(id)? || store.phone_app_revoke(id)?)
+        Ok(store.paired_device_delete(id)? || store.phone_app_revoke(id, last.as_ref())?)
     }
 
     /// Tells this process's front ends that the list of paired devices changed

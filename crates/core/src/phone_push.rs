@@ -11,6 +11,9 @@
 //!   what they are encrypted with. That is in its row of the store and goes with it, as the phone is
 //!   revoked or unpairs itself. Turning `remote_push` off keeps it and sends nothing, so that turning
 //!   it on again needs nothing on the phone.
+//! - **A phone that is revoked is told so by one last push** (#876), so that its app forgets this host
+//!   though it is closed. What that takes is kept apart from the phones that are paired, for seven days
+//!   at most, and is good for nothing else: `phone_push/last.rs`.
 //! - **A push says all that waits,** and is sent when that is something else than the phone was last
 //!   told, also to take a notice away. What that is: `phone_push/waiting.rs`. When: `phone_push/due.rs`,
 //!   and after a failure `phone_push/tries.rs`. Nothing goes to a phone that is connected, which sees
@@ -36,6 +39,7 @@ mod address;
 mod at_mac;
 mod due;
 mod kept;
+mod last;
 mod message;
 mod sealing;
 mod sending;
@@ -50,6 +54,7 @@ use serde::{Deserialize, Serialize};
 use swarmed_protocol::{PushRegistration, PushStanding};
 
 pub(crate) use at_mac::AtMac;
+pub(crate) use last::LastPush;
 pub use message::PhonePushMessage;
 pub(crate) use sending::Phones;
 pub use tries::PHONE_PUSH_ANSWER_WITHIN;
@@ -152,9 +157,14 @@ impl Core {
         self.settings().is_ok_and(|settings| wanted(&settings))
     }
 
+    /// Whether this process is the one that sends them, when any may be sent.
+    fn phone_pushes_are_ours(&self) -> bool {
+        self.house_here() && !self.phones_left()
+    }
+
     /// Whether they may be sent, and by this process.
     fn phone_pushes_from_here(&self) -> bool {
-        self.house_here() && !self.phones_left() && self.phone_pushes_on()
+        self.phone_pushes_are_ours() && self.phone_pushes_on()
     }
 
     /// How notices stand for the phone with this key, paired under the host key `under`, as it asks

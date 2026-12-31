@@ -3,6 +3,7 @@
 //! `swarmed-serve` takes it, decrypted as the phone does (`phone.rs`), and answered by the test. The
 //! time is given in, so that no test waits.
 
+mod last;
 mod phone;
 mod registering;
 mod said;
@@ -623,7 +624,7 @@ async fn a_number_grows_with_the_clock_and_never_falls_back() {
 }
 
 #[tokio::test]
-async fn a_phone_that_is_revoked_while_a_push_waits_is_told_nothing_more() {
+async fn a_phone_that_is_revoked_while_a_push_waits_is_told_nothing_of_what_waits() {
     let fx = fixture();
     let core = sending(&fx).await;
     let now = PhonePushTime::now();
@@ -632,7 +633,9 @@ async fn a_phone_that_is_revoked_while_a_push_waits_is_told_nothing_more() {
     assert!(next(&core, now).is_none());
     let phone = core.paired_devices().expect("lists")[0].id;
     core.pairing_revoke(phone).expect("revokes");
-    nothing(&core, now);
+    let message = next(&core, seconds(now, SETTLES)).expect("is told that");
+    assert_eq!(PIXEL.reads(&message), Push::NotPaired);
+    taken(&core, message, now);
     let kept = "SELECT COUNT(*) FROM phone_apps";
     let kept: i64 = db(&fx)
         .query_row(kept, [], |row| row.get(0))

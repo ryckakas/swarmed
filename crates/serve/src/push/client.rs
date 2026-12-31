@@ -10,7 +10,7 @@
 //! - **A connection for each push,** over HTTP/1.1. There are few, and a connection that was kept is
 //!   dead once the Mac has slept: the push sent over it would wait for its whole time in vain. Nor is
 //!   any open to Google while nothing is sent.
-//! - **Each is sent once.** Whether it is tried again is for the core to say (`phone_push/due.rs`).
+//! - **Each is sent once.** Whether it is tried again is for the core to say (`phone_push/tries.rs`).
 //! - **Of the answer only its status counts,** and how long to wait, if that is said in seconds. Its
 //!   body is not read.
 //! - **A failure is passed on without its text,** which has the address in it.

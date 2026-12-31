@@ -7,6 +7,8 @@
 //!   exception to the last.
 //! - **One push at a time is handed out,** for one phone. Whoever sends asks again until there is
 //!   none, and need not wait for one phone's answer before the next phone's push.
+//! - **A phone that was revoked comes first,** with the last push to it (`last.rs`). It is among no
+//!   phones that are told what waits, so neither kind waits for the other.
 //! - **What a phone was told is stored once the push service has taken it,** and not before, so that
 //!   what never went out is told later.
 //! - **Two locks are never held at once:** how it stands with the phones, and the store.
@@ -15,11 +17,12 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use swarmed_protocol::{Push, PushTried, SPOKEN, Waiting, WaitingKind, Waits, picked};
+use swarmed_protocol::{Push, PushTried, Waiting, WaitingKind, Waits};
 
 use super::due::Phone;
 use super::kept::{Leads, Registered};
-use super::message::{Content, PhonePushMessage, Recipient, made};
+use super::last::Lasts;
+use super::message::{About, Content, PhonePushMessage, Recipient, made, number_for};
 use super::signing::SigningKey;
 use super::tries::Came;
 use super::waiting::{NowWaiting, Told};
@@ -28,15 +31,20 @@ use crate::error::{Error, Result};
 use crate::pairing::hex;
 use crate::{Core, KEY_BYTES, PhoneHostKey, lock};
 
-/// How it stands with the pushes for each phone, by its id.
+/// How it stands with the pushes for each phone.
 #[derive(Debug, Default)]
-pub(crate) struct Phones(Mutex<HashMap<i64, Phone>>);
+pub(crate) struct Phones {
+    /// Of those that are paired, by their ids.
+    paired: Mutex<HashMap<i64, Phone>>,
+    /// Of those that were revoked.
+    pub(super) last: Lasts,
+}
 
 /// Whom this Swarmed sends pushes for: the host that phones know, and the key it signs with.
-struct Sender {
+pub(super) struct Sender {
     /// The hash of the host key, under which the phones are paired.
-    host: String,
-    signer: SigningKey,
+    pub(super) host: String,
+    pub(super) signer: SigningKey,
 }
 
 /// What a look at the phones found.
@@ -75,7 +83,7 @@ impl<'a> Look<'a> {
 
     /// Asks again at `at`, unless that is due earlier anyway.
     fn ask_again(&mut self, at: Instant) {
-        self.ask_again = Some(self.ask_again.map_or(at, |asked| asked.min(at)));
+        self.ask_again = sooner(self.ask_again, Some(at));
     }
 }
 
@@ -95,11 +103,9 @@ fn differs(waits: &[Waiting], phone: &Registered) -> bool {
     waits.len() != phone.told.len() || !waits.iter().all(known)
 }
 
-/// The protocol number that a push to `phone` is written for: the newest that both sides speak. An
-/// app that has none in common cannot read it, and says then that something waits, which is right.
-fn number_for(phone: &Registered) -> u32 {
-    let newest = SPOKEN.first().copied().unwrap_or_default();
-    picked(SPOKEN, &phone.speaks).unwrap_or(newest)
+/// The sooner of two moments, either of which may not come.
+pub(super) fn sooner(one: Option<Instant>, other: Option<Instant>) -> Option<Instant> {
+    [one, other].into_iter().flatten().min()
 }
 
 /// The moment that is `at`, in seconds since 1970, as seen from `now`.
@@ -112,7 +118,7 @@ fn moment(at: i64, now: PhonePushTime) -> Instant {
 impl Phones {
     /// Nothing is to be told to anybody for now.
     fn rest(&self) {
-        lock(&self.0).values_mut().for_each(Phone::rest);
+        lock(&self.paired).values_mut().for_each(Phone::rest);
     }
 
     /// Which phone is told what waits now, if one is due, and when to ask again.
@@ -122,7 +128,7 @@ impl Phones {
         waits: &NowWaiting,
         now: PhonePushTime,
     ) -> Look<'a> {
-        let mut states = lock(&self.0);
+        let mut states = lock(&self.paired);
         states.retain(|id, _| phones.iter().any(|phone| phone.id == *id));
         let mut look = Look::default();
         for phone in phones {
@@ -136,7 +142,7 @@ impl Phones {
 
     /// With what holds the state of phone `id`.
     fn with<T>(&self, id: i64, what: impl FnOnce(&mut Phone) -> T) -> T {
-        what(lock(&self.0).entry(id).or_default())
+        what(lock(&self.paired).entry(id).or_default())
     }
 }
 
@@ -149,20 +155,38 @@ fn seen_marked(mut waits: Vec<Waiting>, state: &Phone) -> Vec<Waiting> {
 }
 
 impl Core {
-    /// The next push to send, if a phone is to be told `now` what waits, and when to ask again though
-    /// nothing changes. For `swarmed-serve` alone, which sends it at once and says what came of it
-    /// ([`Core::phone_push_came`]), and asks again until there is none, and once more after each
-    /// answer.
+    /// The next push to send, if a phone is to be told `now` what waits, or that it was revoked, and
+    /// when to ask again though nothing changes. For `swarmed-serve` alone, which sends it at once and
+    /// says what came of it ([`Core::phone_push_came`]), and asks again until there is none, and once
+    /// more after each answer.
     ///
     /// To be asked too whenever what waits could have changed ([`changes_inbox`](crate::changes_inbox)),
     /// the list of devices did ([`DEVICES_CHANGED`](crate::DEVICES_CHANGED)), and every few seconds,
-    /// since another Swarmed, or the user by hand, changes the settings without an event here. While
-    /// nothing can be sent it reads no more than the settings and the phones.
+    /// since another Swarmed, or the user by hand, changes the settings or revokes a phone without an
+    /// event here. While nothing can be sent it reads no more than the settings, the phones and those
+    /// that were revoked, and writes nothing.
     ///
     /// An error is for a key or a store that cannot be read, and then nothing is sent.
     ///
     /// Blocks on files and the store: call it off an async runtime's threads.
     pub fn phone_push_next(&self, now: PhonePushTime) -> Result<PhonePushNext> {
+        let last = if self.phone_pushes_are_ours() {
+            self.phone_push_last(now)?
+        } else {
+            PhonePushNext::default()
+        };
+        if last.message.is_some() {
+            return Ok(last);
+        }
+        let next = self.phone_push_waits(now)?;
+        Ok(PhonePushNext {
+            message: next.message,
+            ask_again: sooner(last.ask_again, next.ask_again),
+        })
+    }
+
+    /// The next push that tells a paired phone what waits.
+    fn phone_push_waits(&self, now: PhonePushTime) -> Result<PhonePushNext> {
         let Some(from) = self.phone_push_sender()? else {
             self.phone_push.rest();
             return Ok(PhonePushNext::default());
@@ -187,7 +211,7 @@ impl Core {
     }
 
     /// Whom pushes are sent for, or none while none may be sent from here.
-    fn phone_push_sender(&self) -> Result<Option<Sender>> {
+    pub(super) fn phone_push_sender(&self) -> Result<Option<Sender>> {
         if !self.phone_pushes_from_here() {
             return Ok(None);
         }
@@ -240,9 +264,9 @@ impl Core {
             more: 0,
         });
         let content = Content {
-            body: &push.written(number_for(phone)),
+            body: &push.written(number_for(&phone.speaks)),
             urgent,
-            told: Some(told),
+            about: About::Waits(told),
         };
         made(phone.id, to, content, signer, now.seconds()).map(Some)
     }
@@ -250,7 +274,7 @@ impl Core {
     /// Whom a push to `phone` is for, or none if what its row holds cannot be used. Then it is taken
     /// out, and the phone registers again once it is opened.
     fn phone_push_recipient(&self, phone: &Registered) -> Result<Option<Recipient>> {
-        let to = Recipient::of(phone)?;
+        let to = Recipient::of(&phone.address, &phone.key, &phone.secret)?;
         if to.is_none() {
             self.phone_push_lost(phone.id, &phone.address)?;
         }
@@ -295,9 +319,9 @@ impl Core {
             return Err(Error::PhonePushTooSoon);
         }
         let content = Content {
-            body: &Push::Sample.written(number_for(&phone)),
+            body: &Push::Sample.written(number_for(&phone.speaks)),
             urgent: true,
-            told: None,
+            about: About::Sample,
         };
         made(phone.id, to, content, &signer, now.seconds())
     }
@@ -331,23 +355,25 @@ impl Core {
         answer: PhonePushAnswer,
         now: PhonePushTime,
     ) -> Result<PushTried> {
-        let (id, address, told) = message.sent();
-        let came = self
-            .phone_push
-            .with(id, |state| state.came(told.is_none(), answer, now.ticks));
+        let (id, address, about) = message.sent();
+        let came = if matches!(about, About::NotPaired) {
+            self.phone_push_last_came(id, answer, now)?
+        } else {
+            let sample = matches!(about, About::Sample);
+            let came = |state: &mut Phone| state.came(sample, answer, now.ticks);
+            self.phone_push.with(id, came)
+        };
         let address = address.as_str();
-        match (came, told) {
-            (Came::Taken, Some(told)) => {
-                self.phone_push_told(id, address, &told)?;
-                Ok(PushTried::Sent)
-            }
-            (Came::Taken, None) => Ok(PushTried::Sent),
-            (Came::Gone, _) => {
-                self.phone_push_lost(id, address)?;
-                Ok(PushTried::Gone)
-            }
-            (Came::Not, _) => Ok(PushTried::NotReached),
+        match (came, about) {
+            (Came::Taken, About::Waits(told)) => self.phone_push_told(id, address, &told)?,
+            (Came::Gone, About::Waits(_) | About::Sample) => self.phone_push_lost(id, address)?,
+            _ => {}
         }
+        Ok(match came {
+            Came::Taken => PushTried::Sent,
+            Came::Gone => PushTried::Gone,
+            Came::Not => PushTried::NotReached,
+        })
     }
 
     /// Keeps what phone `id` was `told` at `address`. If it has another one by now, that says nothing of
