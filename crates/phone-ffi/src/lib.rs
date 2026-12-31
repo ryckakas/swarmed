@@ -3,8 +3,8 @@
 //! - **Nothing is decided here.** `crates/phone` has the rules and says what each thing means. This
 //!   crate hands them over in types that UniFFI can carry, and the module `:rust` of the app is the
 //!   only code that sees those.
-//! - **Every case stays one of its own** (`values.rs`). What `crates/phone` adds does not compile
-//!   here before somebody has decided what the app is to hear of it.
+//! - **Every case stays one of its own** (`values.rs`, and `push.rs` for notices). What `crates/phone`
+//!   adds does not compile here before somebody has decided what the app is to hear of it.
 //! - **An [`Engine`] is what everything runs on** (`calls.rs`). The app makes it as it loads the
 //!   library, so whatever cannot run is known then, and all the rest begins with it.
 //! - **A call that Kotlin gives up ends here too,** and so does what Kotlin closes or loses.
@@ -13,8 +13,8 @@
 //!   has the file alone, since no call is there to note the line. The text goes nowhere, since it
 //!   may hold an address. What Kotlin hears as UniFFI's `InternalException` has such a text, so the
 //!   app shows and logs none of those.
-//! - **`Debug` and the errors show no key, code, host or address.** The errors have no words for the
-//!   user either: the app has its own for each case.
+//! - **`Debug` and the errors show no key, secret, code, host or address,** nor what a session is
+//!   called. The errors have no words for the user either: the app has its own for each case.
 
 #[cfg(panic = "abort")]
 compile_error!(
@@ -27,6 +27,7 @@ mod kept;
 mod lookup;
 mod phone;
 mod places;
+mod push;
 #[cfg(test)]
 mod tests;
 mod values;
@@ -36,6 +37,9 @@ pub use kept::{Events, Kept, Relays, RelaysTold, Standings};
 pub use lookup::{Family, Lookup, LookupError};
 pub use phone::{Pair, Pairing, Phone};
 pub use places::{BadCode, BadHost, BadKey, Code, Host, PhoneKey};
+pub use push::{
+    PushError, PushRegistration, PushStanding, PushTried, Pushed, Waiting, WaitingKind, read_push,
+};
 pub use values::{
     Answer, AskError, CameOf, CameOfError, Fit, PairError, Press, ReachError, Request, Side,
     Standing, Unpaired, Unreached, Way, Welcome,
