@@ -1,16 +1,19 @@
 //! What the app asks a host about its notices, and what a push says, as Kotlin has them.
 
 use std::fmt::Debug;
+use std::sync::Arc;
+use std::time::Duration;
 
 use swarmed_phone as theirs;
 use swarmed_protocol::{Door, Method};
+use tokio::time::timeout;
 
 use super::host::{SmallHost, asked};
 use super::{engine, phone, soon};
 use crate::calls::Place;
 use crate::{
-    AskError, Kept, PushError, PushRegistration, PushStanding, PushTried, Pushed, Waiting,
-    WaitingKind, read_push,
+    AskError, Kept, PushError, PushRegistration, PushStanding, PushTried, Pushed,
+    RegisteringAtRest, Waiting, WaitingKind, read_push,
 };
 
 const ADDRESS: &str = "https://fcm.googleapis.com/fcm/send/made-up-address-of-no-phone";
@@ -112,6 +115,11 @@ async fn a_registration_reaches_the_host_with_all_that_it_has() {
     assert_eq!(done.await, Ok(()));
 }
 
+fn begins(kept: &Kept) -> Arc<RegisteringAtRest> {
+    let begun = kept.push_register_at_rest(registration());
+    begun.expect("a registration")
+}
+
 /// What comes of telling the host at rest, where it answers so and stays until the phone is gone.
 async fn answered_at_rest(small: &SmallHost, kept: &Kept, status: u16, body: &str) -> Told {
     let host = async {
@@ -120,8 +128,8 @@ async fn answered_at_rest(small: &SmallHost, kept: &Kept, status: u16, body: &st
         is_the_registration(was.head.method, &was.head.path, &was.body);
         connection.closed().await;
     };
-    let app = kept.push_register_at_rest(registration());
-    soon(async { tokio::join!(app, host) }).await.0
+    let begun = begins(kept);
+    soon(async { tokio::join!(begun.answered(), host) }).await.0
 }
 
 type Told = Result<(), PushError>;
@@ -152,8 +160,8 @@ async fn a_link_at_rest_tells_the_host_and_hears_how_it_refuses() {
         key: String::new(),
         ..registration()
     };
-    let unreadable = soon(kept.push_register_at_rest(unreadable)).await;
-    assert_eq!(unreadable, Err(PushError::Unreadable));
+    let unreadable = kept.push_register_at_rest(unreadable);
+    assert_eq!(unreadable.map(|_begun| ()), Err(PushError::Unreadable));
 }
 
 #[tokio::test]
@@ -161,7 +169,7 @@ async fn a_link_that_is_wanted_leaves_it_to_the_app_and_so_does_one_that_is_woke
     let small = SmallHost::new().await;
     let engine = engine();
     let wanted = phone(&engine).keep(&small.found());
-    let told = soon(wanted.push_register_at_rest(registration())).await;
+    let told = soon(begins(&wanted).answered()).await;
     assert_eq!(told, because(AskError::NotSent));
 
     let small = SmallHost::new().await;
@@ -172,14 +180,44 @@ async fn a_link_that_is_wanted_leaves_it_to_the_app_and_so_does_one_that_is_woke
         assert_eq!(kept.try_now(), Ok(()));
         small.welcomes().await
     };
-    let app = kept.push_register_at_rest(registration());
-    let (told, _up) = soon(async { tokio::join!(app, host) }).await;
+    let begun = begins(&kept);
+    let (told, _up) = soon(async { tokio::join!(begun.answered(), host) }).await;
     assert_eq!(told, because(AskError::NoAnswer));
 }
 
-/// As the system stops the job, and Kotlin gives up the call.
+/// As the system stops the job: the app ends it, and still hears what came of it.
 #[tokio::test]
-async fn telling_the_host_at_rest_ends_once_kotlin_gives_it_up() {
+async fn an_app_that_ends_telling_the_host_at_rest_hears_whether_it_had_gone_out() {
+    let small = SmallHost::new().await;
+    let kept = phone(&engine()).keep_at_rest(&small.found());
+    let before = begins(&kept);
+    assert_eq!(before.end(), Ok(()));
+    let told = soon(before.answered()).await;
+    assert_eq!(told, because(AskError::NotSent));
+
+    let begun = begins(&kept);
+    let connection = soon(small.welcomes()).await;
+    let _asked = soon(asked(&connection)).await;
+    let given_up = timeout(Duration::from_millis(50), begun.answered()).await;
+    assert!(given_up.is_err(), "nobody answered: {given_up:?}");
+    assert_eq!(connection.close_reason(), None, "that ends nothing");
+    assert_eq!(before.end(), Ok(()));
+    assert_eq!(connection.close_reason(), None, "nor does one that is over");
+    assert_eq!(begun.end(), Ok(()));
+    // The goodbye alone takes two seconds.
+    let told = timeout(Duration::from_millis(500), begun.answered()).await;
+    assert_eq!(told, Ok(because(AskError::NoAnswer)));
+    soon(connection.closed()).await;
+
+    let again = answered_at_rest(&small, &kept, 200, "{}").await;
+    assert_eq!(again, Ok(()));
+    assert_eq!(begun.end(), Ok(()));
+    let told = soon(begun.answered()).await;
+    assert_eq!(told, because(AskError::NoAnswer), "the answer stays");
+}
+
+#[tokio::test]
+async fn telling_the_host_at_rest_ends_once_kotlin_lets_go_of_it() {
     let small = SmallHost::new().await;
     let engine = engine();
     let phone = phone(&engine);
@@ -189,10 +227,9 @@ async fn telling_the_host_at_rest_ends_once_kotlin_gives_it_up() {
         let _asked = asked(&connection).await;
         connection
     };
-    let connection = tokio::select! {
-        told = kept.push_register_at_rest(registration()) => panic!("nobody answered: {told:?}"),
-        connection = soon(host) => connection,
-    };
+    let begun = begins(&kept);
+    let connection = soon(host).await;
+    drop(begun);
     soon(connection.closed()).await;
     let again = answered_at_rest(&small, &kept, 200, "{}").await;
     assert_eq!(again, Ok(()));

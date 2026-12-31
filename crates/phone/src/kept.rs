@@ -65,6 +65,7 @@ use tokio::task::AbortHandle;
 use tokio::time::{Instant, sleep, timeout};
 
 use self::at_rest::Errands;
+pub use self::at_rest::RegisteringAtRest;
 use crate::answer::Answer;
 use crate::asking::AskError;
 use crate::call::Caller;
@@ -138,7 +139,7 @@ struct Keeping {
     /// Whether the app has it rest.
     rests: watch::Sender<bool>,
     /// What the app has it do while it rests.
-    errands: Errands,
+    errands: Arc<Errands>,
 }
 
 /// A try after which there is to be another.
@@ -197,7 +198,7 @@ impl Phone {
             state: watch::Sender::new(State::Reaching(None)),
             wanted: Wanted::default(),
             rests: watch::Sender::new(rests),
-            errands: Errands::default(),
+            errands: Arc::default(),
         });
         let keeps = Keeps(Arc::clone(&keeping));
         let task = tokio::spawn(async move { keeps.0.keep().await });
@@ -757,7 +758,7 @@ mod tests {
     use tokio::sync::watch;
     use tokio::time::timeout;
 
-    use super::{Errands, Keeping, Keeps, Kept, Standing, State};
+    use super::{Keeping, Keeps, Kept, Standing, State};
     use crate::asking::AskError;
     use crate::call::{Caller, Limits};
     use crate::host::Host;
@@ -785,7 +786,7 @@ mod tests {
             state: watch::Sender::new(State::Reaching(None)),
             wanted: Wanted::default(),
             rests: watch::Sender::new(false),
-            errands: Errands::default(),
+            errands: Arc::default(),
         }
     }
 

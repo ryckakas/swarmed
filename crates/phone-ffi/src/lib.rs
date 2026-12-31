@@ -38,7 +38,8 @@ pub use lookup::{Family, Lookup, LookupError};
 pub use phone::{Pair, Pairing, Phone};
 pub use places::{BadCode, BadHost, BadKey, Code, Host, PhoneKey};
 pub use push::{
-    PushError, PushRegistration, PushStanding, PushTried, Pushed, Waiting, WaitingKind, read_push,
+    PushError, PushRegistration, PushStanding, PushTried, Pushed, RegisteringAtRest, Waiting,
+    WaitingKind, read_push,
 };
 pub use values::{
     Answer, AskError, CameOf, CameOfError, Fit, PairError, Press, ReachError, Request, Side,

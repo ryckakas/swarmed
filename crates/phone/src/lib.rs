@@ -82,7 +82,7 @@ pub use asking::AskError;
 pub use events::Events;
 pub use fits::{Fit, fit};
 pub use host::{BadHost, Host};
-pub use kept::{Kept, Standing};
+pub use kept::{Kept, RegisteringAtRest, Standing};
 pub use key::PhoneKey;
 pub use link::{Ended, Link};
 pub use names::{Family, LookUp, Names, NotFound};

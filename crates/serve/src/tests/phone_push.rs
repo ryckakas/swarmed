@@ -484,7 +484,8 @@ async fn a_phone_that_tells_another_address_at_rest_has_seen_nothing_and_is_told
     let addresses = [home.phone, Receiver::new(2)];
     for receiver in &addresses {
         let to = receiver.registration(signer(&home.host.core));
-        assert_eq!(kept.push_register_at_rest(&to).await, Ok(()));
+        let told = kept.push_register_at_rest(&to);
+        assert_eq!(told.answered().await, Ok(()));
         // Far sooner than a phone counts as gone that ended without a goodbye.
         let came = home.google.next_for(receiver, 0);
         let came = timeout(Duration::from_secs(5), came).await;
