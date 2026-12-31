@@ -1169,7 +1169,9 @@ async fn an_emulator_whose_ports_are_taken_as_it_starts_runs_unseen_so_it_is_end
     let core = core_on(&fx, &kit).await;
     let task = task_called(&core, "one").await;
     // The task's port is free as Swarmed looks, and taken as the emulator starts: it binds
-    // neither of its ports then, says nothing, and adb never sees it.
+    // neither of its ports then, says nothing, and adb never sees it. It is picked once no other
+    // test is starting an emulator, which could take it before this one starts.
+    let one_at_a_time = one_emulator_start().await;
     let port = (5554..=5682)
         .rev()
         .step_by(2)
@@ -1182,7 +1184,8 @@ async fn an_emulator_whose_ports_are_taken_as_it_starts_runs_unseen_so_it_is_end
     std::fs::write(kit.sdk.join("fake-state/taken-ports"), format!("{port}\n"))
         .expect("test setup");
 
-    let state = open(&core, task, ANDROID).await.expect("opens");
+    let state = core.device_open(task, ANDROID).await.expect("opens");
+    drop(one_at_a_time);
     assert!(state.ready, "{state:?}");
     let serial = state.id.expect("a serial");
     assert_ne!(port_of(&serial), port);
