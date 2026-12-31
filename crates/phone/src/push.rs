@@ -58,7 +58,8 @@ impl Pushed {
         match Push::read(decrypted) {
             Ok(Push::Waits(waits)) => Self::Waits(waits),
             Ok(Push::Sample) => Self::Sample,
-            Ok(Push::Unknown) => Self::Unknown,
+            // The app does nothing for it yet, and hears that it is not paired as it next calls.
+            Ok(Push::NotPaired | Push::Unknown) => Self::Unknown,
             Err(_) => Self::SomethingWaits,
         }
     }
@@ -149,7 +150,12 @@ mod tests {
             Pushed::Waits(nothing_waits.clone())
         );
         assert_eq!(written(Push::Sample), Pushed::Sample);
-        assert_eq!(written(Push::Unknown), Pushed::Unknown);
+        for nothing_to_do in [Push::NotPaired, Push::Unknown] {
+            assert_eq!(written(nothing_to_do), Pushed::Unknown);
+        }
+        // Nobody is told that something waits by a host that has ended the pairing.
+        let of_a_later_one = Push::NotPaired.written(u32::MAX);
+        assert_eq!(Pushed::read(&of_a_later_one), Pushed::Unknown);
 
         let of_a_later_one = Push::Waits(nothing_waits).written(u32::MAX);
         for none in [&of_a_later_one[..], &[b' '; PUSH_LENGTH], b"", b"\xff"] {

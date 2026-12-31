@@ -76,10 +76,15 @@ bytes long: the JSON, and spaces behind it until it is that long. The files leav
 - **`protocol` is the number the push is written for,** the one that the phone picked when it was
   last connected.
 
-What a push says is read in one of four ways:
+What a push says is read in one of five ways:
 
 - **The list,** without the entries that cannot be read or have a kind that this app does not know.
 - **`host-push-sample.json`,** the sample that the user asked for on the phone. It has no number.
+- **`host-push-not-paired.json`,** the last one: the user revoked this phone on the host. It has no
+  number either, and nothing comes from that host after it. It is about the registration that it was
+  sent to and no other, since the phone may be paired anew by the time that it comes. It counts only
+  for a protocol number that this app speaks. For any other it does nothing, as a kind that the app
+  does not know, and never counts as unreadable.
 - **A push of a kind that this app does not know does nothing.** Hence a rule for whoever adds one:
   **every later kind of push has to be one that an app which does not know it can pass over without
   harm.** What such an app has to be told is no new kind of push but a break.
