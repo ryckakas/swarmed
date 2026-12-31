@@ -1,23 +1,17 @@
 package dev.kauneckas.swarmed.notices
 
 import android.app.NotificationManager.IMPORTANCE_NONE
-import androidx.lifecycle.Lifecycle
 import dev.kauneckas.swarmed.ScriptedApp
-import dev.kauneckas.swarmed.ShowsHosts
 import dev.kauneckas.swarmed.app
 import dev.kauneckas.swarmed.hosts.KnownHost
-import dev.kauneckas.swarmed.hosts.Shown
 import dev.kauneckas.swarmed.pairing.ScriptedRust
 import dev.kauneckas.swarmed.rust.Loaded
 import dev.kauneckas.swarmed.rust.Pushed
 import dev.kauneckas.swarmed.rust.Standing
 import dev.kauneckas.swarmed.rust.WaitingKind
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -27,38 +21,7 @@ import org.robolectric.annotation.Config
 /** The notices of the whole app, with a host, Google and a page that are made up. */
 @RunWith(RobolectricTestRunner::class)
 @Config(application = ScriptedApp::class)
-internal class NoticesTest : ShowsHosts() {
-    private val google = MadeUpGoogle()
-    private val host = MadeUpHost(google)
-    private val notices get() = compose.app.now.notices
-    private val screen by lazy { StartsNotices(hosts) }
-
-    @Before
-    fun `the library answers what Google does`() {
-        compose.app.google.answers = { asked ->
-            runBlocking {
-                val got = google.by(Life()).address(asked) as AddressGot.Got
-                notices.hears.address(asked.name, got.address)
-            }
-        }
-        compose.runOnUiThread { screen.onScreen() }
-        compose.waitForIdle()
-    }
-
-    /** Whether the host that is shown is connected. */
-    private var link = MutableStateFlow<Standing?>(null)
-
-    /** Its link comes up, over which the app asks [host] about notices. */
-    private fun isLinked(known: KnownHost) {
-        val on = on(known)
-        link = MutableStateFlow(on.link.value)
-        val now = Shown.OnHost(known, link, on.asks, pushes = host.by(Life()))
-        compose.runOnUiThread { hosts.shows(now) }
-        compose.waitForIdle()
-    }
-
-    private fun stand(known: KnownHost = studio) = runBlocking { notices.stand(known.id).first() }
-
+internal class NoticesTest : HasNotices() {
     private fun pushes(
         said: Pushed,
         known: KnownHost = studio,
@@ -69,18 +32,8 @@ internal class NoticesTest : ShowsHosts() {
         notices.hears.message(place.instance.name, ByteArray(0))
     }
 
-    private fun disk(known: KnownHost) = hosts.kept.value.getValue(known.id)
-
     private fun turns(isOn: Boolean) =
         runBlocking { assertTrue(notices.turns(studio.id, isOn)) }.also { compose.waitForIdle() }
-
-    /** The user goes to Android's settings, does something there and comes back. */
-    private fun inSettings(does: () -> Unit) {
-        compose.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
-        does()
-        compose.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
-        compose.waitForIdle()
-    }
 
     private fun isSetUp() {
         turns(false)

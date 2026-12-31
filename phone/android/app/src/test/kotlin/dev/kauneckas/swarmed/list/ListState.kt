@@ -9,6 +9,14 @@ import dev.kauneckas.swarmed.hosts.RemovedHost
 import dev.kauneckas.swarmed.hosts.Shown
 import dev.kauneckas.swarmed.hosts.Stands
 import dev.kauneckas.swarmed.hosts.speaks
+import dev.kauneckas.swarmed.notices.A_KEY
+import dev.kauneckas.swarmed.notices.HostHas
+import dev.kauneckas.swarmed.notices.Instance
+import dev.kauneckas.swarmed.notices.KeptNotices
+import dev.kauneckas.swarmed.notices.Life
+import dev.kauneckas.swarmed.notices.MadeUpDisk
+import dev.kauneckas.swarmed.notices.NoticesDisk
+import dev.kauneckas.swarmed.notices.Place
 import dev.kauneckas.swarmed.pairing.ScriptedHosts
 import dev.kauneckas.swarmed.rust.Broke
 import dev.kauneckas.swarmed.rust.Fit
@@ -22,8 +30,8 @@ class ListState(
     val last: String,
     /** The buttons that are in sight at all times. The others are among the words. */
     val actions: List<String>,
-    /** Whether the lock's row is among the words. */
-    val hasLock: Boolean = false,
+    /** The switch among the words, if there is one: its name, and how what it says begins. */
+    val switch: Pair<String, String>? = null,
     /** Gets there, from wherever the app is. */
     val begins: ScriptedApp.() -> Unit,
 )
@@ -37,7 +45,7 @@ val listStates =
             "the list",
             "swarmed device revoke",
             listOf("Pair with another host"),
-            hasLock = true,
+            switch = "App lock" to "Swarmed asks for your fingerprint",
         ) {
             knowsSeveral()
         },
@@ -45,8 +53,10 @@ val listStates =
             "a host",
             "close the app in the list of recent apps",
             listOf("Try again", "Done", "Unpair"),
+            switch = "Notices on a locked phone" to "On. This phone tells you",
         ) {
             knowsSeveral()
+            hosts.kept.value = mapOf(shownHost.id to noticesOn())
             list.look(shownHost)
         },
         ListState("the question", "What was begun on the host goes on.", question) {
@@ -107,4 +117,11 @@ fun ScriptedApp.knowsNoHost() {
     hosts.all.value = emptyList()
     hosts.gone.value = emptyList()
     hosts.keeps = true
+}
+
+/** With a button below the switch. */
+private fun noticesOn(): NoticesDisk {
+    val place = Place(Instance("an instance", A_KEY), hostHas = HostHas.Yes)
+    val disk = MadeUpDisk().apply { now.value = KeptNotices(isOn = true, place = place) }
+    return disk.by(Life())
 }

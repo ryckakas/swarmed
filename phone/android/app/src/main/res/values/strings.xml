@@ -333,4 +333,35 @@
     <string name="notices_needs_you">Needs you</string>
     <string name="notices_failed">Failed</string>
     <string name="notices_finished">Finished</string>
+
+    <!-- The notices of one host, in its screen: the name of the switch, and below it one of the others.
+         %1$s is the host's name, or one of the two for a host without one. -->
+    <string name="notices_row">Notices on a locked phone</string>
+    <string name="notices_row_this_host">this host</string>
+    <string name="notices_row_this_host_first">This host</string>
+    <string name="notices_row_off">Off. This phone does not tell you when a session on %1$s waits.</string>
+    <string name="notices_row_being_set_up">Setting up…</string>
+    <string name="notices_row_on">On. This phone tells you when a session on %1$s waits, also while the phone or this app is locked.</string>
+    <!-- Follows the one above, with one or two of the three after it. -->
+    <string name="notices_row_kinds_off">Off in Android\'s settings: %1$s.</string>
+    <string name="notices_row_need_you">sessions that need you</string>
+    <string name="notices_row_failed">failed sessions</string>
+    <string name="notices_row_finished">finished sessions</string>
+    <string name="notices_row_no_permission">Android does not let this app show notices.</string>
+    <string name="notices_row_no_play_services">Not possible on this phone: notices come through Google Play services, which it does not have.</string>
+    <string name="notices_row_host_too_old">%1$s needs a newer Swarmed for this.</string>
+    <string name="notices_row_off_there">Off on %1$s. Turn it on there: Settings → Remote access → Phone app → Notices on a locked phone.</string>
+    <string name="notices_row_not_connected">This is set up once %1$s is connected.</string>
+    <string name="notices_row_no_google">Google\'s service does not answer. The app tries again when it next connects.</string>
+    <string name="notices_row_host_at_fault">%1$s could not do this. Its list of paired phones says what is wrong.</string>
+    <string name="notices_row_not_taken">%1$s does not take what this app says. Look for a newer app.</string>
+    <string name="notices_try">Try</string>
+    <string name="notices_open_settings">Open settings</string>
+    <!-- After “Try”, in place of the words above. -->
+    <string name="notices_tried_taken">Google has taken it. If nothing shows here in a minute, look at this phone\'s battery settings for the app.</string>
+    <string name="notices_tried_set_up_anew">Set up anew. Press Try again.</string>
+    <string name="notices_tried_google_not_reached">%1$s did not reach Google. Try again later.</string>
+    <string name="notices_tried_too_soon">Wait ten seconds between two tries.</string>
+    <string name="notices_tried_not_asked">%1$s is not connected, so nothing was sent.</string>
+    <string name="notices_tried_nobody_knows">%1$s did not say whether it sent one. Wait a minute, then try again.</string>
 </resources>

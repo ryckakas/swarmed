@@ -40,6 +40,9 @@ internal class Registering(
     val stands: Flow<NoticesStand> =
         combine(disk.now, doing, this.lets, KeptNotices::stand).distinctUntilChanged()
 
+    /** What [stands] begins with. */
+    val standsNow: NoticesStand get() = disk.now.value.stand(doing.value, lets.value)
+
     /**
      * Has the push service forget what it still has to. For the start of the app, and for a host that was
      * just forgotten, of which nothing else is left to do.
@@ -84,7 +87,7 @@ internal class Registering(
     ): SampleCame {
         begins { if (isGone) disk.notesSpent(name) }
         isDone()
-        val isOn = disk.now.value.stand(doing.value, lets.value) is NoticesStand.On
+        val isOn = standsNow is NoticesStand.On
         return if (isOn) SampleCame.SetUpAnew else SampleCame.SeeSwitch
     }
 

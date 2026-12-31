@@ -75,6 +75,9 @@ class Notices internal constructor(
             .distinctUntilChanged()
             .flatMapLatest { it?.stands ?: emptyFlow() }
 
+    /** What [stand] begins with, or null for a host that the phone is not paired with. */
+    internal fun standsNow(host: HostId): NoticesStand? = registering.now.value[host]?.standsNow
+
     /** The user turned the switch of this [host]. It says whether that is kept. */
     internal suspend fun turns(
         host: HostId,
