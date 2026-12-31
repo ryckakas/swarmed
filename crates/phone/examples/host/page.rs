@@ -26,6 +26,7 @@ use tokio::sync::{oneshot, watch};
 use tokio::task::JoinSet;
 use tokio::time::{interval, sleep};
 
+use crate::doors::Doors;
 use crate::life::{Life, seconds};
 use crate::made_up::MadeUp;
 use crate::moods::Mood;
@@ -35,7 +36,6 @@ use crate::reply::{Reply, head_of_events};
 use crate::talk::Talk;
 use crate::ui::{Ui, name_of};
 use crate::views::{self, Views};
-use crate::way_out::WayOut;
 use crate::{Key, VERSION, Went, say};
 
 pub(crate) const USAGE: &str = "it takes no argument, or --name NAME, or --ui FOLDER --calls \
@@ -134,7 +134,7 @@ pub(crate) struct Visit {
     links: watch::Receiver<Links>,
     /// How the stand-in is for as long as this link lasts.
     mood: Mood,
-    way_out: WayOut,
+    doors: Doors,
     /// Dropped to end the events that the phone follows, of which a link has one stream.
     follows: Mutex<Option<oneshot::Sender<()>>>,
 }
@@ -262,8 +262,8 @@ impl Page {
         self.life.goes_on().await;
     }
 
-    /// Begins a link of `phone`, which can leave by `way_out`, while the stand-in is in this `mood`.
-    pub(crate) fn visited_by(self: &Arc<Self>, phone: Key, way_out: WayOut, mood: Mood) -> Visit {
+    /// Begins a link of `phone`, which has these `doors` too, while the stand-in is in this `mood`.
+    pub(crate) fn visited_by(self: &Arc<Self>, phone: Key, doors: Doors, mood: Mood) -> Visit {
         let mut links = self.links.subscribe();
         // Seen at the same moment as the UI is, so that no update in between is missed.
         let ui = links.borrow_and_update().ui;
@@ -273,7 +273,7 @@ impl Page {
             ui: Arc::clone(&self.uis[ui]),
             links,
             mood,
-            way_out,
+            doors,
             follows: Mutex::default(),
         }
     }
@@ -396,7 +396,7 @@ impl Visit {
                 Ok(())
             }
             Ok(Given::Off) => {
-                self.way_out.clone().lets_out(talk);
+                self.doors.way_out.clone().lets_out(talk);
                 Ok(())
             }
         }
@@ -428,14 +428,17 @@ impl Visit {
                     self.mood == Mood::Huge && self.ui.first_script() == Some(name_of(&head.path));
                 Ok(Given::Whole(file.huge_if(is_huge)))
             }
-            (Door::File | Door::View, Method::Post | Method::Unknown) => Err(other_way("GET")),
+            (Door::File | Door::View, Method::Post | Method::Unknown) => {
+                Err(Reply::other_way("GET"))
+            }
             (Door::Call, _) => self.called(head, talk).await,
-            (Door::Leave, _) => self.way_out.takes(&head).map(|()| Given::Off),
+            (Door::Leave, _) => self.doors.way_out.takes(&head).map(|()| Given::Off),
+            (Door::Push, _) => self.doors.pushes.given(&head, talk).await.map(Given::Whole),
             (Door::View, Method::Get) => {
                 let view = self.page.views.given(&self.phone, &head.path);
                 view.map(Given::Whole).ok_or_else(Reply::nothing_here)
             }
-            (Door::Push | Door::Unknown, _) => Err(Reply::nothing_here()),
+            (Door::Unknown, _) => Err(Reply::nothing_here()),
         }
     }
 
@@ -450,7 +453,7 @@ impl Visit {
             (Method::Get, "/api", _) => self.listing(),
             (Method::Get, "/api/events", _) => return Ok(Given::Events),
             (Method::Post, PRESS_PATH, _) => self.came_of(head.press).await?,
-            (Method::Unknown, ..) => return Err(other_way("GET and POST")),
+            (Method::Unknown, ..) => return Err(Reply::other_way("GET and POST")),
             _ => return Err(Reply::nothing_here()),
         };
         Ok(Given::Whole(reply.packed()))
@@ -498,7 +501,7 @@ impl Visit {
         if press.as_ref().is_some_and(|press| !press.key_fits()) {
             return Err(presses::unreadable());
         }
-        let body = body(length, talk).await?;
+        let body = talk.body(length, MOST_BODY).await?;
         let asked = arguments(&body)?;
         if command == "overview" && self.page.drops_early.swap(false, Ordering::Relaxed) {
             self.page.drops();
@@ -558,21 +561,6 @@ async fn told(talk: &mut Talk, mut events: Receiver<Value>) -> Went<()> {
     }
 }
 
-/// The body of a call, `length` bytes as its head says.
-async fn body(length: u64, talk: &mut Talk) -> Result<Vec<u8>, Reply> {
-    let length = usize::try_from(length)
-        .ok()
-        .filter(|length| *length <= MOST_BODY);
-    let length = length.ok_or_else(|| {
-        let said = "That is more than this server takes at once: 8 MB.";
-        Reply::refused(413, said, None)
-    })?;
-    talk.reads(length).await.map_err(|_| {
-        let said = "Not all of this arrived, so nothing was done.";
-        Reply::refused(400, said, None)
-    })
-}
-
 fn arguments(body: &[u8]) -> Result<Value, Reply> {
     if body.is_empty() {
         return Ok(json!({}));
@@ -581,11 +569,6 @@ fn arguments(body: &[u8]) -> Result<Value, Reply> {
         let said = format!("The arguments are not JSON: {error}");
         Reply::refused(400, &said, None)
     })
-}
-
-/// `405`: only `taken` is.
-fn other_way(taken: &str) -> Reply {
-    Reply::refused(405, &format!("Only {taken} is taken here."), None)
 }
 
 fn never_counts(name: &str) -> bool {

@@ -35,6 +35,9 @@ tokio-stream = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
+# The key that the stand-in host in `examples/host` tells a phone for its notices, and a look at the
+# phone's: both have to be real ones.
+ring = { workspace = true }
 # The folders that the tests of the stand-in host in `examples/host` make for it.
 tempfile = { workspace = true }
 # `io-util` and `net` are for the way to the relay that the tests can shut.

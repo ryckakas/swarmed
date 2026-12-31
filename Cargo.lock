@@ -5767,6 +5767,7 @@ dependencies = [
  "flate2",
  "iroh",
  "log",
+ "ring",
  "serde_json",
  "swarmed-protocol",
  "tempfile",

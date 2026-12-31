@@ -28,6 +28,8 @@ use crate::ui::Ui;
 use crate::views::VIEW_POLICY;
 use crate::{NAME, StandIn, bound, endpoint_on, named, takes_calls};
 
+mod pushes;
+
 /// Longer than anything here takes, so that a test that hangs fails.
 const PATIENCE: Duration = Duration::from_secs(20);
 

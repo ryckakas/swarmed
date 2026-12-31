@@ -407,8 +407,12 @@ It prints a code as text, to paste into the app, and takes these words, each wit
 | `ahead` | is a host one break ahead of the app from then on, which still works with it |
 | `refuse` | refuses every call from then on, as a real host does that of a phone it never knew |
 | `later` | tells every phone from then on to try again later |
-| `keep` | is a host from then on that is too old to let a phone take itself off the list |
+| `keep` | is a host from then on that is too old to let a phone take itself off the list, and to know of notices |
 | `usual` | ends each of these six, `huge`, `slow` and `nolist` |
+| `off`, `on` | switches notices on a locked phone off, or on again as they are at first |
+| `rekey` | has another key for notices from then on, so that every phone needs another address |
+| `gone` | has the address dead of every phone that is registered for notices, as if Google did not know it any more |
+| `nosample` | has the next sample of a notice not get to Google |
 | `ask` | has a made-up session ask for permission |
 | `drop` | ends every link, so that the phones come again |
 | `early` | does the same as a phone next asks for the overview, which is among the first it reads |
@@ -429,6 +433,16 @@ ends it for good: what was paired with it stays without a host.
 `older` to `usual`, `huge`, `slow` and `nolist` end every link too, so that the phones come again and
 find it so. After `older` and `newer` the app tries again only as its user presses **Try again** or
 comes back to it.
+
+**No notice ever comes from it.** It takes a phone's registration and answers as a real host does,
+also a sample, but nothing goes to Google: a phone that hears "sent" gets none. It shows nothing of
+what a phone registered with. It only says that the phone did, which kinds its user turned off, and
+whether the address was dead before. Its key for notices is made up anew in each run.
+
+`off` to `nosample` end no link, as nothing of the kind does at a real host. A phone that is connected
+hears of it only as it asks: for a sample, as it registers, or how notices stand. To have it ask that
+anew, end its link with `usual`, or with `drop` where there is a page. After `gone`, whichever comes
+first says so: a sample, or how notices stand.
 
 The last nine need a page. What to know of that:
 

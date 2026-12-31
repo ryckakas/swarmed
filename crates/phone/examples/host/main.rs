@@ -28,9 +28,13 @@
 //!   makes a conversation large (`lots.rs`).
 //! - **It can be another kind of host** (`moods.rs`), to see what the app says of it: one that is too
 //!   old or too new, that refuses every call, that cannot say now, whose answers are huge or late,
-//!   that knows no way for a phone to take itself off the list, or that sends views without their list.
+//!   that is from before a phone could take itself off the list or get notices, or that sends views
+//!   without their list.
 //! - **It hands out views, the check and one MCP app** (`views.rs`), with the headers of a real host.
 //! - **It says when a phone took itself off the list** (`way_out.rs`), as its user can in the app.
+//! - **A phone can register for notices** while its app is closed, end that and ask for a sample
+//!   (`pushes.rs`). It hears what a real host would say, and never gets one: nothing goes to Google
+//!   from here, and nothing that a phone registered with is shown.
 //! - **It says which commands were pressed,** which came again and were not done twice
 //!   (`presses.rs`), and how many pictures a message had and how large each was (`pictures.rs`), but
 //!   nothing else of what they were called with.
@@ -40,6 +44,7 @@
 //!   used, nobody's time to answer runs out, and it takes every call and every request it can.
 //! - **It goes over the internet,** by the relays that a real host uses unless its user chose others.
 
+mod doors;
 mod folder;
 mod known;
 mod life;
@@ -49,6 +54,8 @@ mod moods;
 mod page;
 mod pictures;
 mod presses;
+mod push_door;
+mod pushes;
 mod reply;
 mod starts;
 mod talk;
@@ -83,11 +90,11 @@ use swarmed_protocol::{
 use tokio::sync::{mpsc, watch};
 use tokio::time::timeout;
 
+use self::doors::Doors;
 use self::known::{Asking, Known, Who};
 use self::moods::Mood;
 use self::page::{Page, USAGE, Visit};
 use self::talk::Talk;
-use self::way_out::WayOut;
 
 /// What the app calls this host, unless `--name` says otherwise.
 const NAME: &str = "Stand-in host";
@@ -100,8 +107,16 @@ const WORDS: &str = "Type yes or no to a phone that asks, unpair to tell every p
                      another kind of host, type older or newer for one whose version does not fit, \
                      ahead for one that works but leaves the app behind at its next break, \
                      refuse for one that takes no call, later for one that cannot say now, or \
-                     keep for one that is too old to let a phone take itself off the list. Type \
-                     usual to end that.";
+                     keep for one that is too old to let a phone take itself off the list, or to \
+                     know of notices. Type usual to end that.";
+
+/// What can be typed for the notices of a phone whose app is closed.
+const WORDS_OF_NOTICES: &str = "For notices on a locked phone, of which none is ever sent from here, \
+                                type off or on to switch them off or on, rekey to have them \
+                                signed with another key, so that every phone needs another \
+                                address, gone to have Google know the address of no phone any \
+                                more, or nosample to have the next sample not get to Google. A \
+                                phone hears of each as it next asks.";
 
 /// What can be typed too where there is a page.
 const WORDS_OF_A_PAGE: &str = "For the page, type ask to have a session ask for permission, update \
@@ -248,6 +263,7 @@ impl StandIn {
 
     fn says_its_words(&self) {
         say(WORDS);
+        say(WORDS_OF_NOTICES);
         if self.page.is_some() {
             say(WORDS_OF_A_PAGE);
         }
@@ -263,6 +279,7 @@ impl StandIn {
             _ => {
                 let said = self.page.as_ref().and_then(|page| page.hears(word));
                 let said = said.or_else(|| self.becomes(Mood::of(word)?));
+                let said = said.or_else(|| self.has_notices(word));
                 said.map_or_else(|| self.says_its_words(), say);
             }
         }
@@ -276,6 +293,17 @@ impl StandIn {
         }
         self.mood.send_replace(mood);
         Some(mood.said())
+    }
+
+    /// Has notices stand as `word` says, if it is one for them, and gives what there is to say of it.
+    fn has_notices(&self, word: &str) -> Option<&'static str> {
+        let mut said = None;
+        self.known.send_if_modified(|known| {
+            said = known.pushes.hears(word);
+            // No link ends for it, as none does at a real host.
+            false
+        });
+        said
     }
 
     /// Has go on by itself what does, for as long as this is polled.
@@ -378,18 +406,18 @@ impl StandIn {
         (key, name): (&Key, &str),
         mood: Mood,
     ) -> Went<()> {
-        let way_out = WayOut::new(&self.known, *key, mood);
+        let doors = Doors::new(&self.known, *key, mood);
         let visit = self
             .page
             .as_ref()
-            .map(|page| page.visited_by(*key, way_out.clone(), mood));
+            .map(|page| page.visited_by(*key, doors.clone(), mood));
         let hello = mood.welcomes(visit.as_ref().map(Visit::fingerprint));
         let _said = Talk::fitting(connection, &hello).await?;
         let went = tokio::select! {
             () = self.comes_to(|known| !known.is_paired(key)) => {
                 Err(CloseCode::NotPaired)
             }
-            went = serves(connection, visit, &way_out) => went,
+            went = serves(connection, visit, &doors) => went,
             () = tells_the_way(connection, name) => Ok(()),
         };
         say(&format!("{name} is gone."));
@@ -452,13 +480,13 @@ impl StandIn {
 }
 
 /// Answers what the phone asks for, until it is gone or the link is to end.
-async fn serves(connection: &Connection, visit: Option<Visit>, way_out: &WayOut) -> Went<()> {
+async fn serves(connection: &Connection, visit: Option<Visit>, doors: &Doors) -> Went<()> {
     if let Some(visit) = visit {
         return visit.serves(connection).await;
     }
     // It asks too when it only wants to know whether the link still works.
     while let Ok(talk) = Talk::asked(connection).await {
-        tokio::spawn(way_out.clone().serves_alone(talk));
+        tokio::spawn(doors.clone().serves_alone(talk));
     }
     Ok(())
 }
