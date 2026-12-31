@@ -7,9 +7,11 @@ import androidx.activity.compose.setContent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -21,6 +23,13 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(application = android.app.Application::class)
 class BackTest {
+    /**
+     * Draws what is composed here by a clock of its own. Compose's stands still for the rest of the
+     * process once any test before this one has ended with a change that was not drawn yet.
+     */
+    @get:Rule
+    val compose = createEmptyComposeRule()
+
     private val screen = Robolectric.buildActivity(ComponentActivity::class.java)
     private val activity = screen.get()
 
@@ -57,11 +66,11 @@ class BackTest {
         var layers by mutableIntStateOf(2)
         opens(android = 30, isRoot = false)
         activity.setContent { BackHandler(enabled = layers > 0) { layers-- } }
-        back()
+        backAndDraws()
         assertEquals(1, layers)
         screen.pause().stop()
         screen.start().resume()
-        back()
+        backAndDraws()
         assertEquals(0, layers)
         assertFalse(activity.isFinishing)
         back()
@@ -75,6 +84,11 @@ class BackTest {
         shadowOf(activity).setIsTaskRoot(isRoot)
         activity.staysOnBack(android)
         screen.setup()
+    }
+
+    private fun backAndDraws() {
+        back()
+        compose.waitForIdle()
     }
 
     private fun back() {

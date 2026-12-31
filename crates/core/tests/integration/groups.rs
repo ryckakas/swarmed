@@ -21,7 +21,7 @@ use swarmed_core::{
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
 use tokio::sync::broadcast::Receiver;
 
-use crate::common::{self, core_with_project, fixture, minutes_pass, next, turn};
+use crate::common::{self, core_with_project, fixture, minutes_pass, next, turn, until_left};
 
 /// A second repository, `web`, beside the fixture's `demo`, added to `core`.
 async fn with_web(core: &Core, fx: &common::Fixture) -> PathBuf {
@@ -895,19 +895,6 @@ async fn running_session(core: &Core, project: &str, task: &str) -> Session {
     core.session_send(session.id, "hello").expect("sends");
     turn(&mut bus, session.id).await;
     session
-}
-
-/// Waits until `folder` holds `count` entries at most, as the deletions moved out of the
-/// way go on.
-async fn until_left(folder: &Path, count: usize) {
-    for _ in 0..500 {
-        let left = std::fs::read_dir(folder).map_or(0, Iterator::count);
-        if left <= count {
-            return;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-    }
-    panic!("{} still holds more than {count}", folder.display());
 }
 
 #[tokio::test]

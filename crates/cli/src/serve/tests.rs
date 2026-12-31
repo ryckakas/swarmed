@@ -1,9 +1,11 @@
 //! `swarmed serve`'s own tests: the files built in, how it stands, and serving until stopped.
 
 use std::io::{Read, Write};
+use std::iter::StepBy;
 use std::net::{TcpListener, TcpStream};
+use std::ops::Range;
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use swarmed_core::phone_words::way_in;
@@ -145,17 +147,38 @@ impl Assets for Files {
     }
 }
 
-/// A port free on loopback whose next is free too, for the UI and the views.
+/// The ports the tests here hand out themselves: below those a system hands out, so that nothing
+/// else is given one of them before it is listened on, and below those that the tests of
+/// `swarmed-serve` hand out in the same way.
+const PORTS: Range<u16> = 10_000..20_000;
+
+/// How many of them one run of the tests has to itself.
+const BLOCK: u16 = 100;
+
+/// The ports of this run, by twos, and the first of its block. That one is held until the run ends:
+/// by it runs side by side see whose they are.
+type Block = (TcpListener, StepBy<Range<u16>>);
+
+/// The first block that no other run has, looked for from one that is seldom another's.
+fn block() -> Block {
+    let blocks = PORTS.step_by(BLOCK.into());
+    let from = usize::try_from(std::process::id()).expect("a number") % blocks.len();
+    let mut in_turn = blocks.clone().skip(from).chain(blocks.take(from));
+    let ours = in_turn.find_map(|first| {
+        let held = TcpListener::bind(("127.0.0.1", first)).ok()?;
+        Some((held, (first + 2..first + BLOCK).step_by(2)))
+    });
+    ours.expect("a block no other run has")
+}
+
+/// A port free on loopback whose next is free too, for the UI and the views. No other test is given
+/// either, in this run or in another.
 fn two_free_ports() -> u16 {
-    let side_by_side = |_| {
-        let first = TcpListener::bind("127.0.0.1:0").expect("a port");
-        let port = first.local_addr().expect("bound").port();
-        let next = port.checked_add(1)?;
-        TcpListener::bind(("127.0.0.1", next)).ok().map(|_| port)
-    };
-    (0..100)
-        .find_map(side_by_side)
-        .expect("two free ports side by side")
+    static OURS: LazyLock<Mutex<Block>> = LazyLock::new(|| Mutex::new(block()));
+    let free = |port: u16| TcpListener::bind(("127.0.0.1", port)).is_ok();
+    let mut ours = OURS.lock().expect("not poisoned");
+    let mut side_by_side = ours.1.by_ref().filter(|port| free(*port) && free(port + 1));
+    side_by_side.next().expect("two free ports side by side")
 }
 
 /// What `GET /` at `port` answers once it is the page, asking again until then.

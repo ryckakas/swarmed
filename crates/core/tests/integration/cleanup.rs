@@ -10,7 +10,7 @@ use swarmed_core::{
     RemoveOptions, SessionOptions, Settings, Task, hooks,
 };
 
-use crate::common::{self, core_with_project, fixture, git, write_config};
+use crate::common::{self, core_with_project, fixture, git, until_left, write_config};
 
 async fn new_task(core: &Core, name: &str) -> Task {
     core.task_new("demo", name, NewTaskOptions::default(), &hooks::discard)
@@ -355,11 +355,11 @@ async fn a_repository_that_is_away_lists_no_branches_and_stops_no_other_kind() {
     let core = core_with_project(&fx).await;
     let done = new_task(&core, "done").await;
     remove(&core, "done").await;
-    let left = fx
-        .paths
-        .worktrees_root
-        .join("demo/.removed/one-7-1700000000000000000");
+    let removed = fx.paths.worktrees_root.join("demo/.removed");
+    let left = removed.join("one-7-1700000000000000000");
     std::fs::create_dir_all(&left).expect("test setup");
+    // The folder of the task just removed is there until the process that deletes it is done.
+    until_left(&removed, 1).await;
     let listed = core.cleanup().await.expect("lists");
     assert_eq!(names(&listed.branches), [done.branch.as_str()]);
 
@@ -367,7 +367,7 @@ async fn a_repository_that_is_away_lists_no_branches_and_stops_no_other_kind() {
     std::fs::rename(&fx.repo, fx.repo.with_file_name("moved")).expect("test setup");
     let listed = core.cleanup().await.expect("still lists");
     assert!(listed.branches.is_empty(), "{listed:?}");
-    assert_eq!(listed.removed.len(), 1);
+    assert_eq!(names(&listed.removed), [left.to_string_lossy()]);
 }
 
 /// What `git worktree list` says of the repository.

@@ -10,7 +10,8 @@ use serde_json::{Value, json};
 use swarmed_core::{AppCsp, VIEW_CHECK, VIEW_POLICY};
 
 use super::client::{Answer, Asked};
-use super::{Files, Served, served};
+use super::phone_world::free_port;
+use super::{Files, Served, polled, served};
 use crate::desk::Desk;
 use crate::server::{Listening, MAX_BODY_BYTES};
 
@@ -389,12 +390,11 @@ fn a_views_port_another_program_holds_keeps_the_ui_port_from_being_listened_on_t
             .block_on(async { Listening::start(&desk, &[ui], false) })
     };
     // A loopback pair whose second port another program holds; tried again should the first
-    // be taken too, which is said otherwise.
+    // be taken too, which is said otherwise. No other program is given either of them.
     let (held, ui, said) = (0..20)
         .find_map(|_| {
-            let held = TcpListener::bind("127.0.0.1:0").expect("a port");
-            let next = held.local_addr().expect("bound").port();
-            let ui = SocketAddr::from(([127, 0, 0, 1], next.checked_sub(1)?));
+            let ui = SocketAddr::from(([127, 0, 0, 1], free_port()));
+            let held = TcpListener::bind((ui.ip(), ui.port() + 1)).ok()?;
             let said = start(ui).err()?;
             said.contains(" for agents' views")
                 .then_some((held, ui, said))
@@ -402,6 +402,8 @@ fn a_views_port_another_program_holds_keeps_the_ui_port_from_being_listened_on_t
         .expect("a free port below a held one");
     let views = held.local_addr().expect("bound").to_string();
     assert!(said.contains(&views), "{said}");
-    // The UI's port was let go of with it.
-    assert!(TcpListener::bind(ui).is_ok(), "{ui} is still held");
+    // The UI's port was let go of with it. On macOS a program that another test started just as it
+    // was listened on has it too until it ends, so it may take a moment to be free.
+    let again = polled(|| TcpListener::bind(ui).ok());
+    assert!(again.is_some(), "{ui} is still held");
 }

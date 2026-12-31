@@ -308,20 +308,12 @@ fn a_change_of_shells_served_ends_every_open_stream_and_the_same_value_none() {
     let served = served();
     let token = served.paired();
     let mut off = stream(&served, &token);
-    let first = off.next(Duration::from_secs(5));
-    assert!(
-        matches!(&first, Next::Line(line) if line["ping"].is_u64()),
-        "{first:?}"
-    );
+    off.pinged();
     served.shells(true);
     assert_eq!(ended(&mut off), Next::Ended);
 
     let mut on = stream(&served, &token);
-    let first = on.next(Duration::from_secs(5));
-    assert!(
-        matches!(&first, Next::Line(line) if line["ping"].is_u64()),
-        "{first:?}"
-    );
+    on.pinged();
     served.shells(true);
     assert_eq!(on.next(Duration::from_millis(300)), Next::Quiet);
     served.shells(false);
