@@ -2019,6 +2019,11 @@ export interface Settings {
     snooze_morning_hour: number;
     /** The hour, 0 to 23, a snooze until this evening wakes at. */
     snooze_evening_hour: number;
+    /**
+     * Whether the Mac is kept from going to sleep by itself for as long as Swarmed runs, on battery
+     * too. Off by default. Agents cannot change it.
+     */
+    keep_awake: boolean;
     /** The program a task's browser runs; empty for the first of Chrome, Chromium, Edge, Brave found. */
     browser_program: string;
     /** Minutes a task's browser may sit unused before it is stopped, up to 1440; 0 for never. */

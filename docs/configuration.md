@@ -2736,12 +2736,16 @@ This Mac then does not go to sleep by itself while all of these are so:
 **What this changes:** the Mac stays on day and night, and uses power. Its display still goes to
 sleep.
 
-**With the lid closed it goes to sleep all the same.**
+**With the lid closed** it goes to sleep on battery, and may go on running on its power adapter, with
+its display off.
 
 **It ends by itself** within a few seconds once you turn off one of the three switches or revoke the
 last phone, and when Swarmed quits, also after a crash. If Swarmed cannot read which phones are
 paired, it ends after about a minute. macOS's own `caffeinate` does the work, so your energy settings
 stay as they are, and `pmset -g assertions` in a terminal lists it while it runs.
+
+**To keep it awake whether or not a phone is paired, and on battery too,** there is
+[a setting of its own](#awake-while-swarmed-runs). While that is on, this one changes nothing.
 
 The setting is `remote_keep_awake`. Swarmed does not write it into `settings.toml` while it is off.
 Agents cannot turn it on: `configure` refuses it, and does not propose it either.
@@ -2956,6 +2960,7 @@ kept, and shown by its value.
 | `push_pull_request_fixes` | `false` | an agent asked to fix a pull request's failed checks, conflict or reviews, in the message you send or in the one sent by itself, is asked to commit the fix and push it to the pull request's branch too, for an open one that is not from a fork: the fix is on GitHub before you read it, and the checks run again. With `fix_pull_requests` on too, sending also pauses after `fix_pull_requests_per_hour` sends in a row without a message from you, however slow, until you write in the task or resume it; see [Pull requests](#pull-requests). Shown under Pull requests as Push the fixes. Agents cannot change it |
 | `snooze_morning_hour` | `9` | the hour, 0 to 23, a session snoozed until tomorrow morning or next Monday wakes at. Agents cannot change it |
 | `snooze_evening_hour` | `18` | the hour, 0 to 23, a session snoozed until this evening wakes at. Agents cannot change it |
+| `keep_awake` | `false` | on macOS, whether the Mac is kept from going to sleep by itself for as long as Swarmed runs, on battery too; see [Awake while Swarmed runs](#awake-while-swarmed-runs). Shown under Sessions as Keep this Mac awake. Agents cannot change it |
 | `browser_program` | empty | the program a task's browser runs; empty for the first of Google Chrome, Chromium, Microsoft Edge and Brave installed. See [The task's browser](#the-tasks-browser) |
 | `browser_idle_minutes` | `30` | how long a task's browser may sit unused before it is stopped, up to 1440; 0 to leave it running. One in a window of its own is never stopped for this |
 | `browser_display` | `pane` | where a task's browser is shown: `pane`, drawn beside the conversation, or `window`, a Chrome window of its own. See [The task's browser](#the-tasks-browser) |
@@ -2984,6 +2989,26 @@ Claude Code's [accounts](#accounts) are set in Settings → Agents too, and kept
 not in `settings.toml`.
 
 A key Swarmed does not know stays in `settings.toml` when the settings are saved, so an older Swarmed beside a newer one does not erase that one's choices. What else happens to what it cannot understand is in [What Swarmed cannot understand](#what-swarmed-cannot-understand).
+
+### Awake while Swarmed runs
+
+Agents stop while the Mac sleeps. To keep it from going to sleep by itself for as long as Swarmed
+runs, whether or not an agent works, turn on **Keep this Mac awake** in Settings → Sessions →
+General, or set `keep_awake = true` in `settings.toml`. It is off by default.
+
+- **It holds with and without the power adapter.** On battery the Mac stays on until the battery is
+  empty.
+- **Its display still goes to sleep.**
+- **With the lid closed** it goes to sleep on battery, and may go on running on its power adapter.
+- **It ends with Swarmed,** also after a crash, and within a few seconds once you turn it off.
+
+One process does it for all of Swarmed, however many sessions there are: macOS's own `caffeinate`,
+which `pmset -g assertions` in a terminal lists while it runs. Your energy settings stay as they are.
+Of several Swarmeds on one data directory only the first runs it, the app or `swarmed serve`. On a
+system other than macOS the setting does nothing.
+
+To have it only while a phone app is paired, and on the power adapter alone, see [Keeping this Mac
+awake](#keeping-this-mac-awake) for the phone app.
 
 ### Notifications
 

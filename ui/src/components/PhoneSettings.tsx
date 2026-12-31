@@ -9,7 +9,10 @@ import {
     relaysSaid,
     withPhonesLocked,
 } from "../remoteAccess";
+import { placeLabel } from "../settingsMenu";
 import { useStore } from "../store";
+import { useWords } from "../useWords";
+import { AWAKE_LABEL, LID_CLOSED } from "./AwakeSettings";
 import { PhonePairingDialog } from "./PhonePairingDialog";
 import { ChangesRow, Row } from "./SettingsRow";
 import { Switch } from "./Switch";
@@ -162,15 +165,17 @@ export function NoticesSwitch({ settings }: { settings: Settings }) {
     );
 }
 
-/** What a Mac kept awake does as its lid is closed. `docs/configuration.md` says the same. */
-const LID_CLOSED = "With the lid closed it goes to sleep all the same.";
-
 /**
  * The switch that keeps this Mac awake for the phone app (`remote_keep_awake`). Like the phone app's
- * own it is turned on only where it counts, but off at any time (`withPhonesLocked`).
+ * own it is turned on only where it counts, but off at any time (`withPhonesLocked`). While the Mac
+ * is kept awake for as long as Swarmed runs anyway (`keep_awake`), it says so: that holds on battery
+ * too, and whatever this one is.
  */
 export function KeepAwakeSwitch({ settings }: { settings: Settings }) {
+    const words = useWords();
     const change = useStore((state) => state.changeSettings);
+    const general = placeLabel({ tab: "sessions", part: "general" }, words);
+    const anyway = `${AWAKE_LABEL}, under ${general}, is on: it stays awake whatever this is, on battery too.`;
     const locked = withPhonesLocked(settings, "remote_keep_awake");
     return (
         <ChangesRow
@@ -182,7 +187,7 @@ export function KeepAwakeSwitch({ settings }: { settings: Settings }) {
                 LID_CLOSED,
                 "It ends when Swarmed quits, and your energy settings stay as they are.",
             ]}
-            after="Agents cannot turn it on."
+            after={`Agents cannot turn it on.${settings.keep_awake ? ` ${anyway}` : ""}`}
         >
             <Switch
                 label={PHONE_LABELS.awake}

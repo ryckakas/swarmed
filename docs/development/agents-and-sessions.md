@@ -40,7 +40,8 @@ to agents, sessions, roles or Swarmed's own tools keeps to.
   propose. Out of reach: what widens what an agent may do or spend, what lets other devices in
   (`remote_access`, `remote_port`, `remote_shell`, `remote_phone`, pairing), says where they find
   the Mac (`remote_relays`), tells them through Google's push service what waits (`remote_push`)
-  or keeps the Mac awake for them (`remote_keep_awake`), not even as a proposal, what acts by itself
+  or keeps the Mac awake for them (`remote_keep_awake`), not even as a proposal, what keeps it awake
+  while Swarmed runs (`keep_awake`), what acts by itself
   (sending messages, stopping agents: `continue_after_limit`, the put-away rules), and what holds
   secrets.
   The exceptions: a schedule or a watch sends by itself, and a repository's secret holds a value,
