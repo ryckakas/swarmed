@@ -643,6 +643,10 @@ mod tests {
     const CURSOR: (&str, Kind) = ("cursor", Kind::Update);
     const CLAUDE_CODE: (&str, Kind) = ("claude", Kind::Update);
 
+    /// What an update may take where a test has it take longer, all of which the test waits for. By
+    /// then its script has to be well under way, also while many other tests run.
+    const RUNS_OUT: Duration = Duration::from_secs(5);
+
     /// Puts `script` at `path`, to be run. By a child process: a file this process had open for
     /// writing could not be run on Linux while a process another test started then still has it too.
     fn put(path: &Path, script: &str) {
@@ -825,7 +829,7 @@ esac
             started.display()
         );
         let mut core = with_cursor(dir.path(), &script);
-        core.upkeep.limit = Duration::from_secs(1);
+        core.upkeep.limit = RUNS_OUT;
         core.agents_upkeep_due().await.expect("looks");
         let kept = core.store().upkeep(CURSOR.0, CURSOR.1).expect("reads");
         let look = kept.and_then(|kept| kept.look()).expect("looked at");
@@ -1017,12 +1021,13 @@ esac
         assert!(!due());
     }
 
-    /// What came of a swap that takes longer than it may, and does `upgrade` until then.
-    async fn cut_short(dir: &Path, upgrade: &str) -> Option<UpkeepOutcome> {
+    /// What came of a swap that takes longer than it may, and does `upgrade` until then. Once it is
+    /// interrupted, it has `grace` to end.
+    async fn cut_short(dir: &Path, upgrade: &str, grace: Duration) -> Option<UpkeepOutcome> {
         with_homebrew(dir, upgrade);
         let mut core = house(dir);
-        core.upkeep.limit = Duration::from_secs(1);
-        core.upkeep.grace = Duration::from_millis(500);
+        core.upkeep.limit = RUNS_OUT;
+        core.upkeep.grace = grace;
         core.agents_upkeep_due().await.expect("looks");
         // Whatever it came to, it is over, and sessions start again.
         assert!(!agent_held(&core.paths, CLAUDE_CODE.0));
@@ -1037,20 +1042,24 @@ esac
 
     #[tokio::test]
     async fn homebrew_that_takes_too_long_is_interrupted_before_it_is_killed() {
-        // One that puts things right once it is interrupted.
-        let dir = tempfile::tempdir().expect("temp dir");
-        let tidies = r#"trap 'echo tidied >>"$root/log"; exit 130' INT
+        // One that puts things right once it is interrupted. It is over as soon as it has, so what it
+        // is given for that can be far more than it needs.
+        let of_tidy = tempfile::tempdir().expect("temp dir");
+        let tidy = r#"trap 'echo tidied >>"$root/log"; exit 130' INT
     while :; do sleep 0.02; done"#;
-        assert!(late(cut_short(dir.path(), tidies).await));
-        assert_eq!(brewed(dir.path(), "tidied"), 1);
-        // One that does not hear it, with what it started.
-        let dir = tempfile::tempdir().expect("temp dir");
+        let tidy = cut_short(of_tidy.path(), tidy, Duration::from_secs(20));
+        // One that does not hear it, with what it started. All that it is given goes by.
+        let of_deaf = tempfile::tempdir().expect("temp dir");
         let deaf = r#"trap '' INT
     sleep 60 &
     echo "$$ $!" >"$root/started"
     while :; do sleep 0.02; done"#;
-        assert!(late(cut_short(dir.path(), deaf).await));
-        let started = std::fs::read_to_string(dir.path().join("started")).expect("it began");
+        let deaf = cut_short(of_deaf.path(), deaf, Duration::from_millis(500));
+        let (tidy, deaf) = tokio::join!(tidy, deaf);
+        assert!(late(tidy));
+        assert!(late(deaf));
+        assert_eq!(brewed(of_tidy.path(), "tidied"), 1);
+        let started = std::fs::read_to_string(of_deaf.path().join("started")).expect("it began");
         until(|| !started.split_whitespace().any(runs)).await;
     }
 
@@ -1093,9 +1102,7 @@ esac
         let failed = queued_meanwhile(fails, COMMAND_LIMIT).await;
         assert!(failed.is_some_and(|it| matches!(it, UpkeepOutcome::Failed { .. })));
         let endless = "while :; do sleep 0.02; done";
-        assert!(late(
-            queued_meanwhile(endless, Duration::from_secs(2)).await
-        ));
+        assert!(late(queued_meanwhile(endless, RUNS_OUT).await));
     }
 
     /// Whether the process `id` runs.

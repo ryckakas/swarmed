@@ -4209,9 +4209,10 @@ fn the_ui_can_run_an_action_in_the_background_read_what_it_printed_and_stop_it()
         json!({ "sessionId": session, "name": "Hello" }),
     );
     let id = run["id"].clone();
-    // The user's shell reads its files first, which can take longer than the call waits.
+    // The shell of whoever runs the tests reads its files first, which can take longer than the call
+    // waits, and far longer while every other test runs too.
     let target = json!({ "project": "demo", "name": "one" });
-    let until = Instant::now() + WAIT_LIMIT;
+    let until = Instant::now() + Duration::from_mins(1);
     let listed = loop {
         let listed = app.ok("task_background", target.clone());
         if listed[0]["state"] != "running" || Instant::now() > until {
@@ -4220,12 +4221,13 @@ fn the_ui_can_run_an_action_in_the_background_read_what_it_printed_and_stop_it()
         std::thread::sleep(Duration::from_millis(50));
     };
     assert_eq!(listed[0]["run"], id);
-    assert_eq!(
-        (&listed[0]["kind"], &listed[0]["state"]),
-        (&json!("action"), &json!("completed"))
-    );
     let output = app.ok("action_run_output", json!({ "run": id, "from": null }));
     let text = output["text"].as_str().unwrap_or_default();
+    assert_eq!(
+        (&listed[0]["kind"], &listed[0]["state"]),
+        (&json!("action"), &json!("completed")),
+        "it printed: {text:?}"
+    );
     assert!(text.contains("printed-out-of-sight"), "{text}");
     // Stopping one that ended does nothing; one that is not there is refused.
     app.ok("action_run_stop", json!({ "run": id }));
