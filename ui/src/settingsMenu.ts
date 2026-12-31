@@ -319,7 +319,7 @@ function sessionEntries(words: Words): SettingEntry[] {
             ["Snooze times", "morning, evening, hour"],
             [
                 "Keep this Mac awake",
-                "sleep, caffeinate, while Swarmed runs, battery, lid closed, energy",
+                "sleep, smart, caffeinate, while there is work, while Swarmed runs, an hour after, battery, lid closed, energy",
             ],
         ]),
         ...inPart("sessions", "conversation", [

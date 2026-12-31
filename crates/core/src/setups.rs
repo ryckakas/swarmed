@@ -576,6 +576,16 @@ impl Core {
         lock(&self.setups.running).contains_key(&task.id) || self.setup_runs_elsewhere(task)
     }
 
+    /// Whether the setup of any task that is not removed runs, here or in another Swarmed.
+    pub(crate) fn any_setup_runs(&self) -> Result<bool> {
+        if !lock(&self.setups.running).is_empty() {
+            return Ok(true);
+        }
+        let tasks = self.store().task_ids()?;
+        let held = |id: &i64| crate::elsewhere::held_elsewhere(&self.setup_file(*id, "lock"));
+        Ok(tasks.iter().any(held))
+    }
+
     /// Whether another Swarmed process sets the task up.
     pub(crate) fn setup_runs_elsewhere(&self, task: &Task) -> bool {
         !lock(&self.setups.running).contains_key(&task.id)

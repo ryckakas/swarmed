@@ -34,11 +34,14 @@ notice adds its line under Unreleased.
   notices, Swarmed sends it one last message for that, which can come late or not at all. It takes
   [an app](phone/CHANGELOG.md) built from this version or a newer one. See [The last message to a
   phone you revoke](docs/configuration.md#the-last-message-to-a-phone-you-revoke).
-- **Keep this Mac awake while Swarmed runs.** Turn on **Keep this Mac awake** in Settings → Sessions →
-  General, and the Mac no longer goes to sleep by itself for as long as Swarmed runs, on battery too,
-  whether or not an agent works. Its display still goes to sleep. With the lid closed the Mac goes to
-  sleep on battery, and may go on running on its power adapter. It is off by default. See
-  [Awake while Swarmed runs](docs/configuration.md#awake-while-swarmed-runs).
+- **Keep this Mac awake, while there is work or while Swarmed runs.** **Keep this Mac awake** in
+  Settings → Sessions → General keeps the Mac from going to sleep by itself, on battery too. **While
+  there is work** does so while agents, their sub-agents, setups or hooks work, and for one hour
+  after the last of it. A command left running in the background does not keep it awake for longer.
+  **While Swarmed runs** does so whether or not anything works. The display still goes to sleep.
+  With the lid closed the Mac goes to sleep on battery, and may go on running on its power adapter.
+  It is off by default. See
+  [When this Mac stays awake](docs/configuration.md#when-this-mac-stays-awake).
 
 ### Changed
 

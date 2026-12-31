@@ -285,6 +285,11 @@ pub struct Settings {
     /// as it runs, on battery too (`keep_awake.rs`). On macOS. Off unless chosen: it uses power day
     /// and night. Not reachable through `configure`: an agent must not empty the user's battery.
     pub keep_awake: bool,
+    /// Whether it does so only while something works, and for an hour after (`keep_awake.rs`). A
+    /// key of its own, since `keep_awake` is a yes or no to every Swarmed that reads the file. With
+    /// both on, `keep_awake` is the one that counts. Off unless chosen, and not reachable through
+    /// `configure` either.
+    pub keep_awake_while_working: bool,
     /// Whether a browser on another device can reach Swarmed, once paired (#714,
     /// `remote_access.rs`): on loopback and the Mac's Tailscale address, served by the Swarmed
     /// that keeps house. A paired device reads every conversation and answers permission
@@ -675,6 +680,7 @@ impl Default for Settings {
             snooze_morning_hour: 9,
             snooze_evening_hour: 18,
             keep_awake: false,
+            keep_awake_while_working: false,
             remote_access: false,
             remote_port: REMOTE_PORT,
             remote_shell: false,
@@ -1480,6 +1486,7 @@ mod tests {
             snooze_morning_hour: 7,
             snooze_evening_hour: 20,
             keep_awake: true,
+            keep_awake_while_working: true,
             remote_access: true,
             remote_port: 24_300,
             remote_shell: true,
@@ -2114,6 +2121,28 @@ mod tests {
         let (read, problems) = Settings::read(&path).expect("reads");
         assert!(!read.keep_awake);
         assert!(problems[0].contains("`keep_awake`"), "{problems:?}");
+    }
+
+    #[test]
+    fn keeping_the_mac_awake_while_there_is_work_is_off_unless_chosen_and_apart_from_the_other() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("settings.toml");
+        let read = |text: &str| {
+            std::fs::write(&path, text).expect("writes");
+            let (read, problems) = Settings::read(&path).expect("reads");
+            let both = (read.keep_awake, read.keep_awake_while_working);
+            (both, problems)
+        };
+        assert_eq!(read(""), ((false, false), vec![]));
+        assert_eq!(read("keep_awake = true\n"), ((true, false), vec![]));
+        let chosen = "keep_awake_while_working = true\n";
+        assert_eq!(read(chosen), ((false, true), vec![]));
+        let (both, problems) = read("keep_awake_while_working = \"smart\"\n");
+        assert_eq!(both, (false, false));
+        assert!(
+            problems[0].contains("`keep_awake_while_working`"),
+            "{problems:?}"
+        );
     }
 
     #[test]

@@ -2024,6 +2024,11 @@ export interface Settings {
      * too. Off by default. Agents cannot change it.
      */
     keep_awake: boolean;
+    /**
+     * Whether it is so while something works, and for an hour after. With both on, `keep_awake`
+     * counts. Off by default. Agents cannot change it.
+     */
+    keep_awake_while_working: boolean;
     /** The program a task's browser runs; empty for the first of Chrome, Chromium, Edge, Brave found. */
     browser_program: string;
     /** Minutes a task's browser may sit unused before it is stopped, up to 1440; 0 for never. */

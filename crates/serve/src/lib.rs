@@ -63,10 +63,11 @@
 //! - **The phone app has a way in of its own beside this one** (`phone/`, #857): over iroh, from
 //!   any network, with a setting, a pairing and tests of its own. [`follow_remote`] runs both, and
 //!   makes what they share once for both (`desk.rs`).
-//! - **A Mac is kept awake from here,** for the phone app (#862) and for as long as Swarmed runs,
-//!   since this looks at the settings, the house and the paired devices anyway: a third loop, with
-//!   the same looks. What it does, and whether, is the core's to say (`Core::keep_awake_look`). It
-//!   is a task of its own, which goes on for as long as the core is there, however the ways in end.
+//! - **A Mac is kept awake from here,** for the phone app (#862), for as long as Swarmed runs, or
+//!   while there is work and for an hour after, since this looks at the settings, the house and the
+//!   paired devices anyway: a third loop, with the same looks. What it does, and whether, is the
+//!   core's to say (`Core::keep_awake_look`). It is a task of its own, which goes on for as long as
+//!   the core is there, however the ways in end.
 //! - **What waits is told to a phone whose app is closed or locked** (`push/`, #874), through
 //!   Google's push service: a fourth loop, for as long as the ways in are looked at. The core
 //!   decides whether anything is sent, and by default nothing is.

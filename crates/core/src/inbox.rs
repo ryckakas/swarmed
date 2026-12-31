@@ -18,6 +18,12 @@
 //! - **What runs** is the sessions whose agent works, then the idle ones with work left in the
 //!   background. One that works with an earlier answer unread runs, as the inbox has it: it is
 //!   not done.
+//! - **Whether anything works at all** is asked every two seconds to keep the Mac awake
+//!   (`keep_awake.rs`). `Core::anything_works` tells it with nothing listed, and more narrowly than
+//!   what runs here: a command left in the background is no work by itself, nor is a session that
+//!   waits for an architect, which works itself if the answer is under way. It also counts what
+//!   has no line here: a sub-agent of a session that waits for the user, a task's setup, and a
+//!   `commit` or `push` hook of this process.
 //! - **The count** is the Dock's: the sessions waiting for a decision, plus those unread
 //!   whatever their status, snoozed ones aside, in tasks that are not removed.
 //! - **What is said of each** ([`Inbox::lines`]) is decided here, so that the menu and the
@@ -40,7 +46,7 @@ use crate::parents::nested_sessions;
 use crate::sessions::{Session, SessionEvent, SessionStatus};
 use crate::settings::Style;
 use crate::snooze::snoozed_at;
-use crate::store::{Project, Task};
+use crate::store::{Project, Store, Task};
 
 /// How long a title is shown before it is cut, in characters.
 const TITLE_SHOWN: usize = 50;
@@ -321,6 +327,18 @@ fn as_the_user_has_it(mut session: Session) -> Session {
     session
 }
 
+impl Store {
+    /// The open sessions whose agent works or has a sub-agent in the background, by their rows.
+    fn sessions_at_work(&self) -> Result<Vec<i64>> {
+        let mut statement = self.conn.prepare(
+            "SELECT id FROM sessions \
+             WHERE closed_at IS NULL AND (status = ?1 OR background_agents > 0)",
+        )?;
+        let rows = statement.query_map([SessionStatus::Working.as_str()], |row| row.get(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+}
+
 /// What the sidebar calls the chats in `style`, as the window's words do (`wording.ts`).
 fn chats_named(style: Style) -> &'static str {
     match style {
@@ -527,6 +545,19 @@ impl Core {
             style,
             seconds_now(),
         ))
+    }
+
+    /// Whether anything works on this Mac now: an agent, a sub-agent it left in the background, a
+    /// task's setup, or a `commit` or `push` hook of this process, the only one that knows of
+    /// those. For what asks nothing else, and often (see the module's doc).
+    ///
+    /// A session whose agent no process runs does not work, whatever its row says: a Swarmed that
+    /// was killed in the middle of a turn leaves the row as it was, until one next arrives.
+    pub(crate) fn anything_works(&self) -> Result<bool> {
+        let sessions = self.store().sessions_at_work()?;
+        Ok(sessions.into_iter().any(|id| self.runs_anywhere(id))
+            || self.publish_hooks.any_under_way()
+            || self.any_setup_runs()?)
     }
 
     /// Whether this process shows the menu bar's icon: it keeps house ([`Core::house_here`])
