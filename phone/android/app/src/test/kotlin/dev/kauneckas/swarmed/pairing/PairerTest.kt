@@ -48,10 +48,10 @@ class PairerTest {
     private val rust = ScriptedRust { if (it == SECRET) CodeRead.Read(code) else CodeRead.NotOne }
     private val hosts = ScriptedHosts()
     private val scanner = ScriptedScanner()
-    private val inFront = MutableStateFlow(true)
+    private val inUse = MutableStateFlow(true)
     private val network = MutableStateFlow<Network>(Network.There(1))
     private val pairer =
-        Pairer(rust, hosts, scanner, Watch(inFront, { network }, scope), "Pixel 9", scope)
+        Pairer(rust, hosts, scanner, Watch(inUse, { network }, scope), "Pixel 9", scope)
 
     @Test
     fun `a scan leads to the number, the yes, and the name of the host`() {
@@ -89,14 +89,14 @@ class PairerTest {
         val reads = rust.reads
         rust.reads = { reads(it.also(read::add)) }
         pairer.scan()
-        inFront.value = false
+        inUse.value = false
         scanner.says(Scanned.Text(SECRET))
         time.advanceTimeBy(10.minutes)
         assertEquals(emptyList<String>(), read + hosts.log)
         assertTrue("as if the camera was open still", pairer.opening.value)
         assertNull(pairer.step.value)
 
-        inFront.value = true
+        inUse.value = true
         assertSame(Step.Calling, pairer.step.value)
         assertFalse(pairer.opening.value)
         assertEquals(listOf("ready", "pair as Pixel 9"), hosts.log)
@@ -105,11 +105,11 @@ class PairerTest {
     @Test
     fun `a cancel before the app is in use again drops the code`() {
         pairer.scan()
-        inFront.value = false
+        inUse.value = false
         scanner.says(Scanned.Text(SECRET))
         pairer.back()
         assertFalse(pairer.opening.value)
-        inFront.value = true
+        inUse.value = true
         assertNull(pairer.step.value)
         assertEquals(emptyList<String>(), hosts.log)
     }
@@ -121,10 +121,10 @@ class PairerTest {
         assertEquals("it is calling anyway", listOf("ready", "pair as Pixel 9"), hosts.log)
         val pairing = hosts.asks()
         hosts.log.clear()
-        inFront.value = false
+        inUse.value = false
         time.advanceTimeBy(1.minutes)
         assertEquals("the user is away", emptyList<String>(), hosts.log)
-        inFront.value = true
+        inUse.value = true
         network.value = Network.None
         network.value = Network.There(3)
         assertEquals(listOf("try now", "try now"), hosts.log)

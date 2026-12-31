@@ -142,7 +142,7 @@ data class Wanted(
  */
 class Watch(
     /** Whether the user has the app before them, and it is open. */
-    val inFront: Flow<Boolean>,
+    val inUse: Flow<Boolean>,
     private val networks: Networks,
     scope: CoroutineScope,
 ) {
@@ -156,7 +156,7 @@ class Watch(
 
     init {
         scope.launch {
-            inFront.distinctUntilChanged().collectLatest { if (it) comes() else leaves() }
+            inUse.distinctUntilChanged().collectLatest { if (it) comes() else leaves() }
         }
     }
 

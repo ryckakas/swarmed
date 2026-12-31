@@ -97,11 +97,11 @@ class PageOnScreenTest : StartsUi() {
 
     @Test
     fun `it waits with the WebView until the user has the app before them`() =
-        showing(inFront = false) {
+        showing(inUse = false) {
             passes(1.minutes)
             assertEquals(0, it.web.opened.size)
             assertEquals(PageStands.Comes, it.stands)
-            it.inFront.value = true
+            it.inUse.value = true
             runCurrent()
             assertEquals(1, it.web.opened.size)
         }
@@ -260,10 +260,10 @@ class PageOnScreenTest : StartsUi() {
         showing {
             it.view.loads()
             passes(1.seconds)
-            it.inFront.value = false
+            it.inUse.value = false
             passes(5.minutes)
             assertEquals(PageStands.Comes, it.stands)
-            it.inFront.value = true
+            it.inUse.value = true
             passes(LONGEST + 1.seconds)
             assertEquals(PageStands.Not.DrawsNothing, it.stands)
         }
@@ -440,7 +440,7 @@ class PageOnScreenTest : StartsUi() {
     private class Showing(
         val host: ScriptedUiHost,
         val web: ScriptedWeb,
-        val inFront: MutableStateFlow<Boolean>,
+        val inUse: MutableStateFlow<Boolean>,
         val shows: PageOnScreen,
         val job: Job,
         val ui: HostUi,
@@ -457,7 +457,7 @@ class PageOnScreenTest : StartsUi() {
 
     private fun showing(
         comes: Boolean = true,
-        inFront: Boolean = true,
+        inUse: Boolean = true,
         before: ScriptedWeb.() -> Unit = {},
         does: suspend TestScope.(Showing) -> Unit,
     ) = started { app ->
@@ -468,11 +468,11 @@ class PageOnScreenTest : StartsUi() {
         val shown = Shown.OnHost(Bridged.host("Studio"), host.link, ScriptedLink())
         val bridge = madeUpBridge(StandardTestDispatcher(testScheduler))
         val web = ScriptedWeb().apply(before)
-        val front = MutableStateFlow(inFront)
-        val shows = PageOnScreen(HostPage(shown, app.ui, bridge), web, front, testTimeSource)
+        val used = MutableStateFlow(inUse)
+        val shows = PageOnScreen(HostPage(shown, app.ui, bridge), web, used, testTimeSource)
         val job = backgroundScope.launch { shows.run(RuntimeEnvironment.getApplication()) }
         runCurrent()
-        does(Showing(host, web, front, shows, job, app.ui))
+        does(Showing(host, web, used, shows, job, app.ui))
     }
 
     private companion object {
