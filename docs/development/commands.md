@@ -173,6 +173,13 @@ none needs a host:
 - the page's own field opens for photos while a view asks for them all the time, and the view gets
   none. WebView can drop the page's field meanwhile, which takes another press of the plus. The test
   presses again for that alone, four times at most, and prints how many it took;
+- what another app shares comes whole out of that app, which is the tests' own, with a process and a
+  user ID of its own: an image is drawn upright and says nothing any more of where it was taken, one
+  that stopped in the middle is told as unread, and one that never ends is given up. A file of the
+  phone app's own is refused, though the other app hands it over. By Android's own way a share opens
+  the app and waits, and none of its files can be read. Dropped, none is left;
+- a shared image reaches the page once, and no view and no MCP app, also with the page's own word
+  for it;
 - a page does not get what it has no use for, and from an empty frame, where it still finds the
   functions that open files, it opens none;
 - what a page keeps on the phone is there for its own host's next page and for no other host's, and
@@ -214,6 +221,13 @@ adb -s <serial> shell locksettings clear --old 1234
 in the comment of the class. Without a name it does nothing, so in the run of all tests it only
 prints that. With one, the test build is paired with a made-up host afterwards, so remove that
 build, as told below, before the other tests run.
+
+**To share something into Swarmed's own UI,** from any app on the phone, run `ShareToTryTest` by
+itself. It shows the UI as `pnpm build` made it, over a host in the test that answers with what is
+in `assets/host/answers.json` and does nothing. For as many minutes as you say it prints each
+command that this host is asked for. The commands are in the comment of the class. It needs no
+network. It runs with a runner of its own, and in the run of all tests it only prints that it did
+nothing. With it too, the test build is paired with a made-up host afterwards.
 
 **The permission to show notices stays with the test build.** From Android 13 on
 `NoticesOnAndroidTest` gives it to that, and to take it back would end the app, and the tests with

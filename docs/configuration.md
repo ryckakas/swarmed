@@ -2500,6 +2500,37 @@ ends while it is in front of you, the last two or three seconds of your typing c
   the app ends, as in a browser. What was kept before stays on the phone meanwhile, and is in its
   box again once the Mac has the newer Swarmed.
 
+#### Sharing from other apps
+
+An error in a chat, a link, a screenshot: choose **Swarmed** in the share menu of the app where it
+is. Swarmed takes text, links and images, and no other files.
+
+1. **The app opens,** and asks for the proof if [its lock](#the-apps-lock) is on.
+2. **The Mac's screens ask where it goes,** such as "Where on Studio?": a new chat, a new task or
+   one of your sessions. To send it to another host, close that with Back, go there from the [list
+   of hosts](#several-hosts), and it asks there.
+3. **It stands in the message there,** below what you typed before, with the images beside it.
+   Nothing is sent or started before you press the button for it there.
+
+- **Until it is somewhere, it waits on the phone, encrypted,** also after the app ended or the phone
+  was restarted, and with no host to reach. A line in the app says "Something was shared from
+  another app, and waits.", with **Place it**, or with **More** where there is no page to place it
+  on. **Drop it** is there too, and deletes it from the phone.
+- **One waits at a time.** If something else is shared meanwhile, the app asks "Replace what
+  waits?". **Keep the first** drops the newer one.
+- **Images are made smaller by the app,** and lose what their files say of where and when they were
+  taken. It takes up to 20 at once, of 32 MB each and 200 MB in all. The app or the Mac's screens
+  say how many were left out or could not be read. The rest goes where you want it all the same.
+- **A text of more than 20,000 characters is left out,** and characters that nobody can see are
+  dropped.
+- **"You may have put it somewhere already."** The app or the page ended just as it was being put
+  into a message. Look there first, then place it again or drop it.
+- **If you shared nothing, drop it.** Any app on the phone can hand the app something by itself.
+  What that can do and what not is in
+  [SECURITY.md](../SECURITY.md#what-other-apps-share-into-the-phone-app).
+- **It takes a Swarmed on the Mac that knows of it.** With an older one the app says "This host's
+  Swarmed does not know sharing. Update Swarmed there.", and what you shared goes on to wait.
+
 #### Several hosts
 
 The app can be paired with several Macs, or with a Mac and a server that runs `swarmed serve`. It

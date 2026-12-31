@@ -17,6 +17,11 @@ notice adds its line under Unreleased.
 
 ### Added
 
+- **Share into Swarmed from other apps on the phone.** The phone app is not released yet. If you
+  built it yourself, text, links and images from other apps can go into a message: the phone screens
+  ask into which session, new task or new chat, and nothing is sent before you send it. It takes [an
+  app](phone/CHANGELOG.md) built from this version or a newer one. See [Sharing from other
+  apps](docs/configuration.md#sharing-from-other-apps).
 - **Notices on a locked phone.** The phone app is not released yet. If you built it yourself,
   Settings → Remote access → Phone app now has **Notices on a locked phone**: with it on, this Mac
   can tell a phone whose app is closed or locked that a session needs you, stopped with an error or

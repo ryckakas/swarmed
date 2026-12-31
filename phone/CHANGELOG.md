@@ -11,6 +11,16 @@ Swarmed it was built from. Each entry begins with one of these:
 - **New APK needed**: the app you have stops working with a newer Swarmed.
 - **New APK worth installing**: the app you have keeps working, without what is new.
 
+## 2027-01-01
+
+**New APK worth installing**: Swarmed is in Android's share menu.
+
+- **Share text, a link or images from any app into Swarmed.** The host's screens ask where it goes:
+  a session, a new task or a new chat. It stands in the message there, below what you typed before,
+  and nothing is sent until you send it. With no host to reach it waits on the phone, encrypted. It
+  takes a Swarmed on the host from the same day or newer. [More on
+  that](../docs/configuration.md#sharing-from-other-apps).
+
 ## 2026-12-31
 
 **New APK worth installing**: what a host's page keeps on the phone never ends up with another host.

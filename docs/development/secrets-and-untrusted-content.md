@@ -54,6 +54,11 @@ untrue updates it. These are the rules that keep the promises.
   place and no length of one is in a log, an exception's text, a `toString` or a saved screen state.
   The page hands over no line of a file that git ignores with a comment on it
   (`ui/src/keptDrafts.ts`), and in a browser it keeps nothing.
+- **What another app shared with the phone app** (`share/` there) may be as private, and is kept the
+  same way: encrypted alone, by a key of its own for each share, which the Android Keystore
+  encrypts. No text, address, file name or size of it is in a log, an exception's text, a `toString`
+  or a saved screen state, and no word by which the page gets an image. The app draws images anew,
+  so that what their files say of where and when they were taken never reaches a host.
 - **A line of a file git ignores is never quoted to an agent**: such a file may hold secrets, as a
   `.env` does. A comment on one goes with the file and the line's number, without its text
   (`unquoted` in `ui/src/review.ts`). The core says which files these are as it hands over their
@@ -157,6 +162,10 @@ untrue updates it. These are the rules that keep the promises.
   field, which no frame can read. An announcement alone would not do: a frame could ask in the moment
   after it. The app serves only the field with the word, and only once. The word goes into no log and
   no error. Whatever else a frame could have Android ask for goes the same way, or is refused.
+- **What another app shares with the phone app is anyone's,** since any app can start that by
+  itself. It fills a message box that the user then sends, as a `swarmed://` link does, and goes by
+  the same rule for text. An image of it is decoded only after the user chose where it goes. The
+  rules are in [The phone app](phone.md#what-other-apps-share).
 - **What a view or an app asks the user stands in one bar** (`AskedBar.tsx`), which stays as it is
   until it is answered and takes no press in its first moment, nor just after it was moved. While it
   is in sight, a conversation that follows what is written pauses for it (`useScrollSpot.ts`). An

@@ -16,10 +16,10 @@ How to build, check and install it is in
   - **`:app`** is the app itself: its screens, and what decides anything in Kotlin. Its package
     `hosts` keeps the hosts and the phone's keys for them, `pairing` takes a pairing from the code
     to the host's name, `list` is the list of hosts and what the user does there, `lock` is [the app
-    lock](#the-app-lock), `notices` has a host send [notices](#notices) and shows them, and `page`
-    is all that is around a host's page: its files on the phone, the bridge to the host, the views
-    and MCP apps in its frames, where its addresses and links lead, and the photos that the user
-    gives it.
+    lock](#the-app-lock), `notices` has a host send [notices](#notices) and shows them, `share`
+    takes in and keeps what [other apps share](#what-other-apps-share), and `page` is all that is
+    around a host's page: its files on the phone, the bridge to the host, the views and MCP apps in
+    its frames, where its addresses and links lead, and the photos that the user gives it.
   - **`:rust-api`** is the Rust part as `:app` sees it, written by hand.
   - **`:rust`** is what stands behind that: it runs cargo, has the native libraries, and maps the
     code that UniFFI writes to `:rust-api`.
@@ -328,6 +328,51 @@ rules:
 - **A pairing always brings a new instance,** also with a host that was not forgotten and by the
   same key (`Entry.paired`): the host may have revoked the phone meanwhile, and its last push may
   come late. Only the switch stays as it was then, by the host ID.
+
+## What other apps share
+
+Android's share menu leads to `ShareReceived`, which takes a share in, and `Shares` keeps it until a
+page has put it into a message (`PageShare.kt`, `ui/src/phone/share.ts`) or the user drops it.
+
+- **Any app can start a share, without the user and with whatever it likes.** So no words say that
+  the user did it, in the app or on the page: "something was shared from another app". Wherever it
+  can be dropped or replaced, the app says that it may not have been them.
+- **A share fills a message box and does nothing else.** No code that has one in its hands sends,
+  starts, answers or opens anything, and the page shows neither its text nor an image before it is
+  in the box. Tests hold the list of what the page calls while it places one (`share.test.ts`).
+- **No decoder gets a byte of it before the user chose a place** (`ImageDraws.kt`). It would run in
+  the app's own process, which has the keys to the hosts, and the app has no other process. So an
+  image is counted and encrypted as it comes, and nothing looks at what it is: no header, no size,
+  no kind. Only the declared type of the whole share is asked whether it says `image/`, to tell the
+  user at once that other files are not taken. `share-take` is what the user's choice is known by.
+- **Of the intent only four things are read** (`Intent.shared`): the action, the declared type, the
+  text and the addresses. It is never started, passed on or logged. `MainActivity` still looks at
+  none: `ShareReceived` opens it by an intent of its own.
+- **An address may lead to the app's own files,** as the other app chooses it. It is refused by the
+  provider's package, and what was opened again by its owner (`OthersFiles.kt`), which holds
+  whatever way it was written and whoever hands it over. Nothing asks the other app for a name or a
+  size.
+- **Another app can keep the app waiting, and can end while it is asked.** So each image and all of
+  them have a time, on threads of their own (`ImageReads.kt`), and its provider is held loosely, or
+  Android would end this app with it.
+- **What the user presses is about one share, by its number** (`Shares.kt`). If a newer one has come
+  meanwhile, nothing is replaced or dropped, and the app asks again.
+- **A share is there or not, whenever the app is killed** (`SharesDisk.kt`): its folder gets its
+  name last and loses it first. It is known on the disk as given before the page has it. So one that
+  may be in a message already says so, and none is lost.
+- **It is deleted once the page says `share-placed`,** and not before the disk has the text that the
+  page handed over with it. A page that ends before that keeps nothing from the next one.
+- **The page gets each image at an address with a word of its own** (`ShareWords.kt`), since WebView
+  does not say whether the page or a frame asks. A word is good for one request, and for none once
+  another host is shown. An image that cannot be read is answered with 422, and the rest is placed.
+  Any other failure means that the page may not have it any more: then it puts in nothing.
+- **What the two steps hold back is an honest page alone.** The page is the host's code and could
+  say `share-take` by itself. So what must not depend on it does not: only the page that the user
+  sees, with the app open, is told of a share or given one.
+- **The text goes by one rule for two languages:** `crates/protocol/cases/shared-text.json` holds
+  `SharedText.kt` and the core's `links.rs` to it.
+- **It belongs to no host,** and nothing that forgets a host touches it.
+- **No session is offered in the share menu itself.** Android would have to be told their titles.
 
 ## The host's page
 
@@ -660,6 +705,10 @@ Use these in code, pages and messages, and no others for the same thing.
 - **Unsent text**: what the user typed on a page and did not send: a message, New's words, comments
   on lines. In the code of the app and of the bridge it is a **draft**, which has nothing to do with
   a pull request's. The **place** is where on the page it stands, by a name that the page gives it.
+- **Share**: what another app handed over by Android's share menu: a text, images or both. It
+  **waits** until it is **placed**, which is to put it into a message, or **dropped**. The one that
+  waits is the **first**, and one that came after it the **newcomer**. In pages for users it is
+  "what was shared from another app". Not "attachment", which is a file that a message names.
 - **Host**: the Swarmed a phone reaches. The desktop app and `swarmed serve` on one data directory
   are one host, since they share the host key. Pages for users say "this Mac".
 - **Remote access**: letting devices in from elsewhere, and the setting for it (`remote_access`).

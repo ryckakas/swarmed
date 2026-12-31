@@ -850,8 +850,9 @@ which takes the same proof, is in [Projects and configuration](docs/configuratio
   screen lock, until you open the app again.
 - **What goes on behind the lock** is what goes on while you use another app: a pairing that waits
   for your yes, what an MCP server's app has open to an address that you pressed **Show** for, a
-  push, which shows its notice or has the app forget a host that you revoked the phone on, and the
-  call that tells a host another address for its notices. The last two load no page. All four are
+  push, which shows its notice or has the app forget a host that you revoked the phone on, the call
+  that tells a host another address for its notices, and taking in what another app shares, which
+  the app encrypts and says nothing of before it is open. The last three load no page. All five are
   told below. The page that you had open stays in the phone's memory, so that it is as you left it.
   If you left the app while you were choosing a photo for a message or taking one, the photo goes to
   that page as you return, also before the proof. Nobody sees it there, and nothing is sent, as the
@@ -950,15 +951,16 @@ too. So it treats the page as somebody else's code:
   them. Nor has it one for the photos on the phone.
 - **It gets a photo only by your hand.** After a touch the page can have the app open Android's own
   photo picker or the phone's camera app. What you pick there, or take and confirm, goes to the page
-  that asked, and nothing else does. So you trust this Mac with the two as you open them: the app
-  cannot tell a page that adds your photo to a message from one that does something else with it.
-  The page gets no other kind of file, no folder and no place to save something. A view or an MCP
-  server's app in the page gets no photo: once there is one, the app opens the two only for the
-  page's own field, which it knows by a random word that it gave the page for this one time. While
-  one of them keeps asking for files, the plus beside the message box may need a second press: when
-  more than four such requests wait in the page, WebView drops the page's own and says nothing. No
-  view and no app gets a photo by that. The phone app also looks at what it is given in answer, and
-  passes on none of its own files, whichever app you picked with.
+  that asked, and nothing else does but [what another app
+  shares](#what-other-apps-share-into-the-phone-app). So you trust this Mac with the two as you open
+  them: the app cannot tell a page that adds your photo to a message from one that does something
+  else with it. The page gets no other kind of file, no folder and no place to save something. A
+  view or an MCP server's app in the page gets no photo: once there is one, the app opens the two
+  only for the page's own field, which it knows by a random word that it gave the page for this one
+  time. While one of them keeps asking for files, the plus beside the message box may need a second
+  press: when more than four such requests wait in the page, WebView drops the page's own and says
+  nothing. No view and no app gets a photo by that. The phone app also looks at what it is given in
+  answer, and passes on none of its own files, whichever app you picked with.
 - **A link leads out of the app only after a touch.** The app goes by what Android says of that, and
   to Android a touch counts for a few seconds. So in those the page can open a website by itself. A
   website opens in the phone's browser, or in the app that Android opens such an address with, and
@@ -1095,12 +1097,14 @@ WebView empty that as it closes the page. Android mostly ends the app without th
 until the app next opens a page of that host, which empties it as it starts, or until the app
 forgets the host, as you unpair or revoke the phone. Each time the app only starts the emptying:
 WebView does it beside the rest, and the app does not wait for it. What the page itself keeps is
-told above, numbers and no names. The other exceptions are a picture that you take, and what WebView
-can log of a photo that it cannot open: both are told next. And Android keeps a picture of the last
-screen of each app, for its list of recent apps. While the app's lock is on it keeps none of this
-one, as told above. With the lock off, or on a phone without a screen lock, it does. And a
-[notice](#notices-on-a-locked-phone) has the title of its session, which can be the beginning of
-your first message there. The app hands that to Android to show, and writes it down nowhere itself.
+told above, numbers and no names. The other exceptions are a picture that you take, what WebView can
+log of a photo that it cannot open, and [what another app
+shared](#what-other-apps-share-into-the-phone-app), until you place or drop it: the first two are
+told next. And Android keeps a picture of the last screen of each app, for its list of recent apps.
+While the app's lock is on it keeps none of this one, as told above. With the lock off, or on a
+phone without a screen lock, it does. And a [notice](#notices-on-a-locked-phone) has the title of
+its session, which can be the beginning of your first message there. The app hands that to Android
+to show, and writes it down nowhere itself.
 
 **A picture that you take is in the app's folder for ten minutes at most, or until you come back to
 the app.** A camera app hands over a whole picture in one way only: it writes it into a file. So the
@@ -1247,6 +1251,46 @@ nothing on the clipboard; what you copy from a conversation goes there, as in a 
 clear it: the code stays there until something else is copied or Android clears it. By then it is
 used up, or it is void within minutes. As long as it is there, your keyboard may show the beginning
 of it above the keys.
+
+### What other apps share into the phone app
+
+The phone app is in Android's share menu, for text, links and images. **Any app on the phone can
+hand it something that way, and can do so by itself, without you.** So:
+
+- **A share only ever fills a message box.** Once the app is open, past its lock, this Mac's page
+  says that something was shared from another app and asks where it goes: a session, a new task or a
+  new chat. There it stands below what you typed before, and nothing is sent or started before you
+  press the button for it there. No share answers an agent, starts anything, opens a link or changes
+  a setting.
+- **Read it before you send it.** It is anyone's text, and an agent acts on what you send. As with a
+  `swarmed://` link, characters that nobody can see are dropped, and a text of more than 20,000
+  characters is refused as a whole.
+- **It is dropped as you say so, and by nothing else.** The app keeps one share. It asks you before
+  a newer one takes its place, and your answer counts for that one alone. If something waits that
+  you did not share, press **Drop it**.
+- **The app reads its text and its images, and nothing else of it:** no other files, no name of a
+  file and no sender. It takes 20 images at most, each of 32 MB at most and 200 MB in all, and says
+  what it left out. An address that leads to the phone app's own files is refused, by the address
+  and again by whom the opened file belongs to.
+- **An image is looked into only once you have chosen where it goes.** Until then the app counts its
+  bytes and encrypts them, whatever they are. Then it draws the image anew, smaller, and the page
+  gets that drawing alone, without where, when and with what it was taken. **For this Android's
+  decoder runs in the app's own process, which also has the keys to your hosts.** An image that
+  somebody sent you, and that you share and place, goes through it, so a flaw in Android's decoder
+  could reach the app that way. One that you drop never does.
+- **What waits is on the phone as the other app gave it, encrypted,** in the app's own folder, which
+  backups leave out: the text and the images, with the place where one was taken if its file says
+  it. Each share has a key of its own, and that is encrypted by one in the Android Keystore. How
+  many images there are, about how large, and when they came is there to see. All of it goes as it
+  is placed or dropped. It belongs to no host, so it also stays when you unpair one. Nothing of it
+  is in the app's log.
+- **The page of the host in front of you could take it without asking you.** It is the page that
+  asks, and the page is that host's. The app tells it first that something waits and of what kind,
+  and gives it the rest once the page says that you chose. It cannot check that you did. The page of
+  another host gets nothing, and neither does any page while the app is locked or not in front of
+  you, nor a view or an MCP server's app in the page.
+- **The screen that takes a share in is behind no lock,** since the right to read an image ends with
+  it. It says that images are being read, and nothing of a host or of what is in them.
 
 ### Notices on a locked phone
 
@@ -1481,6 +1525,12 @@ Anything that breaks one of the promises above is in scope, for example:
   off without the proof.
 - A view or an MCP server's app in the phone app speaking to the app around the page, reading what
   the page or the phone keeps, or getting a photo.
+- What another app shares with the phone app being sent, answering an agent or changing anything by
+  itself; taking the place of what waits without your yes; bringing in a file of the phone app's
+  own; having an image looked into before you chose where it goes; reaching a view, an MCP server's
+  app, or the page of a host that is not in front of you; or lying unencrypted on the phone, or in a
+  log. That the page of the host in front of you could take it without asking you is known, as said
+  above.
 - A problem in a release artefact or the way it is built and published: the app, the install
   script, the Homebrew cask or the crates.
 
