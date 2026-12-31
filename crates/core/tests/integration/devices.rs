@@ -279,10 +279,13 @@ fn told_to_close(serial: &str) -> serde_json::Value {
     serde_json::json!(["-s", serial, "emu", "kill"])
 }
 
-/// Whether nothing answers on `port`, on either address where Swarmed looks. It is connected to and
-/// never bound: on macOS a program that another test starts at that moment could have a socket bound
-/// here too, and Swarmed would find the port taken until that program ends.
-fn nothing_answers(port: u16) -> bool {
+/// Whether `port` is free on both addresses where Swarmed looks: a connection to it is refused. One
+/// that is left without an answer is not, since macOS gives none on a port that is only bound.
+///
+/// The port is connected to and never bound: on macOS a program that another test starts at that
+/// moment could have a socket bound here too, and Swarmed would find the port taken until that
+/// program ends.
+fn refuses(port: u16) -> bool {
     [
         IpAddr::V4(Ipv4Addr::LOCALHOST),
         IpAddr::V6(Ipv6Addr::LOCALHOST),
@@ -290,9 +293,8 @@ fn nothing_answers(port: u16) -> bool {
     .into_iter()
     .all(|address| {
         let address = SocketAddr::new(address, port);
-        let tried = TcpStream::connect_timeout(&address, Duration::from_millis(200));
-        // No answer at all, neither yes nor no, is what a port gives on macOS that is only bound.
-        tried.is_err_and(|refused| refused.kind() != std::io::ErrorKind::TimedOut)
+        TcpStream::connect_timeout(&address, Duration::from_millis(200))
+            .is_err_and(|failed| failed.kind() == std::io::ErrorKind::ConnectionRefused)
     })
 }
 
@@ -1175,7 +1177,7 @@ async fn an_emulator_whose_ports_are_taken_as_it_starts_runs_unseen_so_it_is_end
     let port = (5554..=5682)
         .rev()
         .step_by(2)
-        .find(|port| [*port, port + 1].into_iter().all(nothing_answers))
+        .find(|port| [*port, port + 1].into_iter().all(refuses))
         .expect("a free pair");
     let file = fx.paths.device(task).join("android/port");
     std::fs::create_dir_all(file.parent().expect("has a parent")).expect("test setup");
@@ -1492,7 +1494,7 @@ async fn a_pair_whose_grpc_port_something_else_took_is_kept_in_a_window_and_left
     // The pair the task had is free but for its gRPC port, taken since by another program.
     let (port, taken) = (5554..=5682)
         .step_by(2)
-        .filter(|port| [*port, port + 1].into_iter().all(nothing_answers))
+        .filter(|port| [*port, port + 1].into_iter().all(refuses))
         .find_map(|port| {
             let held = std::net::TcpListener::bind(("127.0.0.1", port + 3000)).ok()?;
             Some((port, held))
