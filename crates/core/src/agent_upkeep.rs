@@ -1043,10 +1043,13 @@ esac
     #[tokio::test]
     async fn homebrew_that_takes_too_long_is_interrupted_before_it_is_killed() {
         // One that puts things right once it is interrupted. It is over as soon as it has, so what it
-        // is given for that can be far more than it needs.
+        // is given for that can be far more than it needs. No shell: where the tests were started
+        // with the interrupt ignored, as a script's `&` does, a shell cannot trap it.
         let of_tidy = tempfile::tempdir().expect("temp dir");
-        let tidy = r#"trap 'echo tidied >>"$root/log"; exit 130' INT
-    while :; do sleep 0.02; done"#;
+        let tidy = r#"exec perl -e '
+        $SIG{INT} = sub { open my $log, ">>", $ARGV[0]; print $log "tidied\n"; close $log; exit 130 };
+        sleep 1 while 1;
+    ' "$root/log""#;
         let tidy = cut_short(of_tidy.path(), tidy, Duration::from_secs(20));
         // One that does not hear it, with what it started. All that it is given goes by.
         let of_deaf = tempfile::tempdir().expect("temp dir");
