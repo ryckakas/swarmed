@@ -1,34 +1,45 @@
-//! Keeping this Mac awake for the phone app (#862): a Mac that sleeps is reached by no phone, and
-//! its agents stop. While the user has it on (`remote_keep_awake`), a phone is paired and the Mac
-//! is on its power adapter, it does not go to sleep by itself.
+//! Keeping this Mac awake: one that sleeps runs no agents, and no phone reaches it. Two settings of
+//! the user's ask for it, both off by default, and one process does it for either or both.
 //!
-//! - **macOS does it, with its own `caffeinate`,** started as `caffeinate -s -w <our process id>`
+//! - **`keep_awake`: for as long as Swarmed runs,** on battery too, whether or not an agent works.
+//!   It asks for nothing else to be on.
+//! - **`remote_keep_awake`: for the phone app** (#862), on the power adapter alone, while a phone is
+//!   paired and `remote_access` and `remote_phone` are on too, without which no phone gets in. A
+//!   pairing code that waits is not enough, unlike for the endpoint (`Core::phone_endpoint_wanted`):
+//!   whoever pairs is at the Mac.
+//!
+//! How it is done:
+//!
+//! - **macOS does it, with its own `caffeinate`,** started as `caffeinate <flag> -w <our process id>`
 //!   and ended here. Nothing of the user's energy settings is changed, so nothing has to be put
 //!   back. On any other system nothing ever runs.
-//! - **`-s` and nothing else.** It holds off the system's sleep and leaves the display's alone.
-//!   `-i` would hold on battery too, and `-d` and `-u` keep the display on.
-//! - **Nothing of ours watches the power adapter.** `-s` counts only on it: macOS ignores it on
-//!   battery, and heeds it again once the adapter is back. So the process may stay meanwhile.
+//! - **One process for all of Swarmed,** never one for each session: sessions come and go, and this
+//!   is to hold while none works. The process has to keep house (`presence.rs`), so that one runs
+//!   for a data directory.
+//! - **`-s` for the phone app, `-is` for as long as Swarmed runs** ([`Power`]). `-s` counts only on
+//!   the power adapter: macOS ignores it on battery, and heeds it again once the adapter is back, so
+//!   nothing of ours watches the adapter. `-i` holds on battery too. `-is` holds all that `-s` does,
+//!   so with both settings on it is enough by itself. Neither touches the display's sleep, as `-d`
+//!   and `-u` would.
+//! - **One that is to hold otherwise from now on is replaced,** the new one started before the old
+//!   one ends: a Mac that has been idle for long could fall asleep between the two.
 //! - **It ends with Swarmed, however that ends.** [`Core::leave`] ends it first, and no look starts
 //!   it again after that. For a Swarmed that crashes or is killed there is `-w`: `caffeinate` goes
 //!   as soon as the process it names has.
-//! - **Off by default, and three settings have to be on:** `remote_access` and `remote_phone` too,
-//!   without which no phone gets in. This process has to keep house (`presence.rs`), so that one
-//!   runs for a data directory, and a phone has to be paired. A pairing code that waits is not
-//!   enough, unlike for the endpoint (`Core::phone_endpoint_wanted`): whoever pairs is at the Mac.
-//!   Settings that cannot be read are off.
+//! - **Settings that cannot be read are off.**
 //! - **It is looked at, not told** ([`Core::keep_awake_look`]): saving the settings publishes no
 //!   event, and another process may revoke the last phone. `swarmed-serve` looks as often as it
 //!   does for the ways in, every two seconds and at an event that may change it.
-//! - **A store or a host key that cannot be read is no answer.** It starts nothing. What runs is
-//!   kept for a minute ([`PATIENCE`]), since a store that is busy for a moment must not let an idle
-//!   Mac fall asleep, and is ended then, since one that stays broken must not keep it awake for
-//!   good.
+//! - **A store or a host key that cannot be read is no answer** to whether a phone is paired, which
+//!   only `remote_keep_awake` asks. It starts nothing. What runs is kept for a minute
+//!   ([`PATIENCE`]), since a store that is busy for a moment must not let an idle Mac fall asleep,
+//!   and is ended then, since one that stays broken must not keep it awake for good.
 //! - **One that fails is tried again after a minute,** and not at each look, so that it is not
 //!   started every two seconds: it could not be started, or ended within a minute of its start. One
 //!   that had run for longer was ended from outside, as by `killall caffeinate`, and is started
 //!   again at the look that finds it gone: an idle Mac could fall asleep within a minute.
-//! - **Not reachable through `configure`,** not even as a proposal (`configure.rs`).
+//! - **Not reachable through `configure`,** neither of the two, not even as a proposal
+//!   (`configure.rs`).
 
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
@@ -36,7 +47,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use crate::error::Result;
-use crate::{Core, Settings, lock};
+use crate::{Core, lock};
 
 /// macOS's program that keeps it awake, by its whole path: never looked for on the `PATH`, where
 /// another could stand in its place.
@@ -45,6 +56,34 @@ const CAFFEINATE: &str = "/usr/bin/caffeinate";
 /// For how long one that runs is kept while it cannot be told whether it is wanted. Also how long
 /// one has to have run not to have failed, and how long after one that failed the next is started.
 const PATIENCE: Duration = Duration::from_secs(60);
+
+/// Whether this Mac is to be kept awake.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Wanted {
+    /// It may go to sleep.
+    No,
+    /// It is to stay awake while it has this power.
+    On(Power),
+}
+
+/// The power on which the Mac is kept awake.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Power {
+    /// Its power adapter alone.
+    Adapter,
+    /// Any, its battery too.
+    Any,
+}
+
+impl Power {
+    /// What `caffeinate` is told for it (see the module's doc).
+    const fn flag(self) -> &'static str {
+        match self {
+            Self::Adapter => "-s",
+            Self::Any => "-is",
+        }
+    }
+}
 
 /// What keeps this Mac awake, while anything does.
 #[derive(Debug)]
@@ -85,6 +124,8 @@ enum State {
 #[derive(Debug)]
 struct Process {
     child: Child,
+    /// On which power it keeps the Mac awake.
+    power: Power,
     /// When it was started.
     since: Instant,
 }
@@ -105,50 +146,56 @@ impl Drop for Process {
 
 impl KeepAwake {
     /// Goes by one look at `now`: whether it is wanted, or none where that cannot be told.
-    fn looked(&self, wanted: Option<bool>, now: Instant) {
+    fn looked(&self, wanted: Option<Wanted>, now: Instant) {
         let mut state = lock(&self.state);
         let before = std::mem::take(&mut *state);
         *state = match wanted {
-            Some(true) => self.wanted(before, now),
-            Some(false) => before.unwanted(),
+            Some(Wanted::On(power)) => self.wanted(before, power, now),
+            Some(Wanted::No) => before.unwanted(),
             None => before.unclear(now),
         };
     }
 
-    /// What `before` becomes while it is wanted.
-    fn wanted(&self, before: State, now: Instant) -> State {
+    /// What `before` becomes while it is wanted on `power`.
+    fn wanted(&self, before: State, power: Power, now: Instant) -> State {
         match before {
             State::Left => State::Left,
             State::Failed(at) if now.duration_since(at) < PATIENCE => State::Failed(at),
-            State::Running { process, .. } => self.still_wanted(process, now),
-            State::Idle | State::Failed(_) => self.started(now),
+            State::Running { process, .. } => self.still_wanted(process, power, now),
+            State::Idle | State::Failed(_) => self.started(power, now),
         }
     }
 
-    /// What it becomes while `process` runs, or did at the last look, and is wanted still.
-    fn still_wanted(&self, mut process: Process, now: Instant) -> State {
-        if process.runs() {
+    /// What it becomes while `process` runs, or did at the last look, and one is wanted still, on
+    /// `power`. A process that is replaced is dropped, and so ended, only as this returns.
+    fn still_wanted(&self, mut process: Process, power: Power, now: Instant) -> State {
+        let runs = process.runs();
+        if runs && process.power == power {
             State::kept(process)
-        } else if now.duration_since(process.since) < PATIENCE {
+        } else if !runs && now.duration_since(process.since) < PATIENCE {
             State::Failed(now)
         } else {
-            self.started(now)
+            self.started(power, now)
         }
     }
 
     /// Starts the program, if there is one. With nothing to read or write, and by no shell.
-    fn started(&self, now: Instant) -> State {
+    fn started(&self, power: Power, now: Instant) -> State {
         let Some(program) = &self.program else {
             return State::Idle;
         };
         let started = Command::new(program)
-            .args(["-s", "-w", &std::process::id().to_string()])
+            .args([power.flag(), "-w", &std::process::id().to_string()])
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())
             .spawn();
         started.map_or(State::Failed(now), |child| {
-            State::kept(Process { child, since: now })
+            State::kept(Process {
+                child,
+                power,
+                since: now,
+            })
         })
     }
 
@@ -210,20 +257,25 @@ impl Core {
         self.keep_awake.looked(wanted, Instant::now());
     }
 
-    /// Whether this Mac is to be kept awake: the one decision. The power adapter is not in it,
-    /// which macOS sees to (see the module's doc). An error is for the host key and the store
-    /// alone, and is no yes.
-    fn keep_awake_wanted(&self) -> Result<bool> {
+    /// Whether this Mac is to be kept awake, and on which power: the one decision. Whether it is on
+    /// its power adapter now is not in it, which macOS sees to (see the module's doc). An error is
+    /// for the host key and the store alone, which only the phone app's setting asks, and is no yes.
+    fn keep_awake_wanted(&self) -> Result<Wanted> {
         if !self.house_here() {
-            return Ok(false);
+            return Ok(Wanted::No);
         }
-        let on = |settings: Settings| {
-            settings.remote_access && settings.remote_phone && settings.remote_keep_awake
+        let Ok(settings) = self.settings() else {
+            return Ok(Wanted::No);
         };
-        if !self.settings().is_ok_and(on) {
-            return Ok(false);
+        if settings.keep_awake {
+            return Ok(Wanted::On(Power::Any));
         }
-        self.phone_app_paired()
+        let for_phones =
+            settings.remote_access && settings.remote_phone && settings.remote_keep_awake;
+        if for_phones && self.phone_app_paired()? {
+            return Ok(Wanted::On(Power::Adapter));
+        }
+        Ok(Wanted::No)
     }
 
     /// Keeps awake with `program` in place of macOS's own, whatever the system. For tests, which
@@ -238,6 +290,11 @@ mod tests {
     use std::path::Path;
 
     use super::*;
+
+    /// Wanted as for the phone app.
+    const ON: Option<Wanted> = Some(Wanted::On(Power::Adapter));
+
+    const OFF: Option<Wanted> = Some(Wanted::No);
 
     /// Runs until it is ended, whatever it is given.
     const STAYS: &str = "exec sleep 60";
@@ -310,13 +367,13 @@ mod tests {
         awake.looked(None, start);
         assert_eq!(pid(&awake), None);
 
-        awake.looked(Some(true), start);
+        awake.looked(ON, start);
         let first = pid(&awake).expect("runs");
         awake.looked(None, after(start, 10));
         awake.looked(None, after(start, 69));
         assert_eq!(pid(&awake), Some(first));
         // Told once in between, the minute begins anew.
-        awake.looked(Some(true), after(start, 69));
+        awake.looked(ON, after(start, 69));
         awake.looked(None, after(start, 100));
         awake.looked(None, after(start, 159));
         assert_eq!(pid(&awake), Some(first));
@@ -328,7 +385,7 @@ mod tests {
         awake.looked(None, after(start, 300));
         assert_eq!(pid(&awake), None);
         // Known to be wanted again, it runs at once.
-        awake.looked(Some(true), after(start, 301));
+        awake.looked(ON, after(start, 301));
         assert!(pid(&awake).is_some());
     }
 
@@ -337,23 +394,23 @@ mod tests {
         let dir = tempfile::tempdir().expect("temp dir");
         let awake = standing_in(dir.path(), ENDS);
         let start = Instant::now();
-        awake.looked(Some(true), start);
+        awake.looked(ON, start);
         until_it_ended(&awake);
         // Found at this look, from which the minute counts.
-        awake.looked(Some(true), after(start, 2));
+        awake.looked(ON, after(start, 2));
         for seconds in [2, 4, 61] {
-            awake.looked(Some(true), after(start, seconds));
+            awake.looked(ON, after(start, seconds));
             assert_eq!(pid(&awake), None, "{seconds}");
         }
-        awake.looked(Some(true), after(start, 62));
+        awake.looked(ON, after(start, 62));
         assert!(pid(&awake).is_some());
 
         // Turned off and on by the user, it does not wait.
         until_it_ended(&awake);
-        awake.looked(Some(true), after(start, 64));
+        awake.looked(ON, after(start, 64));
         assert_eq!(pid(&awake), None);
-        awake.looked(Some(false), after(start, 66));
-        awake.looked(Some(true), after(start, 68));
+        awake.looked(OFF, after(start, 66));
+        awake.looked(ON, after(start, 68));
         assert!(pid(&awake).is_some());
     }
 
@@ -371,19 +428,19 @@ mod tests {
         let dir = tempfile::tempdir().expect("temp dir");
         let awake = standing_in(dir.path(), STAYS);
         let start = Instant::now();
-        awake.looked(Some(true), start);
+        awake.looked(ON, start);
         let first = ended_from_outside(&awake);
-        awake.looked(Some(true), after(start, 60));
+        awake.looked(ON, after(start, 60));
         let second = pid(&awake).expect("runs again at that look");
         assert_ne!(second, first);
 
         // That one has run since then only, and less than a minute could be a failure.
         ended_from_outside(&awake);
-        awake.looked(Some(true), after(start, 119));
+        awake.looked(ON, after(start, 119));
         assert_eq!(pid(&awake), None);
-        awake.looked(Some(true), after(start, 178));
+        awake.looked(ON, after(start, 178));
         assert_eq!(pid(&awake), None);
-        awake.looked(Some(true), after(start, 179));
+        awake.looked(ON, after(start, 179));
         assert!(pid(&awake).is_some());
     }
 
@@ -393,14 +450,36 @@ mod tests {
         let mut awake = standing_in(dir.path(), STAYS);
         let program = awake.program.replace(dir.path().join("nowhere"));
         let start = Instant::now();
-        awake.looked(Some(true), start);
+        awake.looked(ON, start);
         assert_eq!(pid(&awake), None);
         // There now, and looked for again only once the minute is over.
         awake.program = program;
-        awake.looked(Some(true), after(start, 59));
+        awake.looked(ON, after(start, 59));
         assert_eq!(pid(&awake), None);
-        awake.looked(Some(true), after(start, 60));
+        awake.looked(ON, after(start, 60));
         assert!(pid(&awake).is_some());
+    }
+
+    #[test]
+    fn one_that_is_to_hold_on_other_power_is_replaced_at_once_and_only_then() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let awake = standing_in(dir.path(), STAYS);
+        let start = Instant::now();
+        let any = Some(Wanted::On(Power::Any));
+        let mut before = None;
+        for (seconds, wanted) in [(0, ON), (2, any), (4, ON)] {
+            awake.looked(wanted, after(start, seconds));
+            let now = pid(&awake).expect("runs");
+            assert_ne!(before, Some(now));
+            assert!(before.is_none_or(|before| !there(before)));
+            awake.looked(wanted, after(start, seconds + 1));
+            assert_eq!(pid(&awake), Some(now));
+            before = Some(now);
+        }
+        // One that failed does not get another try by it.
+        ended_from_outside(&awake);
+        awake.looked(any, after(start, 6));
+        assert_eq!(pid(&awake), None);
     }
 
     #[test]
@@ -411,7 +490,7 @@ mod tests {
         };
         let start = Instant::now();
         for seconds in [0, 2, 120] {
-            awake.looked(Some(true), after(start, seconds));
+            awake.looked(ON, after(start, seconds));
             assert_eq!(pid(&awake), None);
         }
         // By default only a Mac has one, and it is the system's own.
@@ -425,18 +504,18 @@ mod tests {
         let dir = tempfile::tempdir().expect("temp dir");
         let start = Instant::now();
         let dropped = standing_in(dir.path(), STAYS);
-        dropped.looked(Some(true), start);
+        dropped.looked(ON, start);
         let first = pid(&dropped).expect("runs");
         assert!(there(first));
         drop(dropped);
         assert!(!there(first));
 
         let left = standing_in(dir.path(), STAYS);
-        left.looked(Some(true), start);
+        left.looked(ON, start);
         let second = pid(&left).expect("runs");
         left.leave();
         assert!(!there(second));
-        for wanted in [Some(true), Some(false), None, Some(true)] {
+        for wanted in [ON, OFF, None, ON] {
             left.looked(wanted, after(start, 120));
             assert_eq!(pid(&left), None);
         }

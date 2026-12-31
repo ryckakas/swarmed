@@ -1,8 +1,8 @@
-//! Keeping the Mac awake for the phone app (`keep_awake.rs`): when it runs, with what, and what
-//! ends it.
+//! Keeping the Mac awake (`keep_awake.rs`), for the phone app and for as long as Swarmed runs: when
+//! it runs, with what, and what ends it.
 //!
 //! **Nothing here keeps the machine awake.** Every core has a stand-in for macOS's `caffeinate`
-//! before the setting is turned on: a script that notes how it was started and lives only as long
+//! before a setting is turned on: a script that notes how it was started and lives only as long
 //! as the process named after `-w`, as the real one does.
 
 use std::path::{Path, PathBuf};
@@ -40,16 +40,23 @@ impl StandIn {
 
     /// The ids of those that run now. A process has its program's name by the time it was started,
     /// so one started by a look is among them as soon as the look is over.
+    ///
+    /// Only this process's own children are: the script forks for each `sleep`, and until that is
+    /// one, the fork is listed with the script's name and arguments too.
     fn running(&self) -> Vec<u32> {
         let listed = Command::new("ps")
-            .args(["-A", "-ww", "-o", "pid=,args="])
+            .args(["-A", "-ww", "-o", "ppid=,pid=,args="])
             .output()
             .expect("ps runs");
-        let own = self.0.to_str().expect("a path in UTF-8");
+        let (program, own) = (self.0.to_str().expect("UTF-8"), std::process::id());
         String::from_utf8_lossy(&listed.stdout)
             .lines()
-            .filter(|line| line.contains(own))
-            .filter_map(|line| line.split_whitespace().next()?.parse().ok())
+            .filter(|line| line.contains(program))
+            .filter_map(|line| {
+                let mut ids = line.split_whitespace().map(str::parse::<u32>);
+                let (parent, id) = (ids.next()?.ok()?, ids.next()?.ok()?);
+                (parent == own).then_some(id)
+            })
             .collect()
     }
 
@@ -77,6 +84,24 @@ impl StandIn {
             .filter_map(|one| Some(one.strip_suffix(&[".".to_owned()])?.to_vec()))
             .collect()
     }
+
+    /// Holds that one runs, and that it was started with `flag`, to end with this process, and with
+    /// nothing else.
+    #[track_caller]
+    fn only_with(&self, flag: &str) {
+        let (running, own) = (self.only().to_string(), std::process::id().to_string());
+        let enough = Instant::now() + WAIT_LIMIT;
+        let how = || {
+            let mut noted = self.noted().into_iter();
+            noted.find(|one| one.first() == Some(&running))
+        };
+        while how().is_none() {
+            assert!(Instant::now() < enough, "it never noted how it was started");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let started = [running.as_str(), flag, "-w", &own].map(str::to_owned);
+        assert_eq!(how(), Some(started.to_vec()));
+    }
 }
 
 fn noted_by(program: &Path) -> PathBuf {
@@ -92,7 +117,7 @@ fn core_on(fx: &Fixture, stand_in: &StandIn) -> Core {
     core
 }
 
-/// Turns the three settings that decide to `access`, `phone` and `awake`.
+/// Turns the three settings that decide for the phone app to `access`, `phone` and `awake`.
 fn set(core: &Core, access: bool, phone: bool, awake: bool) {
     let mut settings = core.settings().expect("reads");
     settings.remote_access = access;
@@ -101,7 +126,14 @@ fn set(core: &Core, access: bool, phone: bool, awake: bool) {
     core.set_settings(&settings).expect("saves");
 }
 
-/// A Swarmed that keeps house with everything on and a phone paired, whose Mac is kept awake, and
+/// Turns the setting that keeps the Mac awake for as long as Swarmed runs to `on`.
+fn set_while_running(core: &Core, on: bool) {
+    let mut settings = core.settings().expect("reads");
+    settings.keep_awake = on;
+    core.set_settings(&settings).expect("saves");
+}
+
+/// A Swarmed that keeps house with all of the phone app's on and a phone paired, whose Mac is kept awake, and
 /// the phone's id.
 fn kept_awake(fx: &Fixture, stand_in: &StandIn) -> (Core, i64) {
     let core = core_on(fx, stand_in);
@@ -147,13 +179,54 @@ fn it_is_started_for_the_power_adapter_alone_and_until_this_process_ends() {
     let fx = fixture();
     let stand_in = StandIn::beside(&fx);
     let (_core, _) = kept_awake(&fx, &stand_in);
-    let enough = Instant::now() + WAIT_LIMIT;
-    while stand_in.noted().is_empty() {
-        assert!(Instant::now() < enough, "it never noted how it was started");
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    let (running, own) = (stand_in.only().to_string(), std::process::id().to_string());
-    assert_eq!(stand_in.noted(), [[running.as_str(), "-s", "-w", &own]]);
+    stand_in.only_with("-s");
+}
+
+/// `-i` holds on battery too, and `-s` all that the phone app's does.
+#[test]
+fn while_swarmed_runs_it_needs_the_house_alone_and_holds_on_battery_too() {
+    let fx = fixture();
+    let stand_in = StandIn::beside(&fx);
+    let core = core_on(&fx, &stand_in);
+    set_while_running(&core, true);
+    core.keep_awake_look();
+    stand_in.none();
+
+    // Nothing of remote access is on, and nothing is paired.
+    core.arrive().expect("arrives");
+    core.keep_awake_look();
+    stand_in.only_with("-is");
+    let first = stand_in.only();
+    core.keep_awake_look();
+    assert_eq!(stand_in.only(), first);
+
+    set_while_running(&core, false);
+    core.keep_awake_look();
+    stand_in.none();
+}
+
+#[test]
+fn both_settings_have_one_process_which_holds_as_much_as_either_asks() {
+    let fx = fixture();
+    let stand_in = StandIn::beside(&fx);
+    let (core, phone) = kept_awake(&fx, &stand_in);
+    set_while_running(&core, true);
+    core.keep_awake_look();
+    stand_in.only_with("-is");
+    set_while_running(&core, false);
+    core.keep_awake_look();
+    stand_in.only_with("-s");
+
+    // The last phone gone, it goes on for the other alone.
+    set_while_running(&core, true);
+    core.keep_awake_look();
+    let both = stand_in.only();
+    core.pairing_revoke(phone).expect("revokes");
+    core.keep_awake_look();
+    assert_eq!(stand_in.only(), both);
+    set_while_running(&core, false);
+    core.keep_awake_look();
+    stand_in.none();
 }
 
 #[test]

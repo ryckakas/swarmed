@@ -36,7 +36,7 @@ const before = { ...initial };
 
 /** Whatever could tell of the phone app: its name, its rows, what reaches it and how it is paired. */
 const OF_THE_PHONE_APP =
-    /phone app|phones? reach|pair a browser|relay|iroh|n0\b|mac awake|locked phone|googleapis/i;
+    /phone app|phones? reach|pair a browser|relay|iroh|n0\b|mac awake for|locked phone|googleapis/i;
 
 const RELAYS = ["https://one.example/", "https://two.example/"];
 
@@ -109,6 +109,28 @@ afterEach(() => {
     forgotten();
     Object.assign(initial, before);
     vi.unstubAllGlobals();
+});
+
+describe("keeping the Mac awake while Swarmed runs", () => {
+    it("is off, turned on and off with nothing else on, and says that it holds on battery", () => {
+        const change = vi.fn(async () => undefined);
+        for (const keep_awake of [false, true]) {
+            const alone = { ...settings, remote_access: false, keep_awake };
+            Object.assign(initial, { changeSettings: change, settings: alone });
+            expect(opened("sessions", "general")).toContain("until the battery is empty");
+            const { onChange, ...drawnAs } =
+                parts.drawn.find(
+                    ({ does }) => does.label === "Keep this Mac awake" && "checked" in does,
+                )?.does ?? {};
+            expect(drawnAs).toEqual({ label: "Keep this Mac awake", checked: keep_awake });
+            if (typeof onChange !== "function") {
+                throw new Error("the switch takes no press");
+            }
+            onChange(!keep_awake);
+            expect(change).toHaveBeenLastCalledWith(expect.anything(), { keep_awake: !keep_awake });
+        }
+        expect(settings.keep_awake).toBe(false);
+    });
 });
 
 describe("with default settings and no phone app paired", () => {
@@ -350,6 +372,15 @@ describe("once the phone app is on or a phone is paired", () => {
         };
         pressed(both, true);
         pressed({ ...both, [which]: true }, false);
+    });
+
+    it("says of keeping the Mac awake for it that it is awake anyway, only while it is", () => {
+        const said = (keep_awake: boolean) => {
+            initial.settings = { ...settings, keep_awake };
+            return opened("remote", "phone").includes("it stays awake whatever this is");
+        };
+        expect(said(false)).toBe(false);
+        expect(said(true)).toBe(true);
     });
 
     it("says what of notices goes to Google and what the phone may show, and what is not sent", () => {

@@ -174,7 +174,7 @@ How the crates fit together with the core and the server is in
 - **All of pairing is decided in the core** (`phone_pairing.rs`). A front end that finds itself
   deciding something about it adds that to the core instead, so that every front end pairs alike.
 - **No test keeps the machine it runs on awake.** A core gets a stand-in with
-  `Core::set_keep_awake_program` before a test turns `remote_keep_awake` on.
+  `Core::set_keep_awake_program` before a test turns `remote_keep_awake` or `keep_awake` on.
 - **No test and no agent sends a push to Google.** The tests of `swarmed-serve` have a stand-in for
   its push service on `127.0.0.1` (`push_world.rs`), and in a test build the client looks up no name
   and reaches this computer alone.

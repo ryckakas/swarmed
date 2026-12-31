@@ -26,6 +26,11 @@ notice adds its line under Unreleased.
   that has notices, `swarmed device list` says in a new last field of its line whether they are on
   or stopped, and what to do then. See
   [Notices on a locked phone](docs/configuration.md#notices-on-a-locked-phone).
+- **Keep this Mac awake while Swarmed runs.** Turn on **Keep this Mac awake** in Settings → Sessions →
+  General, and the Mac no longer goes to sleep by itself for as long as Swarmed runs, on battery too,
+  whether or not an agent works. Its display still goes to sleep, and with the lid closed the Mac does
+  too. It is off by default. See
+  [Awake while Swarmed runs](docs/configuration.md#awake-while-swarmed-runs).
 
 ### Changed
 
