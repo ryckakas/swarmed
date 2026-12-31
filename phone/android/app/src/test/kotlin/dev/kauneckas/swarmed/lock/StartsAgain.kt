@@ -11,6 +11,8 @@ import dev.kauneckas.swarmed.hosts.Phones
 import dev.kauneckas.swarmed.notices.ScriptedPushes
 import dev.kauneckas.swarmed.page.ScriptedWeb
 import dev.kauneckas.swarmed.rust.Loaded
+import dev.kauneckas.swarmed.share.Others
+import dev.kauneckas.swarmed.share.OthersFiles
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -54,6 +56,7 @@ internal class StartsAgain(
 
     val hosts get() = checkNotNull(running.value).hosts
     val google = ScriptedPushes()
+    override val shares by lazy { sharesOver(MadeUpSafe(), OthersFiles(this) { Others.open() }) }
 
     init {
         pushes = google

@@ -70,6 +70,20 @@ class RemovingTest : StartsApp() {
     private val stays = setOf("format", "id", "name", "colour", "stands", "shown", "relays")
 
     @Test
+    fun `what another app shared stays as the last host is unpaired`() =
+        runTest {
+            val app = paired()
+            val shared = File(app.root, "share/1/record")
+            shared.parentFile?.mkdirs()
+            shared.writeText("sealed")
+            app.rust.unpairs = { Unpaired.OffTheList }
+            assertTrue(app.hosts.unpair(studio.id()))
+            runCurrent()
+            start(app.phone)
+            assertEquals("sealed", shared.readText())
+        }
+
+    @Test
     fun `what its page left goes, whether it was shown, waited or had none, and the other stays`() {
         val cases =
             mapOf<String, suspend TestScope.(Running) -> Running>(

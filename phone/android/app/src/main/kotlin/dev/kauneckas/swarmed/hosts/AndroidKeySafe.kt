@@ -64,6 +64,12 @@ class AndroidKeySafe(
          * another address over the next link, in place of one that cannot be read any more.
          */
         Notices("notices", isReplaceable = true),
+
+        /**
+         * For what another app shared and no page has put anywhere yet. One that does not encrypt would keep
+         * every share from the disk from then on, which is worse than to lose the one that lies there.
+         */
+        Share("share", isReplaceable = true),
         ;
 
         /**

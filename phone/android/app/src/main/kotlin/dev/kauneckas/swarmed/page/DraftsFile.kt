@@ -62,7 +62,7 @@ internal class DraftsFile(
         if (!folder.isDirectory) return false
         // Before it is encrypted: if there is another key right after, it is only written once more.
         val made = safe.keysMade
-        val sealed = safe.seal(padded(textOf(drafts).toByteArray()), boundTo)
+        val sealed = safe.seal(textOf(drafts).padded(), boundTo)
         val isDone = sealed != null && putInPlace(file) { it.write(sealed) }
         if (isDone) keys = made
         return isDone
@@ -91,12 +91,6 @@ internal class DraftsFile(
             endArray()
         }
 
-    /** With the blanks at its end that JSON does not mind. */
-    private fun padded(text: ByteArray): ByteArray {
-        val length = (text.size + STEP - 1) / STEP * STEP
-        return text.copyOf(length).also { it.fill(BLANK, text.size, length) }
-    }
-
     private fun draftsIn(text: String): List<Draft> {
         val fields = JSONObject(text)
         // A newer app wrote it, and this one would misread the rest.
@@ -119,8 +113,6 @@ internal class DraftsFile(
         private const val PLACE = "place"
         private const val TEXT = "text"
         private const val CHANGED_AT = "changed_at"
-        private const val STEP = 4_096
-        private const val BLANK = ' '.code.toByte()
 
         private fun File.isOfDrafts() = name.startsWith(NAME)
 

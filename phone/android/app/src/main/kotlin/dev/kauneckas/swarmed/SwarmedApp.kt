@@ -8,6 +8,7 @@ import android.util.Log
 import dev.kauneckas.swarmed.hosts.AndroidKeySafe
 import dev.kauneckas.swarmed.hosts.Hosts
 import dev.kauneckas.swarmed.hosts.KeptHosts
+import dev.kauneckas.swarmed.hosts.KeySafe
 import dev.kauneckas.swarmed.hosts.Phones
 import dev.kauneckas.swarmed.list.HostList
 import dev.kauneckas.swarmed.lock.AppLock
@@ -27,6 +28,10 @@ import dev.kauneckas.swarmed.pairing.Pairer
 import dev.kauneckas.swarmed.rust.Loaded
 import dev.kauneckas.swarmed.rust.Rust
 import dev.kauneckas.swarmed.rust.loadRust
+import dev.kauneckas.swarmed.share.ImageReads
+import dev.kauneckas.swarmed.share.OthersFiles
+import dev.kauneckas.swarmed.share.Shares
+import dev.kauneckas.swarmed.share.SharesDisk
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -92,6 +97,11 @@ open class SwarmedApp(
     /** Whether whoever holds the phone may see and use the app. */
     val lock: AppLock by lazy { locks(this) }
 
+    /** What other apps shared. It does not wait for Rust, since what is shared has to be read at once. */
+    internal open val shares: Shares by lazy {
+        sharesOver(AndroidKeySafe(AndroidKeySafe.Key.Share), OthersFiles(this))
+    }
+
     /** The network, and when the app looks after its links. */
     internal val watch: Watch by lazy {
         Watch(lock.isInFront, lock.inUse, networks(this), onTheScreen())
@@ -146,6 +156,19 @@ open class SwarmedApp(
         val notices = Notices(this, kept, pages, rust, besideTheScreen, onTheScreen())
         return Running(kept, pairer, pages, list, lock, notices)
     }
+
+    /** With other [safe] and [files] in a test, where there is no Keystore and nothing knows whose a file is. */
+    internal fun sharesOver(
+        safe: KeySafe,
+        files: OthersFiles,
+    ) = Shares(
+        // As the hosts, left out of every backup.
+        SharesDisk(File(noBackupFilesDir, "share"), safe),
+        ImageReads(files),
+        besideTheScreen,
+        onTheScreen(),
+        lock.inUse,
+    )
 
     private fun pagesOf(hosts: Hosts) =
         HostPages(

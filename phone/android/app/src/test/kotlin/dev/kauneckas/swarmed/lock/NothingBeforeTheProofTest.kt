@@ -30,6 +30,7 @@ import dev.kauneckas.swarmed.page.ScriptedPage
 import dev.kauneckas.swarmed.rust.PushDone
 import dev.kauneckas.swarmed.rust.PushRegistration
 import dev.kauneckas.swarmed.rust.Pushed
+import dev.kauneckas.swarmed.share.Shares
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.runCurrent
@@ -99,10 +100,10 @@ class NothingBeforeTheProofTest : StartsApp() {
         )
     }
 
-    /** All that is written or read out in any window of the app. */
-    private fun said(): List<String> =
+    /** All that is written or read out in any window of the app, with what is there [forNobody]. */
+    private fun said(forNobody: Boolean = true): List<String> =
         compose
-            .onAllNodes(SemanticsMatcher("anything") { true }, useUnmergedTree = true)
+            .onAllNodes(SemanticsMatcher("anything") { true }, useUnmergedTree = forNobody)
             .fetchSemanticsNodes()
             .flatMap { it.config.words() }
 
@@ -145,6 +146,28 @@ class NothingBeforeTheProofTest : StartsApp() {
             assertEquals(Did(), did())
             provesInTheDialog()
             assertEquals(once, did().copy(saysOfTheHost = emptyList()))
+        }
+    }
+
+    @Test
+    fun `what another app shares meanwhile is kept, and nothing is begun or said by it`() {
+        opens().use {
+            compose.runOnUiThread {
+                app.shares.comes(Shares.Came("Water the roses", emptyList()))
+                app.shares.comes(Shares.Came(null, emptyList()))
+            }
+            assertEquals(Did(), did())
+            // The line has its place above the page already, for nobody: neither drawn nor read out.
+            val before = said(forNobody = false)
+            val words = listOf("shared", "roses", "taken")
+            assertEquals(emptyList<String>(), words.filter { word -> before.any { word in it } })
+            val waits = checkNotNull(app.shares.waiting.value.first)
+            assertEquals(1L, waits.number)
+            provesInTheDialog()
+            compose.runOnUiThread { app.shares.knows() }
+            assertEquals(once, did().copy(saysOfTheHost = emptyList()))
+            val says = "Something was shared from another app"
+            assertTrue("${said()}", said().any { line -> says in line })
         }
     }
 

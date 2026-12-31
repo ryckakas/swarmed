@@ -23,6 +23,11 @@ import dev.kauneckas.swarmed.pairing.Pairer
 import dev.kauneckas.swarmed.pairing.PairingScreen
 import dev.kauneckas.swarmed.pairing.Step
 import dev.kauneckas.swarmed.rust.Loaded
+import dev.kauneckas.swarmed.share.BelowShareLine
+import dev.kauneckas.swarmed.share.ShareScreen
+import dev.kauneckas.swarmed.share.ShareShows
+import dev.kauneckas.swarmed.share.shows
+import dev.kauneckas.swarmed.share.whyNotPlaced
 
 /**
  * Whatever there is to see now: a host's page, with what the app has above it ([AbovePage]), or a
@@ -40,30 +45,42 @@ internal fun Screens(
     app: SwarmedApp,
     lock: LockOnScreen,
 ) {
-    val rust by app.rust.collectAsState()
     val running by app.running.collectAsState()
     val ready = running
     val pages = ready?.let { rememberPages(app, it.pages) } ?: PagesHere()
     val behind = pages.shown?.behind() ?: PageBehind()
     val isPairing = ready?.let { isPairing(it.pairer) } ?: false
-    val isPage = behind.stands == PageStands.Seen && behind.sight.isPage && !isPairing
+    // What the app has to say or to ask about a share comes over the page, and after a pairing.
+    val share = app.shares.shows()?.takeIf { !isPairing }
+    val isPage =
+        behind.stands == PageStands.Seen && behind.sight.isPage && !isPairing && share == null
     val isSeen = isPage && lock.isOpen
     val around = colourAround(pages.shown?.view, isSeen)
     Box {
         Pages(pages, isSeen, around) {
-            if (ready != null) AbovePage(ready, pages.shown?.page, around, isSeen)
+            if (ready != null) AbovePage(ready, app.shares, pages.shown?.page, around, isSeen)
         }
-        if (!isPage && lock.isOpen) {
-            Frame(app.version, rust) {
-                when {
-                    ready != null -> RunningScreen(app, ready, behind)
-                    rust is Loaded.Failed -> FailedScreen()
-                    else -> OpeningScreen()
-                }
-            }
-        }
+        if (!isPage && lock.isOpen) OwnScreen(app, ready, behind, share)
     }
     lock.GoesOnceTheyAreDrawn()
+}
+
+/** The one of the app's own screens that there is to see now. */
+@Composable
+private fun OwnScreen(
+    app: SwarmedApp,
+    running: Running?,
+    page: PageBehind,
+    share: ShareShows?,
+) {
+    val rust by app.rust.collectAsState()
+    Frame(app.version, rust) {
+        when {
+            running != null -> RunningScreen(app, running, page, share)
+            rust is Loaded.Failed -> FailedScreen()
+            else -> OpeningScreen()
+        }
+    }
 }
 
 /** What there is to see while the app is locked, and [stands] as this says. It names no host. */
@@ -165,16 +182,28 @@ private fun RunningScreen(
     app: SwarmedApp,
     running: Running,
     page: PageBehind,
+    share: ShareShows?,
 ) {
     val pairer = running.pairer
+    val shown by running.hosts.shown.collectAsState()
     val step by pairer.step.collectAsState()
     val opening by pairer.opening.collectAsState()
     // Without a pairing Back leaves the app, as it does in any other, or leads to the host's page.
     BackHandler(enabled = step != null || opening, onBack = pairer::back)
 
-    when (val pairing = step) {
-        null -> HostsScreen(app, running, page)
-        else -> PairingScreen(pairing, pairer, running.list)
+    val pairing = step
+    when {
+        pairing != null -> {
+            PairingScreen(pairing, pairer, running.list)
+        }
+
+        share != null -> {
+            ShareScreen(share, app.shares, shown.whyNotPlaced())
+        }
+
+        else -> {
+            BelowShareLine(app.shares) { HostsScreen(app, running, page) }
+        }
     }
 }
 

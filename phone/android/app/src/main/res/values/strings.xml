@@ -303,6 +303,49 @@
     <string name="line_text_not_kept">The phone cannot keep what you type for now, as when it is full. Text that you have not sent is gone if Android ends the app.</string>
     <string name="line_text_held_back">Text you typed before is not shown now. It is back the next time the app starts, except where you type something else.</string>
 
+    <!-- What another app shared. None of it says that the user did so: an app can do it by itself.
+         First what is seen while images are read, over that other app. -->
+    <string name="share_taking_heading">Taking it over</string>
+    <string name="share_taking_body">Swarmed reads the images that another app shares. That can take up to a minute.</string>
+    <!-- A line while it waits, above whatever the app shows, and the button at its end. -->
+    <string name="share_line">Something was shared from another app, and waits.</string>
+    <string name="share_more">More</string>
+    <!-- The screen that this leads to. %1$s is one of the next three, here and below. -->
+    <string name="share_waits_heading">Something was shared from another app</string>
+    <string name="share_waits_what">What waits: %1$s.</string>
+    <string name="share_text">a text</string>
+    <plurals name="share_images">
+        <item quantity="one">an image</item>
+        <item quantity="other">%1$d images</item>
+    </plurals>
+    <!-- %1$s is one of those before. -->
+    <string name="share_text_and">a text and %1$s</string>
+    <string name="share_no_host">Pair this phone with a host first. Then you can choose where it goes.</string>
+    <string name="share_kept">It is encrypted on this phone, and stays there until it is put into a message or dropped. Nothing of it was sent.</string>
+    <string name="share_not_you">If that was not you, drop it: an app on this phone can share something by itself.</string>
+    <string name="share_drop">Drop it</string>
+    <string name="back">Back</string>
+    <!-- When another one comes while that waits. -->
+    <string name="share_replace_heading">Replace what waits?</string>
+    <string name="share_replace_next">Something else was shared from another app: %1$s.</string>
+    <string name="share_replace_first">What waits from before: %1$s. Only one can wait.</string>
+    <string name="share_replace_not_you">If that was not you, keep the first: an app on this phone can share something by itself.</string>
+    <string name="share_replace">Replace</string>
+    <string name="share_keep_first">Keep the first</string>
+    <!-- What the user has to know of one that has just come. -->
+    <string name="share_from_another_app">This is about something that was shared from another app.</string>
+    <string name="share_not_all_heading">Not all of it was taken</string>
+    <string name="share_nothing_heading">Nothing was taken</string>
+    <string name="share_nothing_body">Swarmed takes text, links and images, and no other files.</string>
+    <string name="share_missed_text">The text was left out, since it is longer than 20,000 characters.</string>
+    <string name="share_missed_many">Images left out, since 20 are the most at once: %1$d.</string>
+    <string name="share_missed_large">Images left out, since one may have 32 MB at most and all together 200 MB: %1$d.</string>
+    <string name="share_missed_unread">Images that could not be read: %1$d.</string>
+    <string name="share_not_kept_heading">This phone could not keep it</string>
+    <string name="share_not_kept_body">Nothing of it is here. Check that the phone has free storage, then share it again.</string>
+    <string name="share_lost_heading">What waited is gone</string>
+    <string name="share_lost_body">This phone can no longer read it. Share it again if you still need it.</string>
+
     <!-- A notice of a session that waits, on the unlocked phone. Its title is the session's own, and one
          of these stands below it, with the repository and the task after a comma. -->
     <string name="notice_needs_you">Needs you</string>

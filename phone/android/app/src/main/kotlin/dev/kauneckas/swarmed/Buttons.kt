@@ -80,6 +80,15 @@ internal fun OkButton(
     onClick: () -> Unit,
     colour: Color = MaterialTheme.colorScheme.primary,
     isEnabled: Boolean = true,
+) = LineButton(stringResource(R.string.ok), onClick, colour, isEnabled)
+
+/** At the end of a line of words, and as high as that at least. */
+@Composable
+internal fun LineButton(
+    text: String,
+    onClick: () -> Unit,
+    colour: Color = MaterialTheme.colorScheme.primary,
+    isEnabled: Boolean = true,
 ) {
     TextButton(
         onClick = onClick,
@@ -91,7 +100,7 @@ internal fun OkButton(
                 contentColor = colour,
                 disabledContentColor = colour,
             ),
-    ) { Text(stringResource(R.string.ok)) }
+    ) { Text(text) }
 }
 
 private fun Modifier.asWideAsThePage(busy: String?): Modifier =

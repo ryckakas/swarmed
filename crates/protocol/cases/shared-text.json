@@ -1,0 +1,27 @@
+{
+  "most": 20000,
+  "line_ends": ["000A", "000D", "2028-2029"],
+  "dropped": [
+    "0000-0008", "000B-000C", "000E-001F", "007F-009F",
+    "00AD", "061C", "180E", "200B-200F", "202A-202E", "2060-2064", "2066-206F",
+    "FEFF", "FFF9-FFFB",
+    "13430-1343F", "1D173-1D17A", "E0000-E007F", "E0100-E01EF"
+  ],
+  "cases": [
+    { "what": "nothing", "text": "", "seen": "" },
+    { "what": "words, a tab and an emoji", "text": "Water\tthe roses \uD83C\uDF39", "seen": "Water\tthe roses \uD83C\uDF39" },
+    { "what": "blanks at both ends and empty lines", "text": "  a\n\n\nb  \n", "seen": "  a\n\n\nb  \n" },
+    { "what": "a line end of two characters is one", "text": "a\r\nb\r\n\r\nc", "seen": "a\nb\n\nc" },
+    { "what": "two line ends the wrong way round are two", "text": "a\n\rb", "seen": "a\n\nb" },
+    { "what": "the separators of lines and of paragraphs", "text": "a\u2028b\u2029c", "seen": "a\nb\nc" },
+    { "what": "text that would be drawn the other way round", "text": "\u202Egpj.\u202Cexe \u2066x\u2069", "seen": "gpj.exe x" },
+    { "what": "a word in tag characters, which nobody sees", "text": "a\uDB40\uDC52\uDB40\uDC55\uDB40\uDC4Eb", "seen": "ab" },
+    { "what": "zero-width characters within an address", "text": "https://exam\u200Bple.com\u2060/\uFEFF", "seen": "https://example.com/" },
+    { "what": "a picture drawn in colour keeps its selector", "text": "\u2764\uFE0F!", "seen": "\u2764\uFE0F!" },
+    { "what": "of a run of selectors only the first stays", "text": "a\uFE00\uFE01\uFE0F\uFE02b", "seen": "a\uFE00b" },
+    { "what": "what is dropped between two selectors does not part them", "text": "a\uFE0F\u200B\uFE0Eb", "seen": "a\uFE0Fb" },
+    { "what": "a character that is seen between two selectors does", "text": "a\uFE0Fb\uFE0F", "seen": "a\uFE0Fb\uFE0F" },
+    { "what": "a selector right at the start", "text": "\uFE0F\uFE0Fa", "seen": "\uFE0Fa" },
+    { "what": "nothing but what nobody sees", "text": "\u200B\u0000\uFEFF\u2063", "seen": "" }
+  ]
+}

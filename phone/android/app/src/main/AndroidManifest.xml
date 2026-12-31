@@ -55,6 +55,28 @@
             </intent-filter>
         </activity>
 
+        <!-- Where Android's share menu leads: ShareReceived.kt. Any app can start it. It is apart from the
+             activity above, which looks at no intent, and in a task of its own, so that it is in no list
+             of the phone's. While it reads images it stays as it is through whatever changes. -->
+        <activity
+            android:name=".share.ShareReceived"
+            android:configChanges="colorMode|density|fontScale|fontWeightAdjustment|keyboard|keyboardHidden|layoutDirection|locale|navigation|orientation|screenLayout|screenSize|smallestScreenSize|touchscreen|uiMode"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:taskAffinity="">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+            </intent-filter>
+        </activity>
+
         <!-- Where a pressed notice leads, and nobody else: NoticeTapped.kt. It has no picture, and a task
              of its own, so that it is in no list of the phone's. -->
         <activity

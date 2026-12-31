@@ -1,7 +1,6 @@
 package dev.kauneckas.swarmed.page
 
 import android.content.ClipData
-import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -10,6 +9,7 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts.PickMultipleVisualMedia
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.activity.result.contract.ActivityResultContracts.TakePicture
+import dev.kauneckas.swarmed.share.isOthers
 
 /** The other apps' screens in which the user picks photos or takes one: how to ask, and what comes. */
 internal class PhotoScreens(
@@ -51,20 +51,7 @@ internal class PhotoScreens(
             } else {
                 listOfNotNull(ONE.parseResult(result.resultCode, result.data))
             }
-        return picked.filter(::isOthers)
-    }
-
-    /**
-     * Whether [address] is one of another app's, which gives the app what is there or does not. Any
-     * other could be a file of this app's own, such as what it keeps of a host.
-     */
-    private fun isOthers(address: Uri): Boolean {
-        // As Android reads it to find who gives it: what is before the last @ names a user of the
-        // phone, in whatever way it is written.
-        val authority = address.authority.orEmpty().substringAfterLast('@')
-        val gives = screen.packageManager.resolveContentProvider(authority, 0)
-        return address.scheme == ContentResolver.SCHEME_CONTENT &&
-            authority.isNotEmpty() && gives?.packageName != screen.packageName
+        return picked.filter(screen::isOthers)
     }
 
     private companion object {
