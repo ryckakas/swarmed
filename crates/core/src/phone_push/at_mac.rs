@@ -324,26 +324,32 @@ mod tests {
         assert_eq!(at_mac.known_until(at(9)), None);
     }
 
+    /// Seen by what comes of it, and not by how long it took, which is another on a busy machine.
     #[test]
-    fn a_program_that_hangs_is_waited_for_once_and_not_for_each_call_and_none_is_left() {
+    fn both_calls_have_the_time_once_and_not_each() {
         let dir = tempfile::tempdir().expect("temp dir");
         let dir = dir.path();
         std::fs::write(dir.join("root"), root("No")).expect("written");
         std::fs::write(dir.join("input"), input(1)).expect("written");
-        // Slow at the first call, so that not much is left for the second.
-        let hangs = "echo $$ >> pids\n\
-            case \"$*\" in *Root) exec sleep 60 ;; *) sleep 2; cat input ;; esac";
+        let slow = standing_in(dir, &format!("sleep 2\n{PRINTS}"));
+        assert!(slow.used().is_some());
+        // Enough for either of them, and never for both.
+        let within = Duration::from_secs(3);
+        assert_eq!(AtMac { within, ..slow }.used(), None);
+    }
+
+    #[test]
+    fn a_program_that_hangs_is_ended_and_none_is_left() {
+        let dir = tempfile::tempdir().expect("temp dir");
         let hanging = AtMac {
             within: Duration::from_secs(3),
-            ..standing_in(dir, hangs)
+            ..standing_in(dir.path(), "echo $$ >> pids\nexec sleep 600")
         };
         let since = Instant::now();
         assert_eq!(hanging.used(), None);
         let took = since.elapsed();
-        assert!(took >= hanging.within, "{took:?}");
-        // Three seconds for each call would be five. What is above three is for a busy machine.
-        assert!(took < Duration::from_millis(4500), "{took:?}");
-        let pids = std::fs::read_to_string(dir.join("pids")).expect("it ran");
+        assert!(took < Duration::from_mins(5), "waited to its end: {took:?}");
+        let pids = std::fs::read_to_string(dir.path().join("pids")).expect("it ran");
         for pid in pids.lines() {
             let asked = Command::new("ps").args(["-o", "pid=", "-p", pid]).output();
             assert!(asked.expect("ps runs").stdout.is_empty(), "{pid} is left");
