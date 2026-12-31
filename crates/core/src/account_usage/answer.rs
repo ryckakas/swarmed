@@ -49,20 +49,22 @@ impl Core {
         let ask = self.session_usage_refresh(id, auth)?;
         let held_back = ask.waits_until.map_or(0, |until| until - millis_now());
         let wait = Duration::from_millis(u64::try_from(held_back).unwrap_or(0)) + ANSWER_WAIT;
-        tokio::time::timeout(wait, answered(reader, bus, id, ask.waits_until))
+        // One that is not held back went at once.
+        let gone = move || ask.waits_until.is_none_or(|at| millis_now() >= at);
+        tokio::time::timeout(wait, answered(reader, bus, id, gone))
             .await
             .map_err(|_| Error::UsageNotAnswered(agent.clone()))??;
         self.live.usage.of(&self.store, reader, account.as_deref())
     }
 }
 
-/// Waits until session `id` has recorded the reader's whole answer to a question that goes
-/// at `goes_at` (milliseconds since 1970; `None` if it went at once), listening on `bus`.
+/// Waits until session `id` has recorded the reader's whole answer to a question, listening on
+/// `bus`. `gone` says whether the question has gone yet.
 pub(super) async fn answered(
     reader: &dyn UsageReader,
     mut bus: Receiver<SessionEvent>,
     id: i64,
-    goes_at: Option<i64>,
+    gone: impl Fn() -> bool,
 ) -> Result<()> {
     loop {
         let event = next(&mut bus, id).await;
@@ -70,7 +72,7 @@ pub(super) async fn answered(
             return Err(Error::UsageRead(error));
         }
         // Figures heard before the question went answer something else.
-        if goes_at.is_some_and(|at| millis_now() < at) {
+        if !gone() {
             continue;
         }
         match reader.answer(&event) {
