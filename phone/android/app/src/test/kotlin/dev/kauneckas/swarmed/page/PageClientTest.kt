@@ -15,6 +15,9 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import androidx.core.net.toUri
+import dev.kauneckas.swarmed.rust.Answer
+import dev.kauneckas.swarmed.rust.Asked
+import dev.kauneckas.swarmed.rust.Request
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
@@ -22,6 +25,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -44,6 +48,26 @@ class PageClientTest : StartsPages() {
     private val view = WebView(screen)
     private val screens = ScriptedScreens()
     private val photos = PhotoChooser(screen, screens).also { it.takesKey() }
+    private val link = ScriptedLink()
+
+    /** What was asked straight at each time, instead of by the proxy that is not there. */
+    private val straight = mutableListOf<Set<String>>()
+    private val proxy =
+        OnlyProxy { rules, done ->
+            straight += rules
+            done(true)
+        }
+
+    /** As in the app, which sets the proxy before there is any WebView. */
+    @Before
+    fun shutOff() {
+        proxy.setAnew {}
+        straight.clear()
+    }
+
+    /** Whether the WebView asks the network by itself. */
+    private var isLetOut = false
+    private val way = WayOut(proxy, main = Runnable::run) { isLetOut = it }
     private var gone = 0
 
     @Test
@@ -51,12 +75,12 @@ class PageClientTest : StartsPages() {
         with { client, loads ->
             val page = client.asks("$PAGE_ADDRESS/", isPage = true)
             assertEquals("index.html of one", page.text())
-            assertEquals("$POLICY, $OWN_POLICY", page.responseHeaders[HEADER])
+            assertEquals("$POLICY, $OWN_POLICY", page?.responseHeaders?.get(HEADER))
             assertEquals(1, loads.begun.value)
             val script = client.asks("$PAGE_ADDRESS/assets/main.js?v=1")
             assertEquals("assets/main.js of one", script.text())
-            assertEquals("text/javascript", script.mimeType)
-            assertEquals("$POLICY, $OWN_POLICY", script.responseHeaders[HEADER])
+            assertEquals("text/javascript", script?.mimeType)
+            assertEquals("$POLICY, $OWN_POLICY", script?.responseHeaders?.get(HEADER))
             assertEquals(1, loads.begun.value)
         }
 
@@ -66,7 +90,7 @@ class PageClientTest : StartsPages() {
             client.asks("$PAGE_ADDRESS/", isPage = true)
             val again = client.asks("$PAGE_ADDRESS/")
             assertEquals("index.html of one", again.text())
-            assertEquals("$POLICY, $OWN_POLICY", again.responseHeaders[HEADER])
+            assertEquals("$POLICY, $OWN_POLICY", again?.responseHeaders?.get(HEADER))
             assertEquals(1, loads.begun.value)
         }
 
@@ -78,11 +102,83 @@ class PageClientTest : StartsPages() {
             assertRefused(client.asks("$PAGE_ADDRESS/assets/none.js"))
             assertRefused(client.asks("$PAGE_ADDRESS/assets/main.js", isPage = true))
             assertRefused(client.asks("$PAGE_ADDRESS/", method = "POST", isPage = true))
-            assertRefused(client.asks("$VIEWS_ADDRESS/a"))
+            assertRefused(client.asks("$VIEWS_ADDRESS/a", method = "POST"), isView = true)
+            assertRefused(client.asks("$VIEWS_ADDRESS/a", isPage = true), isView = true)
             assertRefused(client.asks("https://example.com/"))
             assertRefused(client.asks("https://example.com/", isPage = true))
             assertRefused(client.asks("file:///data/data/x"))
             assertEquals(1, loads.begun.value)
+            assertEquals("the host is asked for none of it", 0, link.asked.size)
+        }
+
+    @Test
+    fun `a frame gets the document that the host has for it, by the path of its address`() =
+        with { client, _ ->
+            client.asks("$PAGE_ADDRESS/", isPage = true)
+            link.answers = { document("()") }
+            val given = client.asks("$VIEWS_ADDRESS/1122?a#b")
+            assertEquals("a view", given.text())
+            assertEquals("()", given?.responseHeaders?.get(LIST))
+            assertEquals("/1122", (link.asked.single().what as Request.What.View).path)
+            assertEquals("nothing is opened for it", emptyList<Set<String>>(), straight)
+            assertRefused(client.asks("https://api.example.com/"))
+        }
+
+    @Test
+    fun `a document that does not come is refused, with a list that lets nothing through`() =
+        with { client, _ ->
+            client.asks("$PAGE_ADDRESS/", isPage = true)
+            link.answers = { Asked.Answered(json(404, "{}")) }
+            assertRefused(client.asks("$VIEWS_ADDRESS/1122"), isView = true)
+        }
+
+    @Test
+    fun `an app's own origins are asked for by WebView itself, once it is shown, and no other`() =
+        with { client, _ ->
+            client.asks("$PAGE_ADDRESS/", isPage = true)
+            val own = "https://api.example.com:8443/a"
+            assertRefused(client.asks(own))
+            link.answers = { document("""("https://api.example.com:8443")""") }
+            assertEquals("a view", client.asks("$VIEWS_ADDRESS/1122").text())
+            assertEquals(listOf(setOf("api.example.com:8443")), straight)
+            assertTrue(isLetOut)
+            for (method in listOf("GET", "POST", "OPTIONS")) {
+                assertNull(method, client.asks(own, method))
+            }
+            assertRefused(client.asks(own, isPage = true))
+            assertRefused(client.asks("https://api.example.com/a"))
+            assertRefused(client.asks("https://other.example.com:8443/a"))
+            assertRefused(client.asks("http://api.example.com:8443/a"))
+        }
+
+    @Test
+    fun `the app's own addresses never go out, also with a way open to them`() =
+        with { client, loads ->
+            client.asks("$PAGE_ADDRESS/", isPage = true)
+            link.answers = { document("()") }
+            // No list opens this one: see `ReachTest`.
+            assertTrue(way.opens(setOf(Reach("*.swarmed.invalid", 443)), loads.begun.value))
+            assertNull("the way is open", client.asks("https://other.swarmed.invalid/"))
+            assertEquals("a view", client.asks("$VIEWS_ADDRESS/1122").text())
+            assertEquals("index.html of one", client.asks("$PAGE_ADDRESS/").text())
+            assertRefused(client.asks("$PAGE_ADDRESS/", method = "POST"))
+            assertRefused(client.asks("$VIEWS_ADDRESS/1122", method = "POST"), isView = true)
+        }
+
+    @Test
+    fun `an app that gets no way out is not shown, and the way is shut as the page loads anew`() =
+        with { client, _ ->
+            client.asks("$PAGE_ADDRESS/", isPage = true)
+            link.answers = { document("""("https://api.example.com")""") }
+            way.isShown(false)
+            assertRefused(client.asks("$VIEWS_ADDRESS/1122"), isView = true)
+            way.isShown(true)
+            client.asks("$VIEWS_ADDRESS/1122")
+            assertNull(client.asks("https://api.example.com/"))
+            client.asks("$PAGE_ADDRESS/", isPage = true)
+            assertRefused(client.asks("https://api.example.com/"))
+            assertEquals(emptySet<String>(), straight.last())
+            assertFalse(isLetOut)
         }
 
     @Test
@@ -167,7 +263,7 @@ class PageClientTest : StartsPages() {
 
     @Test
     fun `whatever a page wants of the phone is refused, and what it prints goes nowhere`() {
-        val refuses = RefusesAll(photos)
+        val refuses = RefusesAll(photos) { it }
         val asks = Asks()
         refuses.onPermissionRequest(asks)
         assertEquals(listOf("deny"), asks.log)
@@ -194,7 +290,7 @@ class PageClientTest : StartsPages() {
         with { client, _ ->
             val chosen = Waits()
             val asked = Files(accepts = arrayOf("image/*"))
-            assertTrue(RefusesAll(photos).onShowFileChooser(view, chosen, asked))
+            assertTrue(RefusesAll(photos) { it }.onShowFileChooser(view, chosen, asked))
             assertEquals(1, screens.opened.size)
             assertFalse(chosen.isOver)
             client.onPageStarted(view, "$PAGE_ADDRESS/", null)
@@ -203,11 +299,24 @@ class PageClientTest : StartsPages() {
         }
 
     @Test
+    fun `a field that may be a frame's is answered at once, also while the user chooses`() {
+        val refuses = RefusesAll(photos) { accepts -> accepts.filter { it == "image/*" }.drop(1) }
+        val page = RefusesAll(photos) { it }
+        val photo = Files(accepts = arrayOf("image/*"))
+        assertNull(Waits().also { refuses.onShowFileChooser(view, it, photo) }.got)
+        val chosen = Waits().also { page.onShowFileChooser(view, it, photo) }
+        assertNull(Waits().also { refuses.onShowFileChooser(view, it, photo) }.got)
+        assertFalse("the page's own goes on", chosen.isOver)
+        assertEquals(1, screens.opened.size)
+    }
+
+    @Test
     fun `a load anew with nothing being chosen keeps the WebView, the first load too`() =
         with { client, _ ->
             client.onPageStarted(view, "$PAGE_ADDRESS/", null)
             val asked = Files(accepts = arrayOf("image/*"))
-            val chosen = Waits().also { RefusesAll(photos).onShowFileChooser(view, it, asked) }
+            val chosen = Waits()
+            RefusesAll(photos) { it }.onShowFileChooser(view, chosen, asked)
             screens.ends(Activity.RESULT_CANCELED)
             assertNull(chosen.got)
             client.onPageStarted(view, "$PAGE_ADDRESS/", null)
@@ -216,20 +325,20 @@ class PageClientTest : StartsPages() {
 
     @Test
     fun `a dialog of the page's is cancelled without a look, and none keeps a page that goes`() {
-        val refuses = RefusesAll(photos)
+        val refuses = RefusesAll(photos) { it }
         val words = "Sure?"
-        val alert = Answer(JsResult::class.java)
+        val alert = Said(JsResult::class.java)
         assertTrue(refuses.onJsAlert(view, PAGE_ADDRESS, words, alert.given))
-        assertEquals("cancelled", alert.said)
-        val confirm = Answer(JsResult::class.java)
+        assertEquals("cancelled", alert.answer)
+        val confirm = Said(JsResult::class.java)
         assertTrue(refuses.onJsConfirm(view, PAGE_ADDRESS, words, confirm.given))
-        assertEquals("cancelled", confirm.said)
-        val prompt = Answer(JsPromptResult::class.java)
+        assertEquals("cancelled", confirm.answer)
+        val prompt = Said(JsPromptResult::class.java)
         assertTrue(refuses.onJsPrompt(view, PAGE_ADDRESS, words, null, prompt.given))
-        assertEquals("cancelled", prompt.said)
-        val goes = Answer(JsResult::class.java)
+        assertEquals("cancelled", prompt.answer)
+        val goes = Said(JsResult::class.java)
         assertTrue(refuses.onJsBeforeUnload(view, PAGE_ADDRESS, words, goes.given))
-        assertEquals("confirmed", goes.said)
+        assertEquals("confirmed", goes.answer)
     }
 
     private fun assertSaysSo(
@@ -243,10 +352,17 @@ class PageClientTest : StartsPages() {
         assertEquals("This link cannot be opened.", ShadowToast.getTextOfLatestToast())
     }
 
-    private fun assertRefused(answer: WebResourceResponse) {
-        assertEquals(403, answer.statusCode)
+    private fun assertRefused(
+        answer: WebResourceResponse?,
+        isView: Boolean = false,
+    ) {
+        assertEquals(403, checkNotNull(answer) { "it goes out" }.statusCode)
         assertEquals("", answer.text())
+        assertEquals(if (isView) "()" else OWN_LIST, answer.responseHeaders[LIST])
     }
+
+    private fun document(list: String): Asked =
+        Asked.Answered(Answer(200, mapOf(LIST to list), "a view".toByteArray()))
 
     private fun started(): Intent? = shadowOf(screen).nextStartedActivity
 
@@ -263,25 +379,25 @@ class PageClientTest : StartsPages() {
         app.follows(host)
         if (comes) host.comes()
         runCurrent()
-        val loads = Loading(this, app.ui).loads
-        does(PageClient(loads, LinksOut(screen) { true }, photos) { gone++ }, loads)
+        val loads = Loading(this, app.ui, link).loads
+        does(PageClient(loads, LinksOut(screen) { true }, photos, way) { gone++ }, loads)
     }
 
     private fun PageClient.asks(
         address: String,
         method: String = "GET",
         isPage: Boolean = false,
-    ) = shouldInterceptRequest(view, Asked(address, method, isPage))
+    ) = shouldInterceptRequest(view, Wants(address, method, isPage))
 
     private fun PageClient.goes(
         address: String,
         touched: Boolean,
         isPage: Boolean = true,
-    ) = shouldOverrideUrlLoading(view, Asked(address, "GET", isPage, touched))
+    ) = shouldOverrideUrlLoading(view, Wants(address, "GET", isPage, touched))
 
-    private fun WebResourceResponse.text() = String(data.readBytes())
+    private fun WebResourceResponse?.text() = this?.data?.readBytes()?.let(::String)
 
-    private class Asked(
+    private class Wants(
         private val address: String,
         private val method: String,
         private val isPage: Boolean,
@@ -318,7 +434,7 @@ class PageClientTest : StartsPages() {
     }
 
     /** What a dialog is answered with. Only WebView makes one, so Android hides how. */
-    private class Answer<T : JsResult>(
+    private class Said<T : JsResult>(
         kind: Class<T>,
     ) {
         private var isConfirmed = false
@@ -330,7 +446,7 @@ class PageClientTest : StartsPages() {
             }
         val given: T = kind.getDeclaredConstructor(hears).newInstance(receiver)
 
-        val said: String
+        val answer: String
             get() =
                 when {
                     Shadow.extract<ShadowJsResult>(given).wasCancelled() -> "cancelled"
@@ -357,5 +473,6 @@ class PageClientTest : StartsPages() {
 
     private companion object {
         const val HEADER = "Content-Security-Policy"
+        const val LIST = "Connection-Allowlist"
     }
 }

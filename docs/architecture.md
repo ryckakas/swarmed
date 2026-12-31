@@ -134,7 +134,15 @@ one page to another, and connections made ahead for a link. The app turns both o
 it makes (`webkit.rs`, by `crates/webkit`), for the page and the frames in it. The switches are
 WebKit's own and may be gone in any macOS, so nobody relies on having turned them: the page looks at
 itself for both and says what it found, and unless both are off, views wait for a press there too.
-How a page in a paired browser comes by its rule is under [Remote access](#remote-access).
+How a page in a paired browser comes by its rule is under [Remote access](#remote-access). One in the
+phone app comes by it in the same way, at that app's own door.
+
+A document can fail to come: it could not be handed to the core, or its frame was never given it. A
+frame says nothing of the second. Only the phone app knows, as it gives the frames there what they
+load, and tells the page which one it was (`view-failed`). The view or the app then says in its place
+that it did not load, with **Load again**, and is loaded again by itself each time the link is back
+(`ui/src/components/LoadAgain.tsx`). Where a newer document of a view did not come, the one before it
+stays.
 
 **Open in browser** writes the view to a file among the system's temporary ones, as a page of
 Swarmed's own that holds one sandboxed frame with the view in it, both under the same policy. The
@@ -217,7 +225,9 @@ listens at two ports, both or neither: `remote_port` for the UI and its API, and
   (`views/policy.rs` in the core). `sandbox` in the header gives every document an opaque origin of
   its own, so views and apps need no port each, and none can read another's page or storage. The
   UI's page frames them with `sandbox="allow-scripts"`, as the window does, and its own policy
-  allows frames from the views port alone.
+  allows frames from the views port alone. A link to a place in a view (`#…`) is followed by the
+  view's own script: whole, it is a web link to the view's address, which nobody is to be asked to
+  open.
 - **A paired browser is checked before it shows a view.** Not every browser heeds
   `Connection-Allowlist`, and none says that it does not. So a page asks for its rule as soon as it
   is paired (`view_rule`), and is handed the id of a document of Swarmed's own, the check, which it
@@ -225,8 +235,9 @@ listens at two ports, both or neither: `remote_port` for the UI and its API, and
   lets it ask its own server. The check finds out whether the list keeps it from that and from
   connecting to anybody, and says so once. The page takes that from the check's own frame alone, and
   asks again with it: one word makes the core say that views are held, and silence or anything else
-  that each waits for a press. A page that lost its link asks once more when that is back; one that
-  knows its rule does not, until it is loaded again.
+  that each waits for a press. The check has 10 seconds to load and 3 to speak from then on, so that
+  a slow link is not taken for a browser that heeds nothing. A page that lost its link asks once more
+  when that is back; one that knows its rule does not, until it is loaded again.
 - **Served, served behind `remote_shell`, or not, never forgotten** (`table.rs`). `SERVED` is the
   commands it always serves, to a phone app too, among them those that read what a task or one turn
   changed, as lists of files and their diffs; `SHELL` those served only to a browser, and only while
@@ -327,6 +338,7 @@ stops no phone, and an endpoint that cannot open stops no browser.
 | `hosts/` in the app (`phone/android`) | keeps the hosts the phone is paired with, each with a key of its own that the Android Keystore encrypts, and the link to the one that is shown. Goes from one host to another, and forgets one as the user unpairs it, whether that host can be reached or not (`KeptHosts`) |
 | `pairing/` in the app | takes a pairing from the code to the host's name and colour (`Pairer`), beside the screens, which draw it and decide nothing. Google's scanner is behind `CodeScanner` |
 | `list/` in the app | the list of hosts, which is the app's own screen: where in it the user is, and what they do there: go to another host, rename one, unpair one (`HostList`), beside the screens that draw it |
+| `lock/` in the app | the app's lock: says whether the app is open or locked (`AppLock`), has Android ask who holds the phone, and keeps the app's windows from sight and touch until then |
 | `page/` in the app | what is around [the host's page](#the-page-in-the-app): keeps the page of the shown host, and of the one before it, which waits without a link (`HostPages`), and the files of each host's UI (`PageFiles`), passes on what a page asks of its host (`Bridge`), and decides what the page gets at an address (`Doors.kt`) and where a link leads (`Links.kt`) |
 
 A phone comes over iroh alone and a browser over HTTP alone, so neither can pass as the other. What
@@ -344,7 +356,7 @@ request that is slow or refused holds up no other. There are five doors, each wi
 | Door | Request | Answer |
 | --- | --- | --- |
 | `file` | `GET /<file>` | a file of `ui/dist`, as over HTTP |
-| `view` | `GET /<id>` | the view or MCP app handed out to that very phone under that id, sandboxed as on the views port; `404` for anything else |
+| `view` | `GET /<id>` | the view, MCP app or check handed out to that very phone under that id, with the two headers of the views port, its policy and what it may connect to; `404` for anything else, with `()` for the second |
 | `call` | `GET /api`, `POST /api/call/<command>`, `POST /api/press`, `GET /api/events` | what [HTTP answers](#remote-access) at these paths, but for what is told below |
 | `leave` | `POST /` | `{}`, once the phone that asks is off the list of paired devices; then its connections end |
 | `push` | `GET /`, `POST /`, `POST /end`, `POST /try` | how notices stand for the phone that asks, with the public half of the signing key while they are on; `{}`, once it is kept where the phone gets its pushes; `{}`, once that is forgotten; what came of a sample |
@@ -368,8 +380,9 @@ request that is slow or refused holds up no other. There are five doors, each wi
 - **The page has an address no network knows.** `GET /api` says no views port to a phone (`views` is
   `null`), but `views_address`, the origin its frames come from. That origin and the page's own end
   in `.invalid`, which nobody can register: the app answers them itself, with what it asked over
-  iroh (`address.rs` in `swarmed-protocol`). So far it does so for the page's alone, and shows no
-  views.
+  iroh (`address.rs` in `swarmed-protocol`). An app from before it showed views answers the page's
+  alone, so the page asks by name whether it has one that does (`views` in `AppOffer`), and says in a
+  view's place that a newer app is needed.
 - **How much a phone may ask for at once, and for how long,** is in `phone/requests/limits.rs`. A
   command, a file, a document and what is asked at `push` each take one of its places. `GET /api`,
   the events and asking after a press take none, so that a phone whose commands all still run can
@@ -381,11 +394,11 @@ The app has no screens of its own for sessions. It shows the host's page, the `u
 browser gets too, in an Android WebView. So the phone screens come with the Swarmed on the host, and
 a newer one there brings newer screens without a new app.
 
-- **At a start the page that is kept shows at once,** and connects. Without a network, or after ten
-  seconds without a link, a screen of the app's own takes its place and says what is the case, until
-  a link is up. From then on the page stays, also when the link is lost (`Sight`). The app's own
-  screen lies over the page until that says that its screens are drawn. Where the page does not come,
-  it says why (`PageOnScreen`).
+- **At a start the page that is kept shows as soon as the app is open,** and connects. Without a
+  network, or after ten seconds without a link, a screen of the app's own takes its place and says
+  what is the case, until a link is up. From then on the page stays, also when the link is lost
+  (`Sight`). The app's own screen lies over the page until that says that its screens are drawn.
+  Where the page does not come, it says why (`PageOnScreen`).
 - **It starts in the user's own look,** before it has heard anything of the host. The page hands the
   app the look that the host said (`ui/src/keptLook.ts`), which keeps it beside the files of that
   host (`KeptLook`) and gives it to the next page with its first word. What the host says since then

@@ -52,6 +52,7 @@ const draw = (values) => {
         .map((v) => '<div class="bar" style="height:' + (100 * v / top) + '%"></div>').join("");
 };
 window.addEventListener("message", (event) => {
+    if (event.source !== window.parent) return;
     const message = event.data || {};
     if (message.id !== undefined && waiting.has(message.id)) {
         const { resolve, reject } = waiting.get(message.id);

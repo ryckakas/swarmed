@@ -27,6 +27,32 @@ notice adds its line under Unreleased.
   or stopped, and what to do then. See
   [Notices on a locked phone](docs/configuration.md#notices-on-a-locked-phone).
 
+### Changed
+
+- **A view that did not load says so on a page elsewhere.** Where the link to the Mac was lost just
+  as an agent's view or an MCP server's app was to load, its place stayed empty until you loaded the
+  page again. It now says that it did not load, has **Load again**, and loads by itself once the Mac
+  answers. A slow link is also no longer taken for a browser that cannot keep views off the network.
+- **An MCP server's app is told that it is on a phone.** On the phone screens it hears that it runs
+  on a mobile device, and whether that is used by touch, so that it can lay itself out for a finger.
+
+### Fixed
+
+- **A link to a place in the same view works in a paired browser.** A press on a link such as a table
+  of contents has asked whether to open the view's own address, which led nowhere. It now goes to
+  that place, as it does in the window.
+- **A view that only has a link no longer says that something is missing.** Under a view with a link
+  to a website stood that it asks for files from the network, and that parts of it may be missing. A
+  link loads nothing, so that line now comes only where a view does ask for such files.
+- **An MCP server's app no longer reaches an address below `localhost`, or an IP address however it
+  is written.** Its server has to name the sites it reaches, and `localhost` and IP addresses were
+  refused already. But a name below `localhost`, such as `https://app.localhost`, and an IP address
+  whose last part is written with `0x`, such as `https://127.0.0.0x1`, were let through. So were a
+  name below `invalid`, which nobody can have, and a port that is 0, above 65535 or written with a 0
+  before it. If your MCP server declares one like that, its app now shows without it, and the
+  address is named above the app as left out. See [Apps MCP servers attach to their
+  tools](docs/coding-agents.md#apps-mcp-servers-attach-to-their-tools).
+
 ## [0.4.41] - 2026-12-30
 
 ### Added

@@ -1,0 +1,17 @@
+{
+  "by": "document",
+  "answers": {
+    "/sample/attachments/7/app-0000000000000001.html": {
+      "policy": "default-src 'none'; form-action 'none'; object-src 'none'; frame-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src 'none'; base-uri 'none'",
+      "reaches": [],
+      "refused": []
+    },
+    "/sample/attachments/7/app-0000000000000002.html": {
+      "policy": "default-src 'none'; form-action 'none'; object-src 'none'; frame-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; connect-src https://tides.example; base-uri 'none'",
+      "reaches": [
+        "https://tides.example"
+      ],
+      "refused": []
+    }
+  }
+}

@@ -22,6 +22,8 @@ class ListState(
     val last: String,
     /** The buttons that are in sight at all times. The others are among the words. */
     val actions: List<String>,
+    /** Whether the lock's row is among the words. */
+    val hasLock: Boolean = false,
     /** Gets there, from wherever the app is. */
     val begins: ScriptedApp.() -> Unit,
 )
@@ -31,7 +33,12 @@ private val question = listOf("Unpair", "Cancel")
 /** The longest that each of them can be. */
 val listStates =
     listOf(
-        ListState("the list", "swarmed device revoke", listOf("Pair with another host")) {
+        ListState(
+            "the list",
+            "swarmed device revoke",
+            listOf("Pair with another host"),
+            hasLock = true,
+        ) {
             knowsSeveral()
         },
         ListState(

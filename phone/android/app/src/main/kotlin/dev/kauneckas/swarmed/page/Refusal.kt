@@ -15,9 +15,12 @@ internal fun refusal(
     when {
         answer.status >= SERVER_ERROR -> Came.Lost
         name == LIST_FILE && answer.isNoFile() -> Came.NoPage
-        answer.status != OK || !answer.headers.all { it.canBeSent() } -> Came.Unsettled
+        !answer.isWhole() -> Came.Unsettled
         else -> null
     }
+
+/** Whether it is what was asked for, and no refusal, and all of it can be given to a page as it is. */
+internal fun Answer.isWhole(): Boolean = status == OK && headers.all { it.canBeSent() }
 
 /** The desktop app answers with its root page for a file that it does not have. */
 private fun Answer.isNoFile(): Boolean =

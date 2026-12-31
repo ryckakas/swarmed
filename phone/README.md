@@ -4,9 +4,9 @@
 
 This will be Swarmed's own app for a phone, Android first. It is at its beginning. It pairs with a
 host, a computer that runs Swarmed, by a code that you scan or paste, connects to it and shows the
-phone screens of the Swarmed there: read your sessions, answer what agents ask, send messages with
-photos and start work. It cannot show agents' views and MCP servers' apps yet. How to pair and what
-else is different from a browser is in
+phone screens of the Swarmed there: read your sessions with agents' views and MCP servers' apps in
+them, answer what agents ask, send messages with photos and start work. How to pair and what is
+different from a browser is in
 [Projects and configuration](../docs/configuration.md#the-phone-app-not-released), and what the app
 runs, keeps and sends in [SECURITY.md](../SECURITY.md#the-phone-app-not-released).
 
@@ -24,10 +24,12 @@ commands to build a test build and to install it over `adb`, are in
 [Building, running and checking](../docs/development/commands.md#the-phone-app).
 
 **The app needs Android System WebView 152 or newer.** That is the part of Android that shows the
-page, and it is updated as an app is. From that version on it goes itself by the app's list of what
-the page may connect to. A test build shows the page in an older one too, so that an emulator will
-do, and there the list does not hold. So whoever puts a test build on a phone needs 152 there for
-the same protection.
+page, and it is updated as an app is. From that version on it is to go itself by the app's lists of
+what the page, and each agent's view in it, may connect to. **That has not been tried on 152 yet,**
+only on older ones that were told to. Where a WebView does not go by them, a view says so in its place
+and waits for you to press **Show**. A test build shows the page in an older one too, so that an
+emulator will do, and there it is so. Whoever puts a test build on a phone needs 152 there for the
+same protection.
 
 - **Its ID is `dev.kauneckas.swarmed.dev`** and its name is "Swarmed Dev". The real app has another
   ID, so a test build sits beside it and never replaces it.

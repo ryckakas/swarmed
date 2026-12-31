@@ -11,11 +11,13 @@ import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.TextLayoutResult
 import dev.kauneckas.swarmed.hosts.Shown
 import dev.kauneckas.swarmed.list.listStates
 import dev.kauneckas.swarmed.list.someMayList
+import dev.kauneckas.swarmed.lock.LockScreen
 import dev.kauneckas.swarmed.page.Misfit
 import dev.kauneckas.swarmed.page.PageStands
 import dev.kauneckas.swarmed.page.Sight
@@ -33,6 +35,7 @@ import dev.kauneckas.swarmed.rust.Way
 import dev.kauneckas.swarmed.rust.Welcome
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -87,6 +90,13 @@ class SmallPhoneTest {
     fun `the question whether to make a new key`() {
         val step = Step.Over(Ending.KeyNotFound, {}, {}).apply { isAsking = true }
         assertBegins("a new key") { PairingScreen(step, compose.app.pairer, compose.app.list) }
+    }
+
+    @Test
+    fun `the lock`() {
+        for (says in listOf(null, "Too many attempts. Use screen lock instead.")) {
+            assertBegins("locked, $says") { LockScreen(says) {} }
+        }
     }
 
     @Test
@@ -151,6 +161,24 @@ class SmallPhoneTest {
             compose.waitForIdle()
             assertInSight(state.name) { it in state.actions }
         }
+    }
+
+    @Test
+    fun `the lock's row can be reached and pressed, however much it has to say`() {
+        val switch = compose.app.lock.switch
+        compose.runOnUiThread {
+            listStates.single { it.hasLock }.begins(compose.app)
+            switch.turns(isOn = false)
+        }
+        compose.waitForIdle()
+        assertFalse(switch.stands.value.isOn)
+        compose
+            .onNodeWithText("App lock", useUnmergedTree = true)
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        compose.waitForIdle()
+        assertTrue(switch.stands.value.isOn)
     }
 
     private fun assertBegins(

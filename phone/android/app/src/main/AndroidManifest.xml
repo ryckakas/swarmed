@@ -6,6 +6,10 @@
          asked about it. -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!-- For the app lock: without it Android shows no dialog that asks for a fingerprint, a face or the
+         phone's PIN. Android gives it without a question, and it lets the app see none of the three. -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+
     <application
         android:name=".SwarmedApp"
         android:allowBackup="false"

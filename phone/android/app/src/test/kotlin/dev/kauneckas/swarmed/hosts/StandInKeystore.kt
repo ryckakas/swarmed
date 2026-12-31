@@ -3,6 +3,8 @@ package dev.kauneckas.swarmed.hosts
 import android.os.Build
 import android.os.Build.VERSION_CODES.VANILLA_ICE_CREAM
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
+import android.security.keystore.UserNotAuthenticatedException
 import org.robolectric.util.ReflectionHelpers
 import java.io.InputStream
 import java.io.OutputStream
@@ -11,6 +13,7 @@ import java.security.KeyStoreSpi
 import java.security.Provider
 import java.security.SecureRandom
 import java.security.Security
+import java.security.UnrecoverableKeyException
 import java.security.cert.Certificate
 import java.security.spec.AlgorithmParameterSpec
 import java.util.Collections
@@ -60,6 +63,13 @@ internal class StandInKeystore {
     /** What there is, by its name. */
     val keys: MutableMap<String, SecretKey> = ConcurrentHashMap()
 
+    /** How each was asked to be, by its name. */
+    val specs: MutableMap<String, KeyGenParameterSpec> = ConcurrentHashMap()
+
+    /** Whether the user unlocked the phone just now. A key that wants that works only then. */
+    @Volatile
+    var isUnlocked = true
+
     private val everMade = AtomicInteger()
 
     /** How many keys were made. */
@@ -106,27 +116,43 @@ internal class StandInKeystore {
         keys[name] = Broken()
     }
 
+    /**
+     * From now on Android says of the key of this [name] that it will never work again, as after the
+     * phone's screen lock was taken away. It does so as the key is used, or already [atTheLook] for it.
+     */
+    fun invalidates(
+        name: String,
+        atTheLook: Boolean = false,
+    ) {
+        keys[name] = Invalid(atTheLook)
+    }
+
     private fun find(name: String): SecretKey? {
         val found = if (isReached()) keys[name] else null
         comesTo(At.Looked)
+        if ((found as? Invalid)?.atTheLook == true) throw UnrecoverableKeyException()
         return found
     }
 
-    private fun make(name: String): SecretKey {
+    private fun make(spec: KeyGenParameterSpec): SecretKey {
+        val name = spec.keystoreAlias
         isReached()
         keys -= name
         comesTo(At.Makes)
         everMade.incrementAndGet()
         val key = KeyGenerator.getInstance("AES").apply { init(256) }.generateKey()
-        return Kept(key).also { keys[name] = it }
+        specs[name] = spec
+        return Kept(key, spec.isUserAuthenticationRequired).also { keys[name] = it }
     }
 
     /** To use it asks the Keystore too. */
     private inner class Kept(
         private val key: SecretKey,
+        private val wantsUnlock: Boolean,
     ) : SecretKey by key {
         override fun getEncoded(): ByteArray {
             isReached()
+            if (wantsUnlock && !isUnlocked) throw UserNotAuthenticatedException()
             return key.encoded
         }
     }
@@ -138,6 +164,13 @@ internal class StandInKeystore {
             comesTo(At.Broken)
             return key.encoded
         }
+    }
+
+    private class Invalid(
+        val atTheLook: Boolean,
+        private val key: SecretKey = SecretKeySpec(ByteArray(1), "AES"),
+    ) : SecretKey by key {
+        override fun getEncoded(): ByteArray = throw KeyPermanentlyInvalidatedException()
     }
 
     /** Has the app find this one by the name of Android's own as long as [does] takes. */
@@ -169,16 +202,16 @@ internal class StandInKeystore {
     }
 
     private inner class Generator : KeyGeneratorSpi() {
-        private lateinit var name: String
+        private lateinit var spec: KeyGenParameterSpec
 
         override fun engineInit(
             params: AlgorithmParameterSpec,
             random: SecureRandom?,
         ) {
-            name = (params as KeyGenParameterSpec).keystoreAlias
+            spec = params as KeyGenParameterSpec
         }
 
-        override fun engineGenerateKey(): SecretKey = make(name)
+        override fun engineGenerateKey(): SecretKey = make(spec)
 
         override fun engineInit(random: SecureRandom?) = error(NOT_HERE)
 

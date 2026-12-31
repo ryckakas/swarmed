@@ -15,13 +15,17 @@ than one message, and are recorded in parts:
 - **`host-event-…` are lines** of the answer to a phone that listens. Each crosses on one line, with
   a line feed behind it.
 
-Two more need a word:
+Three more need a word:
 
 - **`host-relays.json`** says where the phone finds the host from now on. It comes behind the
   welcome, on the same stream, and may come again at any time.
 - **`host-going.json` is no message.** A host that quits says so by the number that goes with the
   connection's end (`CloseCode::Going`), since a message right before the end could be lost with it.
   The file holds that number.
+- **`host-answer-view-with-a-list.json`** is an agent's view from a host that also names, in
+  `Connection-Allowlist`, what the document may connect to: nothing here, and for an MCP app what its
+  server declared. `host-answer-view.json` is the same from an older host, which does not say it. The
+  app then lets the document connect to nothing.
 
 **A recorded example is never edited.** It is what a phone or a host out there already says, and
 today's code has to go on reading it. A new message, or a new field worth an example, gets a file of
@@ -151,6 +155,9 @@ first word of an app that kept it, to a later page of the same host.
 page says `page-drafts.json` to it once, `page-draft.json` for a text that changed, and
 `page-draft-gone.json` for one that is gone.
 `app-hello-with-a-clock.json` is the first word of an app that says how the phone writes its times.
+`app-hello-with-views.json` is that of one that also shows agents' views and MCP apps. To such an app
+alone a page says `page-choosing.json`, which it answers with `app-choose.json`. `app-view-failed.json`
+is about the document that `phone-request-view.json` in the folder above asks for.
 
 Both sides keep to these rules:
 
@@ -200,10 +207,33 @@ Both sides keep to these rules:
   sends no `clock`, or anything but these two numbers, leaves the page to its language. The page takes
   it from the `hello` alone, so a setting that is changed while a page is open holds from the page's
   next load on.
-- **An app that offers `photos` has the user choose them for a field for files,** which no message is
-  about. It does so only where the field's `accept` is `image/*`, word for word: for one, for several
-  with `multiple`, or for one from the camera with `capture`, and never for the last two together.
-  Any other field hears that nothing was chosen.
+- **An app that offers `photos` has the user choose them for a field for files.** It does so only
+  where the field's `accept` is `image/*`, word for word, or that and the entry with a `word`, as told
+  below: for one, for several with `multiple`, or for one from the camera with `capture`, and never for
+  the last two together. Any other field hears at once that nothing was chosen.
+- **`choosing` says that the page is about to open such a field,** as the user has just pressed for
+  photos. It goes out only to an app that offers `views`. That one has frames in its page with somebody
+  else's HTML, which can ask for files as well, and WebView does not say which frame it is that asks.
+- **`choose` answers each `choosing` at once, in their order, with a `word`** by which the app knows the
+  page's own field: small letters and digits, at random and new each time. The page opens its field
+  with exactly two entries in `accept`, `image/*` and `application/x-swarmed-<word>`. No frame can read
+  them. A `choose` without a word, or with one that has any other sign in it, is passed over.
+- **A word is good for one field.** It is worth nothing after that use, after 3 seconds, after the next
+  `choosing`, once the page loads anew, or once another host is shown. Neither side writes it in a log
+  or in an error.
+- **After a second without its `choose` the page opens the field with `image/*` alone,** since a browser
+  opens one only for a short time after the press. A `choose` that comes later opens nothing.
+- **A field with `image/*` alone is served only while no document of the host's was given to that
+  page,** announced or not: so photos also work on the page of an older host, which never says
+  `choosing`. From the first document on, the app refuses at once every request without the right word,
+  and the user has to press again.
+- **An app that offers `views` shows agents' views and MCP apps.** The page loads each in a frame, from
+  the views' address (`VIEWS_ADDRESS` in `crates/protocol/src/address.rs`) with the id behind it that
+  the host gave the document, and the app asks the host for that. For any other app the page makes no
+  such frame.
+- **`view-failed` says that a document did not come into its frame,** whatever the reason: the link was
+  lost, the host took too long or has it no more, or it is too large. `view` is the id that the frame
+  asked for. The page passes over one that it does not know.
 - **A body comes in pieces, up to the one that is `last`.** An ask says how many follow it, and 0 is
   no body. An answer has at least one, with an empty `text` if there is nothing to say.
 - **A piece never ends inside a character.** It may end inside a line of the events, which can be

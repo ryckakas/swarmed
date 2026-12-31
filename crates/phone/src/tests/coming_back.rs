@@ -29,16 +29,21 @@ async fn is_open(phone: &Phone) -> bool {
     phone.caller.bound().await.is_some()
 }
 
-/// Has `kept` rest, and waits until nothing of the phone is open.
-async fn comes_to_rest(phone: &Phone, kept: &Kept) {
-    kept.rest();
-    stands(kept, &REACHING).await;
+/// Waits until `phone` has no endpoint any more.
+async fn has_nothing_open(phone: &Phone) {
     let gone = async {
         while is_open(phone).await {
             sleep(Duration::from_millis(5)).await;
         }
     };
     timeout(PATIENCE, gone).await.expect("the endpoint goes");
+}
+
+/// Has `kept` rest, and waits until nothing of the phone is open.
+async fn comes_to_rest(phone: &Phone, kept: &Kept) {
+    kept.rest();
+    stands(kept, &REACHING).await;
+    has_nothing_open(phone).await;
 }
 
 /// The host's end of the next request, which it answers so that the link stays.
@@ -69,6 +74,47 @@ async fn a_link_that_rests_tries_nothing_and_is_back_once_wanted() {
         stands_up(&kept).await;
     };
     timeout(SOON, back).await.expect("it is back soon");
+}
+
+/// As an app has it that is locked, or that the user left before it had read its hosts.
+#[tokio::test]
+async fn a_link_that_begins_at_rest_opens_nothing_and_calls_nobody_before_it_is_wanted() {
+    let world = world(quick()).await;
+    let kept = world.phone.keep_at_rest(&world.host);
+    assert_eq!(kept.standing(), REACHING);
+    world.is_left_alone().await;
+    assert_eq!(world.phone.caller.endpoints(), 0);
+    assert_eq!(kept.standing(), REACHING);
+    assert_eq!(kept.ask(&call()).await, Err(AskError::NotSent));
+
+    kept.try_now();
+    let _seen = world.takes().await;
+    stands_up(&kept).await;
+    assert_eq!(world.phone.caller.endpoints(), 1);
+}
+
+/// The user may be back before the link has got as far as to rest.
+#[tokio::test]
+async fn a_link_that_begins_at_rest_is_tried_however_soon_it_is_wanted() {
+    let world = world(quick()).await;
+    let kept = world.phone.keep_at_rest(&world.host);
+    kept.try_now();
+    let _seen = world.takes().await;
+    stands_up(&kept).await;
+}
+
+#[tokio::test]
+async fn a_link_that_begins_at_rest_ends_what_the_phone_had_open() {
+    let world = world(quick()).await;
+    let (before, seen) = world.up().await;
+    let kept = world.phone.keep_at_rest(&world.host);
+    let done = CloseCode::Done.number();
+    assert_eq!(closed_with(seen.ending).await, done, "it said goodbye");
+    stands(&before, &Standing::Stopped).await;
+    has_nothing_open(&world.phone).await;
+    world.is_left_alone().await;
+    assert_eq!(kept.standing(), REACHING);
+    assert_eq!(world.phone.caller.endpoints(), 1, "the one before it");
 }
 
 /// The system may tell the app these things in any order, and the user may be quick.

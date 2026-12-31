@@ -93,7 +93,34 @@ android {
     }
 }
 
+/** Takes the document by which a page finds out what WebView heeds to the tests on a device. */
+abstract class TakesCheck : DefaultTask() {
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.NAME_ONLY)
+    abstract val check: RegularFileProperty
+
+    @get:OutputDirectory
+    abstract val assets: DirectoryProperty
+
+    @TaskAction
+    fun takes() {
+        val from = check.get().asFile
+        from.copyTo(assets.file(from.name).get().asFile, overwrite = true)
+    }
+}
+
+// The very one that a host hands out, so that what is tried there is what a host's page goes by.
+val takesCheck =
+    tasks.register<TakesCheck>("takesCheck") {
+        check = repository.file("crates/core/src/views/check.html")
+    }
+
 androidComponents {
+    onVariants { variant ->
+        val tests = variant.androidTest?.sources?.assets
+        tests?.addGeneratedSourceDirectory(takesCheck, TakesCheck::assets)
+    }
+
     // Here rather than in defaultConfig, which would read git before every build and set the
     // project up anew after each commit.
     onVariants { variant ->
@@ -104,13 +131,16 @@ androidComponents {
     }
 }
 
-// What the page and the app say to each other is recorded there for both, and the tests read it. Gradle
-// would not see it change, and take the tests for done.
+// What the page and the app say to each other is recorded there for both, beside it are the cases that
+// the host and the app are both held to, and the tests read them. Gradle would not see one change, and
+// take the tests for done.
 tasks.withType<Test>().configureEach {
-    inputs
-        .dir(repository.dir("crates/protocol/recorded"))
-        .withPropertyName("recordedMessages")
-        .withPathSensitivity(PathSensitivity.RELATIVE)
+    for ((name, folder) in mapOf("recordedMessages" to "recorded", "sharedCases" to "cases")) {
+        inputs
+            .dir(repository.dir("crates/protocol/$folder"))
+            .withPropertyName(name)
+            .withPathSensitivity(PathSensitivity.RELATIVE)
+    }
 }
 
 dependencies {

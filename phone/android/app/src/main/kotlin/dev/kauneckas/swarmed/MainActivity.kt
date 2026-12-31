@@ -5,6 +5,8 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import dev.kauneckas.swarmed.lock.LockOnScreen
+import dev.kauneckas.swarmed.lock.asksOver
 
 /**
  * Draws what [SwarmedApp] has, and has nothing itself.
@@ -15,13 +17,15 @@ import androidx.activity.enableEdgeToEdge
  */
 class MainActivity : ComponentActivity() {
     private val app get() = application as SwarmedApp
+    private lateinit var lock: LockOnScreen
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         staysOnBack()
+        lock = LockOnScreen(this, app.lock) { SwarmedTheme { LockedScreen(app, it) } }
         setContent {
-            SwarmedTheme { Screens(app) }
+            SwarmedTheme { Screens(app, lock) }
         }
     }
 
@@ -38,11 +42,19 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        app.screensInFront(1)
+        // What is drawn next goes by it, and so does all that the app begins now.
+        app.comes()
+        lock.comes()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        app.lock.resumes(asksOver(this))
     }
 
     override fun onStop() {
         super.onStop()
-        app.screensInFront(-1)
+        app.leaves()
+        lock.leaves()
     }
 }

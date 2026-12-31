@@ -17,7 +17,9 @@ import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.webkit.CustomHeader
 import androidx.webkit.JavaScriptReplyProxy
+import androidx.webkit.Profile
 import androidx.webkit.ProfileStore
 import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebSettingsCompat
@@ -33,14 +35,18 @@ import kotlin.math.roundToInt
 /**
  * The WebView that shows a host's page. What it may do is set before it loads anything:
  *
- * - **Whatever it asks for, the app answers** ([PageClient]), from the page's own files or not at all.
+ * - **Whatever it asks for, the app answers** ([PageClient]), from the page's own files, with what its
+ *   host has for its frames, or not at all. Only an MCP app gets out, to what it declared ([WayOut]).
  * - **It says something to the app in one way,** `swarmedApp`, which only the page itself has and none
  *   of the frames in it.
  * - **It does not get what it has no use for** ([leavesOut], and the headers of [given]).
  * - **Nothing of it stays on the phone** but what the page keeps in the web's own storage, such as how
  *   wide its columns are. No cookie, no cache, no state that Android saves, no line in its log.
  * - **What does stay is for the pages of the same host alone** ([movesTo]).
+ * - **What an MCP app asks for says little of the phone,** and not that it has this app
+ *   ([saysNoMoreThan] and [namesNoApp]).
  * - **It rests while its host is not the one that is shown** ([isAt]).
+ * - **It does not hang for good** because of what is in one of its frames ([Hangs]).
  *
  * The steps below are in the order in which they were tried together. What is set once for the whole
  * app comes before all of them: [AndroidWeb.shutOff].
@@ -49,6 +55,7 @@ internal class PageView(
     screen: Context,
     profile: String,
     private val loads: PageLoads,
+    proxy: OnlyProxy,
 ) : HostView {
     private val main = screen.mainExecutor
     private val drawn = MutableStateFlow(0)
@@ -61,6 +68,8 @@ internal class PageView(
             loads.speaking.value?.keepsNow()
         }
 
+    private val way = WayOut(proxy, main) { web.settings.blockNetworkLoads = !it }
+
     override val view: View get() = web
     override val drew: StateFlow<Int> = drawn.asStateFlow()
     override val gone: StateFlow<Boolean> = over.asStateFlow()
@@ -69,6 +78,8 @@ internal class PageView(
         // No page is in the default one. Should one ever be, it finds the same there.
         refuse(CookieManager.getInstance(), ServiceWorkerController.getInstance())
         web.movesTo(profile)
+        // What the last page here left, which Android mostly ends with the app, so without [close].
+        web.clearCache(true)
         // Without these a page finds that the window has no height.
         web.layoutParams = ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT)
         web.shutIn()
@@ -76,8 +87,9 @@ internal class PageView(
         web.leavesOut()
         listens()
         val links = LinksOut(screen) { place == Place.Seen }
-        web.webViewClient = PageClient(loads, links, photos) { over.value = true }
-        web.webChromeClient = RefusesAll(photos)
+        web.webViewClient = PageClient(loads, links, photos, way) { over.value = true }
+        web.webChromeClient = RefusesAll(photos, loads::photosFor)
+        web.hears(Hangs(loads::hasDocuments) { web.endsRenderer() })
         val debuggable = screen.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
         WebView.setWebContentsDebuggingEnabled(debuggable)
         web.loadUrl("$PAGE_ADDRESS/")
@@ -107,12 +119,14 @@ internal class PageView(
         val waits = place == Place.Waits
         this.place = place
         web.isSeen(place == Place.Seen)
+        way.isShown(!waits)
         if (!waits) photos.takesKey()
         if (waits != waited) rests(waits)
     }
 
     private fun rests(rests: Boolean) {
         if (rests) {
+            loads.forgetsWord()
             photos.letsGo()
             web.onPause()
             web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_WAIVED, true)
@@ -129,19 +143,16 @@ internal class PageView(
      * the page said is still in its memory. The app hears of this end no more, as [close] is next.
      */
     override fun endsRenderer() {
-        if (closed) return
-        if (
-            WebViewFeature.isFeatureSupported(WebViewFeature.GET_WEB_VIEW_RENDERER) &&
-            WebViewFeature.isFeatureSupported(WebViewFeature.WEB_VIEW_RENDERER_TERMINATE)
-        ) {
-            WebViewCompat.getWebViewRenderProcess(web)?.terminate()
-        }
+        if (!closed) web.endsRenderer()
     }
 
     override fun close() {
         if (closed) return
         closed = true
+        way.close()
         photos.close()
+        // It takes nothing from there, as it is told, and keeps what an MCP app was sent all the same.
+        web.clearCache(true)
         // A WebView may only be destroyed once it is out of the window.
         (web.parent as? ViewGroup)?.removeView(web)
         web.destroy()
@@ -216,6 +227,7 @@ private fun WebView.movesTo(profile: String) {
         val its = ProfileStore.getInstance().getOrCreateProfile(profile)
         WebViewCompat.setProfile(this, profile)
         refuse(its.cookieManager, its.serviceWorkerController)
+        its.namesNoApp()
     } else {
         error("a page would share what it keeps with other hosts' pages")
     }
@@ -244,6 +256,39 @@ private fun refuse(
     )
 }
 
+/**
+ * WebView puts the app's ID into a header of whatever it asks the network for, and nothing turns that
+ * off any more. One of the app's own by the same name takes its place, and has nothing in it. That
+ * counts for each frame that is loaded after this.
+ *
+ * A WebView that cannot do it goes on to name the app. That is no reason to show no page at all.
+ */
+private fun Profile.namesNoApp() {
+    if (WebViewFeature.isFeatureSupported(WebViewFeature.CUSTOM_REQUEST_HEADERS)) {
+        addCustomHeader(CustomHeader("X-Requested-With", "", setOf("*")))
+    }
+}
+
+/**
+ * A browser's name for itself, [userAgent], as Chrome has it for everybody on Android: without the
+ * phone's model and build and the full version of either. Once WebView has another one than its own, it
+ * says none of that when a script asks for it either.
+ */
+internal fun saysNoMoreThan(userAgent: String): String =
+    userAgent
+        .replace(Regex("""\(Linux; [^)]*\)"""), "(Linux; Android 10; K)")
+        .replace(Regex("""Version/\S+ """), "")
+        .replace(Regex("""Chrome/(\d+)\S*"""), "Chrome/$1.0.0.0")
+
+private fun WebView.endsRenderer() {
+    if (
+        WebViewFeature.isFeatureSupported(WebViewFeature.GET_WEB_VIEW_RENDERER) &&
+        WebViewFeature.isFeatureSupported(WebViewFeature.WEB_VIEW_RENDERER_TERMINATE)
+    ) {
+        WebViewCompat.getWebViewRenderProcess(this)?.terminate()
+    }
+}
+
 /** What the WebView may do by itself, which is as little as the page can do with. */
 @SuppressLint("SetJavaScriptEnabled") // The page is a program.
 internal fun WebView.shutIn() {
@@ -262,6 +307,7 @@ internal fun WebView.shutIn() {
         setSupportZoom(false)
         builtInZoomControls = false
         displayZoomControls = false
+        userAgentString = saysNoMoreThan(userAgentString.orEmpty())
     }
     if (WebViewFeature.isFeatureSupported(WebViewFeature.WEBVIEW_MEDIA_INTEGRITY_API_STATUS)) {
         val off = WebViewMediaIntegrityApiStatusConfig.WEBVIEW_MEDIA_INTEGRITY_API_DISABLED

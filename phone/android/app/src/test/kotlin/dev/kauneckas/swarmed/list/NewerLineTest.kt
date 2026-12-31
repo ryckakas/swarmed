@@ -31,20 +31,25 @@ class NewerLineTest : ShowsHosts() {
 
     private fun lines() = compose.paragraphs().filter { WOULD_ADD in it }
 
-    /** The page of this [host] says so, which is read on a thread of its own. */
+    /**
+     * The page of this [host] says so, which is read on a thread of its own, one thing after the other. So
+     * it was read once the layer is there that the page has after it. That one has to be gone again too:
+     * the next time it would else be taken for the new one, before anything new was read.
+     */
     private fun says(
         host: KnownHost,
         vararg newer: String,
     ) {
         val page = page(host)
         page.says("""{"type":"newer","text":"${newer.joinToString("\\n")}"}""")
-        page.says("""{"type":"layers","open":1}""")
-        compose.waitUntil {
-            page.loads.speaking.value
-                ?.takesBack
-                ?.value == true
+        for (open in listOf(1, 0)) {
+            page.says("""{"type":"layers","open":$open}""")
+            compose.waitUntil {
+                page.loads.speaking.value
+                    ?.takesBack
+                    ?.value == (open > 0)
+            }
         }
-        page.says("""{"type":"layers","open":0}""")
         compose.waitForIdle()
     }
 
@@ -96,7 +101,7 @@ class NewerLineTest : ShowsHosts() {
     fun `the words of one host's page never stand under the name of another`() {
         hosts.all.value = listOf(mac, studio)
         val app = compose.app
-        val running = Running(app.hosts, app.pairer, app.pages, app.list)
+        val running = Running(app.hosts, app.pairer, app.pages, app.list, app.lock)
         for ((of, count) in listOf(mac to 0, studio to 1)) {
             compose.draw {
                 val page = PageBehind(host = of.id, newer = listOf("Photos"))

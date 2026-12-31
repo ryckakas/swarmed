@@ -15,9 +15,10 @@ How to build, check and install it is in
   Jetpack Compose. It has four modules:
   - **`:app`** is the app itself: its screens, and what decides anything in Kotlin. Its package
     `hosts` keeps the hosts and the phone's keys for them, `pairing` takes a pairing from the code
-    to the host's name, `list` is the list of hosts and what the user does there, and `page` is all
-    that is around a host's page: its files on the phone, the bridge to the host, where its
-    addresses and links lead, and the photos that the user gives it.
+    to the host's name, `list` is the list of hosts and what the user does there, `lock` is [the app
+    lock](#the-app-lock), and `page` is all that is around a host's page: its files on the phone,
+    the bridge to the host, the views and MCP apps in its frames, where its addresses and links
+    lead, and the photos that the user gives it.
   - **`:rust-api`** is the Rust part as `:app` sees it, written by hand.
   - **`:rust`** is what stands behind that: it runs cargo, has the native libraries, and maps the
     code that UniFFI writes to `:rust-api`.
@@ -127,11 +128,13 @@ How the crates fit together with the core and the server is in
   may fail just then. So a start deletes what there is of a host elsewhere only if that host was
   forgotten or has no file at all, and nothing where the files cannot be listed
   (`Hosts.namesInUse`).
-- **There is a link only while the user has the app before them.** `Watch` in `Network.kt` is the
-  one place that says when there is to be one and when to try at once, and whatever wants a link
-  goes by that. While the user is elsewhere nothing of the app runs for it: no service, no wake
-  lock, no alarm and no callback of Android's. Only a pairing goes on, since the user may be in
-  another app to compare the number.
+- **There is a link only while the user has the app before them, and it is not locked.** `Watch` in
+  `Network.kt` is the one place that says when there is to be one and when to try at once, and
+  whatever wants a link goes by that. While the user is elsewhere, or the app is
+  [locked](#the-app-lock), nothing of the app runs for it: no service, no wake lock, no alarm and no
+  callback of Android's. A link that is not wanted yet begins at rest (`atRest` in `Phone.keep`):
+  one that is told to rest right after it began may have called by then. Only a pairing goes on,
+  since the user may be in another app to compare the number.
 - **A host that is not shown is never called,** but as the user pairs with it, and once as they
   unpair it. That one call is given up where a link would rest. As another host is shown, the phone
   of the one before is closed within the same `KeptHosts.alone`, so that there are never two with
@@ -152,9 +155,11 @@ How the crates fit together with the core and the server is in
 - **Of a host that is not connected the app says what was so as it last answered,** and never that it
   is so now (`list/HostFits.kt`): the host may have been updated since.
 - **No row of the list of hosts changes its height,** whatever it says. Each keeps the room for the
-  longest text there is (`HowItStands`), and `ShownRowTest` tries every one on each size of phone and
-  of text. A new text goes into that test, and gets shorter words if it does not fit. What comes and
-  goes otherwise, such as the line of what a newer app would add, stands below all rows.
+  longest text there is (`HowItStands`), and `ShownRowTest` tries every one on each size of phone
+  and of text. A new text goes into that test, and gets shorter words if it does not fit. For the
+  row of the app lock `LockRowTest` does the same, and `LockInListTest` holds that nothing else in
+  the list moves by it. What comes and goes otherwise, such as the line of what a newer app would
+  add, stands below all rows.
 - **`ACCESS_NETWORK_STATE` is the app's own,** though Google's scanner brings it too: it stays in
   the manifest without the scanner.
 - **Nothing of Google's scanner starts before somebody scans.** `GoogleScanner` is the one place
@@ -184,6 +189,36 @@ How the crates fit together with the core and the server is in
   an older one. Its entry in `phone/CHANGELOG.md` begins with "New APK needed". How iroh moves
   otherwise is in [Lints, dependencies and CI](lints-and-ci.md#dependencies).
 
+## The app lock
+
+What it does is told to users in [Projects and configuration](../configuration.md#the-apps-lock),
+and what it stops and does not in [SECURITY.md](../../SECURITY.md#the-phone-app-not-released). How
+it works is in the comments of `lock/`. The rules:
+
+- **One function decides whether the app is open or locked,** `decide` in `Decides.kt`, and nothing
+  else does. What nobody can tell never opens it.
+- **Whatever loads a page, calls a host or opens the camera goes by `AppLock.inUse`.** It says in
+  one whether the user has the app before them and it is open. Two flows put together would say for
+  a moment, as the user is back after a long time, that it is open still.
+- **What is to open something for the user waits for the lock,** with `inUse.first { it }`, and has
+  in memory until then what that is, as `Pairer.kt` does with a scanned code.
+- **What runs without a screen never asks the lock, and no key of the app depends on it.** The keys
+  of the hosts and of unsent text ask for no unlock, so nothing that becomes of the lock costs a
+  pairing. The lock's own key protects nothing, and may be lost at any time (`UnlockKey.kt`).
+- **To cover the page is not enough.** As the user comes back, Android may draw each window of the
+  app but the activity's own before it tells the app that they are back. So every other one is
+  hidden from when the user leaves until the app is open (`OtherWindows.kt`). A dialog, a menu or a
+  popup needs nothing for that: they are found by themselves, those of WebView's among them.
+- **The locked screen names no host,** nor anything else of the user's.
+- **Nobody but the user turns the lock off.** Tests do so in code of their own, `LockedPhone` in the
+  unit tests and `LockIsOff` on a device. No extra of an intent, no flag of a build and nothing else
+  in the app does it for them.
+- **Whether something of a page flashes up as the user comes back is seen from outside Android
+  alone.** Android's own `screenrecord` leaves windows black that the app made secure, and the
+  emulator's own recording [does not](commands.md#the-phone-app). It misses pictures, so record a
+  return many times. That nothing is seen proves something only once the same way has shown the
+  flash in a build that was broken on purpose.
+
 ## The host's page
 
 How the page gets into the app is in [Architecture](../architecture.md#the-page-in-the-app). The
@@ -204,35 +239,87 @@ rules:
   could be an address or markup (`PlainWords.kt`). Each place names the host as the one who says it,
   and keeps its words from changing the order of those beside them (`amongWords`). They are stored
   nowhere, and nothing can be pressed.
-- **What a page may have is decided in four places,** each a pure function with tests of its own:
+- **What a page may have is decided in five places,** each a pure function with tests of its own:
   what it may ask of the host in `Wants.kt`, what it gets at an address in `Doors.kt`, where a link
-  leads in `Links.kt`, and what it may have the user choose in `PhotosWanted.kt`. Each lists what
-  goes, and all else does not. An address written in an unusual way is another address, and is never
-  put right first.
+  leads in `Links.kt`, what it may have the user choose in `PhotosWanted.kt`, and what an MCP app in
+  it may reach in `Reach.kt`. Each lists what goes, and all else does not. An address written in an
+  unusual way is another address, and is never put right first.
 - **Photos come from Android's own picker and the phone's camera app,** so the app needs no
-  permission and asks for none (`PhotoChooser.kt`). Every request comes through its `asks`, the one
-  place for a check of who asks: WebView does not say which frame in the page it was. WebView is
-  answered exactly once, whatever happens, and as soon as the page that asked goes or another host
-  is shown. Where that page loads itself anew the answer comes too late for WebView, which would
-  then open nothing any more: so the page gets another WebView. It is given no address of the app's
-  own but that of the picture that the camera just took: WebView reads whatever the app can. What
-  the user chose comes back by one key for the whole activity. It belongs to the page whose host is
-  shown, and passes to the next one's and back.
+  permission and asks for none (`PhotoChooser.kt`). WebView is answered exactly once, whatever
+  happens, and as soon as the page that asked goes or another host is shown. Where that page loads
+  itself anew the answer comes too late for WebView, which would then open nothing any more: so the
+  page gets another WebView. It is given no address of the app's own but that of the picture that
+  the camera just took: WebView reads whatever the app can. What the user chose comes back by one
+  key for the whole activity. It belongs to the page whose host is shown, and passes to the next
+  one's and back.
+- **Photos are for the page's own field alone, which the app knows by a word** (`FieldWord.kt`).
+  WebView does not say which frame has the user choose, and a view can open a field too. So from the
+  first document in a frame on, whatever comes without the word is refused, and at once, or the
+  page's own request would wait behind it (`PageLoads.photosFor`). A page that had no document yet
+  needs none, since the page of an older host knows nothing of it. While a view keeps asking, WebView
+  can drop the page's own field too, and tells neither the page nor the app. Another press of the plus
+  helps then (`PhotoChooser.kt`).
 - **A page reads the photos it gets and never writes to them** (`PhotosWanted.kt`). WebView lets it
   write to whatever `showOpenFilePicker` opened without asking anybody, so that is refused.
 - **What the app's script takes from a page is still there in a frame that has nothing loaded**
   (`LeftOut.kt`), such as one that the page has just made: no script of the app's runs in it. So
-  nothing rests on that script alone, and what it takes away is refused in another place as well.
+  nothing rests on that script alone, and what it takes away is refused in another place as well. In
+  the frames of views and MCP apps it leaves the connections from one page to another in place: the
+  check goes by whether WebView refuses one.
 - **No picture stays on the phone** (`TakenPhotos.kt`). A time limit goes by the clock that runs on
   while the phone sleeps, and is looked at again as the app comes back to the front. A picture that
   the running app knows nothing of goes then too: a camera can write long after it was asked.
 - **The app writes nothing of a picture into the log:** no name, no address, and no text of an
   exception, which can have one in it. What WebView writes there by itself is told in `SECURITY.md`.
 - **Nothing is loaded before the proxy is set** (`shutOff` in `Web.kt`, which says what that holds).
-  Only `Web.open` makes a WebView for a page, and it refuses to before that.
-- **The app answers every request of WebView's itself** (`PageClient.kt`): never with null, on which
-  WebView would ask the network, and never with a stream that waits, since a few of those hold up
-  all others for good. What has to wait does so before the answer.
+  Only `Web.open` makes a WebView for a page, and it refuses to before that. There is one proxy for
+  all WebViews of the app, so only `OnlyProxy` in `WayOut.kt` sets it.
+- **The app answers every request of WebView's itself** (`PageClient.kt`). It gives null, on which
+  WebView asks the network, for one thing alone: what a frame asks of an origin that an MCP app
+  declared, while the way there is open. It never gives a stream that waits, since a few of those
+  hold up all others for good. What has to wait does so before the answer.
+- **A view or an MCP app comes from the page's own host, and nothing of it stays** (`Views.kt`): not
+  on the disk, not in the log, and in memory only until WebView has read it. One that does not come
+  is told to the page, which has **Load again** for it.
+- **Two views are under way at a time** (`Room.kt`), and each that waits holds one of WebView's
+  threads, by which the page's own files come too. WebView makes more threads for that
+  (crbug.com/404563944), but not at once: with 14 views at the same time the files once waited for
+  2.2 seconds. The wait in line has no limit of its own, since what waits there comes by itself once
+  the link is back.
+- **WebView's cache is emptied as a page closes and as one is made** (`PageView.kt`). It is told to
+  take nothing from there, but keeps what an MCP app was sent all the same, and Android mostly ends
+  the app without closing a page.
+- **A frame of the page shows a view or an MCP app, and nothing else** (`OWN_FRAMES` in `Given.kt`),
+  whatever the host's policy says. Each of them can take its own frame elsewhere, and only the page's
+  policy says to where. At a file of the page it would be without the policy that each view has, and
+  at an origin that an app declared without anything of the app's. Where WebView goes by the list of
+  each, that keeps it even from another view.
+- **Of the host's headers a view gets two, and the app sees to both** (`Given.kt`): the policy, with
+  the app's own beside it, and the list of what it may connect to, written anew from what the app
+  read in it. A list that is missing or cannot be read becomes the one that lets nothing through.
+- **The sandbox alone keeps a touch in a view from leading out:** the app opens what the page is
+  asked to go to after a touch, and WebView does not say which frame was touched. In the sandbox a
+  view can neither send the page elsewhere nor open a window. So the policy that the app sets always
+  has `sandbox`, without `allow-popups` and `allow-top-navigation`.
+- **The app takes no host at its word on what an MCP app may reach** (`Reach.kt`). It refuses by
+  itself whatever the core refuses, and `crates/protocol/cases/origins.json` holds both to the same
+  rule. What a name leads to is not looked up, so a declared one can lead to a machine on the
+  phone's own network. Say nowhere that it cannot.
+- **An MCP app has a way out as long as its host is the one that the app shows** (`WayOut.kt`):
+  straight from the phone, to what its server declared. That is so too while the user has another app
+  before them, or while a screen of the app's own is over the page (`Place.Behind`): what is asked for
+  just then would fail, and nothing would have it asked again. Two locks open and shut together, the
+  proxy's and WebView's own. The way opens before the app is given to its frame. It shuts as another
+  host is shown, as the page is loaded anew and as it is closed, and opens again as its host is shown
+  again. What was open before goes on until its frame is gone, since nothing in WebView ends a web
+  socket or an answer that is still coming.
+- **WebView's list alone shuts two ways out of a view,** a connection from one page to another and
+  the lookup of a name. While an app has an origin open, that list is also all that keeps the page,
+  the views and the other apps from it, since a request does not say which frame it is from. So a
+  change around the list is tried on a device.
+- **What an MCP app asks for says no more of the phone than Chrome does** (`PageView.kt`): neither
+  its model nor its build, and the header with the app's ID is empty. A server can still tell that an
+  app's WebView asks, and has the phone's IP address.
 - **Each load is a page of its own,** also one that the page began itself, with an `OpenPage` and a
   `PageCalls` that no other load has. A message belongs to the load whose way back it came with
   (`PageLoads.kt`).
@@ -244,20 +331,23 @@ rules:
 - **WebView deletes no profile that was used since the app started.** So that of a forgotten host is
   emptied once its page is closed, and deleted at the next start, before any page is shown. Until
   WebView has it no more, its name stays in the host's file (`Web.kt`).
-- **The renderer of a page is ended only where its host is forgotten** (`endsRenderer`, right before
-  `close`). WebView may keep the renderer of a closed page for a later one, with all that the page
-  said still in its memory. That of a host that is still paired is left to WebView, since the host
-  may be shown again, and every page of the same host has the same renderer. It can be ended by the
-  page's own WebView alone. So where that was closed before the host was forgotten nothing ends it,
-  and `SECURITY.md` promises no more.
+- **The renderer of a page is ended in two cases alone.** One is a page that hangs with a view or an
+  MCP app in it (`Hangs.kt`): they share one thread, and the user could only end the app. The page
+  that comes in its place has what was typed. The other is a host that is forgotten (`endsRenderer`,
+  right before `close`). WebView may keep the renderer of a closed page for a later one, with all
+  that the page said still in its memory. That of a host that is still paired is left to WebView,
+  since the host may be shown again, and every page of the same host has the same renderer. It can
+  be ended by the page's own WebView alone. So where that was closed before the host was forgotten
+  nothing ends it, and `SECURITY.md` promises no more.
 - **Whether the user sees the page or the app's own screen is one pure function,** `Sight.next`, and
-  nothing else decides it. A failed try changes neither: at a start the two change places twice at
-  most, and once a link was up only the host's "not paired", versions that do not fit or the user's
-  press take the page away. It lives on behind the app's own screen, unseen by TalkBack and without
-  the keyboard. The one that the user opens there is the list of hosts. Whether it is open is one
-  state for the whole app (`OwnScreen.kt`): Back, choosing a host and a finished pairing close it,
-  and that another host is shown does not. `HostList` holds where in it the user is, and closes it
-  on another host only once that one's page is there.
+  nothing else decides it. As long as the app is [locked](#the-app-lock) they see neither. A failed
+  try changes neither: at a start the two change places twice at most, and once a link was up only
+  the host's "not paired", versions that do not fit or the user's press take the page away. It lives
+  on behind the app's own screen, unseen by TalkBack and without the keyboard. The one that the user
+  opens there is the list of hosts. Whether it is open is one state for the whole app
+  (`OwnScreen.kt`): Back, choosing a host and a finished pairing close it, and that another host is
+  shown does not. `HostList` holds where in it the user is, and closes it on another host only once
+  that one's page is there.
 - **A page that waits while another host is shown has no link,** and nothing is asked of its host
   (`HostPage.kt`). It rests by `WebView.onPause`, and never by `pauseTimers`, which would stop the
   page that is shown too (`PageView.kt`). Its scripts then go on slowly, and after about a minute
@@ -362,12 +452,12 @@ in the comments there. The rules:
   asked. Only a pairing and a kept link go on while nobody waits for them: until the app ends them,
   has the same `Phone` do something else, or holds them no longer.
 - **Only the user and the phone's network are a reason for a try at once** (`Kept.tryNow`): the app
-  is back before the user, they pressed Try again, or the network changed. The page never is by
-  itself, and no request of its is one: it asks for the events again and again, and would keep the
-  pauses from growing. The app tells of each reason as often as it likes, since Rust leaves alone
-  what began a moment ago (`wanted.rs`). Such a try begins with a new endpoint, since an old
-  one may wait half a minute before it dials its relay again. The old one is gone by then: two with
-  one key take the relay from each other. So no other place makes room for a new one than
+  is back before the user and not locked, they pressed Try again, or the network changed. The page
+  never is by itself, and no request of its is one: it asks for the events again and again, and
+  would keep the pauses from growing. The app tells of each reason as often as it likes, since Rust
+  leaves alone what began a moment ago (`wanted.rs`). Such a try begins with a new endpoint, since
+  an old one may wait half a minute before it dials its relay again. The old one is gone by then:
+  two with one key take the relay from each other. So no other place makes room for a new one than
   `Caller::begins_anew`.
 - **A link that rests wakes by `Kept.tryNow` alone,** and by no request. So the app has it rest only
   where that is sure to follow. Whatever waits for the link in Rust meanwhile counts its time with
@@ -471,8 +561,14 @@ Use these in code, pages and messages, and no others for the same thing.
   no code: nobody types it.
 - **The yes**: the user's answer, on the host, that the two numbers are the same. Nothing else pairs
   a phone app.
-- **Rest**: what a link does while the app is not before its user. It has ended with a goodbye, and
-  nothing is tried until the app wants it again.
+- **Rest**: what a link does while the app is not before its user, or is locked. It has ended with a
+  goodbye, or never began, and nothing is tried until the app wants it again.
+- **App lock**: the phone app's own, which has Android ask who holds the phone before the app opens.
+  With it the app is **open** or **locked**. The code calls a locked app `closed`. These pages do
+  not: "a phone whose app is closed" is one whose app is not running, or not before its user.
+- **Screen lock**: the phone's own, a PIN, a pattern or a password, with a finger or a face beside
+  it. A **locked phone** is one that asks for it, as in "notices on a locked phone", and says
+  nothing of the app lock. What answers either lock is a **proof**.
 - **Stranger**: whoever calls a host that knows them neither as paired nor as revoked, nor by a
   pairing. They are refused before there is a connection. A refusal says nothing of a pairing, so a
   phone that gets one keeps everything too.

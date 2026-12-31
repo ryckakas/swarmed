@@ -26,7 +26,12 @@ class Listener : AutoCloseable {
     val heard: Boolean get() = called.get()
 
     init {
-        notes { calls.accept().close() }
+        notes {
+            calls.accept().close()
+            // Whoever then tries again is refused at once. One that waited here for ever would take a
+            // place among the few that WebView asks for at a time, and hold up what comes after it.
+            calls.close()
+        }
         notes { packets.receive(DatagramPacket(ByteArray(1), 1)) }
     }
 

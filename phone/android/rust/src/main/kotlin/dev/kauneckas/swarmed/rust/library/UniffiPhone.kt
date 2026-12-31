@@ -36,8 +36,14 @@ internal class UniffiPhone(
             }
         }
 
-    override fun keep(host: Host): Kept =
-        orThrow("Phone.keep") { UniffiKept(phone.keep((host as UniffiHost).host)) }
+    override fun keep(
+        host: Host,
+        atRest: Boolean,
+    ): Kept =
+        orThrow("Phone.keep") {
+            val known = (host as UniffiHost).host
+            UniffiKept(if (atRest) phone.keepAtRest(known) else phone.keep(known))
+        }
 
     override suspend fun unpair(host: Host): Unpaired =
         orBroke("Phone.unpair", { it }) {

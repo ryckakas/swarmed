@@ -19,7 +19,7 @@ internal enum class PhotosWanted {
  * kinds it [accepts], whether it asks for the camera ([takesOne]) and whether it is also to write to
  * what it gets ([writes]) are as WebView tells them.
  *
- * **Photos and nothing else,** by the one word for them that the page itself uses: no other files, no
+ * **Photos and nothing else,** by the one name for them that the page itself uses: no other files, no
  * folder and no place to save something. Whatever a page writes in another way is something else, and
  * nothing of what it wrote goes on from here.
  *
@@ -50,4 +50,5 @@ internal fun photosWanted(
     }
 }
 
-private const val PHOTOS = "image/*"
+/** The one name for photos that the page uses. */
+internal const val PHOTOS = "image/*"

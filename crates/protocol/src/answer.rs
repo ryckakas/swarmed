@@ -85,19 +85,25 @@ mod tests {
         }
     }
 
-    /// An MCP app's policy is the longest header there is: it names up to 32 origins of each of
-    /// three kinds (`apps.rs` in the core), and those its files come from in five places.
+    /// An MCP app's headers are the longest there are: its policy names up to 32 origins of each of
+    /// three kinds (`apps.rs` in the core), and those its files come from in five places. Its list
+    /// names each once more, in quotes, which JSON writes with a sign before them.
     #[test]
-    fn the_longest_policy_of_an_mcp_app_fits_into_a_head() {
-        let origin = format!("https://{}:65535 ", "a".repeat(253));
-        let named = 32 * (5 + 1 + 1);
+    fn the_longest_headers_of_an_mcp_app_fit_into_a_head() {
+        let origin = format!("https://{}:65535", "a".repeat(253));
+        let policy = format!("{origin} ").repeat(32 * (5 + 1 + 1));
+        let list = format!("\"{origin}\" ").repeat(32 * 3);
         let head = |policy: String| AnswerHead {
             status: 200,
-            headers: BTreeMap::from([("Content-Security-Policy".into(), policy)]),
+            headers: BTreeMap::from([
+                ("Content-Security-Policy".into(), policy),
+                ("Connection-Allowlist".into(), list.clone()),
+            ]),
             coding: None,
             length: Some(4 * 1024 * 1024),
         };
-        assert!(head(origin.repeat(named)).framed().is_ok());
+        // With room for the few directives and headers beside them.
+        assert!(head(policy + &"a".repeat(1024)).framed().is_ok());
 
         let too_long = head("a".repeat(frame::ANSWER_HEAD)).framed();
         assert_eq!(

@@ -11,6 +11,7 @@ import {
     holdsBack,
     INITIAL_FRAME,
     linksOut,
+    loadedFrom,
     type MeasureMessage,
     needsNetwork,
     nextFrameSize,
@@ -21,6 +22,7 @@ import {
     viewDocument,
     viewHeading,
     withBuilt,
+    withoutFailed,
 } from "../htmlview";
 import { appearanceOf } from "../look";
 import { useOffered } from "../phoneApp";
@@ -30,6 +32,7 @@ import { useViewRule, viewKey } from "../viewRule";
 import { AfterPress, useMayShow } from "./AfterPress";
 import { LinkAsked } from "./AskedBar";
 import { type FullView, useFullView, VIEW_HEIGHT } from "./fullView";
+import { DidNotLoad, NewerDidNotLoad, useTries, useViewFailed } from "./LoadAgain";
 import { macOnly, OnTheMac, onMacOnly } from "./OnTheMac";
 import { Spawning } from "./Spawning";
 import { FrameAwaited, FullScreen, ViewBox } from "./ViewBox";
@@ -109,29 +112,47 @@ function useViewMessages(frame: RefObject<HTMLIFrameElement | null>): Heard {
  * The documents a view's frames load: the one shown first, then a newer one, if any, loading
  * out of sight until it can take its place, so that the view never goes blank between the two
  * (`withBuilt`, `afterLoad`). Built again when the HTML, the theme or the text size changes, and
- * not at all before it `may` be shown.
+ * not at all before it `may` be shown. Where the newest did not come (`failed`), what was shown
+ * stays, and the next try builds it again (`LoadAgain.tsx`).
  */
 function useBuilt(holder: RefObject<HTMLDivElement | null>, html: string, may: boolean) {
     const look = useStore(appearanceOf);
     const [frames, setFrames] = useState<BuiltView[]>([]);
-    // biome-ignore lint/correctness/useExhaustiveDependencies: built again when the theme or text size changes
+    const { at, failed, begun, fail, again } = useTries();
+    // biome-ignore lint/correctness/useExhaustiveDependencies: built again when the theme or text size changes, and with each try
     useEffect(() => {
         const element = holder.current;
         if (!(element && may)) {
             return;
         }
         let current = true;
-        const add = (address: string) =>
+        begun();
+        const add = (address: string) => {
+            // Again, as an older one may have failed meanwhile.
+            begun();
             setFrames((built) => withBuilt(built, { html, address, loaded: false }));
+        };
         api.viewUrl(viewDocument(html, currentTheme(element)))
             .then((address) => current && add(address))
-            .catch(useStore.getState().report);
+            .catch((problem: unknown) => {
+                if (current) {
+                    fail();
+                }
+                useStore.getState().report(problem);
+            });
         return () => {
             current = false;
         };
-    }, [html, may, look?.theme, look?.text_scale]);
+    }, [html, may, look?.theme, look?.text_scale, at]);
+    useViewFailed((view) => {
+        const newest = frames.at(-1);
+        if (newest !== undefined && loadedFrom(newest.address, view)) {
+            fail();
+        }
+        setFrames((built) => withoutFailed(built, view));
+    });
     const loaded = (address: string) => setFrames((built) => afterLoad(built, address));
-    return { frames, loaded };
+    return { frames, loaded, failed, again };
 }
 
 /** Hands a view the data the agent last sent it, if it was sent any. */
@@ -242,7 +263,7 @@ interface ViewProps {
  * loads from the Mac's port for agents' documents, sandboxed into an origin of its own there
  * too (`http.ts`), by itself only where that browser keeps it off the network, else after a press
  * (`viewRule.ts`). One whose Mac does not serve views only says it shows on the Mac, and so does one
- * inside a phone app that does not bring them yet. On the phone screens it stands at one height, cut
+ * inside a phone app from before those showed any. On the phone screens it stands at one height, cut
  * where it is higher, and can fill the screen (`fullView.ts`).
  */
 export function HtmlView(props: ViewProps) {
@@ -255,7 +276,7 @@ export function HtmlView(props: ViewProps) {
         return (
             <ViewOnTheMac
                 {...props}
-                said="This view comes with the next version of the phone app. For now it shows in Swarmed on the Mac."
+                said="This view needs a newer version of the phone app. Until then it shows in Swarmed on the Mac."
             />
         );
     }
@@ -288,7 +309,7 @@ function ViewHere(props: ViewProps & { rule: ViewRule | null }) {
     const frame = useRef<HTMLIFrameElement>(null);
     const view = useFullView();
     const { may, press } = useMayShow(props.rule, viewKey(html));
-    const { frames, loaded } = useBuilt(holder, html, may);
+    const { frames, loaded, failed, again } = useBuilt(holder, html, may);
     const [shown] = frames;
     const [source, setSource] = useState(false);
     const [folded, setFolded] = useState(false);
@@ -364,15 +385,18 @@ function ViewHere(props: ViewProps & { rule: ViewRule | null }) {
                     {asked !== null && (
                         <LinkAsked by="view" to={asked} moved={`${view?.full}`} onAnswer={settle} />
                     )}
+                    {failed && shown !== undefined && <NewerDidNotLoad onAgain={again} />}
                 </ViewNotes>
             )}
             {!folded && source && <ViewSource html={html} data={data} dataKey={dataKey} />}
             {!hidden && shown === undefined && (
                 <NoFrameYet
                     waits={props.rule !== null && !may}
-                    what={preview ? "a page" : "a view"}
+                    failed={failed}
+                    what={preview ? "page" : "view"}
                     height={height}
                     onShow={press}
+                    onAgain={again}
                 />
             )}
             {/* Kept while folded or while the source shows, so a view the user has worked in is as
@@ -396,17 +420,22 @@ function ViewHere(props: ViewProps & { rule: ViewRule | null }) {
 
 /**
  * In a view's place, as high as that starts, while it has no frame: nothing while one is on its way,
- * and that it waits for a press where it does (`waits`).
+ * that it waits for a press where it does (`waits`), and that it did not come (`failed`).
  */
 function NoFrameYet(props: {
     waits: boolean;
-    what: string;
+    failed: boolean;
+    what: "page" | "view";
     height: number | null;
     onShow: () => void;
+    onAgain: () => void;
 }) {
-    const { waits, what, height, onShow } = props;
-    return waits ? (
-        <AfterPress what={what} height={height} onShow={onShow} />
+    const { waits, failed, what, height, onShow, onAgain } = props;
+    if (waits) {
+        return <AfterPress what={`a ${what}`} height={height} onShow={onShow} />;
+    }
+    return failed ? (
+        <DidNotLoad what={what} height={height} onAgain={onAgain} />
     ) : (
         <FrameAwaited height={height} />
     );

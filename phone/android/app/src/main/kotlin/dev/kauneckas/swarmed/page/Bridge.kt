@@ -45,6 +45,9 @@ class Bridge(
     ) {
         private val room = Room(memory)
 
+        /** What one load of a page has in its frames. */
+        fun views() = Views(host, room)
+
         /**
          * What stands behind a page that is about to be loaded from [page]. Close the one before first.
          *

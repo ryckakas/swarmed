@@ -12,8 +12,8 @@ use crate::values::{PairError, Unpaired};
 /// The phone, as one host knows it, from [`Engine::phone`](crate::Engine::phone).
 ///
 /// It does one thing at a time: pairing, keeping a link, unpairing or nothing. Each call of
-/// [`Phone::pair`], [`Phone::keep`], [`Phone::unpair`] and [`Phone::shut`] ends what the one before it
-/// began.
+/// [`Phone::pair`], [`Phone::keep`], [`Phone::keep_at_rest`], [`Phone::unpair`] and [`Phone::shut`]
+/// ends what the one before it began.
 #[derive(uniffi::Object)]
 pub struct Phone(Held<swarmed_phone::Phone>);
 
@@ -47,6 +47,17 @@ impl Phone {
         let phone = swarmed_phone::Phone::with_names(key.0.clone(), app_version, names);
         Self(Held::new(runs, Arc::new(phone)))
     }
+
+    /// The link that `keeps` begins, within the engine's runtime, as each of them asks for.
+    fn begins(
+        &self,
+        host: &Host,
+        keeps: fn(&swarmed_phone::Phone, &swarmed_phone::Host) -> swarmed_phone::Kept,
+    ) -> Arc<Kept> {
+        let runs = &self.0.runs;
+        let kept = runs.within(|| keeps(self.0.it(), &host.0));
+        Arc::new(Kept::new(runs.clone(), kept, host.0.clone()))
+    }
 }
 
 #[uniffi::export]
@@ -66,9 +77,14 @@ impl Phone {
     /// Keeps a link to `host` up from now on.
     #[must_use]
     pub fn keep(&self, host: &Host) -> Arc<Kept> {
-        let runs = &self.0.runs;
-        let kept = runs.within(|| self.0.it().keep(&host.0));
-        Arc::new(Kept::new(runs.clone(), kept, host.0.clone()))
+        self.begins(host, swarmed_phone::Phone::keep)
+    }
+
+    /// The same, for a link that is not wanted yet: it opens nothing and calls nobody before
+    /// [`Kept::try_now`]. [`Kept::rest`] told after [`Phone::keep`] may come too late for that.
+    #[must_use]
+    pub fn keep_at_rest(&self, host: &Host) -> Arc<Kept> {
+        self.begins(host, swarmed_phone::Phone::keep_at_rest)
     }
 
     /// Has `host` take this phone off its list of paired devices, and closes the endpoint. It is over

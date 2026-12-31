@@ -66,6 +66,8 @@ export type PageSays =
     | { type: "draft"; place: string; text?: string }
     /** The user wants the app's own screen, which it shows over the page. */
     | { type: "own-screen" }
+    /** The page is about to open a field for photos, once the app says `choose`. */
+    | { type: "choosing" }
     /** The user pressed Try again. No ask says so: the page makes the same ones by itself. */
     | { type: "try" };
 
@@ -96,6 +98,10 @@ export type AppSays =
     /** With no `cause` the app has nothing to name: the link is only being made. */
     | { type: "standing"; up: false; cause: LinkCause | null }
     | { type: "back" }
+    /** Answers a `choosing`: the app has the user choose for the field that carries `word`. */
+    | { type: "choose"; word: string }
+    /** The document of the frame that was to load `view`, an id of the host's, did not come. */
+    | { type: "view-failed"; view: string }
     /** A newer UI of the host's is there, which the page gets once it is loaded again. */
     | { type: "ui"; fingerprint: string };
 
@@ -144,6 +150,8 @@ const OF_THE_PAGE: ReadonlyMap<unknown, (said: Fields) => AppSays | null> = new 
     ["hello", readHello],
     ["standing", readStanding],
     ["back", (): AppSays => ({ type: "back" })],
+    ["choose", readChoose],
+    ["view-failed", readViewFailed],
     ["ui", readUi],
 ]);
 
@@ -229,6 +237,15 @@ function readCause(cause: unknown): LinkCause | null {
 
 function readUi({ fingerprint }: Fields): AppSays | null {
     return typeof fingerprint === "string" ? { type: "ui", fingerprint } : null;
+}
+
+/** The word becomes a part of the field's `accept`, where any other sign could begin a new entry. */
+function readChoose({ word }: Fields): AppSays | null {
+    return typeof word === "string" && /^[a-z0-9]+$/.test(word) ? { type: "choose", word } : null;
+}
+
+function readViewFailed({ view }: Fields): AppSays | null {
+    return typeof view === "string" ? { type: "view-failed", view } : null;
 }
 
 /** The page counts its asks from 1. */

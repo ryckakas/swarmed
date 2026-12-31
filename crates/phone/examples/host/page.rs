@@ -4,7 +4,8 @@
 //! **What a phone sends is only ever looked up,** in what was read as this started. A path at the
 //! door for files is a name among the UI's files. A command is a name among the made-up answers, or
 //! one of the few that [`Page::does`] itself, all of which change something in memory at most. So
-//! nothing that a phone can ask for leads to the disk, or to a program.
+//! nothing that a phone can ask for leads to the disk, or to a program. A view that it hands over is
+//! kept in memory, and given back to that phone alone (`views.rs`).
 
 use std::collections::BTreeSet;
 use std::ffi::OsString;
@@ -17,7 +18,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use iroh::endpoint::Connection;
 use serde_json::{Value, json};
 use swarmed_protocol::{
-    CloseCode, Door, EventLine, Method, PRESS_PATH, Press, RequestHead, VIEWS_ADDRESS, frame,
+    CameOf, CloseCode, Door, EventLine, Method, PRESS_PATH, Press, RequestHead, VIEWS_ADDRESS,
+    frame,
 };
 use tokio::sync::broadcast::{Receiver, error::RecvError};
 use tokio::sync::{oneshot, watch};
@@ -32,6 +34,7 @@ use crate::presses::{self, Presses};
 use crate::reply::{Reply, head_of_events};
 use crate::talk::Talk;
 use crate::ui::{Ui, name_of};
+use crate::views::{self, Views};
 use crate::way_out::WayOut;
 use crate::{Key, VERSION, Went, say};
 
@@ -55,7 +58,7 @@ const SLOW: Duration = Duration::from_secs(20);
 const FINDS_OUT: Duration = Duration::from_secs(6);
 
 /// The commands that are answered from what goes on or is sent, and not from a file.
-const LIVE: [&str; 8] = [
+const LIVE: [&str; 11] = [
     "overview",
     "session_events",
     "session_allow",
@@ -64,7 +67,14 @@ const LIVE: [&str; 8] = [
     "session_enqueue",
     "session_images_keep",
     "task_start",
+    "view_put",
+    "view_rule",
+    "session_app_call",
 ];
+
+/// In what a call is answered with that waits for the user, the field that says for what: the
+/// session, the permission request and the tool. No phone is told it ([`Page::settled`]).
+const WAITS_FOR: &str = "waits_for";
 
 /// The commands that a real host runs one after another (`crates/serve/src/table.rs`), so that the
 /// page sends the next only once the one before is answered.
@@ -102,6 +112,7 @@ pub(crate) struct Page {
     made_up: MadeUp,
     life: Life,
     presses: Presses,
+    views: Views,
     links: watch::Sender<Links>,
     /// Whether every link ends as soon as a phone asks for the overview.
     drops_early: AtomicBool,
@@ -179,6 +190,7 @@ impl Page {
             made_up,
             life,
             presses: Presses::new(),
+            views: Views::default(),
             links: watch::Sender::default(),
             drops_early: AtomicBool::new(false),
         })
@@ -270,8 +282,8 @@ impl Page {
         self.made_up.commands().chain(LIVE).collect()
     }
 
-    /// Does `command`, or gives its made-up answer.
-    fn does(&self, command: &str, asked: &Value) -> Reply {
+    /// Does `command` for `phone`, or gives its made-up answer.
+    fn does(&self, phone: Key, command: &str, asked: &Value) -> Reply {
         let id = asked["id"].as_i64().unwrap_or_default();
         let text = |name: &str| asked[name].as_str().unwrap_or_default();
         let answer = match command {
@@ -290,15 +302,39 @@ impl Page {
                 let prompt = asked["start"]["prompt"].as_str().unwrap_or_default();
                 self.life.starts(text("project"), text("name"), prompt)
             }
+            "view_put" => self.views.puts_a_view(phone, &asked["document"]),
+            "view_rule" => self.views.rules(phone, &asked["found"]),
+            "app_put" => self.views.puts_an_app(phone, asked, &self.made_up),
+            "session_app_call" => self.asks_for_an_app(id, text("tool"), &asked["arguments"]),
             _ => {
                 let made_up = self.made_up.answer(command, asked);
                 made_up.unwrap_or_else(|| Err("Nothing is made up for this.".to_owned()))
             }
         };
-        answer.map_or_else(
-            |refused| Reply::refused(422, &refused, None),
-            |answer| Reply::json(200, &answer),
-        )
+        answered(answer)
+    }
+
+    /// Has the session `id` ask whether its app may call `tool`, and gives what the call waits for.
+    fn asks_for_an_app(&self, id: i64, tool: &str, input: &Value) -> Result<Value, String> {
+        // Refused before anybody is asked, if it is no tool of the app's.
+        views::called(tool, true)?;
+        let named = format!("mcp__tides__{tool}");
+        let request = self.life.asks_for_an_app(id, &named, input)?;
+        Ok(json!({ WAITS_FOR: { "session": id, "request": request, "tool": tool } }))
+    }
+
+    /// The same as `reply`, or, if that waits for the user, what comes of it once they have answered.
+    async fn settled(&self, reply: Reply) -> Reply {
+        let said = reply.said();
+        let waits_for = &said[WAITS_FOR];
+        let (Some(id), Some(request)) =
+            (waits_for["session"].as_i64(), waits_for["request"].as_str())
+        else {
+            return reply;
+        };
+        let allowed = self.life.decided(id, request).await;
+        let tool = waits_for["tool"].as_str().unwrap_or_default();
+        answered(views::called(tool, allowed))
     }
 
     /// Says how large the pictures are for a message to the session `id`, and gives where they would
@@ -311,6 +347,14 @@ impl Page {
         }
         Ok(json!(pictures::paths(id, sizes.len())))
     }
+}
+
+/// What a call is answered with that came to `answer`.
+fn answered(answer: Result<Value, String>) -> Reply {
+    answer.map_or_else(
+        |refused| Reply::refused(422, &refused, None),
+        |answer| Reply::json(200, &answer),
+    )
 }
 
 impl Visit {
@@ -359,6 +403,19 @@ impl Visit {
     }
 
     async fn given(&self, head: RequestHead, talk: &mut Talk) -> Result<Given, Reply> {
+        let for_a_view = head.door == Door::View;
+        let given = self.at_its_door(head, talk).await;
+        let lists_nothing = self.mood == Mood::ListsNothing;
+        match given {
+            Err(refused) if for_a_view && !lists_nothing => Err(views::refused(refused)),
+            Ok(Given::Whole(view)) if for_a_view && lists_nothing => {
+                Ok(Given::Whole(views::without_a_list(view)))
+            }
+            given => given,
+        }
+    }
+
+    async fn at_its_door(&self, head: RequestHead, talk: &mut Talk) -> Result<Given, Reply> {
         if head.headers.keys().any(|name| never_counts(name)) {
             let said = "A phone is known by its key alone: a request with an origin, a cookie or \
                         a token is refused.";
@@ -374,8 +431,11 @@ impl Visit {
             (Door::File | Door::View, Method::Post | Method::Unknown) => Err(other_way("GET")),
             (Door::Call, _) => self.called(head, talk).await,
             (Door::Leave, _) => self.way_out.takes(&head).map(|()| Given::Off),
-            // No agent of this has a document to show.
-            (Door::View | Door::Push | Door::Unknown, _) => Err(Reply::nothing_here()),
+            (Door::View, Method::Get) => {
+                let view = self.page.views.given(&self.phone, &head.path);
+                view.map(Given::Whole).ok_or_else(Reply::nothing_here)
+            }
+            (Door::Push | Door::Unknown, _) => Err(Reply::nothing_here()),
         }
     }
 
@@ -416,7 +476,11 @@ impl Visit {
         if self.mood == Mood::Slow {
             sleep(FINDS_OUT).await;
         }
-        let came = self.page.presses.came_of(self.phone, &press);
+        let mut came = self.page.presses.came_of(self.phone, &press);
+        if let CameOf::Done { status, answer } = &mut came {
+            let reply = self.page.settled(Reply::json(*status, answer)).await;
+            (*status, *answer) = (reply.status(), reply.said());
+        }
         Ok(Reply::json(200, &json!(came)))
     }
 
@@ -441,9 +505,9 @@ impl Visit {
             // It is never answered: this goes with the link.
             return pending().await;
         }
-        let does = || self.page.does(command, &asked);
+        let does = || self.page.does(self.phone, command, &asked);
         let Some(press) = press else {
-            return Ok(does());
+            return Ok(self.page.settled(does()).await);
         };
         let what = (command, body.as_slice());
         let pressed = self.page.presses.once(self.phone, &press, what, does);
@@ -454,7 +518,7 @@ impl Visit {
             // It can be asked after by now, and is found done.
             sleep(SLOW).await;
         }
-        Ok(pressed.reply)
+        Ok(self.page.settled(pressed.reply).await)
     }
 
     /// Tells the phone what happens, until it is gone or asks for the events anew.

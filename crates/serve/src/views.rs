@@ -53,7 +53,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use hyper::body::Incoming;
 use hyper::header::{
-    CACHE_CONTROL, CONTENT_SECURITY_POLICY, CONTENT_TYPE, HeaderName, HeaderValue, REFERRER_POLICY,
+    CACHE_CONTROL, CONTENT_SECURITY_POLICY, CONTENT_TYPE, HeaderValue, REFERRER_POLICY,
     X_CONTENT_TYPE_OPTIONS, X_DNS_PREFETCH_CONTROL,
 };
 use hyper::http::request::Parts;
@@ -82,8 +82,8 @@ const ID_LENGTH: usize = 32;
 /// What every document's policy ends with, after its own: an origin of its own, scripts run.
 const SANDBOX: &str = "sandbox allow-scripts";
 
-/// The header that says what anything in a document may connect to.
-const CONNECTION_ALLOWLIST: HeaderName = HeaderName::from_static("connection-allowlist");
+/// The header that says what anything in a document may connect to, at both doors to them.
+pub(crate) const CONNECTION_ALLOWLIST: &str = "Connection-Allowlist";
 
 /// What a command that hands over a document for a frame hands over.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

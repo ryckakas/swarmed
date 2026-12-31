@@ -1,13 +1,14 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HELLO, type Script, TestApp, testPage } from "../testApp";
-import { appPort, bridgeTransport, pageAround } from "./bridge";
+import { appPort, bridgeTransport, CHOOSE_WITHIN, pageAround } from "./bridge";
 import { PIECE, UNDER_WAY } from "./bridgeMessages";
 
 const FINGERPRINT = "bb".repeat(32);
 const NAMED = { "Swarmed-Press": "7788".repeat(8), "Swarmed-Run": "9900".repeat(4) };
 const PRESS = { method: "POST", headers: NAMED, body: "{}" };
-/** What a newer app would add for unsent text. */
+/** What a newer app would add for unsent text, and for agents' views. */
 const BRINGS = "Unsent text that stays when Android ends the app";
+const VIEWS = "Agents' views and MCP apps";
 
 /** A page in an app that answers by `script`. */
 function inApp(script?: Script) {
@@ -601,7 +602,99 @@ describe("the app's own screen", () => {
         const app = await own([]);
         expect(app.toldOf("own-screen")).toEqual([]);
         expect(added(app).join()).not.toMatch(/screen/i);
-        expect((await own(["photos", "drafts"])).toldOf("newer")).toEqual([]);
+        expect((await own(["photos", "drafts", "views"])).toldOf("newer")).toEqual([]);
+    });
+});
+
+describe("a field for photos", () => {
+    const WORDS = ["k3v9", "x0q7"] as const;
+
+    /** A page in an app that offers `offers`, with the fields it opened and the word of each. */
+    async function choosing(offers: string[]) {
+        const { app, transport } = await greeted({ hello: { ...HELLO, offers } });
+        const opens: [string, string | null][] = [];
+        const announce = (field: string) =>
+            transport.app?.announceChoice((word) => opens.push([field, word]));
+        const gives = (word: string) => app.says({ type: "choose", word });
+        return { app, opens, announce, gives };
+    }
+
+    beforeEach(() => {
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"], shouldAdvanceTime: true });
+    });
+    afterEach(() => vi.useRealTimers());
+
+    it("opens at once with an app that shows no views, which is not told", async () => {
+        const { app, opens, announce, gives } = await choosing(["photos", "drafts"]);
+        announce("gallery");
+        expect(opens).toEqual([["gallery", null]]);
+        expect(app.toldOf("choosing")).toEqual([]);
+        gives(WORDS[0]);
+        expect(opens).toHaveLength(1);
+    });
+
+    it("opens with the word the app gives, and once", async () => {
+        const { app, opens, announce, gives } = await choosing(["photos", "views"]);
+        gives("early");
+        announce("gallery");
+        expect(app.toldOf("choosing")).toEqual([{ type: "choosing" }]);
+        expect(opens).toEqual([]);
+        gives(WORDS[0]);
+        gives(WORDS[1]);
+        vi.advanceTimersByTime(2 * CHOOSE_WITHIN);
+        expect(opens).toEqual([["gallery", WORDS[0]]]);
+    });
+
+    it("opens without a word where the app gives none for a second, and not again", async () => {
+        const { opens, announce, gives } = await choosing(["photos", "views"]);
+        announce("gallery");
+        vi.advanceTimersByTime(CHOOSE_WITHIN - 100);
+        expect(opens).toEqual([]);
+        vi.advanceTimersByTime(100);
+        expect(opens).toEqual([["gallery", null]]);
+        gives(WORDS[0]);
+        expect(opens).toHaveLength(1);
+    });
+
+    it("gives way to the next, which has its own second and its own word", async () => {
+        const { app, opens, announce, gives } = await choosing(["photos", "views"]);
+        announce("gallery");
+        vi.advanceTimersByTime(CHOOSE_WITHIN - 100);
+        announce("camera");
+        expect(app.toldOf("choosing")).toHaveLength(2);
+        vi.advanceTimersByTime(200);
+        gives(WORDS[0]);
+        expect(opens).toEqual([]);
+        gives(WORDS[1]);
+        expect(opens).toEqual([["camera", WORDS[1]]]);
+    });
+
+    it("takes no word that comes late for that of the next press", async () => {
+        const { opens, announce, gives } = await choosing(["photos", "views"]);
+        announce("gallery");
+        vi.advanceTimersByTime(CHOOSE_WITHIN);
+        announce("camera");
+        gives(WORDS[0]);
+        gives(WORDS[1]);
+        expect(opens).toEqual([
+            ["gallery", null],
+            ["camera", WORDS[1]],
+        ]);
+    });
+});
+
+describe("a view that did not come into its frame", () => {
+    it("is told by its id to all who listen", async () => {
+        const { app, transport } = await greeted();
+        const [one, other] = [vi.fn(), vi.fn()];
+        const stop = transport.app?.onViewFailed(one);
+        transport.app?.onViewFailed(other);
+        app.says({ type: "view-failed", view: FINGERPRINT });
+        stop?.();
+        app.says({ type: "view-failed", view: "00" });
+        app.says({ type: "view-failed" });
+        expect(one.mock.calls).toEqual([[FINGERPRINT]]);
+        expect(other.mock.calls).toEqual([[FINGERPRINT], ["00"]]);
     });
 });
 
@@ -670,9 +763,8 @@ describe("what the app is beside the link", () => {
 
     it.each([
         [["views"], ["Photos in a message", BRINGS]],
-        [["photos"], [BRINGS]],
-        // An app without agents' views is not told that a newer one shows them: none does yet.
-        [["photos", "drafts"], []],
+        [["photos"], [VIEWS, BRINGS]],
+        [["photos", "drafts"], [VIEWS]],
         [["photos", "views", "drafts", "wings"], []],
     ])("with %j to offer is told what a newer one would bring", async (offers, newer) => {
         const { app } = await greeted({ hello: { ...HELLO, offers } });

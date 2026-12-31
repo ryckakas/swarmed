@@ -187,7 +187,10 @@ class ScriptedHosts : Hosts {
                     return hears.await()
                 }
 
-                override fun keep(host: Host): Kept = error(NOT_HERE)
+                override fun keep(
+                    host: Host,
+                    atRest: Boolean,
+                ): Kept = error(NOT_HERE)
 
                 override suspend fun unpair(host: Host): Unpaired = error(NOT_HERE)
 

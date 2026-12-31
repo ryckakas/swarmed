@@ -38,7 +38,7 @@ internal class DraftsDisk(
         val forPress: Boolean,
     )
 
-    /** Held while the disk is written, so that nothing is any more once [letGo] has returned. */
+    /** Held while the disk is read or written, so that neither happens once [letGo] has returned. */
     private val writing = Any()
 
     /** What is in the file, by its place, whatever was tried since. */
@@ -63,9 +63,13 @@ internal class DraftsDisk(
 
     val keeps: StateFlow<Keeps> = works.asStateFlow()
 
-    /** What an earlier start of the app left. */
+    /**
+     * What an earlier start of the app left. Once this was [letGo] there is nothing, and no file is
+     * touched: the host may be paired anew by then, and what lies there is of that pairing.
+     */
     fun load(): Map<String, Draft> =
         synchronized(writing) {
+            if (isLetGo) return emptyMap()
             file.clearsOthers()
             val found = if (file.isThere) file.read() else emptyList()
             hasUnread = found == null
@@ -112,7 +116,7 @@ internal class DraftsDisk(
     /** The user has read that the phone does not keep what is typed. It is said again if it did since. */
     fun knowsNotKept() = works.update { if (it == Keeps.No) Keeps.NoAsKnown else it }
 
-    /** Nothing is written any more from now on. */
+    /** Nothing is read or written any more from now on. */
     fun letGo() = synchronized(writing) { isLetGo = true }
 
     /**

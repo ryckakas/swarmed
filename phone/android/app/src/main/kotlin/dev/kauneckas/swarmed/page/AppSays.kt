@@ -37,7 +37,7 @@ internal object AppSays {
     class ThisApp(
         val version: String,
         /** What it brings beyond the link to the host, by the names that a page asks for it by. */
-        val offers: List<String> = listOf("drafts", "look", "own-screen", "photos"),
+        val offers: List<String> = listOf("drafts", "look", "own-screen", "photos", "views"),
         /**
          * How the phone writes its times, which WebView does not go by. Without it the page writes them
          * as its language does. It counts until the page is loaded again.
@@ -129,21 +129,17 @@ internal object AppSays {
     /** That a new page would get a newer UI, the one with this [fingerprint]. */
     fun ui(fingerprint: String): String = message("ui") { name("fingerprint").value(fingerprint) }
 
+    /** That the document [view] did not come into its frame, by the id that the frame asked for. */
+    fun viewFailed(view: String): String =
+        message("view-failed", view.length) { name("view").value(view) }
+
+    /** That the user may choose photos for the page's field that has this [word]: see [FieldWord]. */
+    fun choose(word: String): String = message("choose") { name("word").value(word) }
+
     private fun down(cause: String): String =
         message("standing") {
             name("up").value(false)
             name("cause").value(cause)
-        }
-
-    private fun message(
-        type: String,
-        /** About how long the longest of its fields is. */
-        length: Int = 0,
-        fields: JsonWriter.() -> Unit = {},
-    ): String =
-        json(length) {
-            name("type").value(type)
-            fields()
         }
 }
 
@@ -154,6 +150,17 @@ internal enum class PhoneClock(
     Of12(hours = 12),
     Of24(hours = 24),
 }
+
+/** One message of this [type], with these [fields], the longest of which has about [length] letters. */
+private fun message(
+    type: String,
+    length: Int = 0,
+    fields: JsonWriter.() -> Unit = {},
+): String =
+    json(length) {
+        name("type").value(type)
+        fields()
+    }
 
 /** An object in JSON with these [fields], the longest of which has about [length] letters. */
 internal fun json(

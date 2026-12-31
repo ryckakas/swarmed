@@ -28,6 +28,15 @@ object TestPage : AsksHost {
     /** How the link to that host stands. */
     val up = Standing.Up(Welcome("0.4.41", listOf(1u), fingerprint), Way.Relay)
 
+    /** Word for word the policy that a host sends with each file: `ui_policy` in `crates/serve`. */
+    val policy =
+        mapOf(
+            POLICY_HEADER to
+                "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; " +
+                "connect-src 'self'; frame-src https://views.swarmed.invalid; " +
+                "frame-ancestors 'none'; form-action 'none'; base-uri 'none'",
+        )
+
     override suspend fun file(
         path: String,
         atMost: Long,

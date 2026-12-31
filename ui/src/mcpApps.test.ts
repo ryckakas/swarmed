@@ -295,6 +295,7 @@ describe("what an app is told", () => {
         tool: "chart",
         width: 640.4,
         room: null,
+        pointer: null,
         locale: "en-GB",
         timeZone: "Europe/Vilnius",
     };
@@ -309,6 +310,7 @@ describe("what an app is told", () => {
             containerDimensions: { width: 640, maxHeight: MAX_APP_HEIGHT },
             locale: "en-GB",
             platform: "desktop",
+            deviceCapabilities: { touch: false, hover: true },
         });
         const result = initializeResult("2026-01-26", theme, placement, hostCapabilities(false));
         expect(result.hostInfo).toEqual({ name: "Swarmed", version: "1" });
@@ -323,7 +325,6 @@ describe("what an app is told", () => {
             displayMode: "inline",
             availableDisplayModes: ["inline"],
             containerDimensions: { width: 378, height: 240 },
-            platform: "desktop",
         });
         const full = { mode: "fullscreen", width: 412, height: 638.6 } as const;
         // All that is told as it changes: MCP Apps has a host tell what changed alone.
@@ -333,6 +334,16 @@ describe("what an app is told", () => {
             containerDimensions: { width: 412, height: 639 },
         });
         expect(hostContext(theme, { ...placement, room: full })).toMatchObject(roomContext(full));
+    });
+
+    it.each([
+        { touch: true, hover: false },
+        { touch: true, hover: true },
+    ])("is a phone on the phone screens, used as its browser says: %j", (pointer) => {
+        expect(hostContext(theme, { ...placement, pointer })).toMatchObject({
+            platform: "mobile",
+            deviceCapabilities: pointer,
+        });
     });
 
     it("is full screen only for an app that supports it, or does not say what it does", () => {

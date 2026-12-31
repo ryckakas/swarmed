@@ -177,6 +177,15 @@ impl Asking {
     /// Reads `request`, and gives what it asks for.
     async fn given(&self, mut request: Reading) -> Result<Given, Stop> {
         let head = request.head().await?;
+        let for_a_view = head.door == Door::View;
+        match self.at_its_door(head, request).await {
+            Err(Stop::Refused(why)) if for_a_view => Ok(Given::Whole(view::refused(why), None)),
+            given => given,
+        }
+    }
+
+    /// Gives what a request with this `head` asks for, by the door it came to.
+    async fn at_its_door(&self, head: RequestHead, request: Reading) -> Result<Given, Stop> {
         if head.headers.keys().any(|name| never_counts(name)) {
             let said = "A phone is known by its key alone: a request with an origin, a cookie or \
                         a token is refused.";
@@ -191,7 +200,7 @@ impl Asking {
             Door::View => {
                 let (core, place) = self.reads(&head, request).await?;
                 let documents = self.desk().documents().of(self.phone.device, core);
-                let document = view::given(documents, &head.path).await;
+                let document = view::given(documents, &head.path).await?;
                 Ok(Given::Whole(document, Some(place)))
             }
             Door::Call => call::given(self, head, request).await,

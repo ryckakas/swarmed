@@ -10,6 +10,7 @@ use super::{
     AgentBackend, AgentCommand, AgentEvent, AgentHandle, Auth, BackgroundState, Effort, PLAN_TOOL,
     RemoteState, ScreenKind, ScreenRow, ScreenSection, SessionSpec, Supervision, UsageLimit,
 };
+use crate::apps::AppCsp;
 use crate::error::Result;
 use crate::mcp::McpTransport;
 use crate::returned::Taking;
@@ -17,8 +18,25 @@ use crate::returned::Taking;
 /// The app `app` shows: a heading.
 const FAKE_APP: &str = "<!doctype html><h1>Chart</h1>";
 
+/// The view `view` shows, to try by hand what a view can do and what it cannot.
+const TRIED_VIEW: &str = include_str!("fake/view.html");
+
+/// The app `app: <origin>` shows, to try by hand what an app reaches, with [`DECLARED`] in it.
+const TRIED_APP: &str = include_str!("fake/app.html");
+
+/// Where [`TRIED_APP`] has the origin that its server declared, as a script writes a text.
+const DECLARED: &str = "{{declared}}";
+
+/// The tool of that app's server which the user is asked about each time the app calls it.
+const ASKED_FIRST: &str = "clear";
+
 /// What `screenshot` returns: a PNG of two by two pixels.
 const SCREENSHOT: &str = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAE0lEQVR42mPQiDoBRAxA/OHDBwAlUgav0sDuFwAAAABJRU5ErkJggg==";
+
+/// `text` as a script in HTML writes it. No `<` is left in it, so nothing in it ends the script.
+fn in_script(text: &str) -> String {
+    json!(text).to_string().replace('<', "\\u003c")
+}
 
 /// What an MCP server runs, or where it is reached: never what its variables hold.
 fn run_by(server: &crate::mcp::McpServer) -> String {
@@ -88,6 +106,13 @@ fn run_by(server: &crate::mcp::McpServer) -> String {
 /// - `app`: calls an MCP tool whose server attached an app to it, which is read once the call
 ///   has its result; a tool called for the app between turns answers with its name and what
 ///   it was given;
+/// - `app: <origin>`: the same with an app to try by hand, whose server declared that origin for
+///   connecting. Its buttons load from there and from `https://example.net/`, which is not
+///   declared, and call the tool `clear`, which asks first; it says what came of each. Nothing is
+///   loaded before a press;
+/// - `view`: replies with a view to try by hand: a count that goes up with each press, which shows
+///   whether the view was kept or loaded again, a link to a website and one to a place further
+///   down, and a button whose script never ends, which stops the page that shows the view;
 /// - `screenshot`: calls a browser's screenshot tool, which returns a small PNG with a line of
 ///   text, as Playwright MCP's does, then replies and ends the turn;
 /// - in plan mode, anything: presents a plan and waits for it to be approved.
@@ -340,23 +365,12 @@ impl Script {
                 self.emit(sent_to_background(tool_use_id, every));
                 return Next::Continue;
             }
-            // A tool an app calls answers with its own name and what it was given.
             AgentCommand::CallTool {
                 call,
                 tool,
                 arguments,
                 ..
-            } => {
-                self.emit(AgentEvent::AppCalled {
-                    call,
-                    result: Some(json!({
-                        "content": [{ "type": "text", "text": format!("called {tool}") }],
-                        "structuredContent": arguments,
-                    })),
-                    error: None,
-                });
-                return Next::Continue;
-            }
+            } => return self.call_for_app(call, &tool, arguments).await,
             _ => return Next::Continue,
         };
         if !self.initialised {
@@ -534,12 +548,7 @@ impl Script {
             self.end_answered();
             return Next::Continue;
         }
-        if message == "screenshot" {
-            self.screenshot();
-            return Next::Continue;
-        }
-        if message == "app" {
-            self.app();
+        if self.shows(message) {
             return Next::Continue;
         }
         if message == "instructions" {
@@ -632,11 +641,66 @@ impl Script {
         }
     }
 
-    /// Calls a tool whose MCP server attached an app to it, as Claude Code reports one: the
-    /// call, its result, and the app read for it, which may call the server's `chart` and
-    /// `refresh` tools.
-    fn app(&mut self) {
-        let call = "tool-app".to_string();
+    /// Calls `tool` for an app: it answers with its own name and what it was given. The user is
+    /// asked about [`ASKED_FIRST`] before, as Claude Code asks about what its rules do not allow.
+    async fn call_for_app(&mut self, call: u64, tool: &str, arguments: serde_json::Value) -> Next {
+        let asked = if tool == ASKED_FIRST {
+            let named = format!("mcp__demo__{tool}");
+            self.ask(&named, arguments.clone()).await
+        } else {
+            Ok(true)
+        };
+        let called = json!({
+            "content": [{ "type": "text", "text": format!("called {tool}") }],
+            "structuredContent": arguments,
+        });
+        let allowed = matches!(asked, Ok(true));
+        self.emit(AgentEvent::AppCalled {
+            call,
+            result: allowed.then_some(called),
+            error: (!allowed).then(|| "the user did not allow it".to_string()),
+        });
+        asked.err().unwrap_or(Next::Continue)
+    }
+
+    /// Answers `message` with something to look at, if it asks for that.
+    fn shows(&mut self, message: &str) -> bool {
+        match message {
+            "screenshot" => self.screenshot(),
+            "app" => self.app(
+                "tool-app".to_string(),
+                FAKE_APP.to_string(),
+                AppCsp::default(),
+            ),
+            "view" => {
+                self.text(format!(
+                    "Here is the view.\n\n```html-view\n{TRIED_VIEW}```"
+                ));
+                self.end_answered();
+            }
+            _ => match message.strip_prefix("app:") {
+                Some(origin) => self.tried_app(origin.trim()),
+                None => return false,
+            },
+        }
+        true
+    }
+
+    /// Shows [`TRIED_APP`], whose server declared `origin`: whatever that is, as a server may
+    /// declare anything. Its call has an id of its own, so that one conversation can have several.
+    fn tried_app(&mut self, origin: &str) {
+        let call = format!("tool-app-{}-{}", self.number, self.turns);
+        let csp = AppCsp {
+            connect: vec![origin.to_string()],
+            ..AppCsp::default()
+        };
+        self.app(call, TRIED_APP.replace(DECLARED, &in_script(origin)), csp);
+    }
+
+    /// Calls a tool, as `call`, whose MCP server attached the app `html` to it and declared `csp`,
+    /// as Claude Code reports one: the call, its result, and the app read for it, which may call
+    /// the server's `chart`, `refresh` and [`ASKED_FIRST`] tools.
+    fn app(&mut self, call: String, html: String, csp: AppCsp) {
         self.emit(AgentEvent::ToolUse {
             id: call.clone(),
             name: "mcp__demo__chart".to_string(),
@@ -657,15 +721,15 @@ impl Script {
             uri: "ui://demo/chart".to_string(),
             document: None,
             note: None,
-            csp: crate::apps::AppCsp::default(),
+            csp,
             permissions: vec![],
             prefers_border: Some(true),
-            callable: vec!["chart".to_string(), "refresh".to_string()],
+            callable: ["chart", "refresh", ASKED_FIRST].map(String::from).to_vec(),
             result: Some(json!({
                 "content": [{ "type": "text", "text": text }],
                 "structuredContent": { "bars": [1, 2, 3] },
             })),
-            html: Some(FAKE_APP.to_string()),
+            html: Some(html),
         });
         self.text("Here is the chart.");
         self.end_answered();
@@ -1071,6 +1135,91 @@ mod tests {
             remote: false,
             turns: 0,
         }
+    }
+
+    /// All that the scripted agent does at once on hearing `message`, which asks for something to
+    /// look at.
+    fn shown(message: &str) -> Vec<AgentEvent> {
+        let (events, mut said) = mpsc::unbounded_channel();
+        let mut script = Script {
+            events,
+            ..script(SessionSpec::default())
+        };
+        assert!(script.shows(message), "{message}");
+        std::iter::from_fn(|| said.try_recv().ok()).collect()
+    }
+
+    #[test]
+    fn a_view_to_try_is_one_block_whose_links_lead_somewhere() {
+        let said = shown("view");
+        assert!(matches!(said.last(), Some(AgentEvent::TurnDone { .. })));
+        let Some(AgentEvent::Text { text }) = said.first() else {
+            panic!("a reply: {said:?}");
+        };
+        let (_, block) = text.split_once("```html-view\n").expect("a view");
+        assert_eq!(block.strip_suffix("```"), Some(TRIED_VIEW));
+        assert!(!TRIED_VIEW.contains("```"));
+        for there in [
+            "<a href=\"https://example.org/\">",
+            "<a href=\"#below\">",
+            "id=\"below\"",
+            "for (;;);",
+        ] {
+            assert!(TRIED_VIEW.contains(there), "{there}");
+        }
+    }
+
+    /// The call, the HTML and the declaration of the app that is shown on hearing `message`.
+    fn shown_app(message: &str) -> (String, String, AppCsp) {
+        let mut apps = shown(message).into_iter().filter_map(|event| match event {
+            AgentEvent::App {
+                tool_use_id,
+                html,
+                csp,
+                ..
+            } => Some((tool_use_id, html.expect("its HTML"), csp)),
+            _ => None,
+        });
+        apps.next().expect("an app")
+    }
+
+    #[test]
+    fn an_app_to_try_declares_what_was_asked_for_and_has_it_as_text_alone() {
+        assert_eq!(TRIED_APP.matches(DECLARED).count(), 1);
+        let ends = TRIED_APP.matches("</script").count();
+        for origin in [
+            "https://example.org",
+            "",
+            "</script><script>parent.postMessage(1)</script>",
+            "\"; alert(1); \"",
+            "<!-- <script> \u{2028} \\",
+            DECLARED,
+        ] {
+            let (call, html, csp) = shown_app(&format!("app: {origin}"));
+            assert_eq!(csp.connect, [origin]);
+            assert!(csp.resources.is_empty() && csp.frames.is_empty() && csp.base_uris.is_empty());
+            assert_ne!(call, "tool-app");
+            assert_eq!(html.matches("</script").count(), ends, "{origin}");
+            let written = written_in(&html);
+            assert!(!written.contains('<'), "{written}");
+            let read: String = serde_json::from_str(written).expect("a text and no more");
+            assert_eq!(read, origin);
+        }
+    }
+
+    /// What the script in `html` has for the origin that was declared.
+    fn written_in(html: &str) -> &str {
+        let mut lines = html.lines().map(str::trim);
+        let line = lines.find_map(|line| line.strip_prefix("const declared = "));
+        line.and_then(|line| line.strip_suffix(';'))
+            .expect("a line of its own")
+    }
+
+    #[test]
+    fn the_app_without_an_origin_is_as_it_was() {
+        let (call, html, csp) = shown_app("app");
+        assert_eq!((call.as_str(), html.as_str()), ("tool-app", FAKE_APP));
+        assert_eq!(csp, AppCsp::default());
     }
 
     /// The conversation a start on `spec` says it runs on, and what it says to `resumed`.

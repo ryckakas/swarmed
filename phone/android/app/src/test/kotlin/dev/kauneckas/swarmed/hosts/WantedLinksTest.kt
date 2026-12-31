@@ -11,9 +11,11 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -29,6 +31,7 @@ import kotlin.time.Duration.Companion.seconds
 @Config(application = android.app.Application::class)
 class WantedLinksTest : StartsHosts() {
     private val Started.link get() = rust.links.single()
+    private val Started.isAnyOpen get() = rust.phones.any { it.isOpen }
     private val broke = Broke("kept.rs:1")
     private val unfit = Standing.Over(ReachFailed.VersionsDoNotFit(Side.Host, "0.1.0", listOf(0u)))
 
@@ -47,7 +50,8 @@ class WantedLinksTest : StartsHosts() {
         started { app ->
             app.pairs(studio)
             runCurrent()
-            assertEquals("it tries by itself", emptyList<String>(), app.link.looks)
+            assertFalse("it tries by itself", app.link.beganAtRest)
+            assertEquals(emptyList<String>(), app.link.looks)
             app.link.says(up)
             wants(isUp = false)
             assertEquals(listOf("rest"), app.link.looks)
@@ -61,15 +65,37 @@ class WantedLinksTest : StartsHosts() {
         }
 
     @Test
-    fun `one that is kept anew while the user is away rests too`() =
+    fun `one that is kept anew while the user is away begins at rest, and opens nothing`() =
         started { app ->
             wants(isUp = false)
             app.pairs(studio)
-            assertEquals(listOf("rest"), app.link.looks)
+            assertTrue(app.link.beganAtRest)
             val next = Started(this)
-            assertEquals(listOf("rest"), next.link.looks)
+            assertTrue(next.link.beganAtRest)
+            advanceTimeBy(10.minutes)
+            assertEquals(emptyList<String>(), next.link.looks)
+            assertFalse(next.isAnyOpen)
             wants(isUp = true, tries = 1, visits = 1)
-            assertEquals(listOf("rest", "try"), next.link.looks)
+            assertEquals(listOf("try"), next.link.looks)
+            assertTrue(next.isAnyOpen)
+        }
+
+    /** The link has looked whether it is wanted, and does not listen yet to whether it still is. */
+    @Test
+    fun `the user who comes or leaves in the moment in which it begins is not missed`() =
+        started { app ->
+            wants(isUp = false)
+            app.rust.keeping = { wanted.value = Wanted(isUp = true, times = 2, visits = 2) }
+            app.pairs(studio)
+            runCurrent()
+            assertTrue(app.link.beganAtRest)
+            assertEquals(listOf("try"), app.link.looks)
+
+            app.rust.keeping = { wanted.value = wanted.value.copy(isUp = false) }
+            app.pairs(mac)
+            runCurrent()
+            assertFalse(app.link.beganAtRest)
+            assertEquals(listOf("rest"), app.link.looks)
         }
 
     @Test

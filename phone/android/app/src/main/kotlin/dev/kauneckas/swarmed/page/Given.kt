@@ -23,22 +23,55 @@ internal fun given(file: PageFile): WebResourceResponse {
 }
 
 /**
- * The answer to whatever is not of the page's own files: that the app gives nothing. In a frame this
- * too is a document of the page's own address.
+ * What the app gives a frame that asks for this [document], an agent's view or an MCP app. Nothing of
+ * the page's own is in it, neither its policy nor its list, and of the host's headers two alone:
+ *
+ * - **The host's policy,** and the app's own beside it, as for the page's files. So the document has an
+ *   origin of its own, without the page's storage or its files, and no other page has it in a frame,
+ *   whatever the host says.
+ * - **The host's list of what it may connect to,** written anew from what the app has read in it. So
+ *   what WebView goes by and what the app opens are the same. Where the host sends none, or one that
+ *   the app cannot read, it is the one that lets nothing through.
  */
-internal fun refused(): WebResourceResponse =
+internal fun given(document: Document): WebResourceResponse =
+    WebResourceResponse(
+        "text/html",
+        "utf-8",
+        OK,
+        "OK",
+        ofView(document.policy, document.reaches),
+        document.body,
+    )
+
+/**
+ * The answer to whatever the app does not give, which has nothing in it. In a frame this too is a
+ * document, of the page's own address or of the views' ([isView]), and goes by the headers there.
+ */
+internal fun refused(isView: Boolean = false): WebResourceResponse =
     WebResourceResponse(
         "text/plain",
         "utf-8",
         FORBIDDEN,
         "Forbidden",
-        withOwn(emptyMap()),
+        if (isView) ofView(policy = null, reaches = emptySet()) else withOwn(emptyMap()),
         ByteArrayInputStream(ByteArray(0)),
     )
 
+private fun ofView(
+    policy: String?,
+    reaches: Set<Reach>,
+): Map<String, String> =
+    mapOf(
+        POLICY_HEADER to listOfNotNull(policy, VIEW_POLICY).joinToString(", "),
+        LIST_HEADER to listOfReaches(reaches),
+        "Cache-Control" to "no-store",
+        "X-Content-Type-Options" to "nosniff",
+        "Referrer-Policy" to "no-referrer",
+    )
+
 /**
- * The [headers] of an answer, the host's, and the app's own beside them. **Every answer has these,**
- * and not the page alone, since a frame and a worker go by their own.
+ * The [headers] of an answer from the page's own address, the host's, and the app's own beside them.
+ * **Every answer has these,** and not the page alone, since a frame and a worker go by their own.
  *
  * - **The app's policy stands beside the host's,** parted by a comma, and WebView goes by both: it can
  *   only make it stricter.
@@ -52,17 +85,27 @@ private fun withOwn(headers: Map<String, String>): Map<String, String> {
     return hosts + mapOf(name to policy, LIST_HEADER to OWN_LIST)
 }
 
+/**
+ * What a frame of the page may show: an agent's view or an MCP app, and no more. Each of them can take
+ * its frame elsewhere, and only the page's policy says to where. At one of the page's files it would be
+ * without [VIEW_POLICY], and at an origin that an app declared without anything of the app's.
+ */
+internal const val OWN_FRAMES = "frame-src $VIEWS_ADDRESS"
+
 /** The page speaks to nobody but the app, whatever the host's policy leaves open. */
-internal const val OWN_POLICY = "connect-src 'self'"
+internal const val OWN_POLICY = "connect-src 'self'; $OWN_FRAMES"
+
+/** An origin of its own, and a frame of the page's alone, as the host has it for each document too. */
+internal const val VIEW_POLICY = "sandbox allow-scripts; frame-ancestors $PAGE_ADDRESS"
 
 /**
- * What the page may connect to: its own address, and the one that #867 loads from. So it reaches no
- * other, whatever way a script tries. WebView goes by it from `R.integer.lowest_webview` on.
+ * What the page may connect to: its own address, and the one that its frames load from. So it reaches
+ * no other, whatever way a script tries. WebView goes by it from `R.integer.lowest_webview` on.
  */
 internal const val OWN_LIST = """(response-origin "$VIEWS_ADDRESS/*")"""
 
-private const val POLICY_HEADER = "Content-Security-Policy"
-private const val LIST_HEADER = "Connection-Allowlist"
+internal const val POLICY_HEADER = "Content-Security-Policy"
+internal const val LIST_HEADER = "Connection-Allowlist"
 private const val TYPE = "Content-Type"
 private const val OK = 200
 private const val FORBIDDEN = 403

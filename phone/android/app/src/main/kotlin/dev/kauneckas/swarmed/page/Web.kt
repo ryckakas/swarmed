@@ -24,7 +24,8 @@ interface Web {
 
     /**
      * Has every WebView of the app ask the network by way of a proxy that is not there, for as long
-     * as the app runs. False if that did not work, and then no page may be loaded.
+     * as the app runs, but for what a [WayOut] has open. False if that did not work, and then no page
+     * may be loaded.
      */
     suspend fun shutOff(): Boolean
 
@@ -88,6 +89,7 @@ class AndroidWeb(
     private val app: Context,
 ) : Web {
     private var isShutOff = false
+    private val proxy = OnlyProxy(::sets)
 
     override fun misfit(): Misfit? =
         misfitOf(
@@ -108,23 +110,21 @@ class AndroidWeb(
     /** Sets it anew each time, so that what else may have set another way out does not matter. */
     override suspend fun shutOff(): Boolean {
         val done = CompletableDeferred<Boolean>()
-        // Whatever is in the way: without this no page is loaded, and the user is told.
-        runCatching { override(done::complete) }.onFailure { done.complete(false) }
+        proxy.setAnew(done::complete)
         isShutOff = withTimeoutOrNull(LONGEST) { done.await() } == true
         return isShutOff
     }
 
-    private fun override(done: (Boolean) -> Unit) {
-        val nobody =
-            ProxyConfig
-                .Builder()
-                .addProxyRule(NOBODY)
-                .removeImplicitRules()
-                .build()
+    private fun sets(
+        straight: Set<String>,
+        done: (Boolean) -> Unit,
+    ) {
+        val nobody = ProxyConfig.Builder().addProxyRule(NOBODY).removeImplicitRules()
+        straight.forEach(nobody::addBypassRule)
         if (WebViewFeature.isFeatureSupported(WebViewFeature.PROXY_OVERRIDE)) {
             ProxyController
                 .getInstance()
-                .setProxyOverride(nobody, app.mainExecutor) { done(true) }
+                .setProxyOverride(nobody.build(), app.mainExecutor) { done(true) }
         } else {
             done(false)
         }
@@ -136,7 +136,7 @@ class AndroidWeb(
         loads: PageLoads,
     ): HostView {
         check(isShutOff) { "the page could ask the network" }
-        return PageView(screen, profile, loads)
+        return PageView(screen, profile, loads, proxy)
     }
 
     override fun empty(profile: String) {
@@ -180,11 +180,7 @@ class AndroidWeb(
                 WebViewFeature.MULTI_PROFILE,
             )
 
-        /**
-         * The proxy that is not there. It is on the phone itself, where no app can listen on a port
-         * this low. This holds what [PageClient] is never asked about, such as a web socket or a
-         * connection that a page has WebView make ahead of time.
-         */
+        /** The proxy that is not there: on the phone itself, no app can listen on a port this low. */
         const val NOBODY = "http://127.0.0.1:1"
 
         /** It takes a moment. After this long something is wrong. */

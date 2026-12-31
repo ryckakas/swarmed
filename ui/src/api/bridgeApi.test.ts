@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { type Asked, HELLO, type Served, TestApp, testPage } from "../testApp";
 import { bridgeTransport } from "./bridge";
-import { AnswerGone, AnswerLost, NotSent, type RemoteLink } from "./client";
+import { AnswerGone, AnswerLost, NotSent, ON_THE_MAC, type RemoteLink } from "./client";
 import { createHttpApi, type Transport } from "./http";
 
 // The page in the phone app as the UI has it: the real `Api` over the real bridge, with a scripted
@@ -75,6 +75,39 @@ async function linked(...how: Parameters<typeof opened>) {
 
 /** Long enough for anything sent by itself to have gone out. */
 const later = () => new Promise((done) => setTimeout(done, 60));
+
+describe("agents' documents in the phone app", () => {
+    const AT = "https://views.swarmed.invalid";
+    const ID = "0123456789abcdef0123456789abcdef";
+    const named = ["view_put", "app_put"].map((name) => ({ name, ordered: true }));
+    const commands = [...LISTING.commands, ...named];
+    const host = (more: object): Host => ({
+        "": { body: { ...LISTING, commands, ...more } },
+        view_put: { body: ID },
+        app_put: { body: { id: ID, policy: "", reaches: [], refused: [] } },
+    });
+    const csp = { connect: [], resources: [], frames: [], base_uris: [] };
+
+    it("load from the address that the host names, each by its id", async () => {
+        const { api, remote } = opened(host({ views: null, views_address: AT }));
+        await remote.connect();
+        expect(remote.offers("view_put")).toBe(true);
+        expect(remote.offers("app_put")).toBe(true);
+        expect(await api.viewUrl("<p>hi</p>")).toBe(`${AT}/${ID}`);
+        expect((await api.appUrl(3, "toolu_1", "<html></html>", csp)).address).toBe(`${AT}/${ID}`);
+    });
+
+    it.each([{}, { views_address: null }, { views_address: "" }, { views_address: 24_288 }])(
+        "are the Mac's where the host names no address: %j",
+        async (more) => {
+            const { api, remote } = opened(host({ views: null, ...more }));
+            await remote.connect();
+            expect(remote.offers("view_put")).toBe(false);
+            expect(remote.offers("app_put")).toBe(false);
+            await expect(api.viewUrl("<p>hi</p>")).rejects.toBe(ON_THE_MAC);
+        },
+    );
+});
 
 describe("a page in the phone app", () => {
     it("is paired from the start, and reads what the host serves", async () => {

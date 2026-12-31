@@ -8,9 +8,15 @@ const tell = (listHeld) => {
 setTimeout(tell, 2000, false);
 // Any answer means that the list is not heeded. No peer connection is made then.
 fetch(location.href, { mode: "no-cors" }).then(() => tell(false), async () => {
+    if (told) return;
     try {
-        if (told) return;
         peer = new RTCPeerConnection();
+    } catch (error) {
+        // Some versions of Chromium that heed the list refuse a connection right here, by this name.
+        tell(error instanceof DOMException && error.name === "NotAllowedError");
+        return;
+    }
+    try {
         peer.oniceconnectionstatechange = () => tell(peer.iceConnectionState === "failed");
         // An offer without a data channel, and it must not get one: a browser that does not heed the
         // list would open sockets for that, and announce names on the local network.

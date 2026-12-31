@@ -120,8 +120,10 @@ internal class ShownHost(
         when (val host = phones.rust.host(entry.id.bytes(), entry.relays)) {
             is HostRead.Found -> {
                 val standing = MutableStateFlow<Standing?>(null)
-                val kept = phone.keep(host.host)
-                val now = Link(entry, kept, standing)
+                // One look for both: the link hears by itself of what changes after it.
+                val from = wanted.value
+                val kept = phone.keep(host.host, atRest = !from.isUp)
+                val now = Link(entry, kept, standing, from)
                 link = now
                 val keeps = hears.keepsRelays(entry.id)
                 // No part of the link, whose end would lose what the host named right before it. It
@@ -169,20 +171,16 @@ internal class ShownHost(
         entry: Entry,
         private val kept: Kept,
         private val standing: MutableStateFlow<Standing?>,
+        /** By what it began: at rest if it was not wanted then. */
+        private val from: Wanted,
     ) {
         private val id = entry.id
         private val last = MutableStateFlow(entry.reachedAt)
-        private val from = wanted.value
-        private val jobs: List<Job>
 
         /** When the host was last heard over it, or over one before it. */
         val answered: StateFlow<Long?> = last.asStateFlow()
 
-        init {
-            // Before it gets far. One that is kept while it is wanted tries by itself.
-            if (!from.isUp) kept.rest()
-            jobs = listOf(scope.launch { follow() }, scope.launch { goesByWanted() })
-        }
+        private val jobs = listOf(scope.launch { follow() }, scope.launch { goesByWanted() })
 
         /** Whether it is kept up still. After any other standing only another link helps. */
         val goesOn: Boolean

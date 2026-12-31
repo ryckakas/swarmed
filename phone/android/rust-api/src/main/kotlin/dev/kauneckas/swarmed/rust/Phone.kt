@@ -18,8 +18,17 @@ interface Phone {
         name: String,
     ): Pair
 
-    /** Keeps a link to [host] up from now on. */
-    fun keep(host: Host): Kept
+    /**
+     * Keeps a link to [host] up from now on.
+     *
+     * One that is not wanted yet begins [atRest]: nothing is opened and nobody is called before
+     * [Kept.tryNow]. [Kept.rest] right after this may come too late for that, since a link goes on
+     * by itself at once.
+     */
+    fun keep(
+        host: Host,
+        atRest: Boolean = false,
+    ): Kept
 
     /**
      * Has [host] take this phone off its list of paired devices, and ends as [close] does. It asks
