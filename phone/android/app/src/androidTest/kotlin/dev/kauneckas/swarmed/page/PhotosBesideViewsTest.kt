@@ -4,7 +4,11 @@ import android.accessibilityservice.AccessibilityService.GLOBAL_ACTION_BACK
 import android.app.Instrumentation.ActivityMonitor
 import android.app.Instrumentation.ActivityResult
 import android.content.Intent
+import android.net.Uri
 import android.provider.MediaStore
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
+import android.webkit.WebView
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia.ImageOnly
@@ -39,6 +43,9 @@ class PhotosBesideViewsTest : ShowsThePage() {
             }
         }
 
+    /** What each field takes that the app was asked about, in order: the page's own and the view's. */
+    private val fields = Collections.synchronizedList(mutableListOf<List<String>>())
+
     @Before
     fun shows() {
         instrumentation.addMonitor(monitor)
@@ -62,7 +69,7 @@ class PhotosBesideViewsTest : ShowsThePage() {
 
     @Test
     fun the_plus_works_in_the_middle_of_all_that_a_view_asks_for() {
-        showPage()
+        showsPage()
         val picker = PickVisualMedia().createIntent(app, PickVisualMediaRequest(ImageOnly)).action
         // The kinds that a page asks for, and the screen of this Android's that each has.
         val kinds = mapOf("one" to picker, "camera" to MediaStore.ACTION_IMAGE_CAPTURE)
@@ -74,8 +81,7 @@ class PhotosBesideViewsTest : ShowsThePage() {
             Thread.sleep(A_MOMENT)
             assertEquals("the view opens nothing", emptyList<String?>(), opened)
 
-            touchAtOnce(down = PLUS)
-            web.until("seen.length === 1")
+            pressesPlus("the page hears of its field") { web.says("seen.length") == "1" }
             Thread.sleep(A_MOMENT)
             assertEquals("the page alone opens one", listOf<String?>(screen), opened)
             val (asked, answered) = web.saysIn("asks", "[asked, answered]").split(",")
@@ -102,13 +108,12 @@ class PhotosBesideViewsTest : ShowsThePage() {
 
     @Test
     fun the_plus_works_after_a_view_was_taken_away_that_asked_behind_the_open_picker() {
-        showPage()
+        showsPage()
         offers("announcedPhoto", "one")
         opens = true
         touchAtOnce(down = VIEW)
         web.until("viewSaid.asks !== undefined")
-        touchAtOnce(down = PLUS)
-        until("the picker is open") { rule.scenario.state != Lifecycle.State.RESUMED }
+        pressesPlus("the picker is open") { rule.scenario.state != Lifecycle.State.RESUMED }
         Thread.sleep(A_MOMENT)
         web.says("views.asks.remove()")
         instrumentation.uiAutomation.performGlobalAction(GLOBAL_ACTION_BACK)
@@ -117,9 +122,52 @@ class PhotosBesideViewsTest : ShowsThePage() {
         opens = false
         opened.clear()
         offers("announcedPhoto", "one")
-        touchAtOnce(down = PLUS)
-        web.until("seen.length === 1")
+        pressesPlus("the page hears of its field") { web.says("seen.length") == "1" }
         assertEquals(1, opened.size)
+    }
+
+    /** Shows the page, and hears of each field that the app is asked about. */
+    private fun showsPage() {
+        showPage()
+        onMain {
+            val own = checkNotNull(web.webChromeClient)
+            web.webChromeClient =
+                object : WebChromeClient() {
+                    override fun onShowFileChooser(
+                        view: WebView,
+                        chosen: ValueCallback<Array<Uri>>,
+                        params: FileChooserParams,
+                    ): Boolean {
+                        fields += params.acceptTypes.toList()
+                        return own.onShowFileChooser(view, chosen, params)
+                    }
+                }
+        }
+    }
+
+    /** Presses the plus and waits until [holds]. If it does not, the error says how far the press came. */
+    private fun pressesPlus(
+        what: String,
+        holds: () -> Boolean,
+    ) {
+        touchAtOnce(down = PLUS)
+        try {
+            until(what, holds)
+        } catch (late: IllegalStateException) {
+            throw AssertionError("${late.message}. ${howFar()}", late)
+        }
+    }
+
+    /** How far the last presses of the plus came: to the page, to the app and to Android. */
+    private fun howFar(): String {
+        val given = JSONArray(web.says("JSON.stringify(words)"))
+        val words = List(given.length()) { given.getJSONObject(it) }
+        val asked = fields.toList().map { it.toString() }
+        val own = words.map { it.getString("word") }.count { word -> asked.any { word in it } }
+        val took = words.map { it["took"] }
+        return "The page was given a word after $took ms, the app was asked about $own fields " +
+            "with one and ${asked.size} in all, Android about the screens " +
+            "$opened, and the page heard of its fields: ${web.says("seen")}"
     }
 
     /** Shows the button for photos of this [kind], and the view above it, both to be touched. */
