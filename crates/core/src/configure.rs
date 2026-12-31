@@ -38,9 +38,10 @@
 //!   and has no business with the keys it runs on. Nor the branch prefix, nor the hours a snooze
 //!   wakes a session at (`snooze_morning_hour`, `snooze_evening_hour`): the user sets them once,
 //!   and they are not worth a line in a description every agent is sent. Nor whether the Mac is
-//!   kept awake for as long as Swarmed runs (`keep_awake`, `keep_awake.rs`): that empties its
-//!   battery, and is set once too. Nor whether the Changes tab marks who wrote each line
-//!   (`line_authors`): it is switched where it is used, and is not worth that line either. Nor how
+//!   kept awake for as long as Swarmed runs or while there is work (`keep_awake`,
+//!   `keep_awake_while_working`, `keep_awake.rs`): that empties its battery, and is set once too.
+//!   Nor whether the Changes tab marks who wrote each line (`line_authors`): it is switched where
+//!   it is used, and is not worth that line either. Nor how
 //!   many sessions may work for one (`max_workers`): it caps how many agents one session keeps
 //!   running, and so what it can spend, and an agent must not raise its own ceiling. Nor the
 //!   model, effort and supervision each role's sessions start on (`role_defaults`): they decide

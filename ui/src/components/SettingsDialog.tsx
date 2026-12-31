@@ -13,7 +13,7 @@ import { ActionsSettings } from "./ActionsSettings";
 import { AgentsSettings } from "./AgentsSettings";
 import { ApiKeys, RepositorySecrets } from "./ApiKeys";
 import { AppearanceSettings } from "./AppearanceSettings";
-import { AwakeWhileRunning } from "./AwakeSettings";
+import { AwakeChoice } from "./AwakeSettings";
 import { BrowserSettings } from "./BrowserSettings";
 import { DeviceSettings } from "./DeviceSettings";
 import { Dialog } from "./Dialog";
@@ -298,7 +298,7 @@ function NewSessions({ settings }: { settings: Settings }) {
                 />
             </Row>
             <SnoozeTimes settings={settings} />
-            <AwakeWhileRunning settings={settings} />
+            <AwakeChoice settings={settings} />
         </section>
     );
 }

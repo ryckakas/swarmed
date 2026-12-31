@@ -559,18 +559,23 @@ async fn an_agent_can_neither_turn_remote_access_or_its_terminals_on_nor_propose
     assert!(said.contains("remote access"), "{said}");
 
     // Nor is the Mac kept awake whatever is paired: neither given among the looks nor as a kind.
-    let among = serde_json::json!({ "kind": "appearance", "op": "save", "keep_awake": true });
+    let among = serde_json::json!({ "kind": "appearance", "op": "save", "keep_awake": true,
+        "keep_awake_while_working": true });
     let (_, said) = configure(&socket, session.id, among).await;
     assert!(!said.contains("awake"), "{said}");
-    for op in ["save", "list", "remove"] {
-        let asked = serde_json::json!({ "kind": "keep_awake", "op": op, "keep_awake": true });
+    for (kind, op) in ["keep_awake", "keep_awake_while_working"]
+        .into_iter()
+        .flat_map(|kind| ["save", "list", "remove"].map(|op| (kind, op)))
+    {
+        let asked = serde_json::json!({ "kind": kind, "op": op, "keep_awake": true,
+            "keep_awake_while_working": true });
         let (ok, said) = configure(&socket, session.id, asked).await;
         assert!(!ok, "{said}");
         assert!(said.contains("whether the Mac is kept awake"), "{said}");
     }
 
     let settings = core.settings().expect("reads");
-    assert!(!settings.keep_awake);
+    assert!(!settings.keep_awake && !settings.keep_awake_while_working);
     assert_eq!(
         (
             settings.remote_access,
