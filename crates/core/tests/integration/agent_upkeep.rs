@@ -78,10 +78,11 @@ update)
     ;;
 *)
     read -r greeting
-    echo '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}'
-    read -r session
+    echo '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1,"authMethods":[{"id":"cursor_login"}]}}'
+    read -r request
+    case "$request" in *'"method":"cursor/list_available_models"'*) ;; *) exit 1 ;; esac
     models=$(cat "$root/models")
-    echo '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s","configOptions":[{"id":"model","options":['"$models"']}]}}'
+    echo '{"jsonrpc":"2.0","id":2,"result":{"models":['"$models"']}}'
     ;;
 esac
 "#;
