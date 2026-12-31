@@ -223,7 +223,9 @@ fn answers(port: u16) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use std::fs::File;
     use std::net::TcpListener;
+    use std::sync::{Mutex, MutexGuard, PoisonError};
     use std::time::UNIX_EPOCH;
 
     use super::*;
@@ -306,14 +308,31 @@ mod tests {
         assert!(scattered.iter().any(|seed| *seed != scattered[0]));
     }
 
-    /// The tests that listen on or pick real ports of the range, one at a time: one would find
-    /// another's listener on the pair it took.
-    static REAL_PORTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    /// The real ports of the range, for one test at a time to listen on or pick from: one would
+    /// find another's listener on the pair it took.
+    struct RealPorts {
+        /// Locked for as long as it is open: runs of the tests side by side, as in two worktrees,
+        /// share the ports too.
+        _on_this_computer: File,
+        _in_this_run: MutexGuard<'static, ()>,
+    }
 
-    fn real_ports() -> std::sync::MutexGuard<'static, ()> {
-        REAL_PORTS
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
+    static REAL_PORTS: Mutex<()> = Mutex::new(());
+
+    fn real_ports() -> RealPorts {
+        let in_this_run = REAL_PORTS.lock().unwrap_or_else(PoisonError::into_inner);
+        let path = std::env::temp_dir().join("swarmed-tests-real-ports.lock");
+        let file = File::options()
+            .create(true)
+            .truncate(false)
+            .write(true)
+            .open(path)
+            .expect("opens the lock");
+        file.lock().expect("locks");
+        RealPorts {
+            _on_this_computer: file,
+            _in_this_run: in_this_run,
+        }
     }
 
     /// A listener on `address`, on a port that was free.
