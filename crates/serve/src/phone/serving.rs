@@ -65,6 +65,7 @@ use super::way::Noted;
 use super::{Wanted, Ways, endpoint, meeting, relay};
 use crate::desk::Desk;
 use crate::events::devices_changed;
+use crate::push::PushService;
 
 /// What every caller is met with.
 pub(super) struct Host {
@@ -86,6 +87,8 @@ pub(super) struct Host {
     pub(super) holds: watch::Receiver<RelayMap>,
     pub(super) limits: Limits,
     pub(super) requests: RequestLimits,
+    /// What sends the sample of a notice that a phone asks for.
+    pub(super) pushes: PushService,
 }
 
 /// The open endpoint, as the loop in `mod.rs` holds it.
@@ -135,6 +138,7 @@ impl Serving {
             noted: Noted::default(),
             holds: holds.clone(),
             limits: ways.limits,
+            pushes: ways.pushes.clone(),
         });
         let (says, stands) = watch::channel(PhoneConnection::Connecting);
         let mut at_work = JoinSet::new();

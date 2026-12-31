@@ -37,6 +37,7 @@ use tokio::time::timeout;
 use super::{Files, paths_in};
 use crate::desk::Desk;
 use crate::phone::{Limits, Nameservers, RequestLimits, Ways};
+use crate::push::PushService;
 use crate::{Assets, FINGERPRINT};
 
 /// Longer than anything here takes, so that a test that hangs fails.
@@ -347,6 +348,7 @@ pub(super) fn ways(relays: &RelayMap) -> Ways {
         proxy: None,
         limits: Limits::default(),
         requests: RequestLimits::default(),
+        pushes: PushService::default(),
     }
 }
 

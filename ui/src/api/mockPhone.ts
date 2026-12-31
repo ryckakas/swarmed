@@ -30,6 +30,9 @@ import type {
  * - `versions`: phones with apps of every age beside the browsers: the two that have to be updated in
  *   time, one of which is connected, the two that cannot connect, one that is as new as this Mac's
  *   Swarmed, and one that has not connected yet. All else is as with `paired`.
+ * - `notices`: notices on a locked phone are on, and four phones are paired: one that gets them, one
+ *   whose notices stopped, one whose notices stopped as this Mac's key for them cannot be used, and
+ *   one that never turned them on. All else is as with `paired`.
  * - `own`: the user names relays of their own, as many as a phone takes and some with a long address.
  *   This Mac is still at a default one, and at the first of theirs after `MOVES_AFTER`. A pairing
  *   that is open then ends as it does when the list is changed, so that this can be seen too.
@@ -44,6 +47,7 @@ export const PHONE_SAMPLES = [
     "expired",
     "paired",
     "versions",
+    "notices",
     "own",
     "unusable",
 ] as const;
@@ -56,10 +60,13 @@ export function phoneAsked(search: string): PhoneSample | null {
     return PHONE_SAMPLES.find((sample) => sample === asked) ?? null;
 }
 
-/** What is different in the sample's settings for it: the phone app is left out while it is off. */
-export function phoneSettings(search: string): Pick<Settings, "remote_phone"> {
+/** What is different in the sample's settings for it: what is off is left out. */
+export function phoneSettings(search: string): Pick<Settings, "remote_phone" | "remote_push"> {
     const asked = phoneAsked(search);
-    return asked === null || asked === "off" ? {} : { remote_phone: true };
+    if (asked === null || asked === "off") {
+        return {};
+    }
+    return asked === "notices" ? { remote_phone: true, remote_push: true } : { remote_phone: true };
 }
 
 /** The phones that are paired from the start, `seconds` being now, with ids from 3 on. */
@@ -76,6 +83,9 @@ export function samplePhones(asked: PhoneSample | null, seconds: number): Paired
     };
     if (asked === "versions") {
         return phonesOfEveryAge(phone, seconds);
+    }
+    if (asked === "notices") {
+        return phonesWithNotices(phone, seconds);
     }
     if (asked !== "paired") {
         return [phone];
@@ -108,6 +118,27 @@ function phonesOfEveryAge(phone: PairedDevice, seconds: number): PairedDevice[] 
         { ...phone, id: 6, name: "Pixel Fold", app: { version: "0.5.2", mark: "host_behind" } },
         { ...phone, id: 7, name: "Xperia 1", app: { version: "0.7.0", mark: "host_too_old" } },
         { ...phone, id: 8, name: "Tablet", last_seen_at: null },
+    ];
+}
+
+/**
+ * Phones like `phone` with each way that their notices can stand, `seconds` being now. On a Mac a key
+ * that cannot be used stops the notices of all of them; here one alone has it, to show them all.
+ */
+function phonesWithNotices(phone: PairedDevice, seconds: number): PairedDevice[] {
+    const app = { version: "0.4.41" };
+    return [
+        { ...phone, app, push: "on" },
+        { ...phone, app, id: 4, name: "Galaxy S26", push: "lost" },
+        { ...phone, app, id: 6, name: "Pixel Fold", push: "unusable_key" },
+        {
+            ...phone,
+            app,
+            id: 5,
+            name: "Fairphone 6",
+            last_seen_at: seconds,
+            connected: "direct",
+        },
     ];
 }
 
@@ -363,9 +394,18 @@ export class MockPhone {
         return noWayIn(stands) ?? opening;
     }
 
-    /** `devices` as they are now: no phone is connected while the phone app is off. */
+    /**
+     * `devices` as they are now: no phone is connected while the phone app is off, and nothing is
+     * said of notices while no phone gets any.
+     */
     seen(devices: PairedDevice[]): PairedDevice[] {
-        return this.on() ? devices : devices.map(({ connected: _, ...device }) => device);
+        const on = this.on();
+        const notices = on && this.host.settings().remote_push === true;
+        return devices.map(({ connected, push, ...device }) => ({
+            ...device,
+            ...(on && connected !== undefined && { connected }),
+            ...(notices && push !== undefined && { push }),
+        }));
     }
 
     /** Starts a pairing, ending one still open. It is told of at once, so before the reply. */

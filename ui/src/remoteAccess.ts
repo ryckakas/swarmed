@@ -1,5 +1,12 @@
 import type { RemoteLink } from "./api/client";
-import type { PairedDevice, PhoneAppMark, PhoneStatus, RemoteStatus, Settings } from "./api/types";
+import type {
+    PairedDevice,
+    PhoneAppMark,
+    PhonePush,
+    PhoneStatus,
+    RemoteStatus,
+    Settings,
+} from "./api/types";
 import { whenSaid } from "./schedules";
 
 // Remote access as the window shows it: pairing a browser elsewhere with a one-time code, the
@@ -160,6 +167,32 @@ export function toUpdateSaid({ app, connected }: PairedDevice): string | null {
     return connected === undefined ? `${said} ${whenLastHeard(app.mark)}` : said;
 }
 
+/** How a phone's notices stand, in the words `swarmed device list` has for it too. */
+const NOTICES: Record<PhonePush, string> = {
+    on: "Notices on",
+    lost: "Notices stopped: open the app on this phone once",
+    unusable_key:
+        "Notices stopped: phone-push.key cannot be used. Delete it in the data directory, then open the app on this phone once",
+};
+
+/** The same in the few words that a phone app's own line has room for. */
+const NOTICES_IN_SHORT: Record<PhonePush, DevicePart> = {
+    on: { said: NOTICES.on },
+    lost: { said: "Notices stopped", mark: "notices_stopped" },
+    unusable_key: { said: "Notices stopped", mark: "notices_stopped" },
+};
+
+/** All that the user is to do about a device, in full sentences; `null` where that is nothing. */
+export function toDoSaid(device: PairedDevice): string | null {
+    const update = toUpdateSaid(device);
+    const { push = "on" } = device;
+    const said = [
+        ...(update === null ? [] : [update]),
+        ...(push === "on" ? [] : [`${NOTICES[push]}.`]),
+    ];
+    return said.length === 0 ? null : said.join(" ");
+}
+
 /** What each kind of device is called in the list. */
 const KINDS: Record<PairedDevice["kind"], string> = { browser: "Browser", phone_app: "Phone app" };
 
@@ -168,22 +201,24 @@ export function hasPhoneApp(devices: readonly PairedDevice[] | null): boolean {
     return devices?.some((device) => device.kind === "phone_app") ?? false;
 }
 
-/** One thing that a device's line says; with `mark` what has to be updated, in short. */
+/** One thing that a device's line says; with `mark` what the user is to do something about. */
 export interface DevicePart {
     said: string;
-    mark?: PhoneAppMark;
+    mark?: PhoneAppMark | "notices_stopped";
 }
 
 /**
  * What a device's line says, in this order: what it is where the list says that (`kinds`), a phone
- * app with its version; what has to be updated; when it was paired; and when it last reached the
- * Mac, or how it is connected now. The line is cut at its end, so what matters most comes first.
+ * app with its version; what has to be updated; how its notices stand; when it was paired; and when
+ * it last reached the Mac, or how it is connected now. The line is cut at its end, so what matters
+ * most comes first.
  */
 export function deviceParts(device: PairedDevice, now: Date, kinds: boolean): DevicePart[] {
     const mark = device.app?.mark;
     return [
         ...(kinds ? [{ said: kindSaid(device) }] : []),
         ...(mark === undefined ? [] : [{ said: TO_UPDATE_IN_SHORT[mark], mark }]),
+        ...(device.push === undefined ? [] : [NOTICES_IN_SHORT[device.push]]),
         { said: `Paired ${whenSaid(device.paired_at, now)}` },
         { said: seenSaid(device, now) },
     ];
@@ -246,6 +281,7 @@ export const PHONE_LABELS = {
     app: "Phone app",
     reach: "How phones reach this Mac",
     pair: "Pair the phone app",
+    push: "Notices on a locked phone",
     awake: "Keep this Mac awake for the phone app",
 } as const;
 
@@ -358,14 +394,18 @@ export function phonePairLocked(settings: PhoneSwitches): string | null {
     return settings.remote_phone ? null : "Turn the phone app on first";
 }
 
+/** The switches that count only while a phone app may reach this Mac. */
+type WithPhones = "remote_push" | "remote_keep_awake";
+
 /**
- * Why the switch that keeps the Mac awake for the phone app is inert, `null` when it is not: only for
- * turning it on while no phone could reach the Mac anyway. Once on, it can always be turned off.
+ * Why such a switch (`which`) is inert, `null` when it is not: only for turning it on while no phone
+ * could reach the Mac anyway. Once on, it can always be turned off.
  */
-export function keepAwakeLocked(
-    settings: PhoneSwitches & Pick<Settings, "remote_keep_awake">,
+export function withPhonesLocked(
+    settings: PhoneSwitches & Pick<Settings, WithPhones>,
+    which: WithPhones,
 ): string | null {
-    return settings.remote_keep_awake ? null : phonePairLocked(settings);
+    return settings[which] ? null : phonePairLocked(settings);
 }
 
 /**

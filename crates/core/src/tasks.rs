@@ -1176,6 +1176,9 @@ impl Core {
     ///
     /// Saved with `fix_pull_requests` off, what every task kept of sending its pull request's
     /// news by itself is forgotten, so that turning it on again takes stock.
+    ///
+    /// Publishes [`DEVICES_CHANGED`](crate::DEVICES_CHANGED) if that turns notices to phones on or
+    /// off and the list of devices says how they stand for one.
     pub fn set_settings(&self, settings: &Settings) -> Result<()> {
         let kept = self.settings()?;
         let prefix = prefix::trimmed(&settings.branch_prefix);
@@ -1185,6 +1188,7 @@ impl Core {
         self.role_defaults_check(settings, &kept)?;
         settings.save(&self.paths.settings())?;
         self.browsers_hold_follow();
+        self.phone_pushes_turned(&kept, settings);
         // What sessions ask now may be somebody else's to answer (`deciding.rs`).
         if settings.architect_decides != kept.architect_decides {
             self.live.publish_apart(AgentEvent::TreeChanged);

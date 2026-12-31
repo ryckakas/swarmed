@@ -28,12 +28,15 @@ pub(crate) enum Mood {
     Slow,
     /// It has no way for a phone to take itself off the list, as a Swarmed from before there was one.
     Keeps,
+    /// It gives out views and MCP apps without the list of what they may connect to, as a Swarmed from
+    /// before that was sent to a phone.
+    ListsNothing,
 }
 
 impl Mood {
     /// Whether it is one of a page alone.
     pub(crate) const fn needs_a_page(self) -> bool {
-        matches!(self, Self::Huge | Self::Slow)
+        matches!(self, Self::Huge | Self::Slow | Self::ListsNothing)
     }
 
     /// The one that `word` stands for, if it does for any.
@@ -48,6 +51,7 @@ impl Mood {
             "huge" => Some(Self::Huge),
             "slow" => Some(Self::Slow),
             "keep" => Some(Self::Keeps),
+            "nolist" => Some(Self::ListsNothing),
             _ => None,
         }
     }
@@ -75,6 +79,11 @@ impl Mood {
                 "A phone that would take itself off the list hears that nothing is here from now \
                  on, and stays paired."
             }
+            Self::ListsNothing => {
+                "Views and MCP apps come without the header that lists what they may connect to from \
+                 now on, and an app says itself that it is nothing. So they show as before, but for \
+                 one that loads from an address: that gets nothing from there."
+            }
         }
     }
 
@@ -98,9 +107,13 @@ impl Mood {
             Self::Older => ("0.0.1", vec![0]),
             Self::Newer => ("99.0.0", vec![u32::MAX]),
             Self::Ahead => ("98.0.0", vec![SPOKEN[0] + 1, SPOKEN[0]]),
-            Self::Usual | Self::Refuses | Self::Later | Self::Huge | Self::Slow | Self::Keeps => {
-                (VERSION, SPOKEN.to_vec())
-            }
+            Self::Usual
+            | Self::Refuses
+            | Self::Later
+            | Self::Huge
+            | Self::Slow
+            | Self::Keeps
+            | Self::ListsNothing => (VERSION, SPOKEN.to_vec()),
         };
         Numbers {
             version: version.to_owned(),

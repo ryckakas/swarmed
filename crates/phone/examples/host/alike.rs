@@ -12,6 +12,7 @@ use tempfile::TempDir;
 use crate::life::{Life, WAITING};
 use crate::made_up::{MadeUp, by_argument};
 use crate::page::ORDERED;
+use crate::views::{self, VIEW_POLICY};
 
 /// The source file at `path` within `crates`.
 pub(crate) fn source(path: &str) -> String {
@@ -71,6 +72,68 @@ fn as_many_events_wait_as_at_the_real_host() {
     assert!(sessions.contains(&line), "{line}");
 }
 
+/// The text of a constant in `source`, without the breaks of its lines.
+fn text_of(source: &str, constant: &str) -> String {
+    let (_, text) = source.split_once(constant).expect("the constant");
+    let (text, _) = text.split_once("\";").expect("its end");
+    let lines: Vec<&str> = text.split("\\\n").map(str::trim_start).collect();
+    lines.concat()
+}
+
+/// So that a view and an app can do here what they can with a real host, and no more.
+#[test]
+fn documents_have_the_policies_of_the_real_host() {
+    let of_a_view = text_of(
+        &source("core/src/views.rs"),
+        "pub const VIEW_POLICY: &str = \"",
+    );
+    assert_eq!(VIEW_POLICY, of_a_view);
+    let of_every_app = text_of(&source("core/src/apps.rs"), "const ALWAYS: &str = \"");
+    let apps = MadeUp::read(&made_up(), 0)
+        .expect("answers")
+        .takes("app_put");
+    let (_, apps) = by_argument(&apps).expect("the apps by their file");
+    for (file, app) in apps {
+        let policy = app["policy"].as_str().expect("a policy");
+        assert!(policy.starts_with(&of_every_app), "{file}: {policy}");
+        let reaches = app["reaches"].as_array().expect("a list");
+        let mut named = policy.split([' ', ';']).filter(|word| word.contains("//"));
+        assert!(named.all(|word| reaches.contains(&json!(word))), "{file}");
+    }
+}
+
+#[test]
+fn as_many_documents_are_kept_as_at_the_real_host() {
+    let line = format!("pub(crate) const MAX_SHOWN: usize = {};", views::MOST);
+    assert!(source("serve/src/views.rs").contains(&line), "{line}");
+}
+
+/// So that each app in a conversation can be shown.
+#[test]
+fn every_made_up_app_has_an_answer_and_calls_what_there_is() {
+    let mut answers = MadeUp::read(&made_up(), 0).expect("the made-up answers");
+    let histories = answers.takes("session_events");
+    let (_, histories) = by_argument(&histories).expect("the conversations by session");
+    let events = histories
+        .values()
+        .filter_map(|one| one["events"].as_array());
+    let apps = events.flatten().filter(|event| event["type"] == "app");
+    let mut shown_ones = 0;
+    for app in apps {
+        shown_ones += 1;
+        let shown = answers.answer("app_put", &json!({ "document": app["document"] }));
+        assert!(matches!(shown, Some(Ok(_))), "{app}");
+        for tool in app["callable"].as_array().expect("a list") {
+            let called = views::called(tool.as_str().expect("a name"), true);
+            assert!(called.is_ok(), "{tool}");
+        }
+    }
+    assert!(
+        shown_ones > 1,
+        "one that reaches an address, and one that does not"
+    );
+}
+
 #[test]
 fn only_what_a_real_host_serves_is_made_up() {
     let served = served();
@@ -107,14 +170,27 @@ fn ids_of(sessions: &Value) -> Vec<i64> {
         .collect()
 }
 
-/// Every path in them is one below `/sample`, or within a repository. A link leads to
-/// `example.org`, which is nobody's: it is reserved for examples.
+/// Every path in them is one below `/sample`, or within a repository. A link leads to `example.org`,
+/// which is reserved for examples and still has a server, so nothing is loaded from there. The app
+/// loads from two names below `.example`, which no server has.
 #[test]
 fn what_is_made_up_names_no_real_place() {
-    for file in fs::read_dir(made_up()).expect("the folder") {
-        let path = file.expect("a file").path();
-        let text = fs::read_to_string(&path).expect("text");
-        let text = text.replace("https://example.org/", "");
+    let files = fs::read_dir(made_up()).expect("the folder");
+    let files = files.map(|file| file.expect("a file").path());
+    for path in files.chain([made_up().with_file_name("app.html")]) {
+        let mut text = fs::read_to_string(&path).expect("text");
+        // Each with what ends it, so that none passes as the beginning of another. The last one is what
+        // an MCP server calls its app by, which leads nowhere.
+        for known in [
+            "https://example.org/",
+            "https://tides.example/",
+            "https://tides.example\"",
+            "https://tides.example;",
+            "https://elsewhere.example/",
+            "ui://tides/",
+        ] {
+            text = text.replace(known, "");
+        }
         for real in ["/Users/", "/home/", "/private/", "://"] {
             assert!(!text.contains(real), "{real} is in {}", path.display());
         }

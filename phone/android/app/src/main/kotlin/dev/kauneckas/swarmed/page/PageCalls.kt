@@ -50,6 +50,9 @@ class PageCalls internal constructor(
     private var isPassedOver = false
     private var life: Life? = null
 
+    /** By what the app knows the page's own field for photos. */
+    internal val word = FieldWord()
+
     /** Whether the page and the app understand each other. If not, a screen has to say so. */
     val talks: StateFlow<Talks> = far.asStateFlow()
 
@@ -106,6 +109,11 @@ class PageCalls internal constructor(
         app.launch { if (life != null) post(AppSays.BACK) }
     }
 
+    /** Tells the page that the document [view], by its id, does not come into the frame it has for it. */
+    internal fun lacks(view: String) {
+        app.launch { if (life != null) post(AppSays.viewFailed(view)) }
+    }
+
     /**
      * The page is gone, or its renderer is. What it said before is still read, since a press may be
      * among it. So for a moment there may still come something to post.
@@ -136,6 +144,8 @@ class PageCalls internal constructor(
 
             says is PageSays.Try -> page.wishes.tries()
 
+            says is PageSays.Choosing -> post(AppSays.choose(word.next()))
+
             says is PageSays.OfAnAsk -> now.asks.takes(says)
         }
     }
@@ -158,6 +168,7 @@ class PageCalls internal constructor(
     private fun end() {
         life?.end()
         life = null
+        word.goes()
         closes.value = false
         adds.value = emptyList()
     }

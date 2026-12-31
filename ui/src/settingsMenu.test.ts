@@ -294,6 +294,7 @@ describe("the phone app's settings", () => {
         "Phone app",
         "How phones reach this Mac",
         "Pair the phone app",
+        "Notices on a locked phone",
         "Keep this Mac awake for the phone app",
     ];
     const remote = (phoneApp: boolean) =>
@@ -315,7 +316,9 @@ describe("the phone app's settings", () => {
         const found = findSettings(settingsIndex(plain, "plain", true), "relay", plain);
         expect(found.map((entry) => entry.label)).toEqual(NAMED.slice(0, 2));
         const sleeps = findSettings(settingsIndex(plain, "plain", true), "sleep", plain);
-        expect(sleeps.map((entry) => entry.label)).toEqual(NAMED.slice(3));
+        expect(sleeps.map((entry) => entry.label)).toEqual(NAMED.slice(4));
+        const locked = findSettings(settingsIndex(plain, "plain", true), "locked phone", plain);
+        expect(locked.map((entry) => entry.label)).toEqual(NAMED.slice(3, 4));
         for (const typed of ["remote_relays", "own relays", "n0"]) {
             const relays = findSettings(settingsIndex(plain, "plain", true), typed, plain);
             expect(

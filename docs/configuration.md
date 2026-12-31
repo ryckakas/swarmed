@@ -18,7 +18,7 @@ In the data directory:
 
 | File | Holds |
 | --- | --- |
-| `swarmed.db` | projects, [groups](#groups-of-repositories) with the repositories each names, tasks, sessions and everything said in them, the [accounts](#accounts), each repository's source of issues and whom you are signed in to Linear and Jira as, never the tokens ([Signing in to Linear and Jira](#signing-in-to-linear-and-jira)), how [keeping each agent up to date](coding-agents.md#kept-up-to-date) went last and when it is next looked at, and the devices paired for [remote access](#remote-access), a browser by a hash of its token alone and a [phone app](#the-phone-app-not-released) by the public half of its key, with the version and the protocol numbers its app named last (SQLite) |
+| `swarmed.db` | projects, [groups](#groups-of-repositories) with the repositories each names, tasks, sessions and everything said in them, the [accounts](#accounts), each repository's source of issues and whom you are signed in to Linear and Jira as, never the tokens ([Signing in to Linear and Jira](#signing-in-to-linear-and-jira)), how [keeping each agent up to date](coding-agents.md#kept-up-to-date) went last and when it is next looked at, and the devices paired for [remote access](#remote-access), a browser by a hash of its token alone and a [phone app](#the-phone-app-not-released) by the public half of its key, with the version and the protocol numbers its app named last and, if it gets [notices](#notices-on-a-locked-phone), where they go and what it was last told (SQLite) |
 | `settings.toml` | the settings, the rules every agent is given among them |
 | `projects/<project>.toml` | a project's configuration, below |
 | `projects/<project>.environments.toml` | its environments, readable by you alone |
@@ -1934,7 +1934,9 @@ wide, or any phone, however it is held. They come with the page, and nothing is 
   **Full screen** at its top to use it over the whole screen: what does not fit scrolls there. The
   arrow at the top, or Back, puts it back where it was, with all you did in it still there. While it
   is open the conversation stays where you left it, and what arrives counts as unread. When the
-  agent needs you, the end of the line at the top says so and leads there.
+  agent needs you, the end of the line at the top says so and leads there. If one could not be
+  loaded, as when the Mac was lost just then, its place says that it did not load. Press **Load
+  again**, or wait: it is loaded again by itself once the Mac answers.
 - **The message box** sends, and queues while the agent works, with Stop beside it. **Take back**
   moves a waiting message into the box again, to be changed or dropped; **Stop and send** does not
   let it wait. Enter makes a new line; only the button sends.
@@ -2161,8 +2163,9 @@ Phone app are:
 | Phone app | the switch, with all it opens listed beside it. It can be turned on only while remote access is on, and off at any time |
 | How phones reach this Mac | the relay they reach it by, or since when none can and why. Under it [the relays](#the-relays) they look for it at, with a mark at the one in use |
 | Pair the phone app | [pairing one](#pairing-a-phone-app), while remote access and the phone app are on |
+| Notices on a locked phone | [tells a paired phone that sessions wait for you](#notices-on-a-locked-phone), also while its app is closed. It can be turned on only while remote access and the phone app are on, and off at any time |
 | Keep this Mac awake for the phone app | [keeps it from going to sleep by itself](#keeping-this-mac-awake), so that a phone reaches it. It can be turned on only while remote access and the phone app are on, and off at any time |
-| Paired phones | the phones, how each is connected, [whether its app or Swarmed has to be updated](#whether-a-phone-app-and-swarmed-fit), and Revoke. The browsers stay under General, as Paired browsers |
+| Paired phones | the phones, how each is connected, [whether its app or Swarmed has to be updated](#whether-a-phone-app-and-swarmed-fit), whether it gets [notices](#notices-on-a-locked-phone), and Revoke. The browsers stay under General, as Paired browsers |
 
 The button that pairs a browser, under General, is called **Pair a browser** then, instead of **Pair
 a device**. Once the phone app is off and no phone is paired, all of this is gone again when you
@@ -2312,8 +2315,9 @@ then nothing is said. A phone app that has not connected since it was paired, or
 Swarmed can tell, has no version there. For an app that named none, `swarmed device list` says
 "no version".
 
-**In a script:** `swarmed device list` puts the version, and then what has to be updated, at the end
-of a phone app's line, each after a tab. A browser's line has neither.
+**In a script:** `swarmed device list` puts the version, then what has to be updated, and then how
+its [notices](#notices-on-a-locked-phone) stand, at the end of a phone app's line, each after a tab.
+What there is nothing to say of is left out. A browser's line has none of the three.
 
 **The app says the same of each host,** in its [list of hosts](#several-hosts) and in shorter words,
 or names the version of its Swarmed where neither has to be updated. For the host that is shown it
@@ -2354,7 +2358,12 @@ in front of you, and for what is not kept: [the rest of it](#what-you-typed-and-
 there again afterwards. The line at the top says what **Reload** would lose: "Reloading now keeps
 it.", "Reloading now loses the photos." or "Reloading now loses it." What is different in the app:
 
-- **Agents' views and MCP servers' apps do not show yet.** Their place in the conversation says so.
+- **Agents' views and MCP servers' apps show by themselves where Android's WebView keeps them off
+  the network.** The page finds that out each time it is loaded. WebView is meant to do so from
+  version 152 on, which the app asks for. Where it does not, each says so in its place and waits for
+  **Show**. An MCP server's app that names addresses lists them first and waits for **Show** in
+  any case, as in the window. Your yes holds until the app is started again at most. With a phone
+  app from before it showed them, their place says that it needs a newer one.
 - **There is no full window.** What the phone screens do not have is on the Mac.
 - **The line about a lost connection says more,** and has a second button, **Phone app**:
   [what it says](#when-the-mac-is-not-there).
@@ -2418,6 +2427,9 @@ ends while it is in front of you, the last two or three seconds of your typing c
   Mac, and after 90 days in which you did not change it.
 - **Photos are not kept.** The box says so: "2 photos are gone, as only text is kept. Add them
   again." Nor is an answer half given to an agent's question, which you can answer anew.
+- **What you do inside a view or an MCP server's app is not kept,** as in a browser: what you type
+  there, and what such an app left for the agent to go with your next message, are gone once the app
+  ends or loads the Mac's screens again.
 - **What was on its way as the app ended is not sent twice.** Its words are in the box again, which
   says "Finding out whether the Mac got this…". If it was sent, they leave the box; if not, it says
   so, and you can send them again. Where the Mac cannot say it, as a day later, the conversation and
@@ -2600,6 +2612,64 @@ have an agent run commands on this Mac.
 and the tasks' browsers and devices stay on this Mac, whichever way it is, and so does the rest of
 [what stays on the Mac](#what-stays-on-the-mac). So does the list of paired devices, but for one
 thing: a phone can take [itself](#unpairing-on-the-phone) off it.
+
+### Notices on a locked phone
+
+The app is connected only [while you have it in front of you](#in-the-app). To tell you in between
+that sessions wait for you, this Mac can send the phone an encrypted message through Google's push
+service. Turn on **Notices on a locked phone** in Settings → Remote access → Phone app. It is off by
+default.
+
+**So far this alone brings no notice:** each phone has to turn them on in the app too, and the app
+cannot do that yet. What follows is what this Mac does for a phone that has.
+
+**A notice names each session that needs you, stopped with an error or has finished,** with its
+repository and its task. Answer on this Mac, and it goes from the phone. What it says beyond that,
+and what Google learns, is in [SECURITY.md](../SECURITY.md#notices-on-a-locked-phone).
+
+**When it is sent:**
+
+- **About five seconds after something changed.** So several that come at once make one notice, and
+  one that you answer right away makes none. It makes no difference yet whether you are at this Mac.
+- **Requests and errors are sent as urgent,** a finished session is not. On a phone that has lain
+  still for a while, that one can come late.
+- **For a phone that is off or has no network** Google keeps it for a day.
+- **While this Mac sleeps it sends nothing.** [Keep it awake](#keeping-this-mac-awake) to hear of
+  what waits while you are out.
+- **One that does not get through is tried again,** after ten seconds, and then after ever longer,
+  up to ten minutes, or later if Google asks for that. Swarmed uses no proxy for this: on a network
+  that lets only a proxy out, none arrives.
+
+**What is not sent:**
+
+- what makes no sound on this Mac: a kind that is **Quiet** or **Off** under
+  [Notifications](#notifications), and what comes from a muted repository or a snoozed session;
+- what an architect decides for you, and a finished session that works for another one;
+- a kind that is turned off on the phone;
+- anything while the app is connected. What still waits as you leave it is sent then, without a
+  sound, since you have seen it there. If the connection was lost instead, it makes one.
+
+**The list of devices says how they stand,** in Settings and with `swarmed device list`: "Notices
+on", or **"Notices stopped: open the app on this phone once"**. They stop when Google no longer
+takes the address that the phone gave. Once the app has given another, the phone is told again what
+still waits. In Settings the phone's line says "Notices stopped", and the sentence stands below the
+list. While the switch is off, neither says anything.
+
+**Turned off, it sends nothing more.** What is on a phone's screen stays there. The phones stay as
+they are, so that turning it on again needs nothing on them.
+
+The setting is `remote_push`. Swarmed does not write it into `settings.toml` while it is off, and it
+counts only while remote access and the phone app are on. Agents cannot turn it on: `configure`
+refuses it, and does not propose it either.
+
+The key that notices are signed with is in `phone-push.key` in the [data
+directory](#where-things-are), readable by you alone. If you delete it, Swarmed makes another, and
+the notices of each phone stop until you open its app once.
+
+If the file is damaged, or Swarmed cannot read it, none is sent either, and Swarmed makes no other
+key by itself. The list then says of each phone that had notices: **"Notices stopped: phone-push.key
+cannot be used. Delete it in the data directory, then open the app on this phone once"**. Opening the
+app before the file is deleted does not help.
 
 ### Keeping this Mac awake
 
@@ -2787,7 +2857,8 @@ right to read it if they have it, as after you put it back from a backup.
 
 A copy has the same key and the same paired phones, so with both machines running there are two
 hosts that phones take for one. A relay sends a phone to whichever connected last, so it reaches now
-one and now the other. Swarmed cannot tell that this is so.
+one and now the other. With [notices](#notices-on-a-locked-phone) on, each also takes the other's
+off the phone. Swarmed cannot tell that this is so.
 
 The way out: delete `phone-host.key` on one of the two, and pair your phones with that one again.
 The other one keeps its phones.

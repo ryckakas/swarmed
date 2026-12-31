@@ -6,24 +6,32 @@
 //!   table of commands.
 //! - **The rules are those of the views port:** an origin of its own for each document, its own
 //!   policy, and a frame of the UI's page alone, which on a phone has [`PAGE_ADDRESS`].
+//! - **Every answer has the second header too,** as there: what the document may connect to, and
+//!   nothing in all that is no document ([`refused`]).
 
+use swarmed_core::{DocumentPolicy, NO_CONNECTIONS};
 use swarmed_protocol::PAGE_ADDRESS;
 
 use super::answering::{Reply, fits_a_header, nothing_here};
-use crate::views::Own;
+use crate::table::Refusal;
+use crate::views::{CONNECTION_ALLOWLIST, Own};
 
 /// The document at `path`, a slash and the id it was handed out under.
-pub(super) async fn given(documents: Own<'_>, path: &str) -> Reply {
-    let Some(id) = path.strip_prefix('/') else {
-        return nothing_here().into();
-    };
-    match documents.read(id, PAGE_ADDRESS).await {
-        // A policy that cannot be sent as a header serves nothing, as over HTTP.
-        Some((html, policy)) if fits_a_header(&policy) => {
-            Reply::new("text/html; charset=utf-8", html)
-                .with("Content-Security-Policy", &policy)
-                .not_kept()
-        }
-        _ => nothing_here().into(),
-    }
+pub(super) async fn given(documents: Own<'_>, path: &str) -> Result<Reply, Refusal> {
+    let id = path.strip_prefix('/').ok_or_else(nothing_here)?;
+    let read = documents.read(id, PAGE_ADDRESS).await;
+    // What cannot be sent as a header serves nothing, as over HTTP.
+    let sound = |sent: &DocumentPolicy| fits_a_header(sent) && fits_a_header(sent.connections());
+    let (html, sent) = read
+        .filter(|(_, sent)| sound(sent))
+        .ok_or_else(nothing_here)?;
+    let document = Reply::new("text/html; charset=utf-8", html)
+        .with("Content-Security-Policy", &sent)
+        .with(CONNECTION_ALLOWLIST, sent.connections());
+    Ok(document.not_kept())
+}
+
+/// What a request at this door is refused with.
+pub(super) fn refused(why: Refusal) -> Reply {
+    Reply::from(why).with(CONNECTION_ALLOWLIST, NO_CONNECTIONS)
 }

@@ -101,10 +101,12 @@ adb -s <serial> install -r phone/android/app/build/outputs/apk/debug/app-debug.a
 `-r` installs over the build that is there and keeps its data.
 
 **A test build shows a host's page in an older WebView than the real app does:** from version 119 on,
-so that an emulator will do, where the real app needs 152. From 152 on WebView goes by the app's list
-of what the page may connect to. An older one does so only with two flags, which
-`phone/device-test.sh` sets for its run, and only on a test image of Android. So whoever uses a test
-build on a phone needs WebView 152 or newer there for the same protection.
+so that an emulator will do, where the real app needs 152. From 152 on WebView is to go by the app's
+list of what the page may connect to, which nobody has tried on that version yet. An older one does
+so only with two features turned on by hand, as `phone/device-test.sh` does for its run, and only on a
+test image of Android. So whoever uses a test build on a phone needs WebView 152 or newer there for
+the same protection. In an older one the page says in the place of each view that it cannot be kept
+off the network, and waits for **Show**.
 
 **A picture from the emulator can lack parts of a row**, as seen with WebView 149 there: its software
 graphics lose them with multisampling, and the page is not at fault. To tell, put
@@ -130,11 +132,24 @@ none needs a host:
   none of the ways that it tries to another address leads out of the app, only the page itself is
   heard, links lead out only after a touch, Back closes its layers, it is there again after its
   renderer ended, and nothing that it showed is on the disk or in the log;
+- views and MCP apps in frames of that page, also made up for the tests: five come by themselves,
+  one of another host does not, and none finds the app, a file, the page's storage or another view.
+  No way that they try leads out, also where their documents come without the headers that hold
+  them. The check that the page runs says whether this WebView goes by their list;
+- an MCP app reaches the server that it declared, and the page, a view and an app that declared
+  another do not. The way is shut while another host is shown, and what is open ends with the app's
+  frame. The server is told neither the app's name nor the phone's model;
+- a page that hangs because of a view in it is there again without that view, and with what was
+  typed;
 - a photo from the camera or the gallery reaches the page byte for byte, neither opens without a
   touch, and no picture is left once the page has closed or loaded itself again. Android's own
   screens do not open for this: the test stands in for them, with pictures that it draws. Those for
-  the gallery it puts among the device's photos, and takes them out again. Only one test opens
-  Android's picker: the page loads itself again behind it, and can have photos chosen after that;
+  the gallery it puts among the device's photos, and takes them out again. Only two tests open
+  Android's picker. Behind it the page loads itself again in one, and loses a view in the other, and
+  can have photos chosen after that;
+- the page's own field opens for photos while a view asks for them all the time, and the view gets
+  none. WebView can drop the page's field meanwhile, which takes another press of the plus. The test
+  presses again for that alone, four times at most, and prints how many it took;
 - a page does not get what it has no use for, and from an empty frame, where it still finds the
   functions that open files, it opens none;
 - what a page keeps on the phone is there for its own host's next page and for no other host's, and
@@ -150,9 +165,21 @@ command runs `KeptApartTest` a second time, in a new process, which fails if it 
 delete. In the first run that test prints that this is not checked there, as it should.
 
 On a test image (a `userdebug` build of Android, as Google's emulator images without the Play Store
-are) the command sets two flags for the WebView, with which an older one goes by the app's list too,
-and takes them away at the end. Where the WebView does not know the list all the same, its test says
-so in what is printed.
+are) the command sets flags for the WebView, and takes them away at the end:
+
+- **Two features,** with which an older one goes by the app's lists too. Where the WebView does not
+  know the lists all the same, the tests say so in what is printed.
+- **Where names lead.** Any below `reach.example`, which nobody can have, is the device itself, and
+  no other is found. So the tests have a server there for their MCP apps, with a certificate that
+  they make as they run and that they alone accept. No name server is asked for anything.
+
+One of those names, `kept.reach.example`, is also reached by `http:`, in a test build alone
+(`src/debug/res/xml/network_security.xml`). WebView's cache keeps nothing that came with such a
+certificate, so what empties it is tried with that.
+
+A phone that is no test image reads no flags. The tests that need such a server then print that
+nothing was looked at, and all others run there too. That is where to try a view's ways out on the
+WebView that the real app needs, and it needs no pairing.
 
 The command builds the test build and its tests, installs both on the device that you name, an
 emulator or a phone, and runs them there:
@@ -348,7 +375,7 @@ It prints a code as text, to paste into the app, and takes these words, each wit
 | `refuse` | refuses every call from then on, as a real host does that of a phone it never knew |
 | `later` | tells every phone from then on to try again later |
 | `keep` | is a host from then on that is too old to let a phone take itself off the list |
-| `usual` | ends each of these six, `huge` and `slow` |
+| `usual` | ends each of these six, `huge`, `slow` and `nolist` |
 | `ask` | has a made-up session ask for permission |
 | `drop` | ends every link, so that the phones come again |
 | `early` | does the same as a phone next asks for the overview, which is among the first it reads |
@@ -357,6 +384,7 @@ It prints a code as text, to paste into the app, and takes these words, each wit
 | `update` | goes over to the UI of `--next-ui`, as when a host is updated, and back the next time |
 | `huge` | answers every call from then on with just under 64 MB, and sends the first script of the UI as large |
 | `slow` | does at once what is pressed from then on, and answers it 20 seconds later, so that the app can be ended in between. What came of a press it says after 6 seconds |
+| `nolist` | gives out views and MCP apps from then on without the list of what they may connect to, as a Swarmed did before it sent phones one |
 
 It says of each phone whether it is connected directly or through a relay, when it is gone, and when
 it has taken itself off the list. It also says which commands were pressed in the app, which came
@@ -365,11 +393,11 @@ none of them and shows none.
 Ctrl-Z pauses it, so that the app loses its host, and `fg` brings it back with the same key. Ctrl-C
 ends it for good: what was paired with it stays without a host.
 
-`older` to `usual`, `huge` and `slow` end every link too, so that the phones come again and find it
-so. After `older` and `newer` the app tries again only as its user presses **Try again** or comes
-back to it.
+`older` to `usual`, `huge`, `slow` and `nolist` end every link too, so that the phones come again and
+find it so. After `older` and `newer` the app tries again only as its user presses **Try again** or
+comes back to it.
 
-The last eight need a page. What to know of that:
+The last nine need a page. What to know of that:
 
 - **The folders are read once, as it starts, into memory.** A link in one of them is refused, and no
   request leads to the disk. Give it only what any phone paired with it may see.
@@ -379,6 +407,14 @@ The last eight need a page. What to know of that:
 - **Some things happen,** in memory alone: a permission request goes once it is answered, a message
   that is sent is in the conversation, a task that is started is there with its words, and the
   session at work goes on writing by itself.
+- **The chat "Draw the tides" has two views and two MCP apps.** One of the views has links. The first
+  MCP app declares nothing, so it shows by itself. The second declares `https://tides.example` and
+  waits for **Show**. Each has a button that loads from there and one that loads from
+  `https://elsewhere.example`, which neither declares. No server has either name, so all that they
+  can say is whether the policy let the load through. **Refresh** calls a tool that waits for a
+  permission.
+- **With `nolist` all four show as before,** but the second MCP app gets nothing from what it
+  declared: where the list is missing, the phone app lets nothing through.
 - **`--next-ui` names a second build,** which needs another fingerprint than the first.
 - **An app asks for the files of a UI only if it does not have that one yet.** So for the huge
   script type `huge`, and then `update`.

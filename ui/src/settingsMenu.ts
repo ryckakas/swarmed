@@ -416,10 +416,14 @@ function remoteEntries(phoneApp: boolean): SettingEntry[] {
                 "relay, own relays, remote_relays, n0, connection, offline, phone app",
             ],
             [PHONE_LABELS.pair, "code, QR code, number"],
+            [
+                PHONE_LABELS.push,
+                "notifications, push, lock screen, Google, needs you, error, finished",
+            ],
             [PHONE_LABELS.awake, "sleep, caffeinate, power adapter, battery, lid closed, energy"],
             [
                 DEVICES_LABELS.phones,
-                "paired devices, revoke, last seen, lost, app version, too old, update",
+                "paired devices, revoke, last seen, lost, app version, too old, update, notices stopped",
             ],
         ]),
     ];

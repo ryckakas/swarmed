@@ -8,7 +8,10 @@ import { consentKey } from "./mcpApps";
 
 /** The page's link to its Mac, as far as this reads it. */
 interface Link {
-    app?: { offers: (offer: string) => boolean };
+    app?: {
+        offers: (offer: string) => boolean;
+        onViewFailed: (listener: (view: string) => void) => () => void;
+    };
     offers: (command: string) => boolean;
     connect: () => Promise<void>;
     paired: () => boolean;
@@ -25,7 +28,7 @@ const { api } = vi.hoisted(() => ({
 vi.mock("./api", () => ({ api }));
 
 /** A frame as a page has one, with somebody inside. */
-class Frame {
+class Frame extends EventTarget {
     readonly contentWindow = {};
     readonly has: Record<string, string> = {};
     className = "";
@@ -76,6 +79,13 @@ async function checking(): Promise<Frame> {
     return frames.at(-1) as Frame;
 }
 
+/** The same once the check has loaded. */
+async function loadedCheck(): Promise<Frame> {
+    const frame = await checking();
+    frame.dispatchEvent(new Event("load"));
+    return frame;
+}
+
 /** The link goes down, or is back. */
 function linkIs(now: boolean) {
     up = now;
@@ -92,10 +102,10 @@ function Reads({ read }: { read: () => unknown }) {
 /** The module as a page that was just loaded has it, with how a link fails there. */
 async function loaded() {
     vi.resetModules();
-    const { learnViewRule, useViewRule, CHECK_WITHIN, LOOK_AGAIN } = await import("./viewRule");
+    const { learnViewRule, useViewRule, ...times } = await import("./viewRule");
     const { LinkError } = await import("./api/client");
     const rule = () => renderToStaticMarkup(createElement(Reads, { read: useViewRule }));
-    return { learn: () => learnViewRule(), rule, LinkError, CHECK_WITHIN, LOOK_AGAIN };
+    return { learn: () => learnViewRule(), rule, LinkError, ...times };
 }
 
 beforeEach(() => {
@@ -185,6 +195,9 @@ describe("which rule a page elsewhere goes by", () => {
         const at = await loaded();
         const learnt = at.learn();
         const frame = await checking();
+        // A slow link takes nothing of the time it has to speak.
+        await vi.advanceTimersByTimeAsync(at.LOADED_WITHIN - 100);
+        frame.dispatchEvent(new Event("load"));
         await vi.advanceTimersByTimeAsync(at.CHECK_WITHIN - 100);
         expect(at.rule()).toBe("null");
         await vi.advanceTimersByTimeAsync(100);
@@ -197,6 +210,19 @@ describe("which rule a page elsewhere goes by", () => {
         await at.learn();
         expect(at.rule()).toBe("after_press");
         expect(asked).toHaveLength(2);
+    });
+
+    it("is a press for each where the check does not load in its time", async () => {
+        const at = await loaded();
+        const learnt = at.learn();
+        const frame = await checking();
+        await vi.advanceTimersByTimeAsync(at.LOADED_WITHIN - 100);
+        expect(at.rule()).toBe("null");
+        await vi.advanceTimersByTimeAsync(100);
+        await learnt;
+        expect(asked).toEqual(["somewhere", { checked: null }]);
+        expect(at.rule()).toBe("after_press");
+        expect(frame.there).toBe(false);
     });
 
     it("is found out once, however often it is asked for", async () => {
@@ -225,7 +251,11 @@ describe("which rule a page elsewhere goes by", () => {
     });
 
     it("is not shown inside a phone app that does not bring views", async () => {
-        api.remote = { ...(api.remote as Link), app: { offers: (offer) => offer !== "views" } };
+        const app = {
+            offers: (offer: string) => offer !== "views",
+            onViewFailed: () => () => undefined,
+        };
+        api.remote = { ...(api.remote as Link), app };
         const at = await loaded();
         await at.learn();
         expect(at.rule()).toBe("not_shown");
@@ -267,6 +297,72 @@ describe("which rule a page elsewhere goes by", () => {
         await learnt;
         expect(at.rule()).toBe("after_press");
         expect(frames).toHaveLength(1);
+    });
+});
+
+describe("which rule a page goes by whose check the phone app could not get", () => {
+    let hears = new Set<(view: string) => void>();
+    /** The app says that nothing came into the frame that was to load `view`. */
+    const lost = (view = CHECK.slice(-32)) => {
+        for (const listener of hears) {
+            listener(view);
+        }
+    };
+
+    beforeEach(() => {
+        hears = new Set();
+        const app = {
+            offers: () => true,
+            onViewFailed: (listener: (view: string) => void) => {
+                hears.add(listener);
+                return () => hears.delete(listener);
+            },
+        };
+        api.remote = { ...(api.remote as Link), app };
+    });
+
+    it("is found out by another, as that says nothing of the browser", async () => {
+        const at = await loaded();
+        const learnt = at.learn();
+        const first = await loadedCheck();
+        lost("0b".repeat(16));
+        expect(first.there).toBe(true);
+        lost();
+        expect(first.there).toBe(false);
+        await vi.advanceTimersByTimeAsync(at.LOOK_AGAIN);
+        says((await loadedCheck()).contentWindow, HELD);
+        await learnt;
+        expect(at.rule()).toBe("held");
+        expect(asked).toEqual(["somewhere", "somewhere", { checked: HELD }]);
+        expect(hears.size).toBe(0);
+    });
+
+    it("is a press for each where the second does not come either", async () => {
+        const at = await loaded();
+        const learnt = at.learn();
+        await checking();
+        lost();
+        await vi.advanceTimersByTimeAsync(at.LOOK_AGAIN);
+        await checking();
+        lost();
+        await learnt;
+        expect(at.rule()).toBe("after_press");
+        expect(asked).toEqual(["somewhere", "somewhere", { checked: null }]);
+        expect(frames).toHaveLength(2);
+    });
+
+    it("waits for the link that it was lost with", async () => {
+        const at = await loaded();
+        const learnt = at.learn();
+        await checking();
+        linkIs(false);
+        lost();
+        await vi.advanceTimersByTimeAsync(10 * at.LOOK_AGAIN);
+        expect(frames).toHaveLength(1);
+        linkIs(true);
+        says((await loadedCheck()).contentWindow, HELD);
+        await learnt;
+        expect(at.rule()).toBe("held");
     });
 });
 
@@ -345,7 +441,7 @@ describe("which rule a page goes by while its link is lost", () => {
     it("has a check that was silent meanwhile speak again", async () => {
         const at = await loaded();
         const learnt = at.learn();
-        await checking();
+        await loadedCheck();
         api.viewRule = () => Promise.reject(new at.LinkError());
         linkIs(false);
         await vi.advanceTimersByTimeAsync(at.CHECK_WITHIN + at.LOOK_AGAIN);

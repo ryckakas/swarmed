@@ -20,7 +20,7 @@ import { PhoneScreens } from "./PhoneScreens";
 import { OwnScreen, TaskList } from "./TaskList";
 import { TABS } from "./tabs";
 
-// The phone screens inside the sample's phone app, which brings photos and no views.
+// The phone screens inside the sample's phone app.
 vi.mock("../api", async () => {
     const { createMockApi } = await import("../api/mock");
     return { api: createMockApi("?remote&app") };
@@ -289,15 +289,10 @@ describe("the entry at the end of the tasks", () => {
 describe("what the app does not bring", () => {
     const VIEW: AgentEvent = { type: "view", id: "v", title: "Chart", html: "<p>Hi</p>", data: 1 };
     const VIEW_SAID =
-        "This view comes with the next version of the phone app. For now it shows in Swarmed on the Mac.";
+        "This view needs a newer version of the phone app. Until then it shows in Swarmed on the Mac.";
     const APP_SAID =
-        "This app comes with the next version of the phone app. For now it shows in Swarmed on the Mac.";
-
-    /** The page in an app that brings everything. */
-    const withAll = () => {
-        const { app, ...link } = remote as RemoteLink;
-        api.remote = app ? { ...link, app: { ...app, offers: () => true } } : link;
-    };
+        "This app needs a newer version of the phone app. Until then it shows in Swarmed on the Mac.";
+    const older = () => inAppWith({ offers: () => false });
     const box = () =>
         touched(createElement(MessageBox, { session: sampleSession(), asked: false }));
 
@@ -312,12 +307,12 @@ describe("what the app does not bring", () => {
 
     it("is a view, which says so in its place", () => {
         const view = () => touched(createElement(HtmlView, { html: "<p>Hi</p>", title: "Chart" }));
+        expect(view()).not.toContain(VIEW_SAID);
+        older();
         expect(view()).toContain(`<p>${VIEW_SAID}</p>`);
         expect(view()).toContain("Chart");
         expect(view()).toContain("view-on-the-mac");
         expect(view()).not.toMatch(/<iframe|<button/);
-        withAll();
-        expect(view()).not.toContain(VIEW_SAID);
     });
 
     it("is an app of an MCP server, which says so in its place", () => {
@@ -335,11 +330,11 @@ describe("what the app does not bring", () => {
             result: null,
         } as unknown as Parameters<typeof McpAppView>[0]["item"];
         const app = () => touched(createElement(McpAppView, { item, sessionId: SESSION }));
+        expect(app()).not.toContain(APP_SAID);
+        older();
         expect(app()).toContain(`<p>${APP_SAID}</p>`);
         expect(app()).toContain("App from the weather server");
         expect(app()).not.toMatch(/<iframe|<button/);
-        withAll();
-        expect(app()).not.toContain(APP_SAID);
     });
 
     it("is a full window: what is not on these screens is in Swarmed on the Mac", () => {
@@ -367,11 +362,15 @@ describe("what the app does not bring", () => {
             }),
             touched(createElement(Conversation, talk)),
         ];
+        older();
+        const without = touched(createElement(Conversation, talk));
         initial.load = "loading";
-        for (const html of [...all, screens()]) {
-            expect(html).not.toMatch(names);
+        for (const html of [...all, without, screens()]) {
+            // What the Mac alone can do keeps its name, and is off here as anywhere else.
+            expect(html.replace(">Open in browser</button>", "")).not.toMatch(names);
         }
         expect(all[0]).toContain("Swarmed was updated.");
-        expect(all.at(-1)).toContain(VIEW_SAID);
+        expect(all.at(-1)).toContain("Full screen</button>");
+        expect(without).toContain(VIEW_SAID);
     });
 });

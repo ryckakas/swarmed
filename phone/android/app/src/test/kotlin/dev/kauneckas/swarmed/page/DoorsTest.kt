@@ -8,16 +8,22 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.io.File
 
-/** That a page's requests lead to its own files or nowhere, whatever a hostile page writes. */
+/** Where a page's requests lead, whatever a hostile page writes. */
 @RunWith(RobolectricTestRunner::class)
 // Without the app's own start, which logs from another thread that Rust is not there.
 @Config(application = android.app.Application::class)
 class DoorsTest : StartsUi() {
-    /** What the door for [address] leads to, or null if it is shut. */
+    /** Which file the door for [address] leads to, or null if it leads to none. */
     private fun pathOf(
         address: String,
         method: String = "GET",
     ): String? = (doorFor(address, method) as? Door.File)?.path
+
+    /** The same for what a frame shows. */
+    private fun viewOf(
+        address: String,
+        method: String = "GET",
+    ): String? = (doorFor(address, method) as? Door.View)?.path
 
     @Test
     fun `the page's address leads to the file that its path names`() {
@@ -33,75 +39,91 @@ class DoorsTest : StartsUi() {
         for ((written, path) in paths) assertEquals(written, path, pathOf(PAGE_ADDRESS + written))
     }
 
+    /** Each way to write [origin], or something close to it, that is not its address. */
+    private fun almost(origin: String): List<String> {
+        val name = origin.removePrefix("https://")
+        return listOf(
+            origin,
+            "$origin?a",
+            "$origin#a",
+            " $origin/",
+            "\n$origin/",
+            "$origin\\a.js",
+            "$origin\t/a.js",
+            "$origin:443/",
+            "$origin:8443/",
+            "$origin:/",
+            "$origin./",
+            "$origin.example.com/",
+            "$origin%2Fa.js",
+            "$origin%00/",
+            "$origin@example.com/",
+            "https://$name@example.com/a.js",
+            "https://user@$name/",
+            "https://user:word@$name/",
+            "https://@$name/",
+            "https://${name.replaceFirstChar(Char::uppercase)}/",
+            "HTTPS://$name/",
+            "https://${name.replace('a', '\u0430')}/",
+            "https://%${name.first().code.toString(radix = 16)}${name.drop(1)}/",
+            "https:/$name/",
+            "https:$name/",
+            """https:\\$name\""",
+            "https:///$name/",
+            "http://$name/",
+            "ws://$name/",
+            "wss://$name/",
+            "ftp://$name/",
+            "blob:$origin/0b5c2b1e",
+            "filesystem:$origin/temporary/a",
+            "view-source:$origin/",
+            "https://other.$name/",
+            "https://${name.replaceFirst(".", "")}/",
+        )
+    }
+
     @Test
-    fun `every other address is shut`() {
+    fun `every other address leads out of the phone, and to nothing of the app's`() {
         val addresses =
-            listOf(
-                "",
-                "/",
-                "/assets/a.js",
-                PAGE_ADDRESS,
-                "$PAGE_ADDRESS?a",
-                "$PAGE_ADDRESS#a",
-                " $PAGE_ADDRESS/",
-                "\n$PAGE_ADDRESS/",
-                "$PAGE_ADDRESS\\a.js",
-                "$PAGE_ADDRESS\t/a.js",
-                "$PAGE_ADDRESS:443/",
-                "$PAGE_ADDRESS:8443/",
-                "$PAGE_ADDRESS:/",
-                "$PAGE_ADDRESS./",
-                "$PAGE_ADDRESS.example.com/",
-                "$PAGE_ADDRESS%2Fa.js",
-                "$PAGE_ADDRESS%00/",
-                "$PAGE_ADDRESS@example.com/",
-                "https://app.swarmed.invalid@example.com/a.js",
-                "https://user@app.swarmed.invalid/",
-                PAGE_ADDRESS.replace("://", "://user:word@") + "/",
-                "https://@app.swarmed.invalid/",
-                "https://APP.swarmed.invalid/",
-                "HTTPS://app.swarmed.invalid/",
-                "https://\u0430pp.swarmed.invalid/",
-                "https://%61pp.swarmed.invalid/",
-                "https:/app.swarmed.invalid/",
-                "https:app.swarmed.invalid/",
-                """https:\\app.swarmed.invalid\""",
-                "https:///app.swarmed.invalid/",
-                "http://app.swarmed.invalid/",
-                "ws://app.swarmed.invalid/",
-                "wss://app.swarmed.invalid/",
-                "ftp://app.swarmed.invalid/",
-                "blob:$PAGE_ADDRESS/0b5c2b1e",
-                "filesystem:$PAGE_ADDRESS/temporary/a",
-                "view-source:$PAGE_ADDRESS/",
-                "https://swarmed.invalid/",
-                "https://other.app.swarmed.invalid/",
-                "https://appswarmed.invalid/",
-                "https://example.com/?$PAGE_ADDRESS/",
-                "https://example.com/#$PAGE_ADDRESS/",
-                "https://example.com/$PAGE_ADDRESS/",
-                "https://127.0.0.1/",
-                "file:///etc/hosts",
-                "content://settings/system",
-                "data:text/html,a",
-                "about:blank",
-                "about:srcdoc",
-                "javascript:1",
-            )
-        for (address in addresses) assertNull(address, pathOf(address))
+            almost(PAGE_ADDRESS) + almost(VIEWS_ADDRESS) +
+                listOf(
+                    "",
+                    "/",
+                    "/assets/a.js",
+                    "https://swarmed.invalid/",
+                    "https://example.com/?$PAGE_ADDRESS/",
+                    "https://example.com/#$PAGE_ADDRESS/",
+                    "https://example.com/$PAGE_ADDRESS/",
+                    "https://127.0.0.1/",
+                    "file:///etc/hosts",
+                    "content://settings/system",
+                    "data:text/html,a",
+                    "about:blank",
+                    "about:srcdoc",
+                    "javascript:1",
+                )
+        for (address in addresses) assertEquals(address, Door.Out, doorFor(address, "GET"))
     }
 
     @Test
-    fun `the views' address is shut, as long as the app shows none`() {
-        assertNull(pathOf("$VIEWS_ADDRESS/"))
-        assertNull(pathOf("$VIEWS_ADDRESS/view/1"))
+    fun `the views' address leads to the document that its path names, and to no file`() {
+        val id = "/11221122112211221122112211221122"
+        val paths = mapOf(id to id, "$id?a=/b" to id, "$id#a" to id, "/" to "/", "/a/b" to "/a/b")
+        for ((written, path) in paths) {
+            assertEquals(written, path, viewOf(VIEWS_ADDRESS + written))
+            assertNull(written, pathOf(VIEWS_ADDRESS + written))
+            assertNull(written, viewOf(PAGE_ADDRESS + written))
+        }
     }
 
     @Test
-    fun `nothing but GET leads to a file`() {
+    fun `nothing but GET leads to a file or a document, and none of it out of the phone`() {
         val methods =
             listOf("POST", "HEAD", "PUT", "DELETE", "OPTIONS", "PATCH", "TRACE", "get", "GET ", "")
-        for (method in methods) assertNull(method, pathOf("$PAGE_ADDRESS/", method))
+        for (method in methods) {
+            assertEquals(method, false, (doorFor("$PAGE_ADDRESS/", method) as Door.Shut).isViews)
+            assertEquals(method, true, (doorFor("$VIEWS_ADDRESS/a", method) as Door.Shut).isViews)
+        }
     }
 
     /** The door hands on what is written, and the list of files is what decides. */

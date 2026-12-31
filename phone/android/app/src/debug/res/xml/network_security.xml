@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- For the device tests alone (EmptiedCacheTest): WebView keeps in its cache what came by http,
+         and nothing that came from their servers by https. All else is as in the real app, where
+         nothing goes by http. Nobody can have this name, and phone/device-test.sh has WebView take it
+         for the device itself. -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">kept.reach.example</domain>
+    </domain-config>
+</network-security-config>

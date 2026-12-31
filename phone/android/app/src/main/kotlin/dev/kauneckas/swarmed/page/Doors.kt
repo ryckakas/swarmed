@@ -9,15 +9,28 @@ internal const val PAGE_ADDRESS = "https://app.swarmed.invalid"
 /** The origin of agents' views and MCP apps, as `crates/protocol/src/address.rs` has it. */
 internal const val VIEWS_ADDRESS = "https://views.swarmed.invalid"
 
-/** Where a request of the page's, or of anything in it, leads. None ever leaves the phone. */
+/** Where a request of the page's, or of anything in it, leads. */
 internal sealed interface Door {
     /** To the page's own files. Which one [path] names, if any, is for [OpenPage.file] to say. */
     class File(
         val path: String,
     ) : Door
 
-    /** Nowhere: the app answers that it gives nothing. */
-    data object Shut : Door
+    /** To what the page has in its frames. Which document [path] names, if any, only its host knows. */
+    class View(
+        val path: String,
+    ) : Door
+
+    /** Nowhere, though it is one of the app's two addresses: the app answers that it gives nothing. */
+    class Shut(
+        val isViews: Boolean,
+    ) : Door
+
+    /**
+     * Out of the phone. **The app answers that it gives nothing** here too, unless an MCP app in the
+     * page declared the origin of this address and has a [WayOut].
+     */
+    data object Out : Door
 }
 
 /**
@@ -31,10 +44,14 @@ internal fun doorFor(
     address: String,
     method: String,
 ): Door {
-    val file = address.pathAt(PAGE_ADDRESS)?.takeIf { method == "GET" }
-    // The one place where a request to VIEWS_ADDRESS is to be answered, once the app shows agents'
-    // views (#867).
-    return if (file != null) Door.File(file) else Door.Shut
+    val file = address.pathAt(PAGE_ADDRESS)
+    val view = address.pathAt(VIEWS_ADDRESS)
+    return when {
+        file == null && view == null -> Door.Out
+        method != "GET" -> Door.Shut(isViews = view != null)
+        file != null -> Door.File(file)
+        else -> Door.View(view.orEmpty())
+    }
 }
 
 /**

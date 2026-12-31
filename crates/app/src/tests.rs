@@ -3846,7 +3846,7 @@ fn the_ui_can_show_the_app_of_a_call_and_call_its_servers_tools() {
     let shown = app.wait_for_event(id, "app");
     // The file it is kept in: the HTML never reaches the window but by its frame.
     assert_eq!(shown.get("html"), None);
-    assert_eq!(shown["callable"], json!(["chart", "refresh"]));
+    assert_eq!(shown["callable"], json!(["chart", "refresh", "clear"]));
     let csp = json!({ "connect": ["https://api.example.com", "http://plain.example.com"],
                       "resources": [], "frames": [], "base_uris": [] });
     let put =

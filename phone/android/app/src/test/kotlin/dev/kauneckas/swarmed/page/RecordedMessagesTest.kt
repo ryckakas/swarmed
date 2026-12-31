@@ -43,6 +43,7 @@ class RecordedMessagesTest {
                 "ask-after-a-press" to "ask 4 POST /api/press 0 $press",
                 "ask-events" to "ask 3 GET /api/events 0 ",
                 "ask-press" to "ask 2 POST /api/call/session_send 1 $body $press",
+                "choosing" to "choosing",
                 "draft" to "draft 1/message/12 $draft",
                 "draft-gone" to "draft 1/message/12 null",
                 "drafts" to "drafts",
@@ -124,14 +125,16 @@ class RecordedMessagesTest {
                 "answer" to AppSays.answer(1, 200, headers),
                 "answer-refused" to AppSays.answer(2, 409, headers),
                 "back" to AppSays.BACK,
+                "choose" to AppSays.choose("k3v9x0q7w2m5t8b1"),
                 "failed" to AppSays.failed(2),
                 "hello" to first.hello(),
                 "hello-with-a-look" to only("look").hello(look = look),
                 "hello-with-own-screen" to only("own-screen").hello(),
                 "hello-with-all-offers" to only("look", "own-screen", "photos").hello(look = look),
-                "hello-with-drafts" to AppSays.ThisApp("0.1.0").hello(drafts = drafts()),
+                "hello-with-drafts" to AppSays.ThisApp("0.1.0", FOUR).hello(drafts = drafts()),
                 "hello-with-a-clock" to
-                    AppSays.ThisApp("0.1.0", clock = PhoneClock.Of24).hello(),
+                    AppSays.ThisApp("0.1.0", FOUR, clock = PhoneClock.Of24).hello(),
+                "hello-with-views" to AppSays.ThisApp("0.1.0", clock = PhoneClock.Of24).hello(),
                 "hello-without-a-number" to first.hello(picked = null),
                 "standing-up" to AppSays.UP,
                 "standing-down" to AppSays.DOWN,
@@ -141,6 +144,7 @@ class RecordedMessagesTest {
                 "standing-app-too-old" to AppSays.APP_TOO_OLD,
                 "standing-stopped" to AppSays.STOPPED,
                 "ui" to AppSays.ui(NEWER_UI),
+                "view-failed" to AppSays.viewFailed("11221122112211221122112211221122"),
             )
     }
 
@@ -176,6 +180,7 @@ class RecordedMessagesTest {
             is PageSays.Newer -> "newer $text"
             is PageSays.OwnScreen -> "own-screen"
             is PageSays.Try -> "try"
+            is PageSays.Choosing -> "choosing"
             is PageSays.Ask -> "ask $id $method $path $pieces ${headers.told()}"
             is PageSays.Piece -> "piece $id $last $text"
             is PageSays.Took -> "took $id $pieces"
@@ -187,6 +192,8 @@ class RecordedMessagesTest {
         toSortedMap().entries.joinToString(" ") { (name, value) -> "$name=$value" }
 
     private companion object {
+        /** What an app offered before it showed views. */
+        val FOUR = listOf("drafts", "look", "own-screen", "photos")
         const val ITS_UI = "5f1d7a84db00d2fce00b31a7fc73224f5f1d7a84db00d2fce00b31a7fc73224f"
         const val NEWER_UI = "a4c09e6b17d2538ff1e06b94cd72385aa4c09e6b17d2538ff1e06b94cd72385a"
     }

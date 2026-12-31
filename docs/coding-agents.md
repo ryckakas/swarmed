@@ -1468,11 +1468,13 @@ can read them when the app shows nothing.
     server lets apps call. Claude Code decides it as it would its own call of that tool: in
     Ask mode it asks you first, in Auto and Bypass it runs. Its result goes back to the app and
     stays out of the agent's context. With the agent not running, the app's calls fail.
-- **The network:** an app reaches nothing unless its server declares where (`https:` origins
-  by name, and `wss:` for connecting; never an IP address, nor every subdomain of a whole
-  top-level domain). Swarmed lists those addresses and loads the app only when you
-  press **Show**; your yes holds for that server's apps that reach the same addresses, in Swarmed's
-  own window until Swarmed quits and in a paired browser until you load the page again. A [paired
+- **The network:** an app reaches nothing unless its server declares where (`https:` origins by
+  name, and `wss:` for connecting; never an IP address, however it is written, nor `localhost` or a
+  name below it, nor one below `invalid`, which nobody can have, nor every subdomain of a whole
+  top-level domain). A name is not looked up, so one can lead to a machine on your own network.
+  Swarmed lists those addresses and loads the app only when you press **Show**; your yes holds for
+  that server's apps that reach the same addresses, in Swarmed's own window until Swarmed quits and
+  in a paired browser until you load the page again. A [paired
   browser](configuration.md#what-a-paired-device-can-do) that cannot keep an app to those addresses,
   such as Firefox or Safari, says so, and asks for that press before every app. So does Swarmed's
   own window, should a version of macOS not keep an app to them. Anything declared that is not such

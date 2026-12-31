@@ -25,6 +25,13 @@ untrue updates it. These are the rules that keep the promises.
   alone, and is never logged or published, which also takes
   [keeping iroh's log calls out](lints-and-ci.md#dependencies). Of a revoked phone nothing is kept
   but its public key.
+- **What a push to a phone app takes** (`phone_push.rs` in the core): the signing key, in a file
+  kept as the host key's is (`key_file.rs`), and, in the phone's row of the store, its push address,
+  its public key and its secret. With all of them anybody could show notices on that phone. So none
+  is in a log, an event, an answer to a phone, an error or a `Debug`, or told to an agent or a page.
+  A front end hears of a phone only whether it gets notices, or why they stopped (`PhonePush`). The
+  public half of the signing key alone goes out: to a phone that asks for it, and to Google with
+  each push.
 - **A phone app's pairing code** (`phone_pairing.rs` in the core) is shown to the user and goes
   nowhere else: never logged, handed to an agent or stored. The store keeps the public half of its
   key, and `Debug` shows neither the code nor its QR code. A window has it from the reply to its
@@ -76,6 +83,13 @@ untrue updates it. These are the rules that keep the promises.
   alone, and nothing of either is logged.
 - **How a phone app is connected is kept without an address** (`phone_app.rs` in the core): directly
   or through a relay, and no more.
+- **A push to a phone app holds names, a kind and a time, and nothing that was said**
+  (`phone_push/waiting.rs`), since it can show on a locked phone. The one exception is the title of
+  a session that has none of its own: the beginning of the user's first message. A title or a task's
+  name may be an agent's choice, so each is cut to one short line, and is text and nothing else. No
+  later field may bring words of a conversation, a tool's name or what a tool was given. Two tests
+  put marked words in all of those places and look for them in every push: `phone_push/said.rs` in
+  the core's, and `push_told.rs` in `swarmed-serve`'s.
 - **The yes to a phone app is the user's** (`phone_pairing.rs` in the core and in the command,
   `phone_settings.rs` for the window): no tool of an agent's gives it, `configure` does not propose
   it, no paired device can give it, and the command that asks for it is refused in an agent's shell.
@@ -120,9 +134,9 @@ untrue updates it. These are the rules that keep the promises.
   (`views/policy.rs`): its text as `Content-Security-Policy`, to a page elsewhere with `sandbox
   allow-scripts` and the `frame-ancestors` of the one page that may frame it, and its
   `connections()` as `Connection-Allowlist`. Every other answer there gets `()`. Never send the
-  second empty, which counts as none, and never write one by hand. One door does not send the
-  second yet, the phone app's (`phone/requests/view.rs`): it has to before the phone app brings
-  views.
+  second empty, which counts as none, and never write one by hand. The phone's door
+  (`phone/requests/view.rs`) does the same, and what it refuses comes with `()` as well: the phone
+  app hands a frame what it got there.
 - **Not every browser heeds the second, so no page elsewhere shows a view or an app before it knows
   its rule** (`views/rule.rs`, `viewRule.ts`). The core decides it, from what the check said that
   came by the same door; a new door gives out the check as it does a view. Never go by a browser's
@@ -133,6 +147,12 @@ untrue updates it. These are the rules that keep the promises.
   themselves only where the page says that both are off. The server never calls the window's side of
   it (`view_rule_in_window`), so that no page elsewhere is taken for the window. Nor may the window
   go to a document that the app does not serve (`navigation.rs`).
+- **Somebody else's HTML is in the page of the phone app too, and Android asks the app, not the page,
+  for what a frame wants.** WebView does not say which frame it is that asks for files. So the page
+  announces each field for photos (`choosing` in `bridge.ts`), and the app gives it a word for that
+  field, which no frame can read. An announcement alone would not do: a frame could ask in the moment
+  after it. The app serves only the field with the word, and only once. The word goes into no log and
+  no error. Whatever else a frame could have Android ask for goes the same way, or is refused.
 - **What a view or an app asks the user stands in one bar** (`AskedBar.tsx`), which stays as it is
   until it is answered and takes no press in its first moment, nor just after it was moved. While it
   is in sight, a conversation that follows what is written pauses for it (`useScrollSpot.ts`). An

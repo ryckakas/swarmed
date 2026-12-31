@@ -1,4 +1,4 @@
-import { typedCode } from "../remoteAccess";
+import { hasPhoneApp, typedCode } from "../remoteAccess";
 import { type Api, ON_THE_MAC, type RemoteLink } from "./client";
 import { AWAY, CallsUnderWay, overLimit, tooLargeSaid } from "./http";
 import { toDevice } from "./mockDeviceRule";
@@ -233,7 +233,7 @@ export class MockPairing {
         const device = { id: this.nextId, ...paired };
         this.nextId += 1;
         this.devices = [...this.devices, device];
-        this.announce({ type: "config_changed", kind: "paired_devices" });
+        this.devicesChanged();
         return device;
     }
 
@@ -244,7 +244,9 @@ export class MockPairing {
 
     /**
      * Tells that how remote access stands changed when settings turn it on or off or move it, as
-     * the core does when its server starts, stops or moves (`remote_access`).
+     * the core does when its server starts, stops or moves (`remote_access`); and that the devices
+     * did when a phone is among them and a switch is turned that it or its notices count on, as the
+     * list says how both stand.
      */
     settingsChanging(before: Settings, after: Settings) {
         if (
@@ -253,6 +255,14 @@ export class MockPairing {
         ) {
             this.standsAnew();
         }
+        const switches = ["remote_access", "remote_phone", "remote_push"] as const;
+        if (hasPhoneApp(this.devices) && switches.some((one) => before[one] !== after[one])) {
+            this.devicesChanged();
+        }
+    }
+
+    private devicesChanged() {
+        this.announce({ type: "config_changed", kind: "paired_devices" });
     }
 
     revoke(id: number): PairedDevice[] {
@@ -260,7 +270,7 @@ export class MockPairing {
             throw `no paired device ${id}`;
         }
         this.devices = this.devices.filter((device) => device.id !== id);
-        this.announce({ type: "config_changed", kind: "paired_devices" });
+        this.devicesChanged();
         return structuredClone(this.devices);
     }
 }

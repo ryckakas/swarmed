@@ -120,6 +120,52 @@ impl Life {
         Ok(())
     }
 
+    /// Has the session `id` ask whether an app may call `tool` with this `input`, and gives the
+    /// request's id.
+    pub(crate) fn asks_for_an_app(
+        &self,
+        id: i64,
+        tool: &str,
+        input: &Value,
+    ) -> Result<String, String> {
+        let mut now = self.lock();
+        now.histories.get(&id).ok_or_else(no_session)?;
+        let request_id = format!("called-{}", now.last);
+        let request = json!({
+            "type": "permission_request", "request_id": request_id, "tool_name": tool,
+            "input": input, "description": null,
+        });
+        self.keeps(&mut now, id, "waiting", &request);
+        Ok(request_id)
+    }
+
+    /// Waits until the permission request `request` of the session `id` is not open any more, and
+    /// gives whether it was allowed. One that a later message closed was not.
+    pub(crate) async fn decided(&self, id: i64, request: &str) -> bool {
+        let mut told = self.listens();
+        let mut decision = self.decision(id, request);
+        while decision.is_none() {
+            // An error says that some was missed, and what came of it is in the history.
+            let _heard = told.recv().await;
+            decision = self.decision(id, request);
+        }
+        decision == Some(true)
+    }
+
+    /// Whether the permission request `request` was allowed, or none while it is open.
+    fn decision(&self, id: i64, request: &str) -> Option<bool> {
+        let now = self.lock();
+        let events = now.histories.get(&id).map_or(&[][..], Vec::as_slice);
+        let mut answers = events.iter().rev().filter(|event| {
+            event["type"] == "permission_answered" && event["request_id"] == request
+        });
+        if let Some(answer) = answers.next() {
+            return Some(answer["allowed"] == true);
+        }
+        let is_open = open(events).any(|event| event["request_id"] == request);
+        (!is_open).then_some(false)
+    }
+
     /// Takes a message to the session `id`. Nobody answers it.
     pub(crate) fn hears(&self, id: i64, text: &str) -> Result<(), String> {
         if text.len() > LONGEST {
@@ -361,7 +407,10 @@ pub(crate) fn seconds() -> i64 {
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use serde_json::{Value, json};
+    use tokio::time::timeout;
 
     use super::{Life, MOST_KEPT};
     use crate::lots::{AT_ONCE, past};
@@ -416,6 +465,35 @@ mod tests {
         // Asked for by a phone that had not heard of it yet.
         life.answers(2, "r", false).expect("a session");
         assert!(heard.try_recv().is_err());
+    }
+
+    /// Has an app in the session 1 call a tool, and gives the request that asks about it.
+    fn calls(life: &Life) -> String {
+        let asked = life.asks_for_an_app(1, "mcp__tides__refresh", &json!({ "days": 7 }));
+        asked.expect("a session")
+    }
+
+    #[tokio::test]
+    async fn an_app_hears_what_was_said_to_its_call_and_a_later_message_is_a_no() {
+        let life = life();
+        let request = calls(&life);
+        assert_eq!(status(&life, 0, 0), "waiting");
+        assert_eq!(life.decision(1, &request), None);
+        let mut waits = std::pin::pin!(life.decided(1, &request));
+        let early = timeout(Duration::from_millis(20), waits.as_mut()).await;
+        assert!(early.is_err(), "nothing was said yet");
+        life.answers(1, &request, true).expect("a session");
+        assert!(waits.await);
+        // As for a page that asks what came of its press.
+        assert!(life.decided(1, &request).await);
+
+        let refused = calls(&life);
+        life.answers(1, &refused, false).expect("a session");
+        assert!(!life.decided(1, &refused).await);
+        let passed_over = calls(&life);
+        life.hears(1, "Leave it.").expect("a session");
+        assert!(!life.decided(1, &passed_over).await);
+        assert!(life.asks_for_an_app(9, "a", &json!({})).is_err());
     }
 
     #[test]

@@ -94,13 +94,15 @@
 //!   (`remote_port`), whether it reaches terminals, Claude Code's screens, the task's browser
 //!   and its emulator too (`remote_shell`), whether the phone app can reach it
 //!   (`remote_phone`), whether the Mac is kept awake for that (`remote_keep_awake`,
-//!   `keep_awake.rs`), at which relays it finds this Mac (`remote_relays`, `phone_relays.rs`),
-//!   and the devices paired with it (`pairing.rs`, `phone_app.rs`, `remote_access.rs`). They
-//!   widen what can reach the machine, and a paired device reads every conversation and answers
-//!   permission requests, and with `remote_shell` types into a shell: an agent that read
-//!   something hostile would ask for exactly that. The custom layout is reachable because it can
-//!   hide nothing. An agent that asks for it is told where the file is: written there, it waits
-//!   for the user's yes in the window, which shows what changed.
+//!   `keep_awake.rs`), whether it is told by Google's push service that sessions wait
+//!   (`remote_push`, `phone_push.rs`), at which relays it finds this Mac (`remote_relays`,
+//!   `phone_relays.rs`), and the devices paired with it (`pairing.rs`, `phone_app.rs`,
+//!   `remote_access.rs`). They widen what can reach the machine, or what leaves it, and a paired
+//!   device reads every conversation and answers permission requests, and with `remote_shell`
+//!   types into a shell: an agent that read something hostile would ask for exactly that. The
+//!   custom layout is reachable because it can hide nothing. An agent that asks for it is told
+//!   where the file is: written there, it waits for the user's yes in the window, which shows
+//!   what changed.
 //!
 //! The values of an environment's variables and of a repository's secrets are never told to an
 //! agent, only their names.
@@ -1092,9 +1094,8 @@ impl Core {
                 crate::stylesheet::how_agents_write_it(&self.paths.stylesheet()),
             )),
             "remote" | "remote_access" | "remote_port" | "remote_shell" | "remote_phone"
-            | "remote_keep_awake" | "remote_relays" | "relays" | "pairing" | "paired_devices" => {
-                Err(refused(REMOTE_OUT_OF_REACH))
-            }
+            | "remote_keep_awake" | "remote_push" | "remote_relays" | "relays" | "pairing"
+            | "paired_devices" => Err(refused(REMOTE_OUT_OF_REACH)),
             _ => Err(refused(
                 "`kind` is one of prompt, action, rule, status_line, appearance, layout, \
                  terminal, environment, hooks, schedule, watch, secret, issues, notifications, \

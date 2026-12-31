@@ -34,6 +34,8 @@ class LeftOutTest : ShowsThePage() {
 
         showPage()
         assertEquals(NONE, web.says(UNUSED))
+        // Most frames would not even come.
+        comesAnew(::LetsAnyFrame)
         val left = unusedOfFrames(web, FRAMES).filterValues { it != NONE }
         assertEquals(emptyMap<String, String>(), left)
         val unheard = Listener()
@@ -53,19 +55,20 @@ class LeftOutTest : ShowsThePage() {
         until("it works") { heard.heard }
         onMain { open.destroy() }
 
-        val listed = showBare(mapOf(LIST to "(response-origin)")).apply { loadPage() }
-        val refusal = listed.says("tryUnusedInAFrame('${Listener().udp}')")
-        onMain { listed.destroy() }
-
+        val refusal = refusalByList()
         showPage()
         val unheard = Listener()
-        if (refusal == "made") {
-            tell("This WebView does not know the header $LIST, so only the script is looked at.")
+        if (refusal == null) {
+            tell(
+                "This WebView does not know the header $LIST_HEADER: only the script is looked at.",
+            )
             assertEquals(NONE, web.says(UNUSED))
             return
         }
-        assertTrue(refusal, LIST in refusal)
+        assertTrue(refusal, LIST_HEADER in refusal)
         assertEquals(refusal, web.says("tryUnusedInAFrame('${unheard.udp}')"))
+        // Most documents of its own would not even come.
+        comesAnew(::LetsAnyFrame)
         val said = inOwnDocuments { "tryUnusedInAFrame('${unheard.udp}', own.$it.document)" }
         assertEquals(said.mapValues { refusal }, said)
         Thread.sleep(LONG_ENOUGH)
@@ -149,7 +152,6 @@ class LeftOutTest : ShowsThePage() {
     private companion object {
         const val UNUSED = "JSON.stringify(unusedOf(self))"
         const val NONE = "[]"
-        const val LIST = "Connection-Allowlist"
 
         /** How many frames `addFrames` makes, so that the page hears each kind that there is. */
         const val ALL_FRAMES = 7

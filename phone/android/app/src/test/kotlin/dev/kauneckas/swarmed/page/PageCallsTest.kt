@@ -45,7 +45,7 @@ class PageCallsTest : StartsPages() {
             assertEquals(listOf("hello", "standing"), page.log.map { it["type"] })
             val expected =
                 """{"type":"hello","picked":1,"version":"0.1.0","ui":"${one.fingerprint}",""" +
-                    """"offers":["drafts","look","own-screen","photos"],""" +
+                    """"offers":["drafts","look","own-screen","photos","views"],""" +
                     """"host":{"name":"Studio","colour":"blue"},"clock":24}"""
             assertEquals(JSONObject(expected).plain(), page.log.first().plain())
             assertFalse(page.log.last().getBoolean("up"))
@@ -61,6 +61,24 @@ class PageCallsTest : StartsPages() {
                 page.says(hello)
             }
             assertEquals(listOf(24, 12, 24), page.told("hello").map { it["clock"] })
+        }
+
+    @Test
+    fun `each field that is announced gets a word of its own, of which the last alone is good`() =
+        bridged { app ->
+            val page = app.opens()
+            page.log.clear()
+            repeat(3) { page.says("""{"type":"choosing"}""") }
+            val words = page.told("choose").map { it.getString("word") }
+            assertEquals("each is answered", 3, words.toSet().size)
+            assertEquals("and nothing else is said", 3, page.log.size)
+            val good = words.filter { page.calls.word.isIn(listOf(PHOTOS, FieldWord.KIND + it)) }
+            assertEquals(listOf(words.last()), good)
+
+            page.says("""{"type":"choosing"}""")
+            val left = page.told("choose").last().getString("word")
+            page.says(hello)
+            assertFalse(page.calls.word.isIn(listOf(PHOTOS, FieldWord.KIND + left)))
         }
 
     @Test
@@ -91,6 +109,7 @@ class PageCallsTest : StartsPages() {
             val page = app.loads()
             page.asks(1, "/api", "GET")
             page.presses(2)
+            page.says("""{"type":"choosing"}""")
             page.says("""{"type":"newer","text":"More"}""")
             page.calls.back()
             app.stands.value = Standing.Reaching(null)

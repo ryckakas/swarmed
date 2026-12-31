@@ -208,6 +208,12 @@ fn level_of(settings: &Settings, kind: NoticeKind) -> Option<NotifyLevel> {
     (settings.notifications && level != NotifyLevel::Off).then_some(level)
 }
 
+/// Whether notices of `kind` are told with a sound as `settings` say: what a phone is told of too
+/// while its app is closed (`phone_push.rs`).
+pub(crate) fn sounds(settings: &Settings, kind: NoticeKind) -> bool {
+    level_of(settings, kind) == Some(NotifyLevel::Sound)
+}
+
 /// How loudly a notice told at `level` is shown, with the sound `sound` names
 /// (`Settings::notify_sound`); none at `Off`. Worked out last, once the notice is to be told.
 fn loudness_at(level: NotifyLevel, sound: &str) -> Option<Loudness> {
@@ -219,7 +225,7 @@ fn loudness_at(level: NotifyLevel, sound: &str) -> Option<Loudness> {
 }
 
 /// Whether `project` is muted: never none, nor the chats' home.
-fn muted(project: Option<&Project>) -> bool {
+pub(crate) fn muted(project: Option<&Project>) -> bool {
     project.is_some_and(|project| project.muted && !project.chats)
 }
 
@@ -448,7 +454,7 @@ impl Core {
     /// Whether what `session` hands back goes to another session instead of the user: one
     /// another session's agent started, while the session it works for is open. Once that one
     /// is closed or gone, its agent is told to report to the user, who then has to hear of it.
-    fn reports_to_a_session(&self, session: &Session) -> Result<bool> {
+    pub(crate) fn reports_to_a_session(&self, session: &Session) -> Result<bool> {
         if !session.spawned {
             return Ok(false);
         }

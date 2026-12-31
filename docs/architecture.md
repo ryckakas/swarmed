@@ -67,6 +67,9 @@ change is in [Data and compatibility](development/core.md#data-and-compatibility
 - **The phone app's way in** is an iroh endpoint in `swarmed-serve` (`phone/`), the one part that
   both connects out and listens on every interface. It is open only while the user turned it on and
   a phone is paired or being paired: see [The phone app](#the-phone-app).
+- **Notices for a phone whose app is closed** leave by an HTTP client of `swarmed-serve`'s
+  (`push/`), for Google's push service alone and only while the user turned them on and a phone
+  asked for them: see [The phone app](#the-phone-app).
 - **Whatever Swarmed starts** (hooks, stacks, agents, the status line script) gets the `PATH` of
   the user's shell (`shellenv.rs`). An app opened from the Dock would otherwise have only the
   system's and miss Homebrew, Nix and version managers. A shell that is slow to answer holds
@@ -131,7 +134,15 @@ one page to another, and connections made ahead for a link. The app turns both o
 it makes (`webkit.rs`, by `crates/webkit`), for the page and the frames in it. The switches are
 WebKit's own and may be gone in any macOS, so nobody relies on having turned them: the page looks at
 itself for both and says what it found, and unless both are off, views wait for a press there too.
-How a page in a paired browser comes by its rule is under [Remote access](#remote-access).
+How a page in a paired browser comes by its rule is under [Remote access](#remote-access). One in the
+phone app comes by it in the same way, at that app's own door.
+
+A document can fail to come: it could not be handed to the core, or its frame was never given it. A
+frame says nothing of the second. Only the phone app knows, as it gives the frames there what they
+load, and tells the page which one it was (`view-failed`). The view or the app then says in its place
+that it did not load, with **Load again**, and is loaded again by itself each time the link is back
+(`ui/src/components/LoadAgain.tsx`). Where a newer document of a view did not come, the one before it
+stays.
 
 **Open in browser** writes the view to a file among the system's temporary ones, as a page of
 Swarmed's own that holds one sandboxed frame with the view in it, both under the same policy. The
@@ -214,7 +225,9 @@ listens at two ports, both or neither: `remote_port` for the UI and its API, and
   (`views/policy.rs` in the core). `sandbox` in the header gives every document an opaque origin of
   its own, so views and apps need no port each, and none can read another's page or storage. The
   UI's page frames them with `sandbox="allow-scripts"`, as the window does, and its own policy
-  allows frames from the views port alone.
+  allows frames from the views port alone. A link to a place in a view (`#…`) is followed by the
+  view's own script: whole, it is a web link to the view's address, which nobody is to be asked to
+  open.
 - **A paired browser is checked before it shows a view.** Not every browser heeds
   `Connection-Allowlist`, and none says that it does not. So a page asks for its rule as soon as it
   is paired (`view_rule`), and is handed the id of a document of Swarmed's own, the check, which it
@@ -222,8 +235,9 @@ listens at two ports, both or neither: `remote_port` for the UI and its API, and
   lets it ask its own server. The check finds out whether the list keeps it from that and from
   connecting to anybody, and says so once. The page takes that from the check's own frame alone, and
   asks again with it: one word makes the core say that views are held, and silence or anything else
-  that each waits for a press. A page that lost its link asks once more when that is back; one that
-  knows its rule does not, until it is loaded again.
+  that each waits for a press. The check has 10 seconds to load and 3 to speak from then on, so that
+  a slow link is not taken for a browser that heeds nothing. A page that lost its link asks once more
+  when that is back; one that knows its rule does not, until it is loaded again.
 - **Served, served behind `remote_shell`, or not, never forgotten** (`table.rs`). `SERVED` is the
   commands it always serves, to a phone app too, among them those that read what a task or one turn
   changed, as lists of files and their diffs; `SHELL` those served only to a browser, and only while
@@ -313,11 +327,13 @@ stops no phone, and an endpoint that cannot open stops no browser.
 | `phone_relays.rs` in the core | which relays phones find this Mac at (`Core::phone_relays`): the user's own list, `remote_relays`, or the default ones. The one place that judges an address |
 | `phone_settings.rs` in the core | the phone app as Settings shows it: how it stands (`Core::phone_status`), and the pairing a window has open, which it looks at for the window and tells that window alone about (`Core::phone_pairing_open`) |
 | `keep_awake.rs` in the core | keeps the Mac from going to sleep by itself for the phone app, with macOS's own `caffeinate`: decides whether it is to, and starts and ends that one process. `follow_remote` has it look as often as at the ways in (`Core::keep_awake_look`) |
+| `phone_push.rs` in the core | tells a phone whose app is closed that sessions wait: decides whether pushes may be sent, what waits, when a phone is told, and what follows from the push service's answer. Makes each push whole, with its address, its headers and its encrypted body (`Core::phone_push_next`). Keeps where each phone gets its own, and the key they are signed with |
 | `phone_words.rs` in the core | what is said of the phone app, in one wording for the command and Settings |
 | `phone_pairing.rs` in the command | `swarmed device pair --app`, the other front end that pairs a phone: shows the code and asks. It is another process than the Swarmed that answers the phone, so the two meet in the store |
 | `phone/` in `swarmed-serve` | opens the one iroh endpoint while the core wants it, refuses strangers before there is a connection, carries what a phone that pairs and the core say to each other, keeps the phones that got in, answers what they ask (`phone/requests/`) and cuts off a revoked one |
-| `swarmed-protocol` | what the two say to each other, for both sides: the first messages and those of pairing, what a host says to a phone later on, the heads of requests and answers, the lines of events, presses, the code's format and the protocol numbers. Knows nothing of iroh |
-| `swarmed-phone` | the phone's side: reaching a host, pairing with it, asking it, hearing its events, and making a lost link again. The server's tests dial the real server with it |
+| `push/` in `swarmed-serve` | sends the pushes: takes each from the core as it is, hands it to Google's push service, and tells the core what that answered |
+| `swarmed-protocol` | what the two say to each other, for both sides: the first messages and those of pairing, what a host says to a phone later on, the heads of requests and answers, the lines of events, presses, what a push holds, the code's format and the protocol numbers. Knows nothing of iroh |
+| `swarmed-phone` | the phone's side: reaching a host, pairing with it, asking it, hearing its events, making a lost link again, and reading a push. The server's tests dial the real server with it |
 | `swarmed-phone-ffi` | puts `swarmed-phone` into the app: the same calls and answers, in the forms that UniFFI can carry to Kotlin. Decides nothing |
 | `hosts/` in the app (`phone/android`) | keeps the hosts the phone is paired with, each with a key of its own that the Android Keystore encrypts, and the link to the one that is shown. Goes from one host to another, and forgets one as the user unpairs it, whether that host can be reached or not (`KeptHosts`) |
 | `pairing/` in the app | takes a pairing from the code to the host's name and colour (`Pairer`), beside the screens, which draw it and decide nothing. Google's scanner is behind `CodeScanner` |
@@ -334,14 +350,15 @@ comments.
 A phone that is in opens a two-way stream for each request. It writes a head, with the door it asks
 at, the method, the path, the length of the body and the press it is, if it is one, and then the
 body. The host answers on the same stream, with a head that has HTTP's status and headers. So one
-request that is slow or refused holds up no other. There are four doors, each with code of its own:
+request that is slow or refused holds up no other. There are five doors, each with code of its own:
 
 | Door | Request | Answer |
 | --- | --- | --- |
 | `file` | `GET /<file>` | a file of `ui/dist`, as over HTTP |
-| `view` | `GET /<id>` | the view or MCP app handed out to that very phone under that id, sandboxed as on the views port; `404` for anything else |
+| `view` | `GET /<id>` | the view, MCP app or check handed out to that very phone under that id, with the two headers of the views port, its policy and what it may connect to; `404` for anything else, with `()` for the second |
 | `call` | `GET /api`, `POST /api/call/<command>`, `POST /api/press`, `GET /api/events` | what [HTTP answers](#remote-access) at these paths, but for what is told below |
 | `leave` | `POST /` | `{}`, once the phone that asks is off the list of paired devices; then its connections end |
+| `push` | `GET /`, `POST /`, `POST /end`, `POST /try` | how notices stand for the phone that asks, with the public half of the signing key while they are on; `{}`, once it is kept where the phone gets its pushes; `{}`, once that is forgotten; what came of a sample |
 
 - **Only `call` leads to a command.** The code of `file` and `view` can run none: all it can look a
   path up in is the UI's files, or the documents of that phone. So no path at them can have anything
@@ -350,6 +367,9 @@ request that is slow or refused holds up no other. There are four doors, each wi
   and a request that brings anything else, a body or a header, is refused. It leaves no trace, where a
   phone that the user revokes stays known as revoked. The app asks this by itself
   (`Phone::unpair` in `swarmed-phone`), a page in it cannot, and a browser has no such way.
+- **What a phone says at `push` is about itself,** by its key alone, and leads to no command. It is
+  the app's own to ask: a page in it cannot, and a browser has no such way. The bodies are in
+  [`crates/protocol/recorded`](../crates/protocol/recorded/README.md#pushes).
 - **Who asks is the phone's key,** which its connection proved, looked up in the store for each
   request: once all of it has come, and right before anything is done or given. There is no token,
   no `Host` and no `/api/pair`. A request with an `Origin`, a `Cookie` or an `Authorization` header
@@ -359,12 +379,13 @@ request that is slow or refused holds up no other. There are four doors, each wi
 - **The page has an address no network knows.** `GET /api` says no views port to a phone (`views` is
   `null`), but `views_address`, the origin its frames come from. That origin and the page's own end
   in `.invalid`, which nobody can register: the app answers them itself, with what it asked over
-  iroh (`address.rs` in `swarmed-protocol`). So far it does so for the page's alone, and shows no
-  views.
+  iroh (`address.rs` in `swarmed-protocol`). An app from before it showed views answers the page's
+  alone, so the page asks by name whether it has one that does (`views` in `AppOffer`), and says in a
+  view's place that a newer app is needed.
 - **How much a phone may ask for at once, and for how long,** is in `phone/requests/limits.rs`. A
-  command, a file and a document each take one of its places. `GET /api`, the events and asking
-  after a press take none, so that a phone whose commands all still run can tell that its link is
-  good (`room.rs`).
+  command, a file, a document and what is asked at `push` each take one of its places. `GET /api`,
+  the events and asking after a press take none, so that a phone whose commands all still run can
+  tell that its link is good (`room.rs`).
 
 ### The page in the app
 

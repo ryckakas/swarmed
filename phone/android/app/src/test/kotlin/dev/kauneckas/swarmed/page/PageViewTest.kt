@@ -42,6 +42,21 @@ class PageViewTest {
     }
 
     @Test
+    fun `whoever an app asks hears what every Android phone says, and no more`() {
+        val end = "AppleWebKit/537.36 (KHTML, like Gecko)"
+        val model = "Linux; Android 17; A Phone 9 Build/CE4A.260930.018; wv"
+        assertEquals(
+            "Mozilla/5.0 (Linux; Android 10; K) $end Chrome/152.0.0.0 Mobile Safari/537.36",
+            saysNoMoreThan(
+                "Mozilla/5.0 ($model) $end Version/4.0 Chrome/152.0.7827.5 Mobile Safari/537.36",
+            ),
+        )
+        web.settings.userAgentString = "Mozilla/5.0 ($model) $end Chrome/152.0.7827.5"
+        web.shutIn()
+        assertFalse("A Phone" in web.settings.userAgentString)
+    }
+
+    @Test
     fun `it opens no window and does not zoom`() {
         web.shutIn()
         val settings = web.settings

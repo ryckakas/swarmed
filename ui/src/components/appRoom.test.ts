@@ -59,7 +59,9 @@ const APP = {
     result: null,
 } as unknown as AppItem;
 
-const page = new EventTarget();
+/** What the browser says of the phone: it is used with a finger alone. */
+const matchMedia = (query: string) => ({ matches: query === "(any-pointer: coarse)" });
+const page = Object.assign(new EventTarget(), { matchMedia });
 let full: string | null = null;
 let watching = new Set<() => void>();
 
@@ -165,7 +167,9 @@ describe("an app on the phone screens", () => {
         sized(380, 240);
         expect(told).toEqual([]);
         starts();
-        expect(told[0]).toMatchObject({ result: { hostContext: room("inline", 380, 240) } });
+        const phone = { platform: "mobile", deviceCapabilities: { touch: true, hover: false } };
+        const hostContext = { ...room("inline", 380, 240), ...phone };
+        expect(told[0]).toMatchObject({ result: { hostContext } });
         expect(rooms()).toEqual([]);
     });
 

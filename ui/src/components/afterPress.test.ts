@@ -12,7 +12,7 @@ import { Touch } from "./touch";
 // How a view and an app show by the rule their page goes by (`viewRule.ts`), and what a press does.
 
 const { now, parts, asked } = vi.hoisted(() => ({
-    now: { rule: null as ViewRule | null, reaches: [] as string[], elsewhere: false },
+    now: { rule: null as ViewRule | null, reaches: [] as string[], elsewhere: false, app: false },
     parts: [] as Record<string, unknown>[],
     asked: { views: [] as string[], apps: 0 },
 }));
@@ -32,8 +32,10 @@ vi.mock("../api", async () => {
         return { id: "a", policy: "", reaches: now.reaches, refused: [], address: "app:1" };
     };
     const { remote } = createMockApi("?remote");
+    const { remote: inApp } = createMockApi("?remote&app");
     const api = { ...createMockApi(""), viewUrl, appUrl };
-    Object.defineProperty(api, "remote", { get: () => (now.elsewhere ? remote : undefined) });
+    const elsewhere = () => (now.app ? inApp : remote);
+    Object.defineProperty(api, "remote", { get: () => (now.elsewhere ? elsewhere() : undefined) });
     return { api };
 });
 vi.mock("react/jsx-dev-runtime", async (original) => {
@@ -115,6 +117,7 @@ beforeEach(() => {
     now.rule = "after_press";
     now.reaches = [];
     now.elsewhere = false;
+    now.app = false;
     asked.views = [];
     asked.apps = 0;
     useStore.setState({ appsAllowed: [] });
@@ -287,6 +290,43 @@ describe("what cannot keep them in, in a paired browser", () => {
         expect(html).toContain("This browser cannot keep an app to the addresses it names");
         expect(html).toContain("that name the same addresses, until this page is loaded again.");
         expect(html).not.toContain("macOS");
+    });
+});
+
+describe("what cannot keep them in, in the phone app", () => {
+    const WEBVIEW = "Android System WebView on this phone cannot";
+
+    beforeEach(() => {
+        now.elsewhere = true;
+        now.app = true;
+    });
+
+    it("is what the user updates there, for a view and for an app", async () => {
+        expect(await drawn(view("<p>Hi</p>"))).toContain(
+            `<p>${WEBVIEW} keep a view off the network: one that wants to can send out what is in it.</p>`,
+        );
+        forgotten();
+        const html = await drawn(app());
+        expect(html).toContain(`${WEBVIEW} keep an app off the network`);
+        expect(html).toContain(
+            "load from or connect to, until the phone app is started again at the latest.",
+        );
+    });
+
+    it("is that for an app that names addresses too, and nothing there is a browser or a page", async () => {
+        now.reaches = ["https://a.example.com"];
+        for (const rule of ["after_press", "held"] as const) {
+            forgotten();
+            now.rule = rule;
+            const html = await drawn(app());
+            expect(html.includes(`${WEBVIEW} keep an app to the addresses it names`)).toBe(
+                rule === "after_press",
+            );
+            expect(html).toContain(
+                "the same addresses, until the phone app is started again at the latest.",
+            );
+            expect(html).not.toMatch(/this browser|this page|macOS/i);
+        }
     });
 });
 

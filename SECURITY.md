@@ -86,31 +86,33 @@ advisory is published with credit to you, unless you'd rather not be named.
   its text and HTML fenced and cut to a size, and is logged nowhere. Its picture and
   description are kept in the session's folder, readable by you alone, and deleted with it.
 - **An agent's HTML cannot reach the app.** Views are shown in a sandboxed frame on an origin of
-  their own, under a policy that lets them make no request, in the window and in a browser you
-  paired alike. In the window, two features of the web view macOS gives Swarmed are turned off for
-  that as well: connections from one page to another, and connections made ahead for a link. The
-  switches for them are macOS's own and undocumented, so the window looks each time whether both
-  features are off. If a version of macOS lacks a switch, it says in the view's place that this
-  macOS cannot keep one off the network, and loads it only after you press Show. So does a paired
-  browser that cannot keep one off the network whole, as Firefox and Safari cannot today ([Remote
-  access](#remote-access)). A link in a view opens only when you press Open. The site it leads to
-  stands by itself there, above the whole address as the browser reads it; the view cannot change it
-  until you have answered, and a press just as it comes up or was moved does nothing. On a phone, a
-  view or an app fills the screen only when you press Full screen, and Swarmed's own line stays
-  above it. A view you open in your browser stands in a sandboxed frame there too, on a page of
-  Swarmed's own: it cannot send that page elsewhere, and reads nothing of yours. But a file cannot
-  have a browser keep a view off the network whole: WebRTC and lookups of names can still leave from
-  there.
+  their own, under a policy that lets them make no request, in the window, in a browser you paired
+  and in [the phone app](#the-phone-app-not-released) alike. In the window, two features of the web
+  view macOS gives Swarmed are turned off for that as well: connections from one page to another,
+  and connections made ahead for a link. The switches for them are macOS's own and undocumented, so
+  the window looks each time whether both features are off. If a version of macOS lacks a switch, it
+  says in the view's place that this macOS cannot keep one off the network, and loads it only after
+  you press Show. So does a paired browser that cannot keep one off the network whole, as Firefox
+  and Safari cannot today ([Remote access](#remote-access)). A link in a view opens only when you
+  press Open. The site it leads to stands by itself there, above the whole address as the browser
+  reads it; the view cannot change it until you have answered, and a press just as it comes up or
+  was moved does nothing. On a phone, a view or an app fills the screen only when you press Full
+  screen, and Swarmed's own line stays above it. A view you open in your browser stands in a
+  sandboxed frame there too, on a page of Swarmed's own: it cannot send that page elsewhere, and
+  reads nothing of yours. But a file cannot have a browser keep a view off the network whole: WebRTC
+  and lookups of names can still leave from there.
 - **An MCP server's app cannot reach the app either, and reaches the network only where its server
   declared.** Apps that MCP servers attach to their tools are shown the same way, each from an
-  origin of its own, under a policy built from what the server declared: `https:` origins only (and
-  `wss:` for connecting), frames of other pages never. One that declares any address is loaded only
-  after you press Show, with the addresses listed; in a paired browser, or on a version of macOS,
-  that cannot keep an app to them, so is every app, and it says that it cannot. An app is given no
-  device. A link and a message to the agent each wait for you, as a view's link does, and a message
-  is never a command. Context it leaves for the agent shows above the message box and goes with your
-  next message unless you take it off. A tool it calls goes through the agent, only for its own
-  server's tools, decided as the agent's own call of that tool would be.
+  origin of its own, under a policy built from what the server declared: `https:` origins by name
+  only (and `wss:` for connecting), never an IP address, however it is written, nor `localhost` or a
+  name below it, and frames of other pages never. A name is not looked up, so one can lead to a
+  machine on your own network. One that declares any address is loaded only after you press Show,
+  with the addresses listed; in a paired browser, or on a version of macOS, that cannot keep an app
+  to them, so is every app, and it says that it cannot. An app is given no device. A link and a
+  message to the agent each wait for you, as a view's link does, and a message is never a command.
+  Context it leaves for the agent shows above the message box and goes with your next message unless
+  you take it off. A tool it calls goes through the agent, only for its own server's tools, decided
+  as the agent's own call of that tool would be.
 - **What an agent may change in Swarmed is limited.** Its `configure` tool cannot reach API keys,
   MCP servers, sign-ins, supervision or notes. A rule, an environment, an action that runs a
   command, a status line script, a schedule and a watch are added, and tool calls are hidden,
@@ -205,7 +207,8 @@ advisory is published with credit to you, unless you'd rather not be named.
   declared. When one of those programs reaches a device on your local network, macOS may ask you to
   allow it in Swarmed's name. One more part connects out, and listens beyond this Mac and your
   tailnet: the way in for the phone app, which stays closed unless you turned it on and paired a
-  phone, or are pairing one. Swarmed listens on no address another machine can reach unless you turn
+  phone, or are pairing one. If you turn on notices on a locked phone as well, those go to Google's
+  push service, encrypted. Swarmed listens on no address another machine can reach unless you turn
   on remote access.
 - **The agents you installed are updated by themselves unless you turn that off.** Once a day
   Swarmed runs the agent's own update command (`claude update`, `agy update`, `grok update`,
@@ -446,8 +449,9 @@ paired again.
 
 **Agents cannot reach it through Swarmed.** The `configure` tool cannot turn remote access on,
 change its port, turn on terminals and the task's browser (`remote_shell`), the phone app
-(`remote_phone`) or keeping the Mac awake for it (`remote_keep_awake`), choose the relays phones
-find it at (`remote_relays`), or pair a device, not even as a proposal, and `swarmed device pair`,
+(`remote_phone`), notices on a locked phone (`remote_push`) or keeping the Mac awake for the app
+(`remote_keep_awake`), choose the relays phones find it at (`remote_relays`), or pair a device, not
+even as a proposal, and `swarmed device pair`,
 `revoke` and `swarmed serve` refuse to run in an agent's shell. The yes that lets a phone app in is
 pressed in Swarmed's window or typed into that same command, and no tool of Swarmed's gives it. A
 device an agent paired would answer that agent's own permission requests. These are rails, not
@@ -464,7 +468,8 @@ A phone app that reaches Swarmed from any network, without Tailscale, is being b
 released. The part of it that runs on this Mac is in every release, so what it does is told here,
 for whoever never turns it on and for whoever does. The app itself is in no release: there is only
 its source, to [build yourself](phone/README.md). Whose code it runs, what it keeps on the phone,
-and what Google's scanner in it sends, is at the end of this section.
+and what Google's scanner in it sends, is further below, and at the end what Google learns of
+[notices on a locked phone](#notices-on-a-locked-phone).
 
 **Off, nothing of it runs.** It is off by default, and Settings and the command line show nothing of
 it until it is turned on by hand or a phone is paired. From then on, Settings → Remote access has a
@@ -479,12 +484,17 @@ protection is that Swarmed opens its way in for phones only while all of these a
 - this Swarmed keeps house on the data directory.
 
 Settings that cannot be read count as off. Until then it opens no connection for phones, listens on
-no port for them and asks no relay: tests hold this with each of the four missing in turn. It asks
-no name server for them either, since the only names it looks up are the relays'.
+no port for them and asks no relay: tests hold this with each of the four missing in turn. It sends
+them no notice then, and asks no name server for them either: the only names it looks up for phones
+are the relays' and, to send a notice, that of Google's push service.
 
 A setting of its own, `remote_keep_awake`, off by default too, has Swarmed run macOS's own
 `/usr/bin/caffeinate` while it is on, the switches above are on and a phone app is paired, which
 keeps this Mac from going to sleep by itself on its power adapter and does nothing else.
+
+Another, `remote_push`, off by default too, lets Swarmed tell a phone that sessions wait for you
+while the app on it is closed. That goes through Google's push service. What Google learns by it,
+and what it cannot, is told [below](#notices-on-a-locked-phone).
 
 **What it connects to, once it is open.** It is built on [iroh](https://www.iroh.computer), which
 connects two devices by their keys: directly where the network allows it, and through a relay, a
@@ -494,8 +504,9 @@ server that passes on what it cannot read, where it does not.
 | --- | --- | --- |
 | HTTPS and a WebSocket, TCP port 443, or the one an address of yours names | the relays in the list: four public ones run by n0, who make iroh, unless you name others | finding the nearest relay, where every connection from a phone begins, and what cannot go directly |
 | Address discovery, UDP port 7842 | the same relays | learning this Mac's own public address |
-| Name lookups | the name servers your system uses | the relays' addresses |
+| Name lookups | the name servers your system uses | the relays' addresses, and with notices on that of Google's push service |
 | UDP | the addresses named by a phone that you paired, or by whoever has a pairing code while it is known, also on the local network | the direct way |
+| HTTPS, TCP port 443 | Google's push service, `fcm.googleapis.com`, only with [notices on a locked phone](#notices-on-a-locked-phone) turned on, here and on the phone | telling a phone that sessions wait |
 
 **Which relays.** Those that Settings → Remote access → Phone app lists: n0's four, or the ones you
 name in `settings.toml` (`remote_relays`), which take their place. Swarmed takes `https` addresses
@@ -681,14 +692,19 @@ keys, secrets, sign-ins and the list of paired devices. Of that list it can do o
 itself off, as told below. As with a browser, what you ran in a terminal goes to the agent with your
 next message, and from then on a phone reads it in the conversation.
 
-**How a phone asks.** At one of four doors, each with code of its own. One gives the files of
+**How a phone asks.** At one of five doors, each with code of its own. One gives the files of
 Swarmed's page, which hold nothing of yours. One gives agents' views and MCP servers' apps, only
-those handed to that very phone, and under the policy they have in a paired browser. The [second
-header](#remote-access) that goes with it there is not sent to a phone yet, and the phone app does
-not show them so far. One takes the phone that asks off the list of paired devices, and does nothing
-else. None of these three has a way to a command. Only the fourth does. At each of them a request
-that says which web page it comes from (`Origin`), or brings a cookie or a token, is refused before
-anything of it is acted on: a phone is known by its key, and by nothing a page could add.
+those handed to that very phone, and under the policy they have in a paired browser, with the
+[second header](#remote-access) that goes with it there. What it refuses may connect to nothing
+either. One takes the phone that asks off the list of paired devices, and does nothing else. None of
+these three has a way to a command. Only the fourth does. At each of them a request that says which
+web page it comes from (`Origin`), or brings a cookie or a token, is refused before anything of it
+is acted on: a phone is known by its key, and by nothing a page could add.
+
+**The fifth door is for notices.** There a phone asks how they stand, says where it gets its own,
+ends that, or asks for a sample. All of it is about the phone that asks, by the key it has proven,
+and it has no way to a command either. No answer repeats what the phone said of itself there. It is
+the app's own to ask: the page in it cannot, and a paired browser has no such way.
 
 **A phone can take only itself off the list.** Which one goes is said by the key it has proven, and
 by nothing else: a request at that door that brings anything with it, such as a text or a header, is
@@ -735,6 +751,11 @@ nothing else. As that connection is made the phone can learn this Mac's network 
 Swarmed keeps the public key of each revoked phone, without its name or a time, until that phone is
 paired again or there is a new host key. The key lets nobody in.
 
+**A revoked phone is sent no more notices.** What it takes to send them is deleted at once, with the
+phone. One that Google already has can still arrive, up to a day later if the phone was off, and
+those on its screen stay there. If an older copy of the data directory pairs the phone again, it can
+get notices again too.
+
 **Unpairing on the phone.** The app can end the pairing too, from its list of hosts. It first
 deletes what it holds of this Mac, as told further below, and then asks this Mac once, for about ten
 seconds, to take the phone off its list. Once that is done, Swarmed keeps nothing of the phone, not
@@ -761,8 +782,8 @@ which numbers of the phone app's protocol it speaks. Those two are kept also of 
 is turned away because its version does not fit, so that Settings and `swarmed device list` can say
 [which of the two has to be updated](docs/configuration.md#whether-a-phone-app-and-swarmed-fit). The
 next connection puts others in their place, and they go once the phone is off the list. Of a phone
-that is only being paired, was revoked or is a stranger, they are not kept. No address is kept,
-neither the phone's nor this Mac's.
+that is only being paired, was revoked or is a stranger, they are not kept. No network address is
+kept, neither the phone's nor this Mac's.
 
 **Nothing is logged,** here or by the app on the phone: no key, no pairing code, no number, no
 address and nothing of what passes, be it a request, its answer or the name it was given.
@@ -788,8 +809,9 @@ nothing between them:
   there, one page at most. It is not certain that such a page stands still: WebView slows it down
   and may stop it, as it sees fit. What protects you is that it has no connection, so it can neither
   ask its host for anything nor hear from it, and that what it asks of the app meanwhile, such as to
-  open a link, counts for nothing. What a page showed that the app has closed since can still be in
-  the phone's memory, until the app ends at the latest.
+  open a link, counts for nothing. The one exception is what an MCP server's app in it had open to
+  an address that you pressed **Show** for, as told below. What a page showed that the app has
+  closed since can still be in the phone's memory, until the app ends at the latest.
 - **No word of another host.** The app tells neither a host nor its page that there are others. Once
   there are, it shows the name and the colour of the host in a strip above the page. The strip is
   the app's own: no page can cover it, or put another host's name into it.
@@ -809,12 +831,15 @@ too. So it treats the page as somebody else's code:
   Mac offers, a command, what happens in your sessions, and what came of a press. The app passes on
   no other. This Mac looks at each as at any from that phone, so the page can do there what a paired
   phone can, as told above, and nothing more.
-- **What it loads** are its own files, which the app gives it from the phone. The page reaches no
-  address but its own, whatever way a script in it tries. Three things hold that: the app answers
-  each request itself, and refuses one for another address; what WebView would ask the network by
-  itself, the app sends to nowhere; and the app gives WebView a list of what the page may connect
-  to, which WebView goes by from version 152 on (for a test build, read
-  [what it needs](phone/README.md#build-it-and-install-it)). The one exception is a link after a
+- **What it loads** are its own files, which the app gives it from the phone, and in frames of their
+  own agents' views and MCP servers' apps, as told below. The page reaches no other address,
+  whatever way a script in it tries. Three things hold that: the app answers each request itself,
+  and refuses one for another address; what WebView would ask the network by itself, the app sends
+  to nowhere; and the app gives WebView a list of what the page may connect to, which WebView is
+  meant to go by from version 152 on (for a test build, read [what it
+  needs](phone/README.md#build-it-and-install-it)). Once the page has shown an MCP server's app that
+  declared addresses, the way to those is open, as told below. Then only WebView keeps the page from
+  them, by that list and by the policy that comes with it. The one exception is a link after a
   touch, as told below.
 - **What the app tells it** is the name and the colour you gave this Mac, whether the link stands
   and if not, why, which version of the page it is, which version the app has, and what this Mac's
@@ -842,8 +867,13 @@ too. So it treats the page as somebody else's code:
   photo picker or the phone's camera app. What you pick there, or take and confirm, goes to the page
   that asked, and nothing else does. So you trust this Mac with the two as you open them: the app
   cannot tell a page that adds your photo to a message from one that does something else with it.
-  The page gets no other kind of file, no folder and no place to save something. The app also looks
-  at what it is given in answer, and passes on none of its own files, whichever app you picked with.
+  The page gets no other kind of file, no folder and no place to save something. A view or an MCP
+  server's app in the page gets no photo: once there is one, the app opens the two only for the
+  page's own field, which it knows by a random word that it gave the page for this one time. While
+  one of them keeps asking for files, the plus beside the message box may need a second press: when
+  more than four such requests wait in the page, WebView drops the page's own and says nothing. No
+  view and no app gets a photo by that. The phone app also looks at what it is given in answer, and
+  passes on none of its own files, whichever app you picked with.
 - **A link leads out of the app only after a touch.** The app goes by what Android says of that, and
   to Android a touch counts for a few seconds. So in those the page can open a website by itself. A
   website opens in the phone's browser, or in the app that Android opens such an address with, and
@@ -852,6 +882,51 @@ too. So it treats the page as somebody else's code:
   show you, such as a hidden recipient or a file to attach. No other kind of link does anything. An
   agent can write a link, and what is in its address goes to the website or the app that you open
   with it, as from any browser.
+
+**Agents' views and MCP servers' apps show in that page,** each in a frame, under [the rules of a
+paired browser](#remote-access). The app gets each document from this Mac over the encrypted link,
+and only what this Mac handed to this phone. It has an origin of its own there, apart from the page,
+its files and what it keeps, and has no way to speak to the app around it.
+
+- **What keeps a view off the network:** the app refuses whatever a view asks for, sends to nowhere
+  what WebView would ask the network by itself, and gives WebView the view's list, on which there is
+  nothing. **Two ways out are WebView's alone to shut,** by that list: looking up a name, which can
+  carry a few words out, and a connection from one page to another (WebRTC). They pass by whatever
+  the app itself could refuse. WebView is meant to go by the list from version 152 on, and the app
+  asks for that version. So far this was tried on version 149, with the feature turned on by hand,
+  and not yet on 152.
+- **The page looks each time it is loaded** whether WebView goes by the list, as in a paired
+  browser, and by the same check. Where it does not, as on an older one in a test build, a view or
+  an app says so in its place, and is not loaded before you press **Show**.
+- **An MCP server's app reaches the addresses its server declared, once you pressed Show for them.**
+  It reaches them straight from the phone, not by way of this Mac. So whoever runs such an address
+  learns with each request the phone's IP address, its languages, and that a WebView on Android
+  asks, of which main version. The app keeps the phone's model and the version of Android out of it,
+  and its own name too, but for a WebView that cannot leave that out. No cookie goes with it, and it
+  does not say which page the app is in. What you type into the app can go there too. An address is
+  a name that nobody here looks up first: it can lead to a device on the network that the phone is
+  in.
+- **From then on the way to these addresses is open for as long as that host is the one the app
+  shows.** That is so also while you have another app in front of you, until Android stops this one,
+  and while a screen of the app's own, such as the list of hosts, is over the page. It shuts as you
+  go to another host, and opens again as you come back. It also shuts as the page is loaded anew or
+  closed. The press on **Show** is the page's to wait for: the app itself does not see it.
+- **As long as that way is open, it is so for all that is in the page.** What keeps the page, the
+  views and the other apps from those addresses then is WebView alone, by the list and the policy
+  that come with each of them. The app writes the list itself, and adds to the policy that this Mac
+  sends: a script of the page may fetch from nowhere else, a frame in the page may load only from
+  the address of the views, and a view or an app stays in its sandbox.
+- **What an app has open already goes on,** a web socket or an answer that is still coming in, also
+  while you look at another host and the page waits: nothing in WebView ends either. It leads only
+  to an address you pressed **Show** for, and ends with the app's frame: as that is taken away, or
+  as the page is loaded anew or closed, at the latest.
+- **Neither is kept.** The app holds a document in memory until WebView has read it, and writes it
+  neither to the phone's disk nor to its log. What you type into a view or an app, and what an app
+  left there for the agent, is gone with the page.
+- **One that hangs does not take the page from you for good.** A script in a view that never ends
+  stops the whole page. When Android reports a second time in a row that such a page does not answer
+  you, the app ends it and opens it anew at its first screen, where no view loads by itself, with
+  the text you had not sent.
 
 **It refuses what is not a file of the page.** This Mac gives it a list of the files with the
 SHA-256 of each, and the app takes a file only if it fits. One file is not in the list, the one that
@@ -928,11 +1003,16 @@ app gives it to the next page of the same Mac alone.
 - **It is never in the app's log,** nor is where you typed it or how long it is.
 
 **Of your conversations the app writes nothing else to the phone,** neither to its disk nor to its
-log: WebView keeps no cache and no cookies for the page, and Android saves no state of it. What the
-page itself keeps is told above, numbers and no names. The exceptions are a picture that you take,
-and what WebView can log of a photo that it cannot open: both are told next. And Android keeps a
-picture of the last screen of each app, for its list of recent apps, and so of this one too. The app
-does not prevent that.
+log: WebView keeps no cache and no cookies for the page, and Android saves no state of it. What an
+MCP server's app loads from its addresses WebView may keep on the phone for a while. The app has
+WebView empty that as it closes the page. Android mostly ends the app without that: then it stays
+until the app next opens a page of that host, which empties it as it starts, or until the app
+forgets the host, as you unpair or revoke the phone. Each time the app only starts the emptying:
+WebView does it beside the rest, and the app does not wait for it. What the page itself keeps is
+told above, numbers and no names. The other exceptions are a picture that you take, and what WebView
+can log of a photo that it cannot open: both are told next. And Android keeps a picture of the last
+screen of each app, for its list of recent apps, and so of this one too. The app does not prevent
+that.
 
 **A picture that you take is in the app's folder for ten minutes at most, or until you come back to
 the app.** A camera app hands over a whole picture in one way only: it writes it into a file. So the
@@ -992,10 +1072,10 @@ Beside your own unpairing, nothing else has it delete anything: not when this Ma
 refuses the call or says "try again", nor when the versions do not fit.
 
 - **At once:** the phone's key for this Mac, the relays, the version and the protocol numbers of its
-  Swarmed, the files of the page, your look and the text you had not sent. What the page itself kept
-  goes with them, once the page is closed: if the app was not in front of you then, that is when you
-  next open it. The process that drew the page ends then too, and with it what the page had in
-  memory.
+  Swarmed, the files of the page, your look and the text you had not sent. Once the page is closed,
+  the app also has WebView delete what the page itself kept, and what is left there of what an MCP
+  server's app loaded: if the app was not in front of you then, that is when you next open it. The
+  process that drew the page ends then too, and with it what the page had in memory.
 - **When Android or WebView ends it, or as the app ends:** the process of a page that was closed
   before that, since you had gone on to a third host or Android had closed the app's screen. WebView
   may keep it, with what the page showed still in its memory, and the app cannot end it any more. No
@@ -1068,6 +1148,70 @@ clear it: the code stays there until something else is copied or Android clears 
 used up, or it is void within minutes. As long as it is there, your keyboard may show the beginning
 of it above the keys.
 
+### Notices on a locked phone
+
+The app has no connection while it is closed. To tell the phone then that sessions wait for you,
+this Mac sends it an encrypted message, a push, by way of Google's push service, which is what wakes
+an app on Android.
+
+**Off, none is sent.** That takes all of these: remote access, `remote_phone` and `remote_push` are
+on, a paired phone has asked for notices, and this Swarmed keeps house on the data directory. Tests
+hold this with each of them missing in turn. So far the app cannot ask for them. The key they are
+signed with is made only once a paired phone asks how notices stand while all three settings are on.
+
+**Where they go:** to `https://fcm.googleapis.com/` and nowhere else, whatever address a phone
+names, and only once the other end has proven to be that host by a certificate that this Mac trusts.
+Swarmed follows no redirect from there, and uses no proxy, which would learn when each is sent. It
+is Web Push, an open standard ([RFC
+8030](https://www.rfc-editor.org/rfc/rfc8030), [8291](https://www.rfc-editor.org/rfc/rfc8291),
+[8292](https://www.rfc-editor.org/rfc/rfc8292)), signed with a key of this Mac's own: neither you
+nor Swarmed has an account with Google for it, and no server of Swarmed's is part of it. The
+standard wants a contact in the signature. It is `https://example.com`, so it names nobody.
+
+**What Google learns:**
+
+- that the phone has the app;
+- this Mac's IP address;
+- the public half of the signing key. It stays the same, so Google can tell which pushes come from
+  the same Mac;
+- when one is sent, and whether it is urgent. It is if it tells the phone of a request or an error
+  that is new to it, or is a sample.
+
+Google can also delay one, hold it back or drop it. **It cannot read one,** nor tell by its size how
+much waits: it is encrypted for that phone, and each is 2,151 bytes long. Nor can it make one up,
+since that takes a secret that only the phone and this Mac have.
+
+**What one says** is all that waits for you on this Mac at that moment: of each session its title,
+its repository and its task, whether it needs you, stopped with an error or has finished, and since
+when. With it go how many more did not fit, and a number by which the phone knows the newest. So
+when you answer on the Mac, the next push takes the notice off the phone. Nothing from a
+conversation is in it, no tool's name and nothing that a tool was given, but for what stands in a
+name. **A session without a title of its own is called by the beginning of your first message,** and
+an agent may have chosen the title of a session or the name of a task. Each name is one line of 60
+characters at most. The phone may show them while it is locked, as its own settings say, and so to
+whoever holds it.
+
+**What is kept for it.** The signing key, in `phone-push.key` in the data directory, readable by you
+alone, as the host key beside it is. And in `swarmed.db`, with the phone: the address at Google's
+push service that is this phone's, the public key and the secret that its pushes are encrypted with,
+the kinds that are turned off on it, the number of its last push, and what it was last told, by
+numbers, kinds and times and without a name. All of it goes with the phone as it leaves the list,
+and all but that number when notices are turned off on the phone. Once Google no longer takes the
+address, that goes too, with the key and the secret. Turning `remote_push` off sends nothing more
+and keeps it all, so that turning it on again needs nothing on the phone.
+
+One case is different: if you delete `phone-host.key`, every phone is off the list at once and is
+sent nothing more, but what is kept for it stays in `swarmed.db` until Swarmed makes a new host key,
+as you next pair a phone. To have it gone at once, revoke the phones before you delete the file.
+
+**Who else could send one.** Agents can neither turn notices on nor get the key or a phone's address
+from Swarmed. Nor does Swarmed's page get them, wherever it is shown, nor a view of an agent's in
+it. But a program that runs as you, an agent's command included, can read the key and the database,
+as it can the host key, and so can whoever has a backup of the data directory. With both they could
+send notices of their own to your phone. The database alone is not enough, since an address takes
+only what is signed with the key it was made for. They could not read the ones that Swarmed sends:
+only the phone has the key for that.
+
 ## What counts
 
 Anything that breaks one of the promises above is in scope, for example:
@@ -1077,8 +1221,8 @@ Anything that breaks one of the promises above is in scope, for example:
 - An HTML view reaching the app, the network or your files, or an MCP server's app reaching
   the app, your files, or the network beyond what its server declared. For a view opened in your
   browser, WebRTC and lookups of names are known, as said above, and so is that a view or an app can
-  reach the network where Swarmed says that it cannot be kept off it, in a paired browser or on a
-  version of macOS. One that shows there without your press is in scope.
+  reach the network where Swarmed says that it cannot be kept off it, in a paired browser, on a
+  version of macOS or in the phone app. One that shows there without your press is in scope.
 - Remote access serving anything of yours without a paired device's token, a token reaching a
   log, a cookie or a page of another origin, a view or an app on the views port reaching the
   token or calling Swarmed, a paired browser reaching what stays on the Mac (terminals, Claude
@@ -1091,12 +1235,18 @@ Anything that breaks one of the promises above is in scope, for example:
 - A paired phone reaching a terminal, a Claude Code screen, a task's browser or its devices,
   whichever way `remote_shell` is; a request for a file or a view having anything done; a view or an
   app handed to a phone reaching another device; a phone taking another device off the list of
-  paired ones; or a phone's address being kept.
+  paired ones; or a phone's network address being kept.
+- A notice for a locked phone being sent while they are off, to a phone after it was revoked, or to
+  anywhere but Google's push service; holding more than the names, kinds, times and numbers told
+  above; or the signing key, or what a phone's pushes go to and are encrypted with, reaching a log,
+  an agent or a page.
 - The phone app keeping a key, or text that you have not sent, where a copy of its files gives it
   away, logging either, a pairing code or an address, reading the clipboard before you press **Paste
   a code**, starting anything of Google's scanner before you press **Scan a code**, connecting to a
   host that it does not show, but to pair with it or unpair from it, telling a host or its page of
   another, or giving one host's page what is for another's.
+- A view or an MCP server's app in the phone app speaking to the app around the page, reading what
+  the page or the phone keeps, or getting a photo.
 - A problem in a release artefact or the way it is built and published: the app, the install
   script, the Homebrew cask or the crates.
 

@@ -1,0 +1,15 @@
+{
+  "push": "waits",
+  "protocol": 1,
+  "number": 1798279206000,
+  "waits": [
+    {
+      "session": 15,
+      "title": "Plant a hedge behind the shed",
+      "repository": "garden",
+      "task": "hedge",
+      "kind": "failed",
+      "since": 1798278600
+    }
+  ]
+}
