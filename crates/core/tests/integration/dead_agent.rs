@@ -1,13 +1,16 @@
-//! A Claude Code whose process ends by itself, against the real backend with a script in place of
-//! Claude Code: from the moment its end is heard the session has no agent any more, so that whatever
-//! is sent next starts another one and is answered.
+//! An agent whose process ends by itself, against the real backends with scripts in place of the
+//! agents. From the moment its end is heard the session has no agent any more, so that whatever is
+//! sent next starts another one and is answered. And its end is heard whatever it left behind: a
+//! server it started has its output open for as long as it runs.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
-use swarmed_core::agent::{AgentEvent, Auth, ClaudeBackend, RemoteState};
+use swarmed_core::agent::{AcpBackend, AgentEvent, Auth, ClaudeBackend, InAuto, RemoteState};
 use swarmed_core::{
-    Attached, Core, Delivery, NewTaskOptions, SessionEvent, SessionOptions, SessionStatus, hooks,
+    AgentInfo, Attached, Core, Delivery, NewTaskOptions, SessionEvent, SessionOptions,
+    SessionStatus, hooks,
 };
 use tokio::sync::broadcast::Receiver;
 
@@ -157,7 +160,7 @@ impl Bench {
     }
 }
 
-fn core_on(fx: &common::Fixture, program: &std::path::Path) -> Core {
+fn core_on(fx: &common::Fixture, program: &Path) -> Core {
     let backend = ClaudeBackend {
         program: program.to_path_buf(),
     };
@@ -373,5 +376,231 @@ async fn remote_control_is_paused_by_the_end_and_asked_for_again_by_the_next_age
         let recorded = remote_control(&bench.core, id);
         assert_eq!(recorded[..3], paused, "{when:?} {how:?}");
         assert_eq!(recorded[3..], again, "{when:?} {how:?}");
+    }
+}
+
+/// What both agents below are made of: `ends` does what the message says. An agent that leaves
+/// something behind starts it with the one output it names, and notes its process in `child`. It
+/// says a last word once there is a file `go`, and notes that it could, in `alive`.
+const LEAVING: &str = r#"#!/bin/sh
+here=${0%/*}
+say() { printf '%s\n' "$1"; }
+until_go() { while [ ! -e "$here/go" ]; do sleep 0.02; done; }
+left() {
+    until_go
+    echo "a last word"
+    echo "a last word" >&2
+    : >"$here/alive"
+    exec sleep 120
+}
+ends() {
+    echo "why it ended" >&2
+    case "$1" in
+    *"leave stdout held"*) left 2>/dev/null & ;;
+    *"leave stderr held"*) left >/dev/null & ;;
+    *"close stdout"*)
+        exec >&-
+        : >"$here/closed"
+        until_go
+        exit 7
+        ;;
+    esac
+    echo $! >"$here/child"
+    exit 143
+}
+"#;
+
+/// Claude Code, as far as it takes to end in a turn.
+const CLAUDE_LEAVING: &str = r#"
+while IFS= read -r line; do
+    case "$line" in
+    *'"type":"user"'*) ends "$line" ;;
+    esac
+done
+"#;
+
+/// An ACP agent, as far as it takes to end in a turn.
+const ACP_LEAVING: &str = r#"
+answer() { say "{\"jsonrpc\":\"2.0\",\"id\":$1,\"result\":$2}"; }
+while IFS= read -r line; do
+    id=${line#*'"id":'}
+    id=${id%%[,\}]*}
+    case "$line" in
+    *'"method":"initialize"'*) answer "$id" '{"protocolVersion":1,"agentCapabilities":{}}' ;;
+    *'"method":"session/new"'*) answer "$id" '{"sessionId":"conversation-1"}' ;;
+    *'"method":"session/prompt"'*) ends "$line" ;;
+    esac
+done
+"#;
+
+/// The agents that run as a process of their own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Agent {
+    Claude,
+    Acp,
+}
+
+/// A session on one of the agents made of [`LEAVING`], in a core of its own.
+struct Leaving {
+    /// What the agent left behind. Before the folder that says what that is.
+    _left: Left,
+    fx: common::Fixture,
+    core: Core,
+    id: i64,
+}
+
+/// What an agent left behind, by the file that names its process: ended with this.
+struct Left(PathBuf);
+
+impl Drop for Left {
+    fn drop(&mut self) {
+        // No file: the agent never got as far as leaving anything.
+        let Ok(process) = std::fs::read_to_string(&self.0) else {
+            return;
+        };
+        let ended = std::process::Command::new("kill")
+            .arg(process.trim())
+            .status();
+        ended.expect("runs");
+    }
+}
+
+impl Leaving {
+    async fn on(agent: Agent) -> Self {
+        let fx = fixture();
+        let program = fx.repo.with_file_name("agent");
+        let speaks = match agent {
+            Agent::Claude => CLAUDE_LEAVING,
+            Agent::Acp => ACP_LEAVING,
+        };
+        common::executable(&program, &format!("{LEAVING}{speaks}"));
+        let mut core = core_on(&fx, &program);
+        if agent == Agent::Acp {
+            core.add_agent(acp_info(), Arc::new(acp_backend(&program)));
+        }
+        core.project_add(&fx.repo, None).await.expect("test setup");
+        core.task_new("demo", "one", NewTaskOptions::default(), &hooks::discard)
+            .await
+            .expect("test setup");
+        let options = SessionOptions {
+            agent: (agent == Agent::Acp).then(|| acp_info().id),
+            ..SessionOptions::default()
+        };
+        let session = core.session_new("demo", "one", &options);
+        let id = session.expect("test setup").id;
+        core.session_start(id, Auth::default()).expect("starts");
+        Self {
+            _left: Left(fx.repo.with_file_name("child")),
+            fx,
+            core,
+            id,
+        }
+    }
+
+    fn file(&self, name: &str) -> PathBuf {
+        self.fx.repo.with_file_name(name)
+    }
+
+    /// Waits until a script has made the file `name`.
+    async fn until_made(&self, name: &str) {
+        let made = tokio::time::timeout(Duration::from_secs(5), made(&self.file(name))).await;
+        made.unwrap_or_else(|_| panic!("there is no {name}"));
+    }
+}
+
+async fn made(file: &Path) {
+    while !file.exists() {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+fn acp_info() -> AgentInfo {
+    AgentInfo {
+        id: "scripted".into(),
+        name: "Scripted".into(),
+        models: vec![],
+        model_default: None,
+        account_models: std::collections::BTreeMap::new(),
+        default_model: None,
+        hears_mid_turn: false,
+        sends_to_background: false,
+        usage: None,
+    }
+}
+
+fn acp_backend(program: &Path) -> AcpBackend {
+    AcpBackend {
+        program: program.to_path_buf(),
+        args: vec![],
+        env: vec![],
+        default_model: None,
+        in_auto: InAuto::AsksNothing,
+    }
+}
+
+/// The exit code and what was said on stderr, once the session's agent is heard to have ended.
+async fn how_it_ended(bus: &mut Receiver<SessionEvent>, id: i64) -> (Option<i32>, String) {
+    loop {
+        let published = next(bus).await;
+        if let AgentEvent::Exited { code, stderr } = published.event
+            && published.session_id == id
+        {
+            return (code, stderr);
+        }
+    }
+}
+
+/// An agent that ended while what it left behind holds its `output` open is heard to have ended,
+/// with all it said, and what it left goes on.
+async fn ends_though_held(agent: Agent, output: &str) {
+    let leaving = Leaving::on(agent).await;
+    let mut bus = leaving.core.subscribe();
+    leaving
+        .core
+        .session_send(leaving.id, &format!("leave {output} held"))
+        .expect("sends");
+    let (code, stderr) = how_it_ended(&mut bus, leaving.id).await;
+    assert_eq!((code, stderr.trim()), (Some(143), "why it ended"));
+    assert_eq!(leaving.core.running_sessions(), Vec::<i64>::new());
+    // Not even writing to that output ends it.
+    std::fs::write(leaving.file("go"), "").expect("writes");
+    leaving.until_made("alive").await;
+}
+
+#[tokio::test]
+async fn a_claude_code_that_ended_is_heard_though_a_child_holds_its_stdout() {
+    ends_though_held(Agent::Claude, "stdout").await;
+}
+
+#[tokio::test]
+async fn a_claude_code_that_ended_is_heard_though_a_child_holds_its_stderr() {
+    ends_though_held(Agent::Claude, "stderr").await;
+}
+
+#[tokio::test]
+async fn an_acp_agent_that_ended_is_heard_though_a_child_holds_its_stdout() {
+    ends_though_held(Agent::Acp, "stdout").await;
+}
+
+#[tokio::test]
+async fn an_acp_agent_that_ended_is_heard_though_a_child_holds_its_stderr() {
+    ends_though_held(Agent::Acp, "stderr").await;
+}
+
+#[tokio::test]
+async fn an_agent_that_closes_its_output_and_lives_on_has_not_ended() {
+    for agent in [Agent::Claude, Agent::Acp] {
+        let leaving = Leaving::on(agent).await;
+        let mut bus = leaving.core.subscribe();
+        leaving
+            .core
+            .session_send(leaving.id, "close stdout")
+            .expect("sends");
+        leaving.until_made("closed").await;
+        assert_eq!(leaving.core.running_sessions(), [leaving.id], "{agent:?}");
+        std::fs::write(leaving.file("go"), "").expect("writes");
+        // The code it ends with after that, so nothing was taken for its end before.
+        let (code, _) = how_it_ended(&mut bus, leaving.id).await;
+        assert_eq!(code, Some(7), "{agent:?}");
     }
 }

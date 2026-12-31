@@ -7,6 +7,7 @@
 mod acp;
 mod claude;
 mod fake;
+mod process;
 
 use std::collections::BTreeMap;
 use std::fmt;
