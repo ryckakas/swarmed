@@ -1,11 +1,15 @@
 package dev.kauneckas.swarmed.lock
 
+import android.app.Activity
+import android.app.KeyguardManager
 import android.os.Looper
 import androidx.compose.ui.semantics.SemanticsConfiguration
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.junit4.v2.createEmptyComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.core.app.ApplicationProvider
@@ -30,6 +34,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowBiometricPrompt
+import java.io.File
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.toJavaDuration
 
@@ -172,6 +177,62 @@ class NothingBeforeTheProofTest : StartsApp() {
             assertSame(page, app.web.opened.single())
             assertFalse(page.isClosed)
         }
+    }
+
+    @Test
+    @Config(shadows = [ThrowingAndroid.Dialog::class])
+    fun `where Android throws at its dialog the app stays locked, and a press asks again`() =
+        assertStaysLocked(android = 36) { provesInTheDialog() }
+
+    @Test
+    fun `where Android throws at its screen for the PIN it is the same`() =
+        assertStaysLocked(android = 29) {
+            val opened = checkNotNull(shadowOf(it).nextStartedActivityForResult)
+            val registry = it.activityResultRegistry
+            assertTrue(registry.dispatchResult(opened.requestCode, Activity.RESULT_OK, null))
+        }
+
+    /** As the app asks by the way that this version of [android] has, and the user then [proves] it. */
+    private fun assertStaysLocked(
+        android: Int,
+        proves: (MainActivity) -> Unit,
+    ) {
+        shadowOf(app.getSystemService(KeyguardManager::class.java)).setIsDeviceSecure(true)
+        app.locked.beside.isHeldUp = true
+        opens().use { scenario ->
+            scenario.onActivity { app.lock.resumes(asksOver(it, android)) }
+            ThrowingAndroid.isThere {
+                asksOnlyOnAPress()
+                assertEquals("until the proof", Did(), did())
+                scenario.onActivity(proves)
+                assertEquals(once, did().copy(saysOfTheHost = emptyList()))
+                ThrowingAndroid.isSo = true
+                assertStaysOn()
+            }
+        }
+    }
+
+    /** Android throws three times. The fourth time it asks. */
+    private fun asksOnlyOnAPress() {
+        app.locked.beside.isHeldUp = false
+        for (times in 1..3) {
+            assertEquals("time $times", Did(), did())
+            assertEquals("time $times", LockStands.Asking(), app.lock.stands.value)
+            assertFalse("time $times", app.lock.inUse.value)
+            assertEquals("how often it was asked", times, ThrowingAndroid.times)
+            ThrowingAndroid.isSo = times < 3
+            compose.onNodeWithText("Unlock").performClick()
+        }
+    }
+
+    private fun assertStaysOn() {
+        val asked = ThrowingAndroid.times
+        compose.runOnUiThread { app.lock.turnOff() }
+        assertEquals("it was asked", asked + 1, ThrowingAndroid.times)
+        val says = SwitchStands(isOn = true, SwitchStands.Says.CannotAsk)
+        assertEquals(says, app.lock.switch.stands.value)
+        assertTrue("on the disk", SwitchFile(File(app.noBackupFilesDir, "lock")).read().isOn)
+        assertTrue("the app stays open", app.lock.inUse.value)
     }
 
     /** What there is of all of it once the app is open. */

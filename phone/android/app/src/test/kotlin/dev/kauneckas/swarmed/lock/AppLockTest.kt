@@ -374,6 +374,31 @@ class AppLockTest {
             assertEquals(Open, stands)
         }
 
+    /** It looks at the phone once more then. What it finds, or cannot find out, opens nothing. */
+    @Test
+    fun `where Android could not ask it stays closed until there is a proof`() {
+        for (says in KeySays.entries - KeySays.Usable) {
+            for (hasOne in listOf(true, null)) {
+                locked {
+                    key = says
+                    hasScreenLock = hasOne
+                    comes()
+                    // As by an unlock that Android counts only now.
+                    key = KeySays.Usable
+                    answers(Answer.Failed(null))
+                    passes(AppLock.LONGEST_LOOK * 2)
+                    assertEquals("$says, $hasOne", Asking(), stands)
+                    assertFalse("$says, $hasOne", lock.inUse.value)
+                    assertEquals("it did look", 2, looksForScreenLock)
+                    assertAsked(AsksFor.Unlocking)
+                    lock.unlock()
+                    answers(Answer.Proven)
+                    assertTrue("$says, $hasOne", lock.inUse.value)
+                }
+            }
+        }
+    }
+
     /** As one whose opening went wrong only after Android had shown it. */
     @Test
     fun `a dialog that has failed is heard no more`() =
