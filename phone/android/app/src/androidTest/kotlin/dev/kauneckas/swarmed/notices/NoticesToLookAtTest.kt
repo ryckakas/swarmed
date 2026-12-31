@@ -139,6 +139,13 @@ class NoticesToLookAtTest {
         check(drafts.put(listOf(text))) { "the text is not kept" }
         if (WebViewFeature.isFeatureSupported(WebViewFeature.MULTI_PROFILE)) {
             onMain { ProfileStore.getInstance().getOrCreateProfile(host.profile) }
+            // WebView writes its names down some ten seconds later, and this run ends the app. In the next
+            // process it would know no such profile: there would be none to delete, and what is in its
+            // folder would stay, for the next profile that is made to find.
+            val names = File(app.dataDir, "app_webview/pref_store")
+            until("WebView has written the profile's name down") {
+                names.exists() && host.profile in names.readText()
+            }
         } else {
             error("this WebView has no profiles")
         }
