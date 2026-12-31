@@ -259,6 +259,9 @@ rules:
 - **What Google or a host is told is on the disk first** (`KeptNotices.kt`, `Step.kt`). An app that
   is killed in between would else leave a registration with Google that it knows nothing of, or take
   a dead address for a good one.
+- **Another address for the same instance is only told to the host,** over the next link, and Google
+  is asked for nothing. What a host answers counts for the address that it was told, since the push
+  service may have given another meanwhile (`Place.ifAsIn` in `Place.kt`).
 - **A push says which host it is of by its instance alone,** a name made up at random. What comes
   for one host never touches the notices, the number or the file of another, and what comes for an
   instance that no host has is not shown (`HearsPushes.kt`).
@@ -269,10 +272,10 @@ rules:
   for other apps that deliver pushes is taken out, and so is its search for them: one of them could
   be sent the pushes. `ManifestTest` names each part, each permission and each app searched for,
   those of every other library too. So what a new version brings fails there until somebody has
-  decided about it. Look at two more things with each new version. No test notices where the part
-  that asks Google keeps the hosts' keys (`KEPT` in `PushLibrary.kt`). And `LibraryKnows`, for the
-  tests on a device, writes into the library's own store by reflection, which a new version may
-  break.
+  decided about it. One that keeps the hosts' keys by other names fails in `UnifiedPushLibraryTest`,
+  which has the library itself write some. What is left to look at with each new version is
+  `LibraryKnows`, for the tests on a device: it writes into the library's own store by reflection,
+  which a new version may break.
 - **Android asks the user whether the app may show notices as they turn a host's on,** and at no
   other time (`NoticesOfHost.kt`). It is the one permission of the app's that they are asked about.
 - **Each notice has two sides,** and the one for a locked phone has no name in it: of no session,

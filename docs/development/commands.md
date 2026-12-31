@@ -147,9 +147,10 @@ none needs a host:
   broadcast of one reaches the app, which gives up an instance that no host has. The app writes
   where a host's pushes go only encrypted, and reads it again after a new start;
 - what a push says is shown as a notice, whose side for a locked phone names nothing, and it goes
-  with the next push that does not have it. Pressed, it opens the app and tells it which session. No
-  test on a device goes the whole way from the broadcast to the notice: `PushReceiverTest` does,
-  without one;
+  with the next push that does not have it. Pressed, it opens the app and tells it which session.
+  Android lists the three kinds of notices, each with the weight that the app gives it. No test on a
+  device goes the whole way from the broadcast to the notice but `NoticesToLookAtTest`, which does
+  so only if a run asks for it, as told below. `PushReceiverTest` does, without a device;
 - the page in the app's WebView, with a small test page in the tests' `assets` in place of a host's:
   none of the ways that it tries to another address leads out of the app, only the page itself is
   heard, links lead out only after a touch, Back closes its layers, it is there again after its
@@ -206,6 +207,12 @@ away, and remove the test build as told below:
 ```sh
 adb -s <serial> shell locksettings clear --old 1234
 ```
+
+**To have a notice stay for somebody who looks,** on the locked phone or to press it, run
+`NoticesToLookAtTest` by itself and name a recorded push (`-e stays <push>`). The whole command is
+in the comment of the class. Without a name it does nothing, so in the run of all tests it only
+prints that. With one, the test build is paired with a made-up host afterwards, so remove that
+build, as told below, before the other tests run.
 
 **The permission to show notices stays with the test build.** From Android 13 on
 `NoticesOnAndroidTest` gives it to that, and to take it back would end the app, and the tests with

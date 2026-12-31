@@ -1272,8 +1272,8 @@ it
 - that the app with this ID wants an address, the public half of this Mac's signing key, for which
   the address is to be good, and a name for the address, made up at random. That is as you turn
   notices on for this Mac, and later when the address has to be replaced;
-- that an address is over: as you turn them off, as you unpair, or as the app hears that the phone
-  was revoked;
+- that an address is over: as you turn them off, as you unpair, as the address is replaced, or as
+  the app hears that the phone was revoked;
 - for each push, that it has arrived.
 
 What Play services themselves add to that, such as which phone it is, is not known here. Take it
