@@ -92,6 +92,11 @@ any width.
   (`phone/searchGoing.ts`, `useInFront` in `phone/startNew.ts`); else nothing comes up, and New
   says that it started. What is under way is noted in the store before anything is awaited, so that
   the second of two taps in one frame finds it.
+- **A notice of the phone app opens its session** (`phone/notices.ts`), with the Waiting tab under
+  it, and closes the sheets and dialogs that lie over the screens (`uncover` in `back.ts`). One that
+  the page does not know waits until the sessions are read anew, and opens only where the user still
+  is. To the app the page says which sessions wait, as `inbox` lists them without the open one, and
+  only what was read over the link there is: the app takes away the notices of all others.
 - **New keeps its words and choices by place** (`phoneNew.ts`): a repository's box is the window's
   own New task (`newTaskDrafts`), so that what is typed in one is there in the other. The words
   come first there and the place second, so both go along to another place, but for what is of one
@@ -177,11 +182,11 @@ any width.
   it stands at the far end. Measure it at 360 px too, and with large text (the layout Senior).
 - **Back is one function's** (`back.ts`): it closes what lies on top, one at a time, then leaves the
   page. Whatever opens over the screens joins with `useClosedByBack(onClose)`, as `Dialog`, `Sheet`
-  and the open conversation do, and nothing else touches the page's history. Inside the phone app
-  the layers are counted in memory (`historyInApp`), as Back is the app's there: it is told how many
-  are open, and with none it closes itself. Tabs are no such layer, and neither is going from one
-  conversation straight to another, as `NextStrip` does: what comes up by itself close to a request,
-  as that strip does, stands in `SafePresses` too.
+  and the open conversation do, the first two as what lies `over` them all, and nothing else touches
+  the page's history. Inside the phone app the layers are counted in memory (`historyInApp`), as
+  Back is the app's there: it is told how many are open, and with none it closes itself. Tabs are no
+  such layer, and neither is going from one conversation straight to another, as `NextStrip` does:
+  what comes up by itself close to a request, as that strip does, stands in `SafePresses` too.
 - **What lies drawn under something else starts its guard again as it is uncovered**, however that
   came about: a conversation also goes by itself, as its session is closed on the Mac. Whatever lies
   over a part of the screens that stays drawn says so to it with `Covered` (`components/touch.ts`),
@@ -396,8 +401,9 @@ seconds; with `&look` they start in a look that the app kept, until the host say
 with `&drafts` text is back that was typed before and not sent, some of it maybe sent, and with
 `&clock=12` or `&clock=24` the phone is set to write its times so. `&views=lost` has the first
 document of each view and app not come, `&views=press` has a WebView that keeps none in, and
-`?remote&app=old` is a phone app from before it showed any.
-`keptDrafts()` in the console is what the app has of what is typed.
+`?remote&app=old` is a phone app from before it showed any, or notices.
+`keptDrafts()` in the console is what the app has of what is typed. `pressNotice(1)` there presses the
+notice of session 1, and `noticesLeft()` is what the page said last of the sessions that wait.
 `pressBack()` in the console is the phone's Back there (`ui/src/api/mockApp.ts`). What gives way to
 the on-screen keyboard shows as the page is made lower with a field focused: from 770 to 477 px at
 412 wide, and from 279 to 51 at 914, as in Chrome on a phone. The keyboard itself and the phone's

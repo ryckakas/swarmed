@@ -50,6 +50,9 @@ import { PRESS_HEADER } from "./presses";
 //   the page tells the word of this press from that of one before.
 // - Which document did not come into its frame only the app knows (`view-failed`): to the page a frame
 //   that was refused one has loaded like any other.
+// - A notice is pressed before there is a page to show its session, as the press may start the app. So
+//   the last `open` is kept for who listens later, as `ui` is, and told once. When `waiting` goes out,
+//   and what an `open` does, is `phone/notices.ts`'s.
 
 /** The app's end of the bridge, as Android puts it into the page. */
 export interface AppPort {
@@ -79,6 +82,7 @@ const BRINGS: Partial<Record<AppOffer, string>> = {
     views: "Agents' views and MCP apps",
     photos: "Photos in a message",
     drafts: "Unsent text that stays when Android ends the app",
+    notices: "Notices on a locked phone",
 };
 
 /** How long the app has to give the word for a field for photos, in milliseconds. */
@@ -322,6 +326,9 @@ class Bridge implements Carrier {
     private readonly standingListeners = new Set<() => void>();
     private readonly uiListeners = new Set<() => void>();
     private readonly viewListeners = new Set<(view: string) => void>();
+    private readonly openListeners = new Set<(session: number) => void>();
+    /** The session of the notice pressed last, while nobody has heard of it. */
+    private wanted: number | null = null;
     /** Opens the field for photos that the app was told of last; `null` once it did. */
     private opensField: OpensField | null = null;
     /** How many words the app has still to give, one for each field it was told of. */
@@ -357,6 +364,12 @@ class Bridge implements Carrier {
         },
         announceChoice: (open) => this.announceChoice(open),
         onViewFailed: (listener) => added(this.viewListeners, listener),
+        waiting: (sessions) => {
+            if (this.app.offers("notices")) {
+                this.say({ type: "waiting", sessions });
+            }
+        },
+        onOpen: (listener) => this.onOpen(listener),
     };
 
     /** Says it to an app that goes by a number the page speaks, and to no other. */
@@ -394,6 +407,9 @@ class Bridge implements Carrier {
                 break;
             case "view-failed":
                 this.viewFailed(said.view);
+                break;
+            case "open":
+                this.opens(said.session);
                 break;
             case "ui":
                 this.newest = said.fingerprint;
@@ -473,6 +489,23 @@ class Bridge implements Carrier {
         for (const listener of this.viewListeners) {
             listener(view);
         }
+    }
+
+    private opens(session: number) {
+        this.wanted = this.openListeners.size === 0 ? session : null;
+        for (const listener of this.openListeners) {
+            listener(session);
+        }
+    }
+
+    private onOpen(listener: (session: number) => void): Unsubscribe {
+        const { wanted } = this;
+        this.wanted = null;
+        const unheard = added(this.openListeners, listener);
+        if (wanted !== null) {
+            listener(wanted);
+        }
+        return unheard;
     }
 
     /** How many are open, once anybody said it: to the app none is until then. */

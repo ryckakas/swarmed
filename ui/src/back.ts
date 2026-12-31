@@ -51,6 +51,11 @@ import { createContext, useContext, useLayoutEffect, useRef, useState } from "re
 export interface Layer {
     /** Where it stands among the others: one with a higher place lies over one with a lower. */
     place: number;
+    /**
+     * Whether it lies over the screens as a whole, as a sheet and a dialog do. Any other belongs to a
+     * conversation, which the store keeps as it was left.
+     */
+    over?: boolean;
     /** Asks it to close. It may stay. */
     close(): void;
 }
@@ -234,6 +239,7 @@ export function historyInApp(
 export class Layers {
     private open: Layer[] = [];
     private places = 0;
+    private overs = 0;
     /** The way the page goes by itself, until it arrives: that is no Back of the user's. */
     private way: { to: number } | null = null;
     private readonly history: PageHistory;
@@ -261,11 +267,27 @@ export class Layers {
     /** Has Back close `layer`, until what this returns is called. */
     add(layer: Layer): () => void {
         this.open = [...this.open, layer];
+        this.overs += layer.over === true ? 1 : 0;
         this.settleSoon();
         return () => {
             this.open = this.open.filter((one) => one !== layer);
             this.settleSoon();
         };
+    }
+
+    /** How many sheets and dialogs were opened on this page so far, by which one tells a new one. */
+    get everOver(): number {
+        return this.overs;
+    }
+
+    /** Closes every sheet and dialog, the uppermost first, as a Back for each of them would. */
+    uncover() {
+        for (const layer of closedByGoing(
+            this.open.filter(({ over }) => over),
+            0,
+        )) {
+            layer.close();
+        }
     }
 
     /**
@@ -342,9 +364,9 @@ export const BackLayers = createContext<Layers | null>(null);
 /**
  * Makes what calls this a layer that Back closes, by `onClose`, for as long as it is drawn; with
  * `null` it stays open then, as while it works. Does nothing outside the phone screens, so that a
- * part both they and the desktop show just calls it.
+ * part both they and the desktop show just calls it. `over` is `Layer.over`.
  */
-export function useClosedByBack(onClose: (() => void) | null): void {
+export function useClosedByBack(onClose: (() => void) | null, over = false): void {
     const layers = useContext(BackLayers);
     // Taken as it is first drawn, which a part is before those in it. Its effects run after theirs.
     const [place] = useState(() => layers?.nextPlace() ?? 0);
@@ -352,5 +374,8 @@ export function useClosedByBack(onClose: (() => void) | null): void {
     useLayoutEffect(() => {
         close.current = onClose;
     });
-    useLayoutEffect(() => layers?.add({ place, close: () => close.current?.() }), [layers, place]);
+    useLayoutEffect(
+        () => layers?.add({ place, over, close: () => close.current?.() }),
+        [layers, place, over],
+    );
 }
