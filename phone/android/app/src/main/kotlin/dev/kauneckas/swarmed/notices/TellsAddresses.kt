@@ -18,7 +18,7 @@ import kotlin.time.Duration.Companion.seconds
  * The one call that the app makes to a host while nobody has it open. Only [AddressJob] may use it, and
  * says why.
  */
-internal fun interface CallsAtRest {
+fun interface CallsAtRest {
     /**
      * Reaches the [host], tells it where its notices go, and lets go of it.
      *

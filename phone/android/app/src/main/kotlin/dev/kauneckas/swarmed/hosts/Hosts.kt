@@ -1,5 +1,6 @@
 package dev.kauneckas.swarmed.hosts
 
+import dev.kauneckas.swarmed.notices.CallsAtRest
 import dev.kauneckas.swarmed.notices.NoticesOfHosts
 import dev.kauneckas.swarmed.rust.Broke
 import dev.kauneckas.swarmed.rust.Code
@@ -96,6 +97,9 @@ interface Hosts {
      * for what the push service has still to hear of it.
      */
     val notices: NoticesOfHosts
+
+    /** The one call to a host while nobody has the app before them. */
+    val atRest: CallsAtRest
 
     /** Gives a host that the phone knows the [name] and the [colour] that the user chose. */
     suspend fun describe(

@@ -1,7 +1,9 @@
 package dev.kauneckas.swarmed.hosts
 
 import dev.kauneckas.swarmed.Wanted
+import dev.kauneckas.swarmed.notices.CallsAtRest
 import dev.kauneckas.swarmed.notices.NoticesOfHosts
+import dev.kauneckas.swarmed.rust.AskFailed
 import dev.kauneckas.swarmed.rust.Broke
 import dev.kauneckas.swarmed.rust.Code
 import dev.kauneckas.swarmed.rust.Host
@@ -39,7 +41,7 @@ import java.util.UUID
  *   made there only where no other host can lose its own by it, or once the user said yes to that.
  * - **One link at a time,** to the host that is shown. A try with another host leaves it alone; one
  *   with the same host ends it, since a phone does one thing at a time, and it is kept again after.
- * - **A host that is not shown is left alone:** no link, no try and no lookup, but for the one call
+ * - **A host that is not shown is left alone:** no link, no try and no lookup, but for the two calls
  *   below. As another is shown, the link of the one before is closed before anything else is done, so
  *   there and back at once never has the phone there twice with one key.
  * - **There is a link only while it is [Wanted]:** it rests else, and is tried at once when something
@@ -60,8 +62,10 @@ import java.util.UUID
  *   only once the host said so, the user has read it, or the phone is paired with it anew
  *   ([RemovedHosts]). Where a try left a key too, the host's word does not end it. So an app that is
  *   killed at any moment tells rather too much than too little.
+ * - **While nobody has the app before them any host may be called once,** to tell it where its notices go
+ *   ([CallsAtRest]). Nothing that the host says then changes anything here.
  * - **One thing at a time in here,** and none is broken off halfway when who asked for it goes. Only
- *   that call is made beside it, since it may take ten seconds.
+ *   those two calls are made beside it, since they may take ten seconds and more.
  *
  * There may be only one of these in a process, since it has the one [Phone] for each host.
  */
@@ -97,6 +101,9 @@ class KeptHosts internal constructor(
     override val all: StateFlow<List<KnownHost>> = entries.forScreens.known
 
     override val notices: NoticesOfHosts = KeptOfHosts(forNotices, entries, ::alone)
+
+    override val atRest: CallsAtRest =
+        AtRest(wanted) { host, takes -> alone { lends(host, takes) } }
 
     private val removing = Removing()
 
@@ -232,6 +239,32 @@ class KeptHosts internal constructor(
 
     /** Shows this one, with a link unless it is being paired with just now. */
     private suspend fun shows(entry: Entry?) = screen.show(entry, isTried = entry?.id in tries)
+
+    /**
+     * Has somebody take a link to the host that rests, or says why not: [AskFailed.NotSent] where they may
+     * come again.
+     *
+     * The host that is shown is called over the link that rests there, since another one by the same phone
+     * would end that for good. Any other host has one for this call alone.
+     */
+    private suspend fun lends(
+        host: HostId,
+        takes: (LinkAtRest) -> Unit,
+    ): AskFailed? {
+        if (wanted.value.isUp || host in tries) return AskFailed.NotSent
+        val entry = there[host]?.takeIf { it.stands == EntryStands.Paired }
+        val kept = screen.linkTo(host)
+        val own = if (kept == null) entry?.let { phones.keepsAtRest(it) } else null
+        val lent =
+            kept?.let { LinkAtRest(it) } ?: own?.let {
+                LinkAtRest(it) {
+                    it.end()
+                    rest(host)
+                }
+            }
+        lent?.let(takes)
+        return AskFailed.NotDone.takeIf { lent == null }
+    }
 
     /** Gives back what a host's phone uses that has nothing to do, without anybody waiting. */
     private fun rest(id: HostId) {

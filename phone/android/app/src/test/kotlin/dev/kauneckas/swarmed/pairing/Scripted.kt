@@ -14,6 +14,7 @@ import dev.kauneckas.swarmed.hosts.Shown
 import dev.kauneckas.swarmed.hosts.Stands
 import dev.kauneckas.swarmed.hosts.UnreadHosts
 import dev.kauneckas.swarmed.hosts.madeUpFit
+import dev.kauneckas.swarmed.notices.CallsAtRest
 import dev.kauneckas.swarmed.notices.NoticesDisk
 import dev.kauneckas.swarmed.notices.NoticesOfHosts
 import dev.kauneckas.swarmed.rust.Code
@@ -29,6 +30,8 @@ import dev.kauneckas.swarmed.rust.Paired
 import dev.kauneckas.swarmed.rust.Pairing
 import dev.kauneckas.swarmed.rust.Phone
 import dev.kauneckas.swarmed.rust.PhoneKey
+import dev.kauneckas.swarmed.rust.PushDone
+import dev.kauneckas.swarmed.rust.PushRegistration
 import dev.kauneckas.swarmed.rust.Pushed
 import dev.kauneckas.swarmed.rust.Rust
 import dev.kauneckas.swarmed.rust.Unpaired
@@ -180,6 +183,11 @@ class ScriptedHosts : Hosts {
                 gone.value = gone.value.filter { it.id != host }
             }
         }
+
+    /** What a host says that is told of an address at rest. None is, but by a test that says so. */
+    var toldAtRest: suspend (HostId, PushRegistration) -> PushDone = { _, _ -> error(NOT_HERE) }
+
+    override val atRest = CallsAtRest { host, to, _ -> toldAtRest(host, to) }
 
     /** What [notices] has. */
     internal val kept = MutableStateFlow(emptyMap<HostId, NoticesDisk>())

@@ -28,6 +28,7 @@ import dev.kauneckas.swarmed.rust.generated.Trial
 import dev.kauneckas.swarmed.rust.loadRust
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
@@ -243,8 +244,48 @@ class UniffiLibraryTest {
             kept.end()
         }
 
+    /** It looks up the relay as a link does, so that shows when it begins. */
+    @Test
+    fun `a host is told of an address while the link rests, one at a time and until it is ended`() =
+        soon {
+            val names = FindsNone { awaitCancellation() }
+            val phone = phone(UniffiRust("0", Engine.start(), names))
+            val kept = phone.keep(named(), atRest = true)
+            val told = kept.pushRegisterAtRest(registration(KEY))
+            until { names.asked == bothKinds }
+            val another = kept.pushRegisterAtRest(registration(KEY))
+            assertEquals("Asked(NotSent)", another.answered().toString())
+            val waits = async { told.answered() }
+            assertNull("it goes on", withTimeoutOrNull(200.milliseconds) { waits.join() })
+            told.end()
+            told.end()
+            assertEquals("Asked(NotSent)", waits.await().toString())
+            assertEquals("the answer stays", "Asked(NotSent)", told.answered().toString())
+            assertEquals("the link rests on", Standing.Reaching(null), kept.standing.first())
+
+            kept.tryNow()
+            val late = kept.pushRegisterAtRest(registration(KEY))
+            assertEquals("it does not rest", "Asked(NotSent)", late.answered().toString())
+            kept.end()
+        }
+
+    @Test
+    fun `to tell a host at rest with a key that is none is a bug of the app's`() =
+        soon {
+            val told =
+                phone()
+                    .keep(
+                        nobody(),
+                        atRest = true,
+                    ).pushRegisterAtRest(registration("no key"))
+            assertTrue(told.answered().toString().startsWith("Asked(Broke("))
+            told.end()
+        }
+
     /** Notes what it is asked for. */
-    private class FindsNone : Lookup {
+    private class FindsNone(
+        private val finds: suspend () -> Unit = {},
+    ) : Lookup {
         val asked: MutableSet<Pair<String, Family>> = ConcurrentHashMap.newKeySet()
 
         override suspend fun addresses(
@@ -252,6 +293,7 @@ class UniffiLibraryTest {
             family: Family,
         ): List<ByteArray> {
             asked += name to family
+            finds()
             throw LookupException.NotFound()
         }
     }

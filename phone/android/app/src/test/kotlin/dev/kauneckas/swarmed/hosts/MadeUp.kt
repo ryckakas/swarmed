@@ -1,5 +1,6 @@
 package dev.kauneckas.swarmed.hosts
 
+import dev.kauneckas.swarmed.rust.AskFailed
 import dev.kauneckas.swarmed.rust.Asked
 import dev.kauneckas.swarmed.rust.CameOf
 import dev.kauneckas.swarmed.rust.Code
@@ -15,11 +16,13 @@ import dev.kauneckas.swarmed.rust.Phone
 import dev.kauneckas.swarmed.rust.PhoneKey
 import dev.kauneckas.swarmed.rust.Press
 import dev.kauneckas.swarmed.rust.PushDone
+import dev.kauneckas.swarmed.rust.PushFailed
 import dev.kauneckas.swarmed.rust.PushRegistration
 import dev.kauneckas.swarmed.rust.PushStood
 import dev.kauneckas.swarmed.rust.PushTried
 import dev.kauneckas.swarmed.rust.Pushed
 import dev.kauneckas.swarmed.rust.Pushes
+import dev.kauneckas.swarmed.rust.RegisteringAtRest
 import dev.kauneckas.swarmed.rust.RelaysTold
 import dev.kauneckas.swarmed.rust.Request
 import dev.kauneckas.swarmed.rust.Rust
@@ -60,6 +63,15 @@ class MadeUpRust : Rust {
 
     /** What a host says that is asked to take the phone off its list. Until then it says nothing. */
     var unpairs: suspend (Host) -> Unpaired = { awaitCancellation() }
+
+    /** What a host says that is told of an address at rest. Until then it says nothing. */
+    var toldAtRest: suspend (Host, PushRegistration) -> PushDone = { _, _ -> awaitCancellation() }
+
+    /** The hosts that were called at rest, in order. */
+    val calledAtRest = mutableListOf<HostId>()
+
+    /** Whether all of such a call has gone out, so that nobody knows what came of it if it ends. */
+    var hasGoneOut = false
 
     /** What [newKey] says instead of giving one, if anything. */
     var noKey: KeyRead? = null
@@ -153,12 +165,31 @@ class MadeUpPhone(
     ): Kept {
         begins(if (atRest) KEEPS_AT_REST else "keeps")
         rust.keeping()
-        return MadeUpLink(host, atRest, ::opens) { link = null }.also { link = it }
+        val calls: suspend (PushRegistration) -> PushDone = { callsAtRest(host, it) }
+        val tellsAtRest = { to: PushRegistration -> MadeUpCall({ rust.hasGoneOut }) { calls(to) } }
+        return MadeUpLink(host, atRest, ::opens, tellsAtRest) { link = null }.also { link = it }
     }
 
     private fun opens() {
         isOpen = true
         rust.counts()
+    }
+
+    /** Over a connection that is gone by the time that anybody hears what came of it. */
+    private suspend fun callsAtRest(
+        host: Host,
+        to: PushRegistration,
+    ): PushDone {
+        val turn = begun
+        rust.calledAtRest += HostId(host.id)
+        rust.hears(this, "calls at rest")
+        opens()
+        return try {
+            rust.toldAtRest(host, to)
+        } finally {
+            // Unless something else has begun by now.
+            if (turn == begun && link?.rests == true) isOpen = false
+        }
     }
 
     /** As Rust does: over once the host answers, or the phone is asked for something else. */
@@ -179,8 +210,12 @@ class MadeUpPhone(
         rust.hears(this, "is closed")
     }
 
+    /** How often it was asked for something else than before. */
+    private var begun = 0
+
     /** Ends what it did before. */
     private fun begins(what: String) {
+        begun++
         // To close one that is closed opens nothing either.
         isOpen = isOpen || what !in setOf("closes", KEEPS_AT_REST)
         rust.hears(this, what)
@@ -202,6 +237,7 @@ class MadeUpLink(
     val host: Host,
     val beganAtRest: Boolean,
     private val opens: () -> Unit,
+    private val tellsAtRest: (PushRegistration) -> MadeUpCall,
     private val ended: () -> Unit,
 ) : Kept {
     private val stands = MutableStateFlow<Standing>(Standing.Reaching(null))
@@ -230,7 +266,25 @@ class MadeUpLink(
         tells(RelaysTold.Changed(MadeUpHost(host.id, relays.toList())))
     }
 
+    /** Whether it rests, as Rust sees it. */
+    var rests = beganAtRest
+        private set
+    private var call: MadeUpCall? = null
+    private var hasEnded = false
+
+    /** One at a time, and only while it rests. */
+    override fun pushRegisterAtRest(to: PushRegistration): RegisteringAtRest {
+        val isFree = rests && call?.isOver != false && stands.value is Standing.Reaching
+        val next = tellsAtRest(to)
+        if (isFree) call = next else next.isRefused()
+        return next
+    }
+
+    /** Once: by the time that it is ended again, its phone may keep another. */
     fun stop() {
+        if (hasEnded) return
+        hasEnded = true
+        call?.end()
         told.close()
         if (stands.value !is Standing.Over) stands.value = Standing.Stopped
         ended()
@@ -265,12 +319,39 @@ class MadeUpLink(
 
     override fun tryNow() {
         looks += "try"
+        rests = false
+        call?.end()
         if (stands.value is Standing.Reaching || stands.value is Standing.Up) opens()
     }
 
     override fun rest() {
         looks += "rest"
+        rests = true
         stands.value = Standing.Reaching(null)
+    }
+}
+
+/** It goes on only while somebody waits for what comes of it, as the app does. */
+class MadeUpCall(
+    private val hasGoneOut: () -> Boolean,
+    private val calls: suspend () -> PushDone,
+) : RegisteringAtRest {
+    private val came = CompletableDeferred<PushDone>()
+    val isOver get() = came.isCompleted
+
+    override suspend fun answered(): PushDone =
+        coroutineScope {
+            val asks = if (isOver) null else launch { came.complete(calls()) }
+            came.await().also { asks?.cancel() }
+        }
+
+    override fun end() {
+        val why = if (hasGoneOut()) AskFailed.NoAnswer else AskFailed.NotSent
+        came.complete(PushFailed.Asked(why))
+    }
+
+    fun isRefused() {
+        came.complete(PushFailed.Asked(AskFailed.NotSent))
     }
 }
 

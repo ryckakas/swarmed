@@ -1,6 +1,9 @@
 package dev.kauneckas.swarmed.hosts
 
 import dev.kauneckas.swarmed.Wanted
+import dev.kauneckas.swarmed.notices.Instance
+import dev.kauneckas.swarmed.notices.Place
+import dev.kauneckas.swarmed.notices.PushAddress
 import dev.kauneckas.swarmed.rust.ReachFailed
 import dev.kauneckas.swarmed.rust.Standing
 import dev.kauneckas.swarmed.rust.Way
@@ -80,6 +83,17 @@ open class StartsHosts {
             attempt.numberCame(name)
             return (attempt.paired() as Saved.Yes).host
         }
+    }
+
+    /** The user turned on the notices of this host, which sends them to the instance of this [name]. */
+    internal suspend fun Hosts.hasNotices(
+        code: MadeUpCode,
+        name: String,
+    ) {
+        val address = PushAddress("the way here", "for them", "for this phone")
+        val place = Place(Instance(name, "a key"), address).taken(emptySet())
+        val disk = notices.all().getValue(code.id())
+        assertTrue(disk.change { it.turned(isOn = true).with(place = place) })
     }
 
     /** Every app that a test started, of which each holds that no key was in use twice. */

@@ -7,9 +7,6 @@ import dev.kauneckas.swarmed.hosts.Ready
 import dev.kauneckas.swarmed.hosts.Saved
 import dev.kauneckas.swarmed.hosts.Shown
 import dev.kauneckas.swarmed.hosts.Stands
-import dev.kauneckas.swarmed.notices.Instance
-import dev.kauneckas.swarmed.notices.Place
-import dev.kauneckas.swarmed.notices.PushAddress
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -39,26 +36,15 @@ import kotlin.time.Duration.Companion.seconds
 // Without the app's own start, which logs from another thread that Rust is not there.
 @Config(application = Application::class)
 class ForgottenByPushTest : StartsApp() {
-    /** The user turned on the notices of this host, which sends them to the instance of this [name]. */
-    private suspend fun Running.hasNotices(
-        name: String,
-        code: MadeUpCode = studio,
-    ) {
-        val address = PushAddress("the way here", "for them", "for this phone")
-        val place = Place(Instance(name, "a key"), address).taken(emptySet())
-        val disk = hosts.notices.all().getValue(code.id())
-        assertTrue(disk.change { it.turned(isOn = true).with(place = place) })
-    }
-
     /** Two hosts, with all that there ever is of one on the phone. The Mac is shown. */
     private suspend fun TestScope.two(root: String = "phone"): Phone {
         wanted.value = Wanted(isUp = true)
         val app = paired(root)
-        app.hasNotices("one")
+        app.hosts.hasNotices(studio, "one")
         app.pairs(mac, "Mac")
         app.comes()
         app.draws()
-        app.hasNotices("two", mac)
+        app.hosts.hasNotices(mac, "two")
         runCurrent()
         return app.phone
     }
@@ -264,7 +250,7 @@ class ForgottenByPushTest : StartsApp() {
         runTest {
             val app = start(two())
             app.pairs()
-            app.hasNotices("three")
+            app.hosts.hasNotices(studio, "three")
             app.lastPush("one")
             assertEquals(Stands.Paired, app.onHost.host.stands)
             app.lastPush("three")

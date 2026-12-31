@@ -1,6 +1,8 @@
 package dev.kauneckas.swarmed.hosts
 
 import dev.kauneckas.swarmed.rust.Broke
+import dev.kauneckas.swarmed.rust.HostRead
+import dev.kauneckas.swarmed.rust.Kept
 import dev.kauneckas.swarmed.rust.KeyRead
 import dev.kauneckas.swarmed.rust.Phone
 import dev.kauneckas.swarmed.rust.PhoneKey
@@ -28,6 +30,16 @@ internal class Phones(
             there != null && there.sealed.contentEquals(sealed) -> there
             else -> read(id, sealed)
         }
+    }
+
+    /**
+     * Another link by the phone of a host, which begins at rest, or null if there can be none: its key
+     * cannot be read, or this version does not know such a host. It ends what the phone did before.
+     */
+    suspend fun keepsAtRest(entry: Entry): Kept? {
+        val host = rust.host(entry.id.bytes(), entry.relays) as? HostRead.Found
+        val by = host?.let { by(entry.id, entry.key) } as? PhoneFor.One
+        return by?.phone?.keep(host.host, atRest = true)
     }
 
     private suspend fun read(
