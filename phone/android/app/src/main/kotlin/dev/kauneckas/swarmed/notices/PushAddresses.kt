@@ -35,7 +35,7 @@ internal sealed interface AddressGot {
 }
 
 /** One registration with the push service. */
-internal class Instance(
+class Instance(
     /**
      * Made up at random for this one alone. The push library writes it into Android's log, so it says
      * nothing of the host.
@@ -48,7 +48,7 @@ internal class Instance(
 }
 
 /** Where a phone gets its pushes, and what they are encrypted with. All three are secrets. */
-internal class PushAddress(
+class PushAddress(
     val address: String,
     val key: String,
     val secret: String,

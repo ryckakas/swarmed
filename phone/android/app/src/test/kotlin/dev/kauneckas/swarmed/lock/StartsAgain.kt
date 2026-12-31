@@ -40,6 +40,7 @@ internal class StartsAgain(
                 clock = System::currentTimeMillis,
                 scope = CoroutineScope(SupervisorJob() + beside),
                 wanted = app.watch.wanted,
+                forNotices = MadeUpSafe(),
             )
         },
         networks = { networks },

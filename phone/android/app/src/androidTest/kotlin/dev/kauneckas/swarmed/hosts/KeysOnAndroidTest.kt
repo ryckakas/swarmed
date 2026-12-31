@@ -146,6 +146,7 @@ class KeysOnAndroidTest {
             clock = System::currentTimeMillis,
             scope = scope,
             wanted = MutableStateFlow(Wanted(isUp = true)),
+            forNotices = AndroidKeySafe(AndroidKeySafe.Key.Notices),
         )
 
     /** Every file of the app's that has [secret] in it, in one form or another. */

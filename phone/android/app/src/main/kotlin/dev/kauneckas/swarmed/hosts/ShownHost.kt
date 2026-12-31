@@ -77,7 +77,7 @@ internal class ShownHost(
         if (host.id != id) return
         shows.value =
             when (val now = shows.value) {
-                is Shown.OnHost -> Shown.OnHost(host, now.link, now.asks, now.answered)
+                is Shown.OnHost -> Shown.OnHost(host, now.link, now.asks, now.answered, now.pushes)
                 else -> Shown.KeyUnreadable(host)
             }
     }
@@ -129,7 +129,7 @@ internal class ShownHost(
                 // No part of the link, whose end would lose what the host named right before it. It
                 // ends by itself after that.
                 scope.launch { hear(kept, keeps) }
-                Shown.OnHost(entry.known(), standing, OverLink(kept), now.answered)
+                Shown.OnHost(entry.known(), standing, OverLink(kept), now.answered, kept)
             }
 
             // It was a host once, by the rules of another version. Pairing again finds it.

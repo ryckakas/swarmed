@@ -13,6 +13,8 @@ import dev.kauneckas.swarmed.hosts.Saved
 import dev.kauneckas.swarmed.hosts.Shown
 import dev.kauneckas.swarmed.hosts.Stands
 import dev.kauneckas.swarmed.hosts.madeUpFit
+import dev.kauneckas.swarmed.notices.NoticesDisk
+import dev.kauneckas.swarmed.notices.NoticesOfHosts
 import dev.kauneckas.swarmed.rust.Code
 import dev.kauneckas.swarmed.rust.CodeRead
 import dev.kauneckas.swarmed.rust.Fit
@@ -162,6 +164,16 @@ class ScriptedHosts : Hosts {
                 log += "is read"
                 gone.value = gone.value.filter { it.id != host }
             }
+        }
+
+    /** What [notices] has. */
+    internal val kept = MutableStateFlow(emptyMap<HostId, NoticesDisk>())
+
+    override val notices =
+        object : NoticesOfHosts {
+            override val hosts = kept
+
+            override suspend fun all() = kept.value
         }
 
     override suspend fun describe(

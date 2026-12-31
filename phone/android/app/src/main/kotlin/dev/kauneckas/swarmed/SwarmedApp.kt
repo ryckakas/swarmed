@@ -155,5 +155,6 @@ open class SwarmedApp(
             clock = System::currentTimeMillis,
             scope = CoroutineScope(SupervisorJob() + besideTheScreen),
             wanted = watch.wanted,
+            forNotices = AndroidKeySafe(AndroidKeySafe.Key.Notices),
         )
 }

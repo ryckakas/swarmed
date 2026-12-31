@@ -45,7 +45,8 @@ class LinkAfterPairingTest {
 
     private fun TestScope.hosts(rust: Rust): KeptHosts {
         val phones = Phones(rust, MadeUpSafe(), "1")
-        return KeptHosts(folder.root, phones, { 0 }, backgroundScope, watch().wanted)
+        val wanted = watch().wanted
+        return KeptHosts(folder.root, phones, { 0 }, backgroundScope, wanted, MadeUpSafe())
     }
 
     private fun TestScope.pairer(

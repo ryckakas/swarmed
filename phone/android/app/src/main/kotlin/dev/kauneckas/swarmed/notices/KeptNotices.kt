@@ -12,7 +12,7 @@ import dev.kauneckas.swarmed.rust.PushStood
  *   the one that is kept any more.
  * - **An instance that is over stays in [left]** until the push service was told, which needs no link.
  */
-internal class KeptNotices(
+class KeptNotices(
     /** Whether the user wants notices of this host on this phone. */
     val isOn: Boolean = false,
     /** Null until a host that has notices on was reached. */
@@ -40,8 +40,11 @@ internal class KeptNotices(
     /** What stays of a host that the phone forgets. */
     fun forgotten(): KeptNotices = KeptNotices(left = withoutPlace().left, isGone = true)
 
-    /** What a host begins with that the phone was paired with anew. */
-    fun pairedAnew(): KeptNotices = KeptNotices(left = left)
+    /**
+     * What a host begins with that the phone was paired with anew. If it was not forgotten before, the
+     * user still wants its notices as they did.
+     */
+    fun pairedAnew(): KeptNotices = KeptNotices(isOn, left = withoutPlace().left)
 
     /** With what a push for the instance of this [name] told the user. */
     fun told(

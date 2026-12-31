@@ -9,7 +9,7 @@ import dev.kauneckas.swarmed.rust.WaitingKind
  * since it cannot tell, and no notice would ever come. So [hostHas] is on the disk before the host is
  * told, and only what is certain takes it back.
  */
-internal class Place(
+class Place(
     val instance: Instance,
     /** None until the push service has given one out. */
     val address: PushAddress? = null,
@@ -76,7 +76,7 @@ internal class Place(
 }
 
 /** Whether a host has an address, as far as the phone knows. */
-internal enum class HostHas {
+enum class HostHas {
     /** It cannot have it: it was not told, or did not take it. */
     No,
 
@@ -91,7 +91,7 @@ internal enum class HostHas {
  * That the host does not take an address with these kinds [off]. It would say the same each time, so it
  * is not told again by this version of the app.
  */
-internal class Refused(
+class Refused(
     val off: Set<WaitingKind>,
     /** The version of the app that told it. */
     val version: String,

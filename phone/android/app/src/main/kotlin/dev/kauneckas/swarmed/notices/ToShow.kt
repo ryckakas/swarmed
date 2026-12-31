@@ -10,7 +10,7 @@ import dev.kauneckas.swarmed.rust.Waiting
  * A host has one notice for each session, so one that waits in another way takes the place of the one
  * before.
  */
-internal data class LastTold(
+data class LastTold(
     /** That of the newest push, or null before the first. */
     val number: Long?,
     /** Which start of the phone that was in, by any number that is another after each. */

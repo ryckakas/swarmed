@@ -3,7 +3,7 @@ package dev.kauneckas.swarmed.notices
 import kotlinx.coroutines.flow.StateFlow
 
 /** Where the [KeptNotices] of one host are kept. */
-internal interface NoticesDisk {
+interface NoticesDisk {
     val now: StateFlow<KeptNotices>
 
     /**
