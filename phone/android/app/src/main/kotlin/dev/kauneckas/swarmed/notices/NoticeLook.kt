@@ -42,12 +42,11 @@ internal class NoticeLook(
         val words = NoticeWords.of(waiting, host.name)
         val kind = context.getString(wait.kind.words())
         val alone = context.getString(wait.kind.wordsAlone())
-        return begun(channels.of(wait.kind), alone)
+        val since = wait.since.seconds.inWholeMilliseconds
+        return begun(channels.of(wait.kind), alone) { setWhen(since).setShowWhen(true) }
             .setContentTitle(words.title?.among() ?: kind)
             .says(listOfNotNull(kind, words.place()).joinToString(", "))
             .setSubText(words.host?.among())
-            .setWhen(wait.since.seconds.inWholeMilliseconds)
-            .setShowWhen(true)
             .setGroup(host.hash)
             // Whether this one is heard: the line of the group never is.
             .setGroupAlertBehavior(
@@ -62,34 +61,24 @@ internal class NoticeLook(
     }
 
     /**
-     * The line over the notices of a host. Android shows only the head of it where those are listed under
-     * it, and so that says it all.
+     * The line over the notices of a host. Where those are listed under it Android shows only its head, with
+     * how many they are beside that, and cuts what is long. So the head has the host and no more than Android
+     * does not know.
      */
     fun line(
         host: NoticeHost,
         counts: Counts,
     ): Notification {
         val count = counts.onScreen
-        val line =
-            context.resources.getQuantityString(
-                R.plurals.notices_wait,
-                count,
-                count,
-                host.called(),
-            )
+        val name = host.called()
+        val all = context.resources
+        val title = all.getQuantityString(R.plurals.notices_wait, count, count, name)
         val more = counts.more.coerceIn(0, Int.MAX_VALUE.toLong()).toInt()
-        val rest =
-            if (more ==
-                0
-            ) {
-                null
-            } else {
-                context.resources.getQuantityString(R.plurals.notices_more, more, more)
-            }
+        val rest = if (more > 0) all.getQuantityString(R.plurals.notices_more, more, more) else null
         return begun(channels.ofAny(), context.getString(R.string.notices_wait_alone))
-            .setContentTitle(line)
+            .setContentTitle(title)
             .setContentText(rest)
-            .setSubText(listOfNotNull(line, rest).joinToString(", "))
+            .setSubText(listOfNotNull(name, rest).joinToString(", "))
             .setGroup(host.hash)
             .setGroupSummary(true)
             .setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN)
@@ -115,13 +104,17 @@ internal class NoticeLook(
             .setContentIntent(NoticeTapped.leadsTo(context, host.hash, null))
             .build()
 
-    /** With its other side, which says [alone]. */
+    /** With its other side, which says [alone]. What names nothing is the same on [both]. */
     private fun begun(
         channel: String,
         alone: String,
+        both: Notification.Builder.() -> Unit = {},
     ): Notification.Builder {
-        val other = plain(channel).setContentTitle(alone).build()
-        return plain(channel).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(other)
+        val other = plain(channel).setContentTitle(alone).apply(both).build()
+        return plain(channel)
+            .apply(both)
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
+            .setPublicVersion(other)
     }
 
     private fun plain(channel: String) =

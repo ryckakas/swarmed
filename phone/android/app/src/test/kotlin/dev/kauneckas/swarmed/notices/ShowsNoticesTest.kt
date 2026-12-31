@@ -47,11 +47,11 @@ internal class ShowsNoticesTest : StartsNotices() {
             val shows = shows()
             shows.says(list(1, roses, more = 3))
             assertEquals(
-                "1 session waits on Studio | and 3 more | 1 session waits on Studio, and 3 more",
+                "1 session waits on Studio | and 3 more | Studio, and 3 more",
                 said().first(),
             )
             shows.says(list(2, roses, more = 0))
-            assertEquals("1 session waits on Studio | 1 session waits on Studio", said().first())
+            assertEquals("1 session waits on Studio | Studio", said().first())
         }
 
     @Test

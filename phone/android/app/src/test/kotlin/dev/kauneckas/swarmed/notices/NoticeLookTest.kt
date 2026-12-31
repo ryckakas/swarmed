@@ -36,7 +36,7 @@ internal class NoticeLookTest : StartsNotices() {
         shown(list(1, roses, hedge, fence)) { all ->
             val expected =
                 listOf(
-                    "3 sessions wait on Studio | 3 sessions wait on Studio",
+                    "3 sessions wait on Studio | Studio",
                     "Water the roses | Needs you, garden / water | Studio",
                     "Trim the hedge | Stopped with an error, garden / trim | Studio",
                     "Paint the fence | Finished, paint | Studio",
@@ -46,6 +46,14 @@ internal class NoticeLookTest : StartsNotices() {
             assertEquals(channels, all.map { it.channelId })
             val since = listOf(1_012_000L, 1_015_000L, 1_009_000L)
             assertEquals(since, all.drop(1).map { it.`when` })
+        }
+
+    @Test
+    fun `both sides of it say since when it waits`() =
+        shown(list(1, roses)) { all ->
+            val sides = listOf(all.single(), checkNotNull(all.single().publicVersion))
+            assertEquals(listOf(1_012_000L, 1_012_000L), sides.map { it.`when` })
+            assertTrue(sides.all { it.extras.getBoolean(Notification.EXTRA_SHOW_WHEN) })
         }
 
     /** The most that a locked phone shows, if the user has Android hide there what is private. */
@@ -121,10 +129,8 @@ internal class NoticeLookTest : StartsNotices() {
             hosts.knows(studio.copy(name = " "))
             val shows = shows()
             shows.says(list(1, roses, hedge))
-            assertEquals(
-                "2 sessions wait on a host without a name",
-                said().first().split(" | ").last(),
-            )
+            val name = "a host without a name"
+            assertEquals("2 sessions wait on $name | $name", said().first())
             assertEquals("Water the roses | Needs you, garden / water", said()[1])
         }
 
