@@ -13,12 +13,15 @@
 //!
 //! While there is work:
 //!
-//! - **What works** is for `Core::anything_works` to say (`inbox.rs`), by the rule of the menu
-//!   bar's icon: an agent, what one left running in the background, an action run there, a task's
-//!   setup, and a `commit` or `push` hook. A command left running counts whatever it is, since
-//!   nothing tells a server from a test suite. What does not count: a session that waits for the
-//!   user, a task's stack, browser and devices, which are left running for days, and what the user
-//!   runs in a terminal, of which Swarmed does not know whether it works.
+//! - **What works** is for `Core::anything_works` to say (`inbox.rs`): an agent, a sub-agent that
+//!   one left in the background, a task's setup, and a `commit` or `push` hook. What does not
+//!   count: a session that waits for the user, also through an architect that does, a task's
+//!   stack, browser and devices, which are left running for days, and what the user runs in a
+//!   terminal, of which Swarmed does not know whether it works.
+//! - **A command left in the background does not hold it by itself,** nor does an action run there:
+//!   they have the hour after the last agent (the user's choice). Nothing tells a server from a
+//!   test suite, and one forgotten server would keep the Mac awake for good, on battery until that
+//!   is empty. So a test suite that runs for longer than the hour can be cut off by sleep.
 //! - **What is due at a time is no work until it runs:** a schedule, a watch, a session that goes
 //!   on as its usage limit resets. A Mac that sleeps by then does not run it on time, which only
 //!   `keep_awake` sees to.

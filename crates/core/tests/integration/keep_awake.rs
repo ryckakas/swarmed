@@ -12,8 +12,7 @@ use std::time::{Duration, Instant};
 
 use swarmed_core::agent::{Auth, FakeBackend};
 use swarmed_core::{
-    Attached, Core, KEY_BYTES, NewTaskOptions, RemoveOptions, Session, SessionOptions,
-    SessionStatus, hooks,
+    Attached, Core, KEY_BYTES, NewTaskOptions, Session, SessionOptions, SessionStatus, hooks,
 };
 
 use crate::common::{Fixture, executable, fixture, write_config};
@@ -502,28 +501,55 @@ async fn while_there_is_work_it_is_kept_awake_on_battery_too_and_for_an_hour_aft
     assert!(!all.awake_at(11 * HOUR + 3500));
 }
 
+/// Whether a session waits for a decision.
+fn waits(session: &Session) -> bool {
+    session.status == SessionStatus::Waiting
+}
+
 #[tokio::test]
-async fn what_an_agent_left_running_is_work_and_a_session_that_waits_for_the_user_is_not() {
+async fn a_command_left_running_has_the_hour_and_a_sub_agent_left_running_is_work() {
     let all = Working::new().await;
     let id = all.session().id;
-    let waits = |session: &Session| session.status == SessionStatus::Waiting;
-    brought(&all.house, id, "run: ls", waits).await;
-    assert!(!all.awake_at(0));
-
-    // Left by another session, which is idle, and then waits for the user too.
-    let left = all.session().id;
-    brought(&all.house, left, "background bash", |session| {
-        session.status == SessionStatus::Idle && session.background.commands == 1
+    works(&all.house, id).await;
+    assert!(all.awake_at(0));
+    stops_working(&all.house, id).await;
+    let idle = |session: &Session| session.status == SessionStatus::Idle;
+    brought(&all.house, id, "background bash", |session| {
+        idle(session) && session.background.commands == 1
     })
     .await;
-    assert!(all.awake_at(10));
+    assert!(all.awake_at(HOUR - 1));
+    assert!(!all.awake_at(HOUR), "whatever the command is");
+
+    // Also while the session that left the sub-agent waits for the user.
+    let left = all.session().id;
+    brought(&all.house, left, "background agent left", |session| {
+        idle(session) && session.background.agents == 1
+    })
+    .await;
+    assert!(all.awake_at(2 * HOUR));
     brought(&all.house, left, "run: ls", waits).await;
-    assert_eq!(all.house.inbox().expect("reads").runs.len(), 0);
-    assert!(all.awake_at(10 + 2 * HOUR));
+    assert!(all.awake_at(4 * HOUR));
 
     // It goes with its agent, and closing the session is one way to end that.
     all.house.session_close(left, false).expect("closes");
-    assert!(!all.awake_at(10 + 3 * HOUR));
+    assert!(!all.awake_at(5 * HOUR));
+}
+
+#[tokio::test]
+async fn a_session_that_waits_for_the_user_is_no_work_also_through_an_architect() {
+    let all = Working::new().await;
+    let (architect, worker) = (all.session().id, all.session().id);
+    brought(&all.house, architect, "run: ls", waits).await;
+    assert!(!all.awake_at(0));
+
+    brought(&all.house, worker, "run: ls", waits).await;
+    let put = "UPDATE sessions SET waits_on = ?1 WHERE id = ?2";
+    let put = all.store().execute(put, [architect, worker]);
+    assert_eq!(put.expect("writes"), 1);
+    let runs = all.house.inbox().expect("reads").runs;
+    assert_eq!(runs.len(), 1, "for the user the worker goes on");
+    assert!(!all.awake_at(10));
 }
 
 #[tokio::test]
@@ -539,16 +565,7 @@ async fn work_counts_whoever_runs_it_and_a_row_left_at_work_by_a_dead_swarmed_do
     all.house.sessions_settle().expect("settles");
     works(&all.beside, id).await;
     assert!(all.awake_at(10));
-    // Not once its task is removed, whatever is still on its row.
-    let options = RemoveOptions {
-        force: true,
-        delete_branch: false,
-    };
-    let removed = all
-        .beside
-        .task_remove("demo", "one", options, &hooks::discard);
-    removed.await.expect("removes");
-    all.store().execute(says_working, []).expect("writes");
+    stops_working(&all.beside, id).await;
     assert!(!all.awake_at(10 + HOUR));
 }
 

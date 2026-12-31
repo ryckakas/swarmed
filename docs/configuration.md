@@ -3122,12 +3122,14 @@ With either one:
 
 **While there is work** goes by what runs, in any Swarmed on the same data directory:
 
-- **This is work:** an agent that works, what an agent left running in the background, an action run
-  in the background, a task's setup, and a `commit` or `push` hook.
-- **A server that an agent left running in the background is work too,** since Swarmed cannot tell
-  it from a test suite. The Mac stays awake until it ends or you stop it.
+- **This is work:** an agent that works, a sub-agent it left running in the background, a task's
+  setup, and a `commit` or `push` hook.
 - **This is not:** a session that waits for your answer or permission, a task's stack, its browser
   and its devices, which can run for days, and what you run in a terminal yourself.
+- **A command left running in the background, or an action run there, does not keep the Mac awake by
+  itself.** Swarmed cannot tell a server from a test suite, and a forgotten server would keep the
+  Mac awake for good. It has the hour after the last agent stopped. If you leave a longer test run
+  or build to itself, choose While Swarmed runs.
 - **The hour begins once nothing works any more.** If something starts within it, or later while the
   Mac is awake, the Mac is kept awake again, and a new hour begins after that.
 - **After the hour the Mac may go to sleep.** A phone or a browser elsewhere does not reach it then,

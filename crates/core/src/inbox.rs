@@ -19,10 +19,11 @@
 //!   background. One that works with an earlier answer unread runs, as the inbox has it: it is
 //!   not done.
 //! - **Whether anything works at all** is asked every two seconds to keep the Mac awake
-//!   (`keep_awake.rs`). `Core::anything_works` tells it by the same rule, with nothing listed: it
-//!   reads a few numbers of each open session, not its title, its place and its latest event. It
-//!   also counts what has no line here: what a session that waits for the user left running, a
-//!   task's setup, and a `commit` or `push` hook of this process.
+//!   (`keep_awake.rs`). `Core::anything_works` tells it with nothing listed, and more narrowly than
+//!   what runs here: a command left in the background is no work by itself, nor is a session that
+//!   waits for an architect, which works itself if the answer is under way. It also counts what
+//!   has no line here: a sub-agent of a session that waits for the user, a task's setup, and a
+//!   `commit` or `push` hook of this process.
 //! - **The count** is the Dock's: the sessions waiting for a decision, plus those unread
 //!   whatever their status, snoozed ones aside, in tasks that are not removed.
 //! - **What is said of each** ([`Inbox::lines`]) is decided here, so that the menu and the
@@ -34,7 +35,6 @@
 //! ([`changes_inbox`]), and when [`Inbox::look_again_at`] says: a snooze ends, or an age moves
 //! on, without any event.
 
-use rusqlite::params;
 use serde::Serialize;
 
 use crate::Core;
@@ -318,58 +318,23 @@ pub fn changes_inbox(event: &SessionEvent) -> bool {
         )
 }
 
-/// `session` as it stands for the user ([`status_for_the_user`]).
+/// `session` as it stands for the user: one that waits for an architect's decision
+/// (`deciding.rs`) works.
 fn as_the_user_has_it(mut session: Session) -> Session {
-    session.status = status_for_the_user(session.status, session.waits_on);
+    if session.status == SessionStatus::Waiting && session.waits_on.is_some() {
+        session.status = SessionStatus::Working;
+    }
     session
 }
 
-/// How a session with `status` stands for the user: one that waits for an architect's decision
-/// (`deciding.rs`), the one `waits_on` names, works.
-fn status_for_the_user(status: SessionStatus, waits_on: Option<i64>) -> SessionStatus {
-    if status == SessionStatus::Waiting && waits_on.is_some() {
-        SessionStatus::Working
-    } else {
-        status
-    }
-}
-
-/// What of a session's row says whether anything of it works.
-#[derive(Debug, Clone, Copy)]
-struct Doing {
-    id: i64,
-    status: SessionStatus,
-    waits_on: Option<i64>,
-    background: BackgroundCount,
-}
-
-impl Doing {
-    /// Whether its agent works, by its row.
-    fn agent_works(self) -> bool {
-        status_for_the_user(self.status, self.waits_on) == SessionStatus::Working
-    }
-}
-
 impl Store {
-    /// What each open session of a task that is not removed is doing.
-    fn sessions_doing(&self) -> Result<Vec<Doing>> {
+    /// The open sessions whose agent works or has a sub-agent in the background, by their rows.
+    fn sessions_at_work(&self) -> Result<Vec<i64>> {
         let mut statement = self.conn.prepare(
-            "SELECT s.id, s.status, s.waits_on, s.background_agents, \
-                    s.background_commands + s.background_actions \
-             FROM sessions s JOIN tasks t ON t.id = s.task_id \
-             WHERE s.closed_at IS NULL AND t.archived_at IS NULL",
+            "SELECT id FROM sessions \
+             WHERE closed_at IS NULL AND (status = ?1 OR background_agents > 0)",
         )?;
-        let rows = statement.query_map(params![], |row| {
-            Ok(Doing {
-                id: row.get(0)?,
-                status: SessionStatus::parse(&row.get::<_, String>(1)?),
-                waits_on: row.get(2)?,
-                background: BackgroundCount {
-                    agents: row.get(3)?,
-                    commands: row.get(4)?,
-                },
-            })
-        })?;
+        let rows = statement.query_map([SessionStatus::Working.as_str()], |row| row.get(0))?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
 }
@@ -582,18 +547,15 @@ impl Core {
         ))
     }
 
-    /// Whether anything works on this Mac now: an agent, what one left running in the background,
-    /// an action run there, a task's setup, or a `commit` or `push` hook of this process, the only
-    /// one that knows of those. For what asks nothing else, and often (see the module's doc).
+    /// Whether anything works on this Mac now: an agent, a sub-agent it left in the background, a
+    /// task's setup, or a `commit` or `push` hook of this process, the only one that knows of
+    /// those. For what asks nothing else, and often (see the module's doc).
     ///
     /// A session whose agent no process runs does not work, whatever its row says: a Swarmed that
     /// was killed in the middle of a turn leaves the row as it was, until one next arrives.
     pub(crate) fn anything_works(&self) -> Result<bool> {
-        let sessions = self.store().sessions_doing()?;
-        let works = |session: &Doing| {
-            session.background.any() || (session.agent_works() && self.runs_anywhere(session.id))
-        };
-        Ok(sessions.iter().any(works)
+        let sessions = self.store().sessions_at_work()?;
+        Ok(sessions.into_iter().any(|id| self.runs_anywhere(id))
             || self.publish_hooks.any_under_way()
             || self.any_setup_runs()?)
     }
