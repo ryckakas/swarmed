@@ -21,6 +21,10 @@
 //!   so nothing of ours watches the adapter. `-i` holds on battery too. `-is` holds all that `-s`
 //!   does, so with both settings on it is enough by itself. Neither touches the display's sleep, as
 //!   `-d` and `-u` would.
+//! - **With the lid closed** a Mac on battery goes to sleep: `-s` does not count there, and `-i`
+//!   holds off idle sleep alone. On its power adapter it may go on running with its display off, in
+//!   what macOS calls dark wake: by Apple's published source `-s` keeps the kernel from going
+//!   further. Nobody has tried that yet, so what the user is told says no more than "may".
 //! - **One that is to hold otherwise from now on is replaced,** the new one started before the old
 //!   one ends: a Mac that has been idle for long could fall asleep between the two.
 //! - **It ends with Swarmed, however that ends.** [`Core::leave`] ends it first, and no look starts

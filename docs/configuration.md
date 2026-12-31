@@ -2736,7 +2736,8 @@ This Mac then does not go to sleep by itself while all of these are so:
 **What this changes:** the Mac stays on day and night, and uses power. Its display still goes to
 sleep.
 
-**With the lid closed it goes to sleep all the same.**
+**With the lid closed** it goes to sleep on battery, and may go on running on its power adapter, with
+its display off.
 
 **It ends by itself** within a few seconds once you turn off one of the three switches or revoke the
 last phone, and when Swarmed quits, also after a crash. If Swarmed cannot read which phones are
@@ -2998,7 +2999,7 @@ General, or set `keep_awake = true` in `settings.toml`. It is off by default.
 - **It holds with and without the power adapter.** On battery the Mac stays on until the battery is
   empty.
 - **Its display still goes to sleep.**
-- **With the lid closed the Mac goes to sleep all the same.**
+- **With the lid closed** it goes to sleep on battery, and may go on running on its power adapter.
 - **It ends with Swarmed,** also after a crash, and within a few seconds once you turn it off.
 
 One process does it for all of Swarmed, however many sessions there are: macOS's own `caffeinate`,
