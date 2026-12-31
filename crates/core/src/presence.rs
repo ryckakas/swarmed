@@ -40,7 +40,7 @@ use std::sync::atomic::Ordering;
 
 use crate::elsewhere::{lock_file, taken, taken_shared};
 use crate::error::Result;
-use crate::{Core, lock};
+use crate::{Core, PhonePushTime, lock};
 
 impl Core {
     /// Says a front end with a window, such as the app, has started: sessions left busy by a
@@ -61,7 +61,11 @@ impl Core {
     /// (`Core::notice_others`). The locks of the agents it runs do not say it shows their
     /// notices, so an app that keeps house beside it shows them. It starts no interactive
     /// helper, having no terminal to show it in (`helpers.rs`).
+    ///
+    /// Whether it is first or not, it deletes what is over of what is kept of a revoked phone
+    /// (`phone_push/last.rs`).
     pub fn arrive_without_window(&self) -> Result<usize> {
+        self.phone_push_clear(PhonePushTime::now());
         if self.keeps_house()? {
             self.finish_removals();
             self.sessions_settle()

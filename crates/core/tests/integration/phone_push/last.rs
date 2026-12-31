@@ -10,11 +10,11 @@ use super::*;
 const DAY: u64 = 24 * 60 * 60;
 
 /// For how long it is tried, in seconds.
-const WITHIN: u64 = 7 * DAY;
+pub(super) const WITHIN: u64 = 7 * DAY;
 
 /// What the store has for the last push to each phone that was revoked. Of one that is not to be told
 /// any more there is nothing but its key.
-fn kept(fx: &Fixture) -> Vec<Vec<Option<String>>> {
+pub(super) fn kept(fx: &Fixture) -> Vec<Vec<Option<String>>> {
     let sql = "SELECT CAST(device_id AS TEXT), push_address, push_key, push_secret, push_signer, \
                app_speaks, CAST(push_until AS TEXT) FROM phone_apps_revoked ORDER BY phone_key";
     let db = db(fx);
@@ -27,21 +27,21 @@ fn kept(fx: &Fixture) -> Vec<Vec<Option<String>>> {
 
 /// Sees that of `phones` revoked phones there is only the key.
 #[track_caller]
-fn only_keys(fx: &Fixture, phones: usize, why: &str) {
+pub(super) fn only_keys(fx: &Fixture, phones: usize, why: &str) {
     assert_eq!(kept(fx), vec![vec![None; 7]; phones], "{why}");
 }
 
 /// The one phone that is on the list.
-fn the_phone(core: &Core) -> i64 {
+pub(super) fn the_phone(core: &Core) -> i64 {
     core.paired_devices().expect("lists")[0].id
 }
 
-fn revoke(core: &Core, id: i64) {
+pub(super) fn revoke(core: &Core, id: i64) {
     core.pairing_revoke(id).expect("revokes");
 }
 
 /// A core that keeps house and has just revoked the only phone that there is, which got notices.
-async fn revoked(fx: &Fixture) -> Core {
+pub(super) async fn revoked(fx: &Fixture) -> Core {
     let core = sending(fx).await;
     revoke(&core, the_phone(&core));
     core
@@ -49,7 +49,7 @@ async fn revoked(fx: &Fixture) -> Core {
 
 /// The last push, which is due at `now`.
 #[track_caller]
-fn last(core: &Core, now: PhonePushTime) -> PhonePushMessage {
+pub(super) fn last(core: &Core, now: PhonePushTime) -> PhonePushMessage {
     let message = next(core, now).expect("the last push is due");
     assert_eq!(PIXEL.reads(&message), Push::NotPaired);
     message
@@ -207,17 +207,30 @@ async fn a_phone_that_unpaired_itself_leaves_nothing_and_is_told_nothing() {
     nothing(&core, PhonePushTime::now());
 }
 
+/// The three settings that notices on a phone need, by their names in the file.
+pub(super) const SWITCHES: [&str; 3] = ["remote_access", "remote_phone", "remote_push"];
+
+/// Turns one of them off as the user does by hand, or as an older Swarmed does: no core here hears of it.
+pub(super) fn off_by_hand(fx: &Fixture, switch: &str) {
+    let settings = std::fs::read_to_string(fx.paths.settings()).expect("reads");
+    let on = format!("{switch} = true");
+    assert!(settings.contains(&on));
+    let off = settings.replace(&on, &format!("{switch} = false"));
+    std::fs::write(fx.paths.settings(), off).expect("writes");
+}
+
+/// Whoever else deletes it is in `cleared.rs`.
 #[tokio::test]
 async fn a_switch_that_is_turned_off_ends_it_for_good() {
-    for off in 0..3 {
+    for switch in SWITCHES {
         let fx = fixture();
         let core = revoked(&fx).await;
         let now = PhonePushTime::now();
-        turn(&core, [0, 1, 2].map(|setting| setting != off));
-        // By another Swarmed, or by hand: it ends as this one looks.
+        off_by_hand(&fx, switch);
         assert!(kept(&fx)[0][1].is_some());
+        // It ends as the house looks.
         assert!(next(&core, now).is_none());
-        only_keys(&fx, 1, "a switch is off");
+        only_keys(&fx, 1, switch);
         turn_on(&core);
         nothing(&core, now);
     }

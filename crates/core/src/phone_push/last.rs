@@ -20,6 +20,10 @@
 //! - **A clock that is wrong keeps nothing for ever.** An end that is further ahead than any that is
 //!   written, by more than [`AHEAD_AT_MOST`], counts as over, as when the clock was years ahead while the
 //!   phone was revoked.
+//! - **Every Swarmed deletes what is over,** by its time or by a switch that is off, and by the same
+//!   function as the one that sends ([`Core::phone_push_revoked`]): as it arrives, as a switch is turned
+//!   off through it, and every [`CLEARED_EVERY`] while it does not keep house. So nothing stays behind
+//!   while notices are off and nobody sends, nor beside a Swarmed from before all this that keeps house.
 //! - **What ended here and could not be written** is not sent again by this process, and is written at a
 //!   later look. After a restart it may go twice, which tells the phone nothing new.
 //! - **While there is no such row,** as nearly always, a look reads one table and writes nothing.
@@ -27,7 +31,7 @@
 use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Mutex;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use rusqlite::{Row, Transaction, params};
 use swarmed_protocol::Push;
@@ -50,6 +54,9 @@ const TOLD_WITHIN: i64 = 7 * 24 * 60 * 60;
 /// takes its time before it reads the store, and a phone can be revoked in between, by another process
 /// too. A clock is also set right by a little now and then.
 const AHEAD_AT_MOST: i64 = 60;
+
+/// How often a Swarmed that does not keep house looks for what is over.
+const CLEARED_EVERY: Duration = Duration::from_mins(5);
 
 /// That a phone which is revoked now is to be told so.
 pub(crate) struct LastPush {
@@ -177,19 +184,38 @@ impl Last {
     }
 }
 
-/// How it stands with each last push, by the id that the phone had.
+/// How it stands with the last pushes.
 #[derive(Debug, Default)]
-pub(super) struct Lasts(Mutex<HashMap<i64, Last>>);
+pub(super) struct Lasts {
+    /// Each by the id that the phone had.
+    each: Mutex<HashMap<i64, Last>>,
+    /// When this process, not keeping house, last looked for what is over.
+    cleared: Mutex<Option<Instant>>,
+}
 
 impl Lasts {
     /// Forgets all but those of these phones.
     fn only(&self, phones: &[Revoked]) {
         let there = |id: i64| phones.iter().any(|phone| phone.id == id);
-        lock(&self.0).retain(|id, _| there(*id));
+        lock(&self.each).retain(|id, _| there(*id));
     }
 
     fn with<T>(&self, id: i64, what: impl FnOnce(&mut Last) -> T) -> T {
-        what(lock(&self.0).entry(id).or_default())
+        what(lock(&self.each).entry(id).or_default())
+    }
+
+    fn has_ended(&self, id: i64) -> bool {
+        lock(&self.each).get(&id).is_some_and(|last| last.ended)
+    }
+
+    /// Whether it is time again `now` to look for what is over, which counts as done with that.
+    fn clears(&self, now: Instant) -> bool {
+        let mut cleared = lock(&self.cleared);
+        let due = cleared.is_none_or(|at| now.saturating_duration_since(at) >= CLEARED_EVERY);
+        if due {
+            *cleared = Some(now);
+        }
+        due
     }
 }
 
@@ -230,6 +256,7 @@ impl Core {
     pub(super) fn phone_push_last(&self, now: PhonePushTime) -> Result<PhonePushNext> {
         let mut next = PhonePushNext::default();
         let phones = self.phone_push_revoked(now)?;
+        self.phone_push.last.only(&phones);
         if phones.is_empty() {
             return Ok(next);
         }
@@ -263,23 +290,38 @@ impl Core {
         Ok(PhonePushNext { message, ask_again })
     }
 
-    /// The revoked phones that are still to be told at `now`. What is kept of all others is deleted.
+    /// The revoked phones that are still to be told at `now`. What is kept of all others is deleted: the
+    /// one place that decides that, whoever looks.
     fn phone_push_revoked(&self, now: PhonePushTime) -> Result<Vec<Revoked>> {
         let phones = self.store().push_revoked()?;
-        let lasts = &self.phone_push.last;
-        lasts.only(&phones);
         if phones.is_empty() {
             return Ok(phones);
         }
         let off = turned_off(&self.paths.settings());
-        let over = |phone: &Revoked| {
-            off || phone.is_over(now.seconds()) || lasts.with(phone.id, |last| last.ended)
-        };
+        let last = &self.phone_push.last;
+        let over =
+            |phone: &Revoked| off || phone.is_over(now.seconds()) || last.has_ended(phone.id);
         let (over, left): (Vec<_>, Vec<_>) = phones.into_iter().partition(over);
         for phone in over {
             self.store().push_revoked_end(phone.id)?;
         }
         Ok(left)
+    }
+
+    /// Deletes what is over `now` of what is kept of revoked phones, and sends nothing. For any Swarmed,
+    /// as it arrives and as a switch is turned off here. What keeps it from that is no reason not to
+    /// start or not to save: whoever looks next does it.
+    pub(crate) fn phone_push_clear(&self, now: PhonePushTime) {
+        self.phone_push_revoked(now).ok();
+    }
+
+    /// Does the same every few minutes for a Swarmed that does not keep house, at one of its looks for
+    /// what others wrote. The one that does looks far more often (`phone_push_last`), unless it is from
+    /// before there was anything to delete.
+    pub(crate) fn phone_push_clear_beside(&self, now: PhonePushTime) {
+        if !self.house_here() && self.phone_push.last.clears(now.ticks) {
+            self.phone_push_clear(now);
+        }
     }
 
     /// The push to `phone`, or none if it cannot be told, and then nothing is kept for it.
@@ -319,5 +361,17 @@ impl Core {
             self.store().push_revoked_end(id)?;
         }
         Ok(came)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_that_does_not_keep_house_looks_for_what_is_over_every_five_minutes() {
+        let (lasts, now) = (Lasts::default(), Instant::now());
+        let looks = (0..=900).filter(|second| lasts.clears(now + Duration::from_secs(*second)));
+        assert_eq!(looks.collect::<Vec<_>>(), [0, 300, 600, 900]);
     }
 }

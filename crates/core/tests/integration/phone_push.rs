@@ -3,6 +3,7 @@
 //! `swarmed-serve` takes it, decrypted as the phone does (`phone.rs`), and answered by the test. The
 //! time is given in, so that no test waits, and so is whether somebody uses the Mac (`mac.rs`).
 
+mod cleared;
 mod held;
 mod last;
 mod mac;

@@ -69,7 +69,7 @@ use crate::sessions::{
     leaves_something_to_read,
 };
 use crate::store::Store;
-use crate::{Core, lock};
+use crate::{Core, PhonePushTime, lock};
 
 /// How often [`follow_others`] looks.
 const LOOK_EVERY: Duration = Duration::from_secs(1);
@@ -479,10 +479,13 @@ impl Core {
     ///
     /// A change of the tree also ends the actions this process runs in the background whose
     /// session was closed or task removed elsewhere, and the Swarmed that keeps house settles,
-    /// at each look, the runs whose Swarmed went without ending them (`action_runs.rs`).
+    /// at each look, the runs whose Swarmed went without ending them (`action_runs.rs`). One that does
+    /// not keep house deletes every few minutes what is over of what is kept of a revoked phone
+    /// (`phone_push/last.rs`).
     pub fn notice_others(&self) -> Result<()> {
         self.house_if_free();
         self.window_say();
+        self.phone_push_clear_beside(PhonePushTime::now());
         let passing = lock(&self.elsewhere.passing);
         let (events, _) = self.store().events_elsewhere()?;
         // The events are passed on whatever this look finds: they are past the mark already,

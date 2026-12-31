@@ -283,8 +283,12 @@ impl Core {
 
     /// Has front ends read the list of devices again if notices were off by the settings `before` and
     /// are on by those saved `now`, or the other way round, and the list says how they stand for any
-    /// phone.
+    /// phone. While they are off by those saved now, nothing is kept of a revoked phone but its key.
     pub(crate) fn phone_pushes_turned(&self, before: &Settings, now: &Settings) {
+        // Also if they were off before: that may be since somebody turned them off in the file.
+        if !wanted(now) {
+            self.phone_push_clear(PhonePushTime::now());
+        }
         if wanted(before) == wanted(now) {
             return;
         }
