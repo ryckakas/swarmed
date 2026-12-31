@@ -17,7 +17,8 @@ import { counted } from "./photos";
 //
 // - Any app on the phone can share something, without the user. So nothing here says that they did, and
 //   it does nothing but fill a message box and show it: no message goes out, nothing is started and
-//   nothing is answered. What the agent asks in that conversation stays as it was.
+//   nothing is answered. What the agent asks in that conversation stays as it was. The host only hears
+//   what it hears of every conversation that is opened: that the user has seen and read it.
 // - The text goes below what is typed there, never in its place, and it is text alone: what looks like
 //   one of the box's own tokens names no file, no session and no pull request (`untokened`).
 // - The page gets what is in a share once the user chose where it goes, and puts in all of it or

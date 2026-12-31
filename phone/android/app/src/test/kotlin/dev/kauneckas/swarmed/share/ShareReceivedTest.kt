@@ -128,7 +128,8 @@ class ShareReceivedTest {
             val file = others.shares("file", "x".toByteArray())
             val screen = opens(sends(type) { putExtra(Intent.EXTRA_STREAM, file) })
             assertTrue("$type", screen.get().isFinishing)
-            assertTrue("$type", (app.shares.said.value as Said.Nothing).missed.isNone)
+            assertEquals("$type", Said(Said.Became.Nothing), app.shares.said.value)
+            app.shares.knows()
             assertEquals("$type", emptyList<Uri>(), others.asked)
         }
     }

@@ -23,6 +23,7 @@ import kotlinx.coroutines.withContext
  * - **Any app can start one, as often as it likes and without the user.** So one is read at a time, and a
  *   newer one ends that. One is kept, and one newcomer beside it, which a newer newcomer takes the place of.
  *   Nothing that comes ever takes the place of the first: only the user has it do so ([replaces]).
+ *   What becomes of the others is told ([Arriving]).
  * - **What the user presses is about one share,** by its number. If another has taken its place by then,
  *   nothing happens, and the screen asks about that one.
  * - **It is deleted once a page has all of it where the user wanted it** ([placing]), or once they drop it.
@@ -30,7 +31,7 @@ import kotlinx.coroutines.withContext
  */
 internal class Shares(
     private val disk: SharesDisk,
-    private val images: ImageReads,
+    images: ImageReads,
     /** Where the disk is read and written. */
     private val beside: CoroutineDispatcher,
     private val scope: CoroutineScope,
@@ -62,18 +63,25 @@ internal class Shares(
     private val one = Mutex()
     private var isLoaded = false
     private var unread = emptyList<Long>()
-
-    /** The share that is being read. */
-    private var coming: Job? = null
     private val there = MutableStateFlow(Waiting())
-    private val over = MutableStateFlow<Said?>(null)
     private val gone = MutableStateFlow(false)
+    private val arriving =
+        Arriving(
+            images,
+            beside,
+            scope,
+            begins = {
+                one.withLock { loads() }
+                withContext(beside) { disk.begins() }
+            },
+            ::keeps,
+        )
 
     /** Nothing before the app was open, or before something has come. */
     val waiting: StateFlow<Waiting> = there.asStateFlow()
 
     /** What the user has to know of the share that came last. */
-    val said: StateFlow<Said?> = over.asStateFlow()
+    val said: StateFlow<Said?> = arriving.said
 
     /**
      * Whether there is one that cannot be read any more. It stays on the disk until the user [knowsLost],
@@ -92,55 +100,26 @@ internal class Shares(
      * Takes in what another app shared, until this is cancelled or a newer one comes. By the end of it
      * nothing of that app is needed any more.
      */
-    fun comes(came: Came): Job {
-        coming?.cancel()
-        return scope.launch { takes(came) }.also { coming = it }
-    }
+    fun comes(came: Came): Job = arriving.comes(came)
 
-    private suspend fun takes(came: Came) {
-        one.withLock { loads() }
-        val share = withContext(beside) { disk.begins() }
-        try {
-            val text = came.text?.let(::plainText)
-            val read = images.reads(came.images, share, beside)
-            val missed =
-                Missed(
-                    hasLongText = came.text != null && text == null,
-                    tooMany = read.tooMany,
-                    tooLarge = read.tooLarge,
-                    unread = read.unread,
-                )
-            over.value =
-                when {
-                    read.isNotKept -> Said.NotKept
-                    text.isNullOrBlank() && read.images.isEmpty() -> Said.Nothing(missed)
-                    !keeps(share, text?.ifBlank { null }, read.images, missed) -> Said.NotKept
-                    else -> Said.NotAll(missed).takeIf { !missed.isNone }
-                }
-        } finally {
-            withContext(NonCancellable + beside) { share.goes() }
-        }
-    }
-
-    /** Whether the phone keeps it. Once begun this goes on to its end. */
-    private suspend fun keeps(
-        share: SharesDisk.Coming,
-        text: String?,
-        images: List<Int>,
-        missed: Missed,
-    ): Boolean =
+    /** Once begun this goes on to its end. */
+    private suspend fun keeps(read: Arriving.Read): Missed? =
         withContext(NonCancellable) {
             one.withLock {
-                val kept = withContext(beside) { share.isKept(text, images, missed) }
-                if (kept != null) {
-                    val before = there.value
-                    there.value =
-                        Waiting(before.first ?: kept, kept.takeIf { before.first != null })
-                    if (before.next != null) deletes(before.next)
-                }
-                kept != null
+                // Only here is it known which newcomer this one takes the place of, if any.
+                val missed = read.missed.copy(hasOthers = there.value.next != null)
+                val kept =
+                    withContext(beside) { read.share.isKept(read.text, read.images, missed) }
+                kept?.let { stays(it) }
+                kept?.missed
             }
         }
+
+    private suspend fun stays(kept: Share) {
+        val before = there.value
+        there.value = Waiting(before.first ?: kept, kept.takeIf { before.first != null })
+        if (before.next != null) deletes(before.next)
+    }
 
     /** The user wants the newcomer with this [number] in place of the one that waits. */
     fun replaces(number: Long) {
@@ -158,9 +137,7 @@ internal class Shares(
     }
 
     /** The user has read what is [said]. */
-    fun knows() {
-        over.value = null
-    }
+    fun knows() = arriving.knows()
 
     /** The user has read that one [isLost]. */
     fun knowsLost() {
@@ -181,18 +158,23 @@ internal class Shares(
         one.withLock {
             val first = there.value.first?.takeIf { it.number == number }
             val given = first?.let { withContext(beside) { disk.gives(number) } }
-            val now = there.value
             // The user may have dropped it while it was read.
-            if (first == null || now.first !== first) return@withLock null
-            if (given ==
-                null
-            ) {
-                isLost(number)
-            } else {
-                there.value = Waiting(first.isNowGiven(), now.next)
-            }
-            given?.let { its ->
-                Placing.Content(its.text, its.images.map { SharedImage { draws.draws(it) } })
+            val isStill = first != null && there.value.first === first
+            when {
+                !isStill -> {
+                    null
+                }
+
+                given == null -> {
+                    isLost(number)
+                    null
+                }
+
+                else -> {
+                    there.value = Waiting(first.isNowGiven(), there.value.next)
+                    val images = given.images.map { SharedImage { draws.draws(it) } }
+                    Placing.Content(given.text, images)
+                }
             }
         }
 

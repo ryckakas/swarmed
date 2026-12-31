@@ -171,6 +171,7 @@ internal class SharesDisk(
             name(TOO_MANY).value(record.missed.tooMany)
             name(TOO_LARGE).value(record.missed.tooLarge)
             name(UNREAD).value(record.missed.unread)
+            name(OTHERS).value(record.missed.hasOthers)
         }
 
     private fun recordIn(bytes: ByteArray): Record {
@@ -193,6 +194,7 @@ internal class SharesDisk(
                     tooMany = fields.getInt(TOO_MANY),
                     tooLarge = fields.getInt(TOO_LARGE),
                     unread = fields.getInt(UNREAD),
+                    hasOthers = fields.getBoolean(OTHERS),
                 ),
         )
     }
@@ -215,6 +217,7 @@ internal class SharesDisk(
         const val TOO_MANY = "too_many"
         const val TOO_LARGE = "too_large"
         const val UNREAD = "unread"
+        const val OTHERS = "others"
 
         /** By its name, or null for what is no share. */
         fun File.number(): Long? = name.toLongOrNull()?.takeIf { it > 0 && "$it" == name }

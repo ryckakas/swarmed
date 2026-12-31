@@ -85,6 +85,9 @@ class SharesTest {
 
     private fun files() = folder.list().orEmpty().sorted()
 
+    /** That all of the last one is there, and that there was something else before it. */
+    private val onlyOthers = Said(Said.Became.Kept, Missed(hasOthers = true))
+
     @Test
     fun `text and images are kept until they are dropped, over a new start`() =
         runTest {
@@ -138,6 +141,26 @@ class SharesTest {
             }
             val again = starts()
             assertEquals(1L to 5L, again.first to again.next)
+        }
+
+    @Test
+    fun `that a newcomer took the place of another is said, and is known of it from then on`() =
+        runTest {
+            val shares = starts()
+            shares(shares, "the first")
+            shares(shares, "the second")
+            assertNull("nothing is gone", shares.said.value)
+            shares(shares, "the third")
+            assertEquals(onlyOthers, shares.said.value)
+            shares.knows()
+            assertNull(shares.said.value)
+            val waits = starts().waiting.value
+            assertEquals(false, waits.first?.missed?.hasOthers)
+            assertEquals(true, waits.next?.missed?.hasOthers)
+
+            shares.drops(3)
+            shares(shares, "the fourth")
+            assertNull("the user dropped the one before", shares.said.value)
         }
 
     @Test
@@ -242,6 +265,43 @@ class SharesTest {
                 shares.waiting.value.first
                     ?.images,
             )
+            assertEquals("and that is said", onlyOthers, shares.said.value)
+        }
+
+    @Test
+    fun `one that a newer one ended is told of though the user stops that one`() =
+        runTest {
+            val shares = starts()
+            isHeldUp = true
+            shares(shares, "the first", image())
+            val newer = shares(shares, "the second", image())
+            shares.knows()
+            newer.cancel()
+            runCurrent()
+            assertNull("the user stopped it", shares.said.value)
+
+            val first = shares(shares, "the third", image())
+            // Neither has gone any further before the next one is there.
+            shares.comes(Shares.Came("the fourth", emptyList()))
+            shares.comes(Shares.Came("the fifth", emptyList())).cancel()
+            runCurrent()
+            assertTrue(first.isCancelled)
+            assertNull(shares.first)
+            assertEquals(onlyOthers, shares.said.value)
+        }
+
+    /** It is on the disk by then, or as good as there. */
+    @Test
+    fun `one that is just being kept as a newer one comes is there, and so is that one`() =
+        runTest {
+            val shares = starts()
+            safe.before = {
+                safe.before = {}
+                shares.comes(Shares.Came("the second", emptyList()))
+            }
+            shares(shares, "the first")
+            assertEquals(1L to 2L, shares.first to shares.next)
+            assertNull(shares.said.value)
         }
 
     @Test
@@ -265,7 +325,7 @@ class SharesTest {
             val images = List(20) { image("image-$it") } + image("one too many")
             shares(shares, "a".repeat(LONGEST_TEXT + 1), broken, *images.toTypedArray())
             val missed = Missed(hasLongText = true, tooMany = 2, unread = 1)
-            assertEquals(missed, (shares.said.value as Said.NotAll).missed)
+            assertEquals(Said(Said.Became.Kept, missed), shares.said.value)
             shares.knows()
             assertNull(shares.said.value)
             val waits = checkNotNull(starts().waiting.value.first)
@@ -278,16 +338,40 @@ class SharesTest {
     fun `where nothing is left nothing waits, and why is said`() =
         runTest {
             val shares = starts()
-            shares(shares)
-            assertTrue((shares.said.value as Said.Nothing).missed.isNone)
-            shares(shares, " \n\u200B\t")
-            assertTrue((shares.said.value as Said.Nothing).missed.isNone)
-            shares(shares, "a".repeat(LONGEST_TEXT + 1))
-            assertTrue((shares.said.value as Said.Nothing).missed.hasLongText)
-            shares(shares, null, others.shares("broken") { null })
-            assertEquals(1, (shares.said.value as Said.Nothing).missed.unread)
+            val broken = others.shares("broken") { null }
+            val why =
+                listOf(
+                    Shares.Came(null, emptyList()) to Missed(),
+                    Shares.Came(" \n\u200B\t", emptyList()) to Missed(),
+                    Shares.Came("a".repeat(LONGEST_TEXT + 1), emptyList()) to Missed(true),
+                    Shares.Came(null, listOf(broken)) to Missed(unread = 1),
+                )
+            for ((came, missed) in why) {
+                shares.comes(came)
+                runCurrent()
+                assertEquals(Said(Said.Became.Nothing, missed), shares.said.value)
+                shares.knows()
+            }
             assertNull(shares.first)
             assertEquals(emptyList<String>(), files())
+        }
+
+    @Test
+    fun `what the user has not read yet is not forgotten as the next one comes`() =
+        runTest {
+            val shares = starts()
+            shares(shares)
+            shares(shares, "a".repeat(LONGEST_TEXT + 1))
+            val both = Missed(hasLongText = true, hasOthers = true)
+            assertEquals(Said(Said.Became.Nothing, both), shares.said.value)
+            shares(shares, "Water the roses")
+            assertEquals(onlyOthers, shares.said.value)
+            shares(shares, "Trim the hedge")
+            assertEquals("still not read", onlyOthers, shares.said.value)
+            shares.knows()
+            shares.drops(2)
+            shares(shares, "Paint the fence")
+            assertNull(shares.said.value)
         }
 
     @Test
@@ -297,12 +381,12 @@ class SharesTest {
             shares(shares, "the first")
             safe.seals = false
             shares(shares, "the second", image())
-            assertEquals(Said.NotKept, shares.said.value)
+            assertEquals(Said(Said.Became.NotKept), shares.said.value)
             assertEquals(1L to null, shares.first to shares.next)
             assertEquals(listOf("1"), files())
             safe.seals = true
             shares(shares, "the third")
-            assertNull(shares.said.value)
+            assertEquals(onlyOthers, shares.said.value)
             assertEquals(1L to 2L, shares.first to shares.next)
         }
 

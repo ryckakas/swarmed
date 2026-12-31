@@ -117,6 +117,28 @@ class SharesOnAndroidTest {
         assertEquals("the next one comes", listOf(1), taken.came.images)
     }
 
+    /** More of them than there are threads to read on: closing what they wait for lets go of each. */
+    @Test
+    fun those_that_never_write_anything_keep_no_thread_from_the_next_one() {
+        val limits = ImageReads.Limits(timeOfOne = 1.seconds)
+        val silent = Array(5) { others.silent() }
+        val taken = takes(*silent, others.whole(photo()), limits = limits)
+        assertEquals(silent.size, taken.came.unread)
+        assertEquals("the next one comes", listOf(silent.size), taken.came.images)
+    }
+
+    /** Android ends an app that holds on to one that has ended, and throws where one is just asked. */
+    @Test
+    fun an_app_that_ends_as_it_is_asked_leaves_this_one_and_the_rest_of_the_share() {
+        val photo = photo()
+        val (taken, took) =
+            measureTimedValue { takes(others.whole(photo), others.ends(), others.whole(photo)) }
+        assertEquals(1, taken.came.unread)
+        assertEquals(listOf(0, 2), taken.came.images)
+        assertArrayEquals(photo, taken.kept[1])
+        assertTrue("nobody waited for it: $took", took < ImageReads.Limits().timeOfOne)
+    }
+
     /** By what Android says of the open file: the address is the other app's, and that one may answer. */
     @Test
     fun a_file_of_this_app_is_refused_though_another_app_hands_it_over() {

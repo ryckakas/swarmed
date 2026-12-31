@@ -175,9 +175,11 @@ none needs a host:
   presses again for that alone, four times at most, and prints how many it took;
 - what another app shares comes whole out of that app, which is the tests' own, with a process and a
   user ID of its own: an image is drawn upright and says nothing any more of where it was taken, one
-  that stopped in the middle is told as unread, and one that never ends is given up. A file of the
-  phone app's own is refused, though the other app hands it over. By Android's own way a share opens
-  the app and waits, and none of its files can be read. Dropped, none is left;
+  that stopped in the middle is told as unread, and one that never ends is given up. Any number that
+  never write anything keep no thread from the next one, and an app that ends as it is asked leaves
+  this one and the rest of the share as they are. A file of the phone app's own is refused, though
+  the other app hands it over. By Android's own way a share opens the app and waits, and none of its
+  files can be read. Dropped, none is left;
 - a shared image reaches the page once, and no view and no MCP app, also with the page's own word
   for it;
 - a page does not get what it has no use for, and from an empty frame, where it still finds the

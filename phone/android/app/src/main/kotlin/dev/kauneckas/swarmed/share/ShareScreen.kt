@@ -62,23 +62,17 @@ private fun OverScreen(
     said: Said,
     onKnown: () -> Unit,
 ) {
-    when (said) {
-        is Said.NotAll -> {
-            ToKnow(R.string.share_not_all_heading, onKnown) { MissedLines(said.missed) }
+    val heading =
+        when (said.became) {
+            Said.Became.Kept -> R.string.share_not_all_heading
+            Said.Became.Nothing -> R.string.share_nothing_heading
+            Said.Became.NotKept -> R.string.share_not_kept_heading
         }
-
-        is Said.Nothing -> {
-            ToKnow(R.string.share_nothing_heading, onKnown) {
-                if (said.missed.isNone) Body(stringResource(R.string.share_nothing_body))
-                MissedLines(said.missed)
-            }
-        }
-
-        is Said.NotKept -> {
-            ToKnow(R.string.share_not_kept_heading, onKnown) {
-                Body(stringResource(R.string.share_not_kept_body))
-            }
-        }
+    val isOfNoUse = said.became == Said.Became.Nothing && said.missed.isNoneOfIt
+    ToKnow(heading, onKnown) {
+        if (isOfNoUse) Body(stringResource(R.string.share_nothing_body))
+        if (said.became == Said.Became.NotKept) Body(stringResource(R.string.share_not_kept_body))
+        MissedLines(said.missed)
     }
 }
 
@@ -162,7 +156,11 @@ private fun MissedLines(missed: Missed) {
     if (missed.hasLongText) Body(stringResource(R.string.share_missed_text))
     if (missed.tooMany > 0) Body(stringResource(R.string.share_missed_many, missed.tooMany))
     if (missed.tooLarge > 0) Body(stringResource(R.string.share_missed_large, missed.tooLarge))
-    if (missed.unread > 0) Body(stringResource(R.string.share_missed_unread, missed.unread))
+    if (missed.unread > 0) {
+        Body(stringResource(R.string.share_missed_unread, missed.unread))
+        Body(stringResource(R.string.share_missed_unread_helps))
+    }
+    if (missed.hasOthers) Body(stringResource(R.string.share_missed_others))
 }
 
 /** Why a share still waits, by the host that is shown and by whether its page [knows] shares, and what helps. */

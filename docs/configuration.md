@@ -2510,17 +2510,28 @@ is. Swarmed takes text, links and images, and no other files.
    one of your sessions. To send it to another host, close that with Back, go there from the [list
    of hosts](#several-hosts), and it asks there.
 3. **It stands in the message there,** below what you typed before, with the images beside it.
-   Nothing is sent or started before you press the button for it there.
+   Nothing is sent or started before you press the button for it there. The session opens as when
+   you go there yourself, and so counts as seen and read.
 
 - **Until it is somewhere, it waits on the phone, encrypted,** also after the app ended or the phone
   was restarted, and with no host to reach. A line in the app says "Something was shared from
   another app, and waits.", with **Place it**, or with **More** where there is no page to place it
   on. **Drop it** is there too, and deletes it from the phone.
 - **One waits at a time.** If something else is shared meanwhile, the app asks "Replace what
-  waits?". **Keep the first** drops the newer one.
+  waits?". **Keep the first** drops the newer one. If yet another comes before you have answered, or
+  while the images of one are still being read, only the newest of them stays, and the app says that
+  something else was not kept.
 - **Images are made smaller by the app,** and lose what their files say of where and when they were
   taken. It takes up to 20 at once, of 32 MB each and 200 MB in all. The app or the Mac's screens
   say how many were left out or could not be read. The rest goes where you want it all the same.
+- **An image has 30 seconds to come out of the other app,** and all of them together have a minute.
+  One that is only in a cloud can take longer, and counts as one that could not be read. Share it
+  again once the other app has it.
+- **What waits can take up to 600 MB on the phone:** the first, the newest after it, and one that is
+  just being read, each with up to 200 MB of images.
+- **Stay in the app until the images are in the message.** If you lock the phone or leave the app
+  before the Mac's screens have all of them, nothing is put in. They say so then, what was shared
+  goes on waiting, and you choose the place again.
 - **A text of more than 20,000 characters is left out,** and characters that nobody can see are
   dropped.
 - **"You may have put it somewhere already."** The app or the page ended just as it was being put

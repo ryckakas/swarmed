@@ -25,6 +25,12 @@ internal class OthersOnAndroid {
     /** An address that gives one byte after the other, for as long as somebody reads. */
     fun endless(): Uri = address("endless", "none")
 
+    /** An address that gives something to read from, into which nobody ever writes anything. */
+    fun silent(): Uri = address("silent", "none")
+
+    /** An address by which that app ends as it is asked. Android starts it anew for the next question. */
+    fun ends(): Uri = address("ends", "none")
+
     /** An address that gives what this app has opened itself: [file]. */
     fun handed(file: File): Uri {
         val open = ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)

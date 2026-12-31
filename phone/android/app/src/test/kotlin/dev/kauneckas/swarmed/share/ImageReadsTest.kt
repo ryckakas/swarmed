@@ -2,6 +2,7 @@ package dev.kauneckas.swarmed.share
 
 import android.app.Application
 import android.net.Uri
+import android.os.DeadObjectException
 import dev.kauneckas.swarmed.hosts.MadeUpSafe
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -23,6 +24,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.shadows.ShadowLog
 import java.io.File
+import java.util.Collections
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.SynchronousQueue
 import java.util.concurrent.ThreadPoolExecutor
@@ -47,9 +49,15 @@ class ImageReadsTest {
     private val folder by lazy { temporary.newFolder("share") }
     private val share by lazy { SharesDisk(folder, MadeUpSafe()).begins() }
     private val files = OthersFiles(app) { Others.open() }
+
+    /** What went through a thread of its own, which ends the app on a phone. */
+    private val uncaught = Collections.synchronizedList(mutableListOf<Throwable>())
     private val threads =
         ThreadPoolExecutor(0, 3, 1, TimeUnit.SECONDS, SynchronousQueue()) { does ->
-            Thread(does).apply { isDaemon = true }
+            Thread(does).apply {
+                isDaemon = true
+                setUncaughtExceptionHandler { _, why -> uncaught += why }
+            }
         }
 
     /** Holds up an app that never answers, until the test is over. */
@@ -119,6 +127,23 @@ class ImageReadsTest {
         val said = ShadowLog.getLogs().filter { it.tag == "Swarmed" }.map { it.msg }
         assertTrue("$said", said.any { "SecurityException" in it })
         assertTrue("$said", said.none { "nobody" in it || Others.AUTHORITY in it })
+    }
+
+    /** Android tells by the first that the other app has ended while it was asked. */
+    @Test
+    fun `whatever is thrown as another app is asked, it ends there and nobody waits for it`() {
+        val all =
+            listOf(DeadObjectException(), OutOfMemoryError("made up"), Exception("nobody's own"))
+        val gone = all.mapIndexed { at, why -> others.shares("gone-$at") { throw why } }
+        val took =
+            measureTime {
+                val came = reads(gone + images(1))
+                assertEquals(listOf(3), came.images)
+                assertEquals(3, came.unread)
+            }
+        assertTrue("$took", took < 8.seconds)
+        assertEquals(emptyList<Throwable>(), uncaught)
+        assertEquals(listOf("3"), written())
     }
 
     @Test

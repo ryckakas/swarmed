@@ -4,7 +4,6 @@ import dev.kauneckas.swarmed.share.Share
 import dev.kauneckas.swarmed.share.Shares
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -21,6 +20,9 @@ import kotlinx.coroutines.launch
  *   kind that is, and nothing of what is in it.
  * - **It gets what is in it once the user chose where it goes,** and is not told of another meanwhile. The
  *   share is deleted when the page says that all of it is there, and the phone's disk has the text of that.
+ * - **It gets nothing while the user does not see it,** or the app is locked: no text, and no image that it
+ *   asks for or that is just being drawn. Those are gone for good then, and the user has to choose anew. Nor
+ *   can it have a share dropped then.
  * - **A page that knows nothing of shares hears nothing.** It is one of an older host, whose first word on its
  *   layers comes without a word on shares: then the app says what helps ([knows]).
  * - **The page of another host than the one that is shown has no share,** and what it says of one counts for
@@ -28,9 +30,9 @@ import kotlinx.coroutines.launch
  */
 internal class PageShare(
     private val shares: Shares,
-    isSeen: Flow<Boolean>,
+    private val isSeen: StateFlow<Boolean>,
     /** Whether another host is shown. */
-    private val waits: Flow<Boolean>,
+    private val waits: StateFlow<Boolean>,
     /** Returns once the phone's disk has what the page said until now of what is typed there. */
     private val settles: suspend () -> Unit,
 ) {
@@ -54,6 +56,9 @@ internal class PageShare(
     private val sees =
         combine(isSeen, shares.inUse, waits) { isSeen, inUse, waits -> isSeen && inUse && !waits }
             .distinctUntilChanged()
+
+    /** The same at this very moment, which [sees] says a little later. */
+    private val seesNow get() = isSeen.value && shares.inUse.value && !waits.value
 
     /** What the user answered on this page last. Whatever they do there, it is not asked by itself again. */
     private var answered: Wish? = null
@@ -103,6 +108,7 @@ internal class PageShare(
 
         private fun hears(now: Stands) {
             val its = told
+            if (!now.isSeen) words.goes()
             if (its != null && (now.waits || now.first?.number != its.share)) {
                 isOver(its)
                 shares.placing.isOff(its.share)
@@ -141,7 +147,7 @@ internal class PageShare(
                 answered = its
                 isOver(its)
                 when {
-                    says is PageSays.ShareDropped -> shares.placing.isDone(says.share)
+                    says is PageSays.ShareDropped && seesNow -> shares.placing.isDone(says.share)
                     says is PageSays.SharePlaced && isGiven -> isPlaced(says.share)
                     else -> shares.placing.isOff(says.share)
                 }
@@ -153,17 +159,27 @@ internal class PageShare(
             taking =
                 scope.launch {
                     // The user may have locked the phone just after their press.
-                    sees.first { it }
+                    isSeenAgain()
                     // Without any the share is no more, which the page is told as every other time.
                     val content = shares.placing.begins(share) ?: return@launch
-                    val images = words.opens(content.images) { isStill(share) }
+                    // Or while it was read, or have dropped it, or gone to another host.
+                    isSeenAgain()
+                    if (!isTheirs(share)) return@launch
+                    val images = words.opens(content.images) { isTheirs(share) }
                     post(SaysOfShares.content(share, content.text, images))
                 }
         }
 
-        private fun isStill(share: Long) =
-            shares.waiting.value.first
-                ?.number == share
+        /** Returns once the user sees the page, with the app open. */
+        private suspend fun isSeenAgain() {
+            while (!seesNow) sees.first { it }
+        }
+
+        /** Whether the page may have what is in this [share] now. */
+        private fun isTheirs(share: Long) =
+            seesNow &&
+                shares.waiting.value.first
+                    ?.number == share
 
         /** This goes on when the page is gone: what it said of the text came before that. */
         private fun isPlaced(share: Long) {

@@ -8,6 +8,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
+import java.io.InputStream
 import java.util.concurrent.Executor
 import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.SynchronousQueue
@@ -26,8 +27,12 @@ import kotlin.time.TimeSource
  *
  * **Another app can take as long as it likes to answer,** and nothing ends a call to it for sure. So each
  * image has a time and all of them together have one, and they are read on threads of their own, of which
- * there are three at most. Where all three are stuck no image is taken until one of those apps has ended,
- * and text still is.
+ * there are three at most. A thread that waits for what the other app writes is let go by closing that. One
+ * whose call never comes back is stuck. Where all three are, no image is taken until one of those apps has
+ * ended, and text still is.
+ *
+ * **Whatever comes of asking another app stays here.** It can throw what it likes, and it can end just then,
+ * which Android tells by a `RemoteException`. On a thread that has nobody above it either would end this app.
  */
 internal class ImageReads(
     private val files: OthersFiles,
@@ -100,6 +105,10 @@ internal class ImageReads(
         @Volatile
         private var isWanted = true
 
+        /** What the other app gave, from when it is open. */
+        @Volatile
+        private var opened: InputStream? = null
+
         suspend fun reads(time: Duration): Read {
             val took = if (time.isPositive()) within(time) else Took.Unread
             if (took != Took.Whole) image.delete()
@@ -117,30 +126,43 @@ internal class ImageReads(
                 // Also where the user pressed Stop. The other app may heed that or not.
                 isWanted = false
                 stop.cancel()
+                lets()
             }
         }
 
-        /** On a thread that may come back only when nobody waits for it any more. */
-        private fun read(): Took {
-            val took = written()
-            if (!isWanted) image.delete()
-            return took
-        }
+        /** Lets go of a thread that waits for the other app to write something. */
+        private fun lets() =
+            try {
+                opened?.close()
+            } catch (why: IOException) {
+                // As it says when the other app went wrong. Nobody wants it any more in any case.
+                notes(why)
+            }
+
+        /**
+         * On a thread that may come back only when nobody waits for it any more. Whatever is thrown there
+         * ends here: an app that is gone, one that says that this one may not read it, or no memory.
+         */
+        private fun read(): Took =
+            try {
+                written()
+            } catch (expected: Throwable) {
+                notes(expected)
+                Took.Unread
+            } finally {
+                if (!isWanted) image.delete()
+            }
 
         private fun written(): Took =
-            try {
-                files.open(address, stop)?.use { image.write(it, most) { isWanted } } ?: Took.Unread
-            } catch (why: IOException) {
-                unread(why)
-            } catch (expected: RuntimeException) {
-                // What the other app throws comes here as it is, such as that this one may not read it.
-                unread(expected)
-            }
+            files.open(address, stop)?.use { from ->
+                opened = from
+                // Whoever waited may have gone just before, and closed nothing.
+                if (isWanted) image.write(from, most) { isWanted } else Took.Unread
+            } ?: Took.Unread
 
         /** By its kind alone: the words of an exception have the address in them. */
-        private fun unread(why: Exception): Took {
+        private fun notes(why: Throwable) {
             Log.w("Swarmed", "A shared image cannot be read: ${why.javaClass.simpleName}")
-            return Took.Unread
         }
     }
 
@@ -148,7 +170,9 @@ internal class ImageReads(
         const val MB = 1024L * 1024
         const val BYTES_OF_ONE = 32 * MB
         const val BYTES_OF_ALL = 200 * MB
-        val TIME_OF_ONE = 10.seconds
+
+        /** A photo that is only in a cloud is fetched first by the app that shares it. */
+        val TIME_OF_ONE = 30.seconds
         val TIME_OF_ALL = 60.seconds
         const val MOST_THREADS = 3
         const val IDLE_SECONDS = 5L

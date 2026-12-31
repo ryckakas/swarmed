@@ -53,7 +53,7 @@ class SharesDiskTest {
 
     @Test
     fun `the next start finds what was kept, and what of it was missed`() {
-        val missed = Missed(hasLongText = true, tooMany = 1, tooLarge = 2, unread = 3)
+        val missed = Missed(true, tooMany = 1, tooLarge = 2, unread = 3, hasOthers = true)
         val disk = starts()
         assertEquals("1: true, 2", disk.keeps("Water", "a", "b").inShort())
         assertEquals("2: false, 1", disk.keeps(null, "c", missed = missed).inShort())

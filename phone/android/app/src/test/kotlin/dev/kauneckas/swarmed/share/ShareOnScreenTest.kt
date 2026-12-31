@@ -272,6 +272,7 @@ internal class ShareOnScreenTest : ShowsHosts() {
         compose.assertOn("Replace what waits?")
         compose.back()
         comes("the third")
+        compose.press("OK")
         compose.assertOn("Replace what waits?")
         compose.press("Replace")
         assertEquals(
@@ -287,12 +288,13 @@ internal class ShareOnScreenTest : ShowsHosts() {
         val broken = compose.app.others.shares("broken") { null }
         val images = List(21) { compose.app.others.shares("$it", "a picture".toByteArray()) }
         comes("a".repeat(LONGEST_TEXT + 1), broken, *images.toTypedArray())
-        compose.assertOn("Not all of it was taken")
+        compose.assertOn("Not everything was taken")
         val missed =
             listOf(
                 "The text was left out, since it is longer than 20,000 characters.",
                 "Images left out, since 20 are the most at once: 2.",
                 "Images that could not be read: 1.",
+                "If the other app was still loading them, sharing them again later can help.",
             )
         assertEquals(missed, compose.paragraphs().filter { it in missed })
         compose.press("OK")
@@ -300,6 +302,29 @@ internal class ShareOnScreenTest : ShowsHosts() {
         compose.press("More")
         assertEquals(missed, compose.paragraphs().filter { it in missed })
         assertTrue("What waits: 19 images." in compose.paragraphs())
+    }
+
+    @Test
+    fun `what a newer one took the place of, or kept from being read, is said`() {
+        pageIsSeen()
+        val others = "Something else that was shared just before was not kept, or only in part."
+        comes("the first")
+        comes("the second")
+        compose.back()
+        comes("the third")
+        compose.assertOn("Not everything was taken")
+        assertTrue(others in compose.paragraphs())
+        compose.press("OK")
+        compose.assertOn("Replace what waits?")
+        compose.press("Replace")
+
+        comes(null)
+        comes(null)
+        compose.assertOn("Nothing was taken")
+        val said = compose.paragraphs()
+        assertTrue("$said", others in said && said.any { "no other files" in it })
+        compose.press("OK")
+        assertEquals(Place.Seen, page(studio).place)
     }
 
     @Test

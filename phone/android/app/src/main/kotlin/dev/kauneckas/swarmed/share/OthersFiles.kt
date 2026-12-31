@@ -50,10 +50,14 @@ internal class OthersFiles(
         address: Uri,
         stop: CancellationSignal,
     ): InputStream? {
-        val given = if (app.isOthers(address)) given(address, stop) else null
-        if (given == null || isOthers(given.fileDescriptor)) return given?.createInputStream()
-        given.close()
-        return null
+        val given = (if (app.isOthers(address)) given(address, stop) else null) ?: return null
+        var stream: InputStream? = null
+        try {
+            if (isOthers(given.fileDescriptor)) stream = given.createInputStream()
+        } finally {
+            if (stream == null) given.close()
+        }
+        return stream
     }
 
     private fun given(

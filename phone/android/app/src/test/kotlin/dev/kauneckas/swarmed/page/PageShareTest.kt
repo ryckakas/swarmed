@@ -32,6 +32,7 @@ class PageShareTest : StartsPages() {
 
     /** How many images a decoder has got. */
     private var drawn = 0
+    private var asItIsDrawn: () -> Unit = {}
 
     private inner class Sharing(
         private val test: TestScope,
@@ -82,6 +83,7 @@ class PageShareTest : StartsPages() {
             val draws =
                 ImageDraws {
                     drawn++
+                    asItIsDrawn()
                     if (String(it) == "picture 1") Drawn.Unread else Drawn.Anew(it)
                 }
             val shares = madeUpShares(beside, inUse, folder, draws, safe)
@@ -197,6 +199,80 @@ class PageShareTest : StartsPages() {
             assertEquals(listOf("share 1"), page.shares())
             its.becomes { inUse.value = true }
             assertEquals(listOf("share 1", "share-content 1"), page.shares())
+        }
+
+    private fun ScriptedPage.image(word: String) = calls.images.image(word)
+
+    /** What takes the page from before the user, with what brings it back. */
+    private fun waysOff(its: Sharing): Map<String, (Boolean) -> Unit> =
+        mapOf(
+            "the app is locked" to { inUse.value = it },
+            "the app's own screen is there" to { its.app.isSeen.value = it },
+        )
+
+    @Test
+    fun `as the lock closes among several images the page gets no more of them, nor later on`() =
+        sharing { its ->
+            its.comes(images = 5)
+            val page = its.opens()
+            for ((how, sees) in waysOff(its)) {
+                page.of("take")
+                val (first, second, third) = page.words()
+                assertTrue(how, page.image(first) is Drawn.Anew)
+                val before = drawn
+                asItIsDrawn = { sees(false) }
+                assertNull("$how while it is drawn", page.image(third))
+                asItIsDrawn = {}
+                runCurrent()
+                assertNull(how, page.image(second))
+                its.becomes { sees(true) }
+                for (word in page.words()) assertNull("$how, and is back", page.image(word))
+                assertEquals("no other was looked into", before + 1, drawn)
+                assertEquals("the page still has it", 1L, its.shares.placing.now.value)
+                assertNotNull(its.waits)
+            }
+            page.of("take")
+            assertTrue("chosen anew", page.image(page.words().first()) is Drawn.Anew)
+        }
+
+    @Test
+    fun `whoever locks the phone while it is read keeps what is in it from the page`() =
+        sharing { its ->
+            its.comes()
+            val page = its.opens()
+            for ((how, sees) in waysOff(its)) {
+                val before = page.told("share-content").size
+                safe.beforeOpening = { sees(false) }
+                page.of("take")
+                safe.beforeOpening = {}
+                assertEquals(how, before, page.told("share-content").size)
+                its.becomes { sees(true) }
+                assertEquals("$how, and is back", before + 1, page.told("share-content").size)
+            }
+            safe.beforeOpening = { its.app.isAway.value = true }
+            page.of("take")
+            assertEquals("share-gone 1", page.shares().last())
+            safe.beforeOpening = {}
+            its.becomes { its.app.isAway.value = false }
+            assertEquals("share 1", page.shares().last())
+            assertNull(its.shares.placing.now.value)
+        }
+
+    @Test
+    fun `a page that the user does not see has nothing dropped`() =
+        sharing { its ->
+            its.comes()
+            val page = its.opens()
+            its.becomes { inUse.value = false }
+            page.of("take")
+            page.of("dropped")
+            assertNotNull(its.waits)
+            assertNull(its.shares.placing.now.value)
+            its.becomes { inUse.value = true }
+            assertEquals("as if they had turned away", listOf("share 1"), page.shares())
+            its.becomes(its.app.share::asks)
+            page.of("dropped")
+            assertNull(its.waits)
         }
 
     @Test

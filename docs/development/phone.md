@@ -339,7 +339,8 @@ page has put it into a message (`PageShare.kt`, `ui/src/phone/share.ts`) or the 
   can be dropped or replaced, the app says that it may not have been them.
 - **A share fills a message box and does nothing else.** No code that has one in its hands sends,
   starts, answers or opens anything, and the page shows neither its text nor an image before it is
-  in the box. Tests hold the list of what the page calls while it places one (`share.test.ts`).
+  in the box. Tests hold the list of what the page calls while it places one (`share.test.ts`): only
+  what showing a conversation calls anyway, which marks it as seen and read on the host.
 - **No decoder gets a byte of it before the user chose a place** (`ImageDraws.kt`). It would run in
   the app's own process, which has the keys to the hosts, and the app has no other process. So an
   image is counted and encrypted as it comes, and nothing looks at what it is: no header, no size,
@@ -354,9 +355,17 @@ page has put it into a message (`PageShare.kt`, `ui/src/phone/share.ts`) or the 
   size.
 - **Another app can keep the app waiting, and can end while it is asked.** So each image and all of
   them have a time, on threads of their own (`ImageReads.kt`), and its provider is held loosely, or
-  Android would end this app with it.
+  Android would end this app with it. **Whatever is thrown while another app is asked is caught
+  there, as a `Throwable`:** that it has ended comes as a `RemoteException`, which is neither an
+  `IOException` nor a `RuntimeException`, and on a thread of its own it would end this app too. A
+  read that waits is ended by closing what it reads from. A call that never comes back keeps its
+  thread.
 - **What the user presses is about one share, by its number** (`Shares.kt`). If a newer one has come
   meanwhile, nothing is replaced or dropped, and the app asks again.
+- **No share goes without a word** (`Arriving.kt`), but for one that the user stopped or dropped.
+  A newer one ends the one that is being read, and takes the place of a newcomer. What is said of the
+  newer one then says that there was something before it. It says so too where the user has not yet
+  read what became of the one before.
 - **A share is there or not, whenever the app is killed** (`SharesDisk.kt`): its folder gets its
   name last and loses it first. It is known on the disk as given before the page has it. So one that
   may be in a message already says so, and none is lost.
@@ -368,7 +377,9 @@ page has put it into a message (`PageShare.kt`, `ui/src/phone/share.ts`) or the 
   Any other failure means that the page may not have it any more: then it puts in nothing.
 - **What the two steps hold back is an honest page alone.** The page is the host's code and could
   say `share-take` by itself. So what must not depend on it does not: only the page that the user
-  sees, with the app open, is told of a share or given one.
+  sees, with the app open, is told of a share, given one or able to have one dropped (`PageShare.kt`).
+  That is asked anew right before the text goes out and once an image is drawn. The words for the
+  images go as the user turns away, and do not come back with them.
 - **The text goes by one rule for two languages:** `crates/protocol/cases/shared-text.json` holds
   `SharedText.kt` and the core's `links.rs` to it.
 - **It belongs to no host,** and nothing that forgets a host touches it.

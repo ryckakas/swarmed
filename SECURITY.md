@@ -1261,13 +1261,18 @@ hand it something that way, and can do so by itself, without you.** So:
   says that something was shared from another app and asks where it goes: a session, a new task or a
   new chat. There it stands below what you typed before, and nothing is sent or started before you
   press the button for it there. No share answers an agent, starts anything, opens a link or changes
-  a setting.
+  a setting. A session that you choose opens as when you go there yourself, so this Mac counts it as
+  seen and read from then on.
 - **Read it before you send it.** It is anyone's text, and an agent acts on what you send. As with a
   `swarmed://` link, characters that nobody can see are dropped, and a text of more than 20,000
   characters is refused as a whole.
-- **It is dropped as you say so, and by nothing else.** The app keeps one share. It asks you before
-  a newer one takes its place, and your answer counts for that one alone. If something waits that
-  you did not share, press **Drop it**.
+- **Nothing takes the place of what waits without your yes.** The app keeps one share, and beside it
+  the newest that came after it. It asks you before that one takes the place of the first, and your
+  answer counts for that one alone. **Those that came after the first give way without a question:**
+  one whose images are still being read, or one that you have not answered about, goes as a newer one
+  comes. The app then says that something else was not kept. If something waits that you did not
+  share, press **Drop it**. A page can have it dropped only while you see that page with the app
+  open.
 - **The app reads its text and its images, and nothing else of it:** no other files, no name of a
   file and no sender. It takes 20 images at most, each of 32 MB at most and 200 MB in all, and says
   what it left out. An address that leads to the phone app's own files is refused, by the address
@@ -1281,14 +1286,16 @@ hand it something that way, and can do so by itself, without you.** So:
 - **What waits is on the phone as the other app gave it, encrypted,** in the app's own folder, which
   backups leave out: the text and the images, with the place where one was taken if its file says
   it. Each share has a key of its own, and that is encrypted by one in the Android Keystore. How
-  many images there are, about how large, and when they came is there to see. All of it goes as it
-  is placed or dropped. It belongs to no host, so it also stays when you unpair one. Nothing of it
-  is in the app's log.
+  many images there are, about how large, and when they came is there to see. **Three shares at most
+  are there at a time,** each with up to 200 MB of images: the first, the newest after it, and one
+  that is just being read. All of it goes as it is placed or dropped. It belongs to no host, so it
+  also stays when you unpair one. Nothing of it is in the app's log.
 - **The page of the host in front of you could take it without asking you.** It is the page that
   asks, and the page is that host's. The app tells it first that something waits and of what kind,
   and gives it the rest once the page says that you chose. It cannot check that you did. The page of
   another host gets nothing, and neither does any page while the app is locked or not in front of
-  you, nor a view or an MCP server's app in the page.
+  you, nor a view or an MCP server's app in the page. That also holds in the middle: if you lock the
+  app while images are being handed over, the page gets no more of them.
 - **The screen that takes a share in is behind no lock,** since the right to read an image ends with
   it. It says that images are being read, and nothing of a host or of what is in them.
 

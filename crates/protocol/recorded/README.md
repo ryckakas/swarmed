@@ -281,13 +281,17 @@ Both sides keep to these rules:
 - **`share-content` answers it.** `images` are paths at the page's own address, each good for one GET, for
   this page alone and until the next `share-take`. The app draws an image anew as it is asked for, and
   answers with a JPEG. Status 422 says that it cannot be read: the page puts in the rest, and says how many
-  are missing. After any other status it puts in nothing at all.
+  are missing. After any other status it puts in nothing at all. The app gives no image any more once the
+  user has turned away from the page or the app is locked, also when they are back: the page then has to
+  say `share-take` anew.
 - **The page puts the text below what the user has typed,** and never in place of it. It sends nothing, and
   presses nothing. Before that it looks whether the share and the place are still there.
 - **`share-placed` says that all of it is where the user wanted it.** The page says it once the images are in
   the message and it has said the `draft` of that. The app then deletes the share.
-- **`share-dropped` says that the user does not want it,** and the app deletes it. **`share-later` says that
-  the user turned away from it,** or that it could not be put where they wanted it: the app keeps it.
+- **`share-dropped` says that the user does not want it,** and the app deletes it. While the user does not
+  see the page, or the app is locked, it counts as `share-later`.
+- **`share-later` says that the user turned away from it,** or that it could not be put where they wanted
+  it: the app keeps it.
 - **`share-gone` says that a share is no more, or not for this page:** the user dropped it in the app, or
   another host is shown. It also answers a `share-take` for one that the page was not told of. The page puts
   nothing in then, and asks nothing more about it.

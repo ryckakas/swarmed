@@ -110,10 +110,9 @@ class SmallPhoneTest {
 
     @Test
     fun `all that is said and asked about a share`() {
-        val missed = Missed(hasLongText = true, tooMany = 8, tooLarge = 8, unread = 8)
+        val missed = Missed(true, tooMany = 8, tooLarge = 8, unread = 8, hasOthers = true)
         val share = Share(1, true, 20, missed, isAgain = true)
-        val said =
-            listOf(Said.NotKept, Said.Nothing(Missed()), Said.Nothing(missed), Said.NotAll(missed))
+        val said = Said.Became.entries.flatMap { listOf(Said(it), Said(it, missed)) }
         val all =
             said.map { ShareShows.Over(it) } +
                 listOf(ShareShows.Lost, ShareShows.Asks(share, share), ShareShows.Waits(share))

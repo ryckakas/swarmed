@@ -419,10 +419,14 @@ class MadeUpSafe : KeySafe {
             else -> seal(secret, boundTo)?.let(Sealed::With) ?: Sealed.Not
         }
 
+    /** Called before it opens something. */
+    var beforeOpening: () -> Unit = {}
+
     override fun open(
         sealed: ByteArray,
         boundTo: ByteArray,
     ): ByteArray? {
+        beforeOpening()
         opened++
         val own = sealed.copyOf(boundTo.size).contentEquals(boundTo)
         val can = opens && findsKey && own && sealed.last() == keysMade.toByte()

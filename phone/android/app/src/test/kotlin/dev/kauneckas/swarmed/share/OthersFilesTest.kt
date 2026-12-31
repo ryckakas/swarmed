@@ -3,6 +3,7 @@ package dev.kauneckas.swarmed.share
 import android.app.Application
 import android.net.Uri
 import android.os.CancellationSignal
+import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.system.OsConstants
 import android.system.StructStat
@@ -94,6 +95,23 @@ class OthersFilesTest {
             isOpen = Others.open(kind)
             assertNull("$kind", read(photo))
         }
+    }
+
+    @Test
+    fun `what it does not read it closes, also where it cannot even be looked at`() {
+        val given = mutableListOf<ParcelFileDescriptor>()
+        val photo =
+            others.shares("photo") { others.file("photo", PHOTO).also { given += it } }
+        val thrown =
+            OthersFiles(app) { throw IllegalStateException("made up") }.let { looks ->
+                runCatching { looks.open(photo, CancellationSignal()) }.exceptionOrNull()
+            }
+        assertTrue("$thrown", thrown is IllegalStateException)
+        isOpen = Others.open(OsConstants.S_IFDIR)
+        assertNull(read(photo))
+        isOpen = Others.open()
+        assertArrayEquals(PHOTO, read(photo))
+        assertEquals(listOf(false, false, false), given.map { it.fileDescriptor.valid() })
     }
 
     @Test

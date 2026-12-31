@@ -319,9 +319,9 @@ class ScreensFitTest {
     private val ofShares =
         listOf(
             "This is about something" to ShareShows.Lost,
-            "This is about something" to ShareShows.Over(Said.NotKept),
-            "This is about something" to ShareShows.Over(Said.Nothing(Missed())),
-            "This is about something" to ShareShows.Over(Said.NotAll(MISSED)),
+            "This is about something" to ShareShows.Over(Said(Said.Became.NotKept, OTHERS)),
+            "This is about something" to ShareShows.Over(Said(Said.Became.Nothing, OTHERS)),
+            "This is about something" to ShareShows.Over(Said(Said.Became.Kept, MISSED)),
             "keep the first" to ShareShows.Asks(share(1), share(2)),
             "If that was not you, drop it" to ShareShows.Waits(share(1)),
         )
@@ -344,6 +344,7 @@ class ScreensFitTest {
         const val NORMAL = 1f
         const val LARGE = 2f
         const val WHY = "Pair this phone with a host first. Then you can choose where it goes."
-        val MISSED = Missed(hasLongText = true, tooMany = 8, tooLarge = 8, unread = 8)
+        val MISSED = Missed(true, tooMany = 8, tooLarge = 8, unread = 8, hasOthers = true)
+        val OTHERS = Missed(hasOthers = true)
     }
 }

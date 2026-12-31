@@ -6,6 +6,7 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.ParcelFileDescriptor;
+import android.os.Process;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.FileInputStream;
@@ -13,6 +14,8 @@ import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.util.Arrays;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * Another app on the phone that has images to share: the tests' own, which Android runs in a process and
@@ -23,6 +26,9 @@ import java.util.Arrays;
 public final class OthersProvider extends ContentProvider {
     /** What a test handed over, to be given to whoever asks. */
     private ParcelFileDescriptor handed;
+
+    /** The ends of pipes that nothing is written into. As long as they are open, no reader is at an end. */
+    private final List<ParcelFileDescriptor> silent = new CopyOnWriteArrayList<>();
 
     @Override
     public boolean onCreate() {
@@ -40,10 +46,26 @@ public final class OthersProvider extends ContentProvider {
                 return openPipeHelper(address, "image/jpeg", null, file, OthersProvider::writesHalf);
             case "endless":
                 return openPipeHelper(address, "image/jpeg", null, file, OthersProvider::writesOn);
+            case "silent":
+                return opensSilent();
+            case "ends":
+                // Whoever asks gets no answer, and Android tells them that nobody is there any more.
+                Process.killProcess(Process.myPid());
+                throw new FileNotFoundException();
             case "handed":
                 return handed;
             default:
                 throw new FileNotFoundException();
+        }
+    }
+
+    private ParcelFileDescriptor opensSilent() throws FileNotFoundException {
+        try {
+            ParcelFileDescriptor[] ends = ParcelFileDescriptor.createPipe();
+            silent.add(ends[1]);
+            return ends[0];
+        } catch (IOException none) {
+            throw new FileNotFoundException();
         }
     }
 
