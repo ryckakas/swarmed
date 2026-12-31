@@ -51,7 +51,13 @@ internal sealed interface PageSays {
     /** The page is about to open a field for photos, and waits for the word for it. */
     data object Choosing : PageSays
 
-    /** These [sessions] of the host wait for the user, and no other does. */
+    /**
+     * These [sessions] of the host wait for the user, and no other does.
+     *
+     * It gets the page nothing, and can only take away notices of the page's own host: none but the
+     * page of the host that is shown has a say ([HostPages.waits]), and a list never has a notice
+     * posted (`LastTold.heldTo`).
+     */
     class Waiting(
         val sessions: Set<Long>,
     ) : PageSays
