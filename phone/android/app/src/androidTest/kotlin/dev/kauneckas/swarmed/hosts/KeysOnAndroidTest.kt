@@ -4,21 +4,10 @@ import android.security.keystore.KeyInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import dev.kauneckas.swarmed.SwarmedApp
-import dev.kauneckas.swarmed.Wanted
 import dev.kauneckas.swarmed.page.allFiles
-import dev.kauneckas.swarmed.rust.Code
-import dev.kauneckas.swarmed.rust.HostRead
 import dev.kauneckas.swarmed.rust.KeyRead
-import dev.kauneckas.swarmed.rust.Loaded
 import dev.kauneckas.swarmed.rust.Rust
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -33,7 +22,6 @@ import java.security.KeyStore
 import java.util.Base64
 import javax.crypto.SecretKey
 import javax.crypto.SecretKeyFactory
-import kotlin.time.Duration.Companion.seconds
 
 /** That a phone's key is only in the folder that no backup takes, and only encrypted. */
 @RunWith(AndroidJUnit4::class)
@@ -41,23 +29,17 @@ class KeysOnAndroidTest {
     private val app =
         InstrumentationRegistry.getInstrumentation().targetContext.applicationContext as SwarmedApp
 
-    /** Beside the app's own, which a test leaves alone. */
-    private val folder = File(app.noBackupFilesDir, "hosts-of-a-test")
-    private val scope = CoroutineScope(SupervisorJob())
-
-    private val nobody = HostId(ByteArray(32) { if (it == 0) 0x58 else 0x66 })
+    private val own = HostsOfATest(app)
+    private val folder = own.folder
 
     @After
-    fun tearDown() {
-        scope.cancel()
-        folder.deleteRecursively()
-    }
+    fun tearDown() = own.end()
 
     @Test
     fun the_key_of_a_paired_host_is_nowhere_but_encrypted_and_opens_after_a_new_start() =
         soon {
-            val rust = NotesKeys(rust())
-            val attempt = (hosts(rust).ready(CodeOfNobody(rust)) as Ready.Go).attempt
+            val rust = NotesKeys(app.loadedRust())
+            val attempt = (own.start(rust).ready(CodeOfNobody(rust)) as Ready.Go).attempt
             val key = rust.keys.single()
             assertEquals("while it is asked", emptyList<File>(), holding(key))
 
@@ -71,8 +53,8 @@ class KeysOnAndroidTest {
             assertTrue(places.single().startsWith(app.noBackupFilesDir))
 
             // Nothing of the first is left in it but the files and the Keystore.
-            val again = NotesKeys(rust())
-            val shown = hosts(again).shown.first { it !is Shown.Loading }
+            val again = NotesKeys(app.loadedRust())
+            val shown = own.start(again).shown.first { it !is Shown.Loading }
             assertTrue("$shown", shown is Shown.OnHost)
             assertArrayEquals(key, again.keys.single())
         }
@@ -90,7 +72,7 @@ class KeysOnAndroidTest {
 
     @Test
     fun the_keystore_gives_nobody_its_key_and_asks_for_no_unlock() {
-        safe().seal(ByteArray(32), nobody.bytes())
+        safe().seal(ByteArray(32), NOBODY.bytes())
         val store = KeyStore.getInstance(AndroidKeySafe.STORE).apply { load(null) }
         val key = store.getKey(AndroidKeySafe.Key.Hosts.alias, null) as SecretKey
         assertNull(key.encoded)
@@ -103,12 +85,12 @@ class KeysOnAndroidTest {
     @Test
     fun what_was_encrypted_for_one_host_opens_for_no_other_and_only_whole() {
         val secret = ByteArray(32) { it.toByte() }
-        val sealed = checkNotNull(safe().seal(secret, nobody.bytes()))
-        assertArrayEquals(secret, safe().open(sealed, nobody.bytes()))
+        val sealed = checkNotNull(safe().seal(secret, NOBODY.bytes()))
+        assertArrayEquals(secret, safe().open(sealed, NOBODY.bytes()))
         assertNull(safe().open(sealed, ByteArray(32)))
-        assertNull(safe().open(sealed.copyOf(sealed.size - 1), nobody.bytes()))
-        assertNull(safe().open(ByteArray(0), nobody.bytes()))
-        val twice = checkNotNull(safe().seal(secret, nobody.bytes()))
+        assertNull(safe().open(sealed.copyOf(sealed.size - 1), NOBODY.bytes()))
+        assertNull(safe().open(ByteArray(0), NOBODY.bytes()))
+        val twice = checkNotNull(safe().seal(secret, NOBODY.bytes()))
         assertFalse("no two look alike", sealed.contentEquals(twice))
     }
 
@@ -125,29 +107,19 @@ class KeysOnAndroidTest {
         val safe = AndroidKeySafe(AndroidKeySafe.Key.Hosts, missingIsCertain = false)
         val secret = ByteArray(32) { it.toByte() }
         store.deleteEntry(alias)
-        assertSame(Sealed.KeyNotFound, safe.sealWithKept(secret, nobody.bytes()))
+        assertSame(Sealed.KeyNotFound, safe.sealWithKept(secret, NOBODY.bytes()))
         assertFalse("none was made", store.containsAlias(alias))
 
-        val first = checkNotNull(safe.seal(secret, nobody.bytes()))
+        val first = checkNotNull(safe.seal(secret, NOBODY.bytes()))
         val made = store.getCreationDate(alias)
-        val second = safe.sealWithKept(secret, nobody.bytes()) as Sealed.With
+        val second = safe.sealWithKept(secret, NOBODY.bytes()) as Sealed.With
         assertEquals("the same key", made, store.getCreationDate(alias))
         for (sealed in listOf(first, second.bytes)) {
-            assertArrayEquals(secret, safe.open(sealed, nobody.bytes()))
+            assertArrayEquals(secret, safe.open(sealed, NOBODY.bytes()))
         }
     }
 
     private fun safe() = AndroidKeySafe(AndroidKeySafe.Key.Hosts)
-
-    private fun hosts(rust: Rust): Hosts =
-        KeptHosts(
-            directory = folder,
-            phones = Phones(rust, safe(), "0.1.0"),
-            clock = System::currentTimeMillis,
-            scope = scope,
-            wanted = MutableStateFlow(Wanted(isUp = true)),
-            forNotices = AndroidKeySafe(AndroidKeySafe.Key.Notices),
-        )
 
     /** Every file of the app's that has [secret] in it, in one form or another. */
     private fun holding(secret: ByteArray): List<File> {
@@ -190,17 +162,4 @@ class KeysOnAndroidTest {
             keys += (read as KeyRead.Key).key.bytes()
         }
     }
-
-    /** A code of a host that nobody is, at a relay where nothing listens. */
-    private inner class CodeOfNobody(
-        rust: Rust,
-    ) : Code() {
-        override val host =
-            (rust.host(nobody.bytes(), listOf("https://127.0.0.1:1/")) as HostRead.Found).host
-    }
-
-    private suspend fun rust(): Rust = (app.rust.filterNotNull().first() as Loaded.Ready).rust
-
-    private fun soon(test: suspend CoroutineScope.() -> Unit) =
-        runBlocking { withTimeout(60.seconds, test) }
 }

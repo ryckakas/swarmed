@@ -21,6 +21,8 @@ private const val CURVE = "secp256r1"
 private const val HALF = 32
 private const val LAST_RECORD: Byte = 2
 private const val RECORD = 4096
+private const val TAG_BITS = 128
+private const val UNCOMPRESSED: Byte = 4
 
 /**
  * This [text] as a host sends it, by RFC 8291, for the phone whose public [key] and [secret] these are.
@@ -52,7 +54,7 @@ internal fun encryptedAsAHost(
     cipher.init(
         Cipher.ENCRYPT_MODE,
         SecretKeySpec(content, "AES"),
-        GCMParameterSpec(128, nonce),
+        GCMParameterSpec(TAG_BITS, nonce),
     )
     val size = ByteBuffer.allocate(Int.SIZE_BYTES).putInt(RECORD).array()
     return salt + size + hosts.size.toByte() + hosts + cipher.doFinal(text + LAST_RECORD)
@@ -69,8 +71,8 @@ private fun derived(
 
 private fun String.decoded(): ByteArray = Base64.getUrlDecoder().decode(this)
 
-/** Uncompressed: a 4, and then the two numbers. */
-private fun ECPoint.bytes(): ByteArray = byteArrayOf(4) + affineX.half() + affineY.half()
+/** Uncompressed: a mark for that, and then the two numbers. */
+private fun ECPoint.bytes(): ByteArray = byteArrayOf(UNCOMPRESSED) + affineX.half() + affineY.half()
 
 /** Java puts a zero before one that would else be negative, and leaves out those that are none. */
 private fun BigInteger.half(): ByteArray {

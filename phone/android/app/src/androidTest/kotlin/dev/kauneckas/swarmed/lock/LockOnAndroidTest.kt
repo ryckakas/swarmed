@@ -15,14 +15,13 @@ import dev.kauneckas.swarmed.MainActivity
 import dev.kauneckas.swarmed.R
 import dev.kauneckas.swarmed.SwarmedApp
 import dev.kauneckas.swarmed.hosts.AndroidKeySafe
+import dev.kauneckas.swarmed.hosts.CodeOfNobody
 import dev.kauneckas.swarmed.hosts.Ready
 import dev.kauneckas.swarmed.hosts.Saved
+import dev.kauneckas.swarmed.hosts.loadedRust
 import dev.kauneckas.swarmed.page.onMain
 import dev.kauneckas.swarmed.page.tell
 import dev.kauneckas.swarmed.page.until
-import dev.kauneckas.swarmed.rust.Code
-import dev.kauneckas.swarmed.rust.HostRead
-import dev.kauneckas.swarmed.rust.Loaded
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
@@ -95,18 +94,11 @@ class LockOnAndroidTest {
         return why
     }
 
-    /** With a host that nobody is, at a relay where nothing listens. */
     private fun pairs() =
         runBlocking {
             withTimeout(60.seconds) {
                 val running = app.running.filterNotNull().first()
-                val rust = (app.rust.filterNotNull().first() as Loaded.Ready).rust
-                val nobody = ByteArray(32) { if (it == 0) 0x58 else 0x66 }
-                val relays = listOf("https://127.0.0.1:1/")
-                val code =
-                    object : Code() {
-                        override val host = (rust.host(nobody, relays) as HostRead.Found).host
-                    }
+                val code = CodeOfNobody(app.loadedRust())
                 val attempt = (running.hosts.ready(code) as Ready.Go).attempt
                 attempt.numberCame(HOST)
                 assertTrue(attempt.paired() is Saved.Yes)
