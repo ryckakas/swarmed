@@ -2671,7 +2671,9 @@ Google's push service. The phone then shows a notice, also while it is locked.
 1. **On this Mac,** in Settings → Remote access → Phone app: **Notices on a locked phone**.
 2. **In the app, for each host that is to send you notices.** In [the list of
    hosts](#several-hosts) press the three dots beside the host, then **Notices on a locked phone**.
-   From Android 13 on, Android asks you then whether the app may show notices.
+   From Android 13 on, Android asks you then whether the app may show notices. After a no the switch
+   is on all the same. It says "Android does not let this app show notices." and offers
+   **Open settings**, where you can still allow it. Android itself asks no more after the second no.
 
 The phone needs Google Play services for this, which most Android phones have. The app sets it up
 while it is connected to that host, and says below the switch how it stands:
@@ -2681,11 +2683,11 @@ while it is connected to that host, and says below the switch how it stands:
 | "Off. This phone does not tell you when a session on Studio waits." | it is off in the app |
 | "Setting up…" | the app gets an address for this phone from Google and tells the Mac, which can take some seconds |
 | "On. This phone tells you when a session on Studio waits, also while the phone or this app is locked." | all is set up. **Try** has the Mac send a sample |
-| "Off in Android's settings: finished sessions." | stands below that where you turned [a kind of notice](#the-kinds-of-notices) off in Android |
+| "Off in Android's settings: finished sessions." | follows the sentence for "On" where you turned one or two [kinds of notices](#the-kinds-of-notices) off in Android. It names those that are off: "sessions that need you", "failed sessions", "finished sessions" |
 | "This is set up once Studio is connected." | go to that host, and wait until its screens are connected |
 | "Off on Studio. Turn it on there: Settings → Remote access → Phone app → Notices on a locked phone." | the first of the two switches is off. The app sets the rest up as it next connects |
 | "Studio needs a newer Swarmed for this." | update Swarmed on that Mac |
-| "Android does not let this app show notices." | **Open settings** leads to where you allow it |
+| "Android does not let this app show notices." | you said no as Android asked, or turned the app's notices or all three kinds off there. **Open settings** leads to where you allow it |
 | "Not possible on this phone: notices come through Google Play services, which it does not have." | no setting helps. The rest of the app works without them |
 | "Google's service does not answer. The app tries again when it next connects." | Google was not reached from the phone. If it stays like this, the network that the phone is in may keep it from Google |
 | "Studio could not do this. Its list of paired phones says what is wrong." | look at the phone's line in Settings → Remote access → Phone app on that Mac. It may be [the file with the key](#the-key-for-notices) |
@@ -2699,6 +2701,12 @@ while it is connected to that host, and says below the switch how it stands:
   got another.
 - "Studio did not reach Google. Try again later."
 - "Wait ten seconds between two tries."
+- "Studio is not connected, so nothing was sent."
+- "Studio did not say whether it sent one. Wait a minute, then try again."
+- "Studio could not do this. Its list of paired phones says what is wrong.", as in the table.
+
+If it says "It was not kept" as you turn the switch, that is as with
+[the app's lock](#the-apps-lock): the switch is as it was before.
 
 **Turned off in the app,** the notices of that host go from the phone, the phone gives up its
 address at Google, and the Mac is told: at once, or as the app next connects to it. The same goes
