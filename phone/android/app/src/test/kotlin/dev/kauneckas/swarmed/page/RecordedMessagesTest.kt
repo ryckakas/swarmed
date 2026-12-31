@@ -1,6 +1,8 @@
 package dev.kauneckas.swarmed.page
 
 import dev.kauneckas.swarmed.rust.CameOf
+import dev.kauneckas.swarmed.share.Missed
+import dev.kauneckas.swarmed.share.Share
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -53,6 +55,11 @@ class RecordedMessagesTest {
                 "newer" to "newer $newer",
                 "own-screen" to "own-screen",
                 "piece" to "piece 2 true $message",
+                "share-dropped" to "share-dropped 3",
+                "share-later" to "share-later 3",
+                "share-placed" to "share-placed 3",
+                "share-take" to "share-take 3",
+                "shares" to "shares",
                 "stop" to "stop 3",
                 "took" to "took 1 1",
                 "try" to "try",
@@ -138,7 +145,9 @@ class RecordedMessagesTest {
                     AppSays.ThisApp("0.1.0", FOUR, clock = PhoneClock.Of24).hello(),
                 "hello-with-views" to
                     AppSays.ThisApp("0.1.0", FOUR + "views", clock = PhoneClock.Of24).hello(),
-                "hello-with-notices" to AppSays.ThisApp("0.1.0", clock = PhoneClock.Of24).hello(),
+                "hello-with-notices" to
+                    AppSays.ThisApp("0.1.0", SIX, clock = PhoneClock.Of24).hello(),
+                "hello-with-share" to AppSays.ThisApp("0.1.0", clock = PhoneClock.Of24).hello(),
                 "open" to AppSays.open(12),
                 "hello-without-a-number" to first.hello(picked = null),
                 "standing-up" to AppSays.UP,
@@ -150,7 +159,21 @@ class RecordedMessagesTest {
                 "standing-stopped" to AppSays.STOPPED,
                 "ui" to AppSays.ui(NEWER_UI),
                 "view-failed" to AppSays.viewFailed("11221122112211221122112211221122"),
-            )
+            ) + ofShares()
+    }
+
+    private fun ofShares(): Map<String, String> {
+        val text = "Water the roses 🌹\nhttps://example.com/roses?a=1&b=2"
+        val images = listOf("/share/k3v9x0q7w2m5t8b1n4c6d0f2g", "/share/z9y8x7w6v5u4t3s2r1q0p9o8n")
+        val both = Share(3, hasText = true, images = 2, missed = Missed(), isAgain = false)
+        val one = Share(3, hasText = false, images = 1, missed = Missed(), isAgain = true)
+        return mapOf(
+            "share" to SaysOfShares.waits(both),
+            "share-again" to SaysOfShares.waits(one),
+            "share-content" to SaysOfShares.content(3, text, images),
+            "share-content-without-text" to SaysOfShares.content(3, null, images.take(1)),
+            "share-gone" to SaysOfShares.gone(3),
+        )
     }
 
     /** An app that offers these, whatever the one of today does. */
@@ -187,7 +210,17 @@ class RecordedMessagesTest {
             is PageSays.Try -> "try"
             is PageSays.Choosing -> "choosing"
             is PageSays.Waiting -> "waiting $sessions"
+            is PageSays.OfShares -> told()
             is PageSays.OfAnAsk -> told()
+        }
+
+    private fun PageSays.OfShares.told(): String =
+        when (this) {
+            is PageSays.KnowsShares -> "shares"
+            is PageSays.ShareTake -> "share-take $share"
+            is PageSays.SharePlaced -> "share-placed $share"
+            is PageSays.ShareDropped -> "share-dropped $share"
+            is PageSays.ShareLater -> "share-later $share"
         }
 
     private fun PageSays.OfAnAsk.told(): String =
@@ -205,6 +238,9 @@ class RecordedMessagesTest {
     private companion object {
         /** What an app offered before it showed views. */
         val FOUR = listOf("drafts", "look", "own-screen", "photos")
+
+        /** What one offered before it took in what other apps share. */
+        val SIX = listOf("drafts", "look", "notices", "own-screen", "photos", "views")
         const val ITS_UI = "5f1d7a84db00d2fce00b31a7fc73224f5f1d7a84db00d2fce00b31a7fc73224f"
         const val NEWER_UI = "a4c09e6b17d2538ff1e06b94cd72385aa4c09e6b17d2538ff1e06b94cd72385a"
     }

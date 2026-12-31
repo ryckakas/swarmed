@@ -1,5 +1,6 @@
 package dev.kauneckas.swarmed.page
 
+import dev.kauneckas.swarmed.LARGE_HEAP
 import dev.kauneckas.swarmed.hosts.HostId
 import dev.kauneckas.swarmed.hosts.MadeUpSafe
 import dev.kauneckas.swarmed.hosts.Shown
@@ -72,7 +73,6 @@ class ManyPagesTest {
             disk,
             System::currentTimeMillis,
         )
-    private val ui = PageCalls.ItsUi("a", MutableStateFlow(null), look, drafts)
 
     @Test
     fun `pages come and go while they press, and each press is made once`() =
@@ -80,8 +80,9 @@ class ManyPagesTest {
             val changing = launch { comesAndGoes() }
             withTimeout(60.seconds) {
                 val way = bridge.to(shown)
+                val between = nothingBetween(bridge)
                 repeat(PAGES) { number ->
-                    way.shows(number)
+                    way.shows(number, between)
                     // Fewer than may wait at once, so that none is refused.
                     comesTo((number - 10) * PRESSES)
                 }
@@ -97,7 +98,10 @@ class ManyPagesTest {
     private fun onThreads(
         threads: CoroutineDispatcher = Dispatchers.Default,
         does: suspend CoroutineScope.(Bridge) -> Unit,
-    ) = runBlocking(threads) { does(madeUpBridge(threads, copies = copiesOneByOne)) }
+    ) = runBlocking(threads) {
+        val means = Bridge.Means(threads, LARGE_HEAP, copiesOneByOne)
+        does(madeUpBridge(threads, means = means))
+    }
 
     private suspend fun comesAndGoes() {
         while (true) {
@@ -107,8 +111,12 @@ class ManyPagesTest {
     }
 
     /** It listens, presses, and is gone at any moment. */
-    private suspend fun Bridge.ToHost.shows(number: Int) {
+    private suspend fun Bridge.ToHost.shows(
+        number: Int,
+        between: PageCalls.Between,
+    ) {
         lateinit var calls: PageCalls
+        val ui = PageCalls.ItsUi("a", MutableStateFlow(null), look, drafts, between)
         calls = page(ui) { text -> tookOf(text)?.let(calls::hears) }
         calls.use {
             it.hears("""{"type":"hello","speaks":[1]}""")

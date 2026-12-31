@@ -128,6 +128,27 @@ describe("the New tab", () => {
         expect(strip(drawn(HOME, "Fix it"))).toContain("not installed on the Mac");
     });
 
+    it("shows the photos being made for it, says so, and has no Start before they are", () => {
+        const image = {
+            key: 1,
+            format: "jpeg" as const,
+            data: "AAAA",
+            photo: { id: 1, step: 0, size: { width: 4, height: 3 } },
+        };
+        const making = { ...typed("Look at these"), images: [image], making: [{ id: 2 }] };
+        initial.phoneNew = HOME;
+        initial.newTaskDrafts = { [HOME.home]: making };
+        const html = around(createElement(New));
+        expect(html).toContain("photo-making");
+        expect(strip(html)).toContain("Making 1 photo smaller…");
+        expect(html.match(/aria-label="Remove[^"]*"/g)).toHaveLength(2);
+        expect(start(html).off).toBe(true);
+        initial.newTaskDrafts = { [HOME.home]: { ...making, making: undefined } };
+        const made = around(createElement(New));
+        expect(strip(made)).toMatch(/1 photo, .* of about \d+ MB/);
+        expect(start(made).off).toBe(false);
+    });
+
     it("can only be read while its own start goes on, and says what that is at", () => {
         initial.creating = { [HOME.home]: "" };
         const naming = drawn(HOME, "Fix it");

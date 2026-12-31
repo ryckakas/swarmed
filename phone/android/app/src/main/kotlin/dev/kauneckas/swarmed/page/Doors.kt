@@ -9,11 +9,19 @@ internal const val PAGE_ADDRESS = "https://app.swarmed.invalid"
 /** The origin of agents' views and MCP apps, as `crates/protocol/src/address.rs` has it. */
 internal const val VIEWS_ADDRESS = "https://views.swarmed.invalid"
 
+/** What the path of a shared image begins with. No file of a host's page is ever looked for there. */
+internal const val SHARED = "/share/"
+
 /** Where a request of the page's, or of anything in it, leads. */
 internal sealed interface Door {
     /** To the page's own files. Which one [path] names, if any, is for [OpenPage.file] to say. */
     class File(
         val path: String,
+    ) : Door
+
+    /** To an image that another app shared, for the page alone, by a [word] that it was given. */
+    class Shared(
+        val word: String,
     ) : Door
 
     /** To what the page has in its frames. Which document [path] names, if any, only its host knows. */
@@ -49,6 +57,7 @@ internal fun doorFor(
     return when {
         file == null && view == null -> Door.Out
         method != "GET" -> Door.Shut(isViews = view != null)
+        file?.startsWith(SHARED) == true -> Door.Shared(file.removePrefix(SHARED))
         file != null -> Door.File(file)
         else -> Door.View(view.orEmpty())
     }

@@ -115,7 +115,7 @@ export function noticePressed(sessionId: number, layers: Layers) {
             giveUp();
         } else if (isKnown || (isAnew && isRead(state))) {
             giveUp();
-            shown(sessionId, layers);
+            showSession(sessionId, layers);
         }
     };
     signal.addEventListener("abort", useStore.subscribe(look));
@@ -138,7 +138,7 @@ export function noticePressed(sessionId: number, layers: Layers) {
  * Shows the conversation of session `sessionId`, or home where there is no such session. Its changes, a
  * file or a view of it that it was left with make way: what it waits with is in what was said.
  */
-function shown(sessionId: number, layers: Layers) {
+export function showSession(sessionId: number, layers: Layers) {
     const { projects, open, report, showOnPhone, showPhoneTab, startNew } = useStore.getState();
     layers.uncover();
     showPhoneTab(TABS[0].id);

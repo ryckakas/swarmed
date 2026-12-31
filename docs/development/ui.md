@@ -402,7 +402,9 @@ seconds; with `&look` they start in a look that the app kept, until the host say
 with `&drafts` text is back that was typed before and not sent, some of it maybe sent, and with
 `&clock=12` or `&clock=24` the phone is set to write its times so. `&views=lost` has the first
 document of each view and app not come, `&views=press` has a WebView that keeps none in, and
-`?remote&app=old` is a phone app from before it showed any, or notices.
+`?remote&app=old` is a phone app from before it showed any, or notices, or took in what others share.
+With `&share` another app shared a text and two images, with `&share=broken` one of them cannot be read,
+and `shareAgain()` and `shareLeft()` in the console have it wait again and say what became of it.
 `keptDrafts()` in the console is what the app has of what is typed. `pressNotice(1)` there presses the
 notice of session 1, and `noticesLeft()` is what the page said last of the sessions that wait.
 `pressBack()` in the console is the phone's Back there (`ui/src/api/mockApp.ts`). What gives way to

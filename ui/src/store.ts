@@ -350,8 +350,11 @@ interface State {
      * Read it with `placeShown`, as what it names may be gone.
      */
     phoneNew: NewPlace | null;
-    /** Shows New for `place`, whatever is on screen; the words typed there go along. */
-    showPhoneNew(place: NewPlace): void;
+    /**
+     * Shows New for `place`, whatever is on screen. The words typed there go along, unless they are to
+     * `stay` at the place they were typed for.
+     */
+    showPhoneNew(place: NewPlace, words?: "stay"): void;
     /** What is chosen in New by place, as `placeKey` calls it; nothing where all is left open. */
     newChoices: Record<string, NewChoices>;
     chooseNew(place: NewPlace, change: Partial<NewChoices>): void;
@@ -2491,11 +2494,12 @@ function startSaid(state: State, place: NewPlace): Partial<State> {
 
 /**
  * What choosing `place` in New changes. The words go along, with what is chosen of the agent
- * (`goesAlong`): what was just typed first, and what stood in that place's box under it.
+ * (`goesAlong`): what was just typed first, and what stood in that place's box under it. Unless they
+ * are to `stay` where they are.
  */
-function newPlaceTaken(state: State, place: NewPlace): Partial<State> {
+function newPlaceTaken(state: State, place: NewPlace, words?: "stay"): Partial<State> {
     const from = placeShown(state.phoneNew, state.projects);
-    if (!goesAlong(state, from, place)) {
+    if (words === "stay" || !goesAlong(state, from, place)) {
         return { phoneNew: place };
     }
     const both = joined(wordsAt(state, from), wordsAt(state, place));
@@ -3916,9 +3920,9 @@ export const useStore = create<State>((set, get) => ({
     phoneTab: null,
     showPhoneTab: (phoneTab) => set({ phoneTab }),
     phoneNew: null,
-    showPhoneNew: (place) =>
+    showPhoneNew: (place, words) =>
         set((state) => ({
-            ...newPlaceTaken(state, placeShown(place, state.projects)),
+            ...newPlaceTaken(state, placeShown(place, state.projects), words),
             ...NOTHING_ON_SCREEN,
             reviewing: null,
             phoneTab: NEW_TAB,

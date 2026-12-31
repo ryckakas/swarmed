@@ -7,6 +7,7 @@ import {
     type Unread,
     written,
 } from "./bridgeMessages";
+import { SharesOfApp } from "./bridgeShares";
 import type { AppLook, AppOffer, LinkCause, LinkDown, PhoneApp, Unsubscribe } from "./client";
 import type { Transport } from "./http";
 import { PRESS_HEADER } from "./presses";
@@ -53,6 +54,8 @@ import { PRESS_HEADER } from "./presses";
 // - A notice is pressed before there is a page to show its session, as the press may start the app. So
 //   the last `open` is kept for who listens later, as `ui` is, and told once. When `waiting` goes out,
 //   and what an `open` does, is `phone/notices.ts`'s.
+// - What other apps shared has a part of its own (`bridgeShares.ts`). That the page knows of it goes
+//   out right after `newer`, before the first `layers`: by then the app takes a page for one that does not.
 
 /** The app's end of the bridge, as Android puts it into the page. */
 export interface AppPort {
@@ -64,6 +67,8 @@ export interface AppPort {
 export interface PageAround {
     /** The page's own host, as `location.hostname` says it. */
     hostname: string;
+    /** Loads what the app has for the page alone, at an address of the page's own. */
+    load(address: string): Promise<Response>;
     /** Opens a link outside the page. The app sees to it, by what the browser tells it. */
     open(url: string): void;
     /** Calls `listener` whenever the page comes back into view. */
@@ -75,15 +80,19 @@ export interface PageAround {
  * the look, which is no thing to do with the app: only the page's first moments are another without.
  * Nor its own screen, which every app shows when it has to: only the way there from the page is new.
  *
- * The app shows four at most, each of at most 48 letters, digits, spaces and `' ’ , - ( ) &`, and
- * leaves out one with any other sign (`page/PlainLines.kt`): so none can be an address.
+ * The app shows `MOST_BRINGS` of them, so one that has none is not told of the last here. Each is of
+ * at most 48 letters, digits, spaces and `' ’ , - ( ) &`, and one with any other sign is left out
+ * (`page/PlainLines.kt`): so none can be an address.
  */
 const BRINGS: Partial<Record<AppOffer, string>> = {
     views: "Agents' views and MCP apps",
     photos: "Photos in a message",
     drafts: "Unsent text that stays when Android ends the app",
     notices: "Notices on a locked phone",
+    share: "Sharing from other apps",
 };
+
+const MOST_BRINGS = 4;
 
 /** How long the app has to give the word for a field for photos, in milliseconds. */
 export const CHOOSE_WITHIN = 1000;
@@ -334,7 +343,15 @@ class Bridge implements Carrier {
     /** How many words the app has still to give, one for each field it was told of. */
     private wordsDue = 0;
 
-    constructor(private readonly port: AppPort) {
+    private readonly shares = new SharesOfApp(
+        (says) => this.say(says),
+        (address) => this.page.load(address),
+    );
+
+    constructor(
+        private readonly port: AppPort,
+        private readonly page: PageAround,
+    ) {
         port.onmessage = ({ data }) => this.heard(readApp(data));
         port.postMessage(written({ type: "hello", speaks: SPOKEN }));
     }
@@ -370,6 +387,7 @@ class Bridge implements Carrier {
             }
         },
         onOpen: (listener) => this.onOpen(listener),
+        shares: this.shares,
     };
 
     /** Says it to an app that goes by a number the page speaks, and to no other. */
@@ -415,6 +433,11 @@ class Bridge implements Carrier {
                 this.newest = said.fingerprint;
                 this.lookedAtUi();
                 break;
+            case "share":
+            case "share-content":
+            case "share-gone":
+                this.shares.heard(said);
+                break;
         }
     }
 
@@ -427,6 +450,9 @@ class Bridge implements Carrier {
         this.look = hello.look;
         this.agreed = hello.picked !== null && SPOKEN.includes(hello.picked);
         this.sayNewer();
+        if (this.app.offers("share")) {
+            this.say({ type: "shares" });
+        }
         this.sayLayers();
         for (const ask of this.held) {
             this.goesOut(ask);
@@ -438,7 +464,7 @@ class Bridge implements Carrier {
 
     private sayNewer() {
         const all = Object.entries(BRINGS) as [AppOffer, string][];
-        const missing = all.filter(([offer]) => !this.app.offers(offer));
+        const missing = all.filter(([offer]) => !this.app.offers(offer)).slice(0, MOST_BRINGS);
         if (missing.length > 0) {
             this.say({ type: "newer", text: missing.map(([, brings]) => brings).join("\n") });
         }
@@ -602,7 +628,7 @@ class Bridge implements Carrier {
 
 /** What `page` in the phone app reaches the host by: the app at `port`. */
 export function bridgeTransport(port: AppPort, page: PageAround): Transport {
-    const bridge = new Bridge(port);
+    const bridge = new Bridge(port, page);
     return {
         fetch: bridge.fetch,
         storage: null,
@@ -638,6 +664,7 @@ export function appPort(): AppPort | null {
 export function pageAround(): PageAround {
     return {
         hostname: window.location.hostname,
+        load: (address) => fetch(address, { cache: "no-store" }),
         open: (url) => void window.open(url, "_blank", "noopener,noreferrer"),
         onShown: (listener) => {
             const looked = () => {

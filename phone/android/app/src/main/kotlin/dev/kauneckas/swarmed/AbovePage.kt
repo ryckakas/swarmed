@@ -52,8 +52,10 @@ import dev.kauneckas.swarmed.hosts.RemovedHost
 import dev.kauneckas.swarmed.page.DraftsDisk
 import dev.kauneckas.swarmed.page.HostPage
 import dev.kauneckas.swarmed.page.KeptDrafts
+import dev.kauneckas.swarmed.share.LeadsToShare
 import dev.kauneckas.swarmed.share.ShareLine
 import dev.kauneckas.swarmed.share.Shares
+import dev.kauneckas.swarmed.share.leads
 
 /** How high the strip is: all of it can be pressed. Larger text makes it higher. */
 private val STRIP = 48.dp
@@ -72,8 +74,8 @@ private val LINE = 1.2.em
 
 /** What the app has to say above a page, beside whose it is. */
 private class Lines(
-    /** Leads to what another app shared, or null if nothing of that waits. */
-    val onShare: (() -> Unit)?,
+    /** Where what another app shared can be put or dropped, or null if nothing of that waits. */
+    val share: LeadsToShare?,
     /** The hosts that may still list the phone, though the user unpaired it. */
     val mayList: List<RemovedHost>,
     /** Of this phone, and of what became of the text that they typed on the page that is shown. */
@@ -86,7 +88,7 @@ private class Lines(
         val onKnown: () -> Unit,
     )
 
-    val areNone: Boolean get() = onShare == null && toRead.isEmpty() && mayList.isEmpty()
+    val areNone: Boolean get() = share == null && toRead.isEmpty() && mayList.isEmpty()
 }
 
 /**
@@ -152,7 +154,6 @@ private fun Running.linesOver(
 ): Lines {
     val anew by pages.openedAnew.collectAsState()
     val isAnew = anew != null && anew == shown?.id
-    val waiting by shares.waiting.collectAsState()
     val switch = lock.switch
     val hasNoScreenLock by switch.saysNoScreenLock.collectAsState()
     val ofPhone =
@@ -163,7 +164,7 @@ private fun Running.linesOver(
             Lines.ToRead(R.string.line_opened_anew, pages::knowsOpenedAnew).takeIf { isAnew },
         )
     return Lines(
-        shares.desk::opens.takeIf { waiting.first != null },
+        shares.leads(shown?.share),
         hosts.removed.mayList(),
         ofPhone +
             shown
@@ -314,8 +315,8 @@ private fun LinesAbove(
     val scroll = rememberScrollState()
     Column {
         Column(Modifier.weight(1f, fill = false).verticalScroll(scroll)) {
-            if (lines.onShare != null) {
-                ShareLine(lines.onShare, LocalContentColor.current, isSeen)
+            if (lines.share != null) {
+                ShareLine(lines.share, LocalContentColor.current, isSeen)
             }
             if (lines.mayList.isNotEmpty()) {
                 Line(

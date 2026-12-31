@@ -2,12 +2,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "../api";
 import type { RemoteLink } from "../api/client";
 import { sampleProjects } from "../api/mock";
+import { CHATS } from "../chats";
 import type { PastedImage } from "../images";
+import { type NewPlace, wordsAt } from "../phoneNew";
 import { type Draft, isMaking, NO_DRAFT } from "../sending";
 import { useStore } from "../store";
 import { findSession } from "../tree";
 import { choosePhotos } from "./AddPhotos";
-import { type DraftPlace, PhotoMaker, sessionPlace } from "./makePhotos";
+import { type DraftPlace, newPlace, PhotoMaker, sessionPlace } from "./makePhotos";
 import { LAST_STEP, STEPS, type Step, sizeAt, USUAL_MAX_BODY } from "./photos";
 import type { Made, MakeSmaller } from "./pixels";
 
@@ -76,7 +78,12 @@ function makerOf(drawing: Drawing, maxBody = USUAL_MAX_BODY) {
 
 beforeEach(() => {
     said.mockClear();
-    useStore.setState({ projects: sampleProjects(), drafts: {} });
+    useStore.setState({
+        projects: sampleProjects(),
+        drafts: {},
+        newTaskDrafts: {},
+        newSessionDrafts: {},
+    });
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -269,6 +276,37 @@ describe("photos too large for one message together", () => {
         expect(box(ONE).images[0]).toBe(byHand);
         expect(photos(ONE)).toEqual([undefined, 2, 3, 4, 5]);
         expect(box(ONE).making).toBeUndefined();
+    });
+});
+
+describe("photos added to what is started in New", () => {
+    const shop = sampleProjects().find(({ chats, group, tasks }) => !(chats || group) && tasks[0]);
+    const HOME = { home: shop?.name ?? "" };
+    const IN_TASK = { ...HOME, task: shop?.tasks[0]?.id ?? 0 };
+    const CHAT = { home: CHATS };
+    const wordsOf = (place: NewPlace) => wordsAt(useStore.getState(), place);
+
+    it("go to the place they were added for, each to its own", async () => {
+        const drawing = new Drawing();
+        const maker = makerOf(drawing);
+        const places = [HOME, IN_TASK, CHAT];
+        for (const place of places) {
+            maker.add(newPlace(place), files(1));
+        }
+        expect(new Set(places.map((place) => newPlace(place).key)).size).toBe(3);
+        expect(places.map((place) => isMaking(wordsOf(place)))).toEqual([true, true, true]);
+        await drawing.finishAll();
+        const made = places.map((place) => wordsOf(place).images.map(({ photo }) => photo?.id));
+        expect(made).toEqual([[1], [2], [3]]);
+        expect(places.map((place) => isMaking(wordsOf(place)))).toEqual([false, false, false]);
+        expect(useStore.getState().drafts).toEqual({});
+    });
+
+    it("have no place where the repository or the task is gone, but always a chat's", () => {
+        const there = () => [HOME, IN_TASK, CHAT].map((place) => newPlace(place).read() !== null);
+        expect(there()).toEqual([true, true, true]);
+        useStore.setState({ projects: [] });
+        expect(there()).toEqual([false, false, true]);
     });
 });
 

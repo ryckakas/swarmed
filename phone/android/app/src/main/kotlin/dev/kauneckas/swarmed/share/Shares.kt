@@ -25,6 +25,7 @@ import kotlinx.coroutines.withContext
  *   Nothing that comes ever takes the place of the first: only the user has it do so ([replaces]).
  * - **What the user presses is about one share,** by its number. If another has taken its place by then,
  *   nothing happens, and the screen asks about that one.
+ * - **It is deleted once a page has all of it where the user wanted it** ([placing]), or once they drop it.
  * - **It belongs to no host,** and stays whichever of them is unpaired.
  */
 internal class Shares(
@@ -34,7 +35,8 @@ internal class Shares(
     private val beside: CoroutineDispatcher,
     private val scope: CoroutineScope,
     /** Whether the user has the app before them, and it is open. */
-    inUse: StateFlow<Boolean>,
+    val inUse: StateFlow<Boolean>,
+    private val draws: ImageDraws = ImageDraws(),
 ) {
     /** What another app gave: what is not there it did not give, or it cannot be read. */
     class Came(
@@ -52,6 +54,9 @@ internal class Shares(
 
     /** Which of the app's own screens about a share is open. */
     val desk = ShareDesk()
+
+    /** What a page has to do with the share that waits. */
+    val placing = Placing(scope, ::opens, ::drops)
 
     /** Held while the disk is asked for something, so that one thing follows the other. */
     private val one = Mutex()
@@ -166,6 +171,35 @@ internal class Shares(
                 unread = emptyList()
             }
         }
+    }
+
+    /**
+     * What is in the first one, if that has this [number]. If it cannot be read it is lost, which the user
+     * is told.
+     */
+    private suspend fun opens(number: Long): Placing.Content? =
+        one.withLock {
+            val first = there.value.first?.takeIf { it.number == number }
+            val given = first?.let { withContext(beside) { disk.gives(number) } }
+            val now = there.value
+            // The user may have dropped it while it was read.
+            if (first == null || now.first !== first) return@withLock null
+            if (given ==
+                null
+            ) {
+                isLost(number)
+            } else {
+                there.value = Waiting(first.isNowGiven(), now.next)
+            }
+            given?.let { its ->
+                Placing.Content(its.text, its.images.map { SharedImage { draws.draws(it) } })
+            }
+        }
+
+    private fun isLost(number: Long) {
+        there.value = Waiting(there.value.next)
+        unread += number
+        gone.value = true
     }
 
     private suspend fun deletes(share: Share) =

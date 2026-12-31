@@ -62,6 +62,37 @@ internal sealed interface PageSays {
         val sessions: Set<Long>,
     ) : PageSays
 
+    /** Something about what other apps shared, which [PageShare] tells the page of. */
+    sealed interface OfShares : PageSays
+
+    /** The page knows what to do with a share. It says so before its first [Layers], or never. */
+    data object KnowsShares : OfShares
+
+    /** Something about the [share] with this number, which the app told the page of. */
+    sealed interface OfAShare : OfShares {
+        val share: Long
+    }
+
+    /** The user chose where it goes, and the page needs what is in it. */
+    class ShareTake(
+        override val share: Long,
+    ) : OfAShare
+
+    /** All of it is where the user wanted it. */
+    class SharePlaced(
+        override val share: Long,
+    ) : OfAShare
+
+    /** The user does not want it. */
+    class ShareDropped(
+        override val share: Long,
+    ) : OfAShare
+
+    /** The user turned away from it, or it could not be put where they wanted it. It stays. */
+    class ShareLater(
+        override val share: Long,
+    ) : OfAShare
+
     /** Something about the ask that the page counts as [id]. */
     sealed interface OfAnAsk : PageSays {
         val id: Long
@@ -117,14 +148,34 @@ internal fun readPage(text: String): PageSays? {
         "hello" -> said.hello()
         "layers" -> said.layers()
         "look" -> PageLook.of(said.text("text"), said.text("background"))?.let(PageSays::Look)
-        "drafts" -> PageSays.Drafts
         "draft" -> said.text("place")?.let { PageSays.Draft(it, said.text("text")) }
         "newer" -> said.text("text")?.let(PageSays::Newer)
-        "own-screen" -> PageSays.OwnScreen
-        "try" -> PageSays.Try
-        "choosing" -> PageSays.Choosing
         "waiting" -> said.onlyNumbers("sessions")?.let { PageSays.Waiting(it.toSet()) }
-        else -> said?.ofAnAsk(type)
+        else -> WORDS[type] ?: said?.ofOne(type)
+    }
+}
+
+/** The messages that say all there is to say by their type. */
+private val WORDS =
+    mapOf(
+        "choosing" to PageSays.Choosing,
+        "drafts" to PageSays.Drafts,
+        "own-screen" to PageSays.OwnScreen,
+        "shares" to PageSays.KnowsShares,
+        "try" to PageSays.Try,
+    )
+
+/** What is about one share or one ask, by the number of that. */
+private fun Fields.ofOne(type: String?): PageSays? = ofAShare(type) ?: ofAnAsk(type)
+
+private fun Fields.ofAShare(type: String?): PageSays.OfAShare? {
+    val share = whole("share")?.takeIf { it > 0 } ?: return null
+    return when (type) {
+        "share-take" -> PageSays.ShareTake(share)
+        "share-placed" -> PageSays.SharePlaced(share)
+        "share-dropped" -> PageSays.ShareDropped(share)
+        "share-later" -> PageSays.ShareLater(share)
+        else -> null
     }
 }
 
@@ -210,6 +261,7 @@ private class Fields(
                 "background",
                 "place",
                 "sessions",
+                "share",
             )
 
         /** The fields of the message [text], or null if it is no object in JSON, or more than one. */

@@ -315,8 +315,9 @@ class SentOnceTest : StartsPages() {
         threads: CoroutineDispatcher,
     ) {
         private val answers = ConcurrentHashMap<Long, CompletableDeferred<Unit>>()
+        private val bridge = madeUpBridge(threads)
         private val calls =
-            madeUpBridge(threads)
+            bridge
                 .to(MutableStateFlow(Bridged.shown(link)))
                 .page(
                     PageCalls.ItsUi(
@@ -324,6 +325,7 @@ class SentOnceTest : StartsPages() {
                         MutableStateFlow(null),
                         ui.look,
                         ui.drafts,
+                        nothingBetween(bridge),
                     ),
                 ) { told ->
                     val said = JSONObject(told)

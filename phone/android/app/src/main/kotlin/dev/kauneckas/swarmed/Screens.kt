@@ -171,7 +171,8 @@ private fun PageHere.behind(): PageBehind =
                 }
             }
         val newer = calls?.let { key(it) { it.newer.collectAsState().value } }
-        PageBehind(sight, stands, page.id, newer.orEmpty(), view::tryAgain)
+        val knowsShares by page.share.knows.collectAsState()
+        PageBehind(sight, stands, page.id, newer.orEmpty(), knowsShares, view::tryAgain)
     }
 
 @Composable
@@ -198,7 +199,7 @@ private fun RunningScreen(
         }
 
         share != null -> {
-            ShareScreen(share, app.shares, shown.whyNotPlaced())
+            ShareScreen(share, app.shares, shown.whyNotPlaced(page.knowsShares))
         }
 
         else -> {

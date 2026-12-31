@@ -36,6 +36,8 @@ function hear(message) {
     }
     told.push(message);
     if (message.type === "hello") {
+        // Before the layers, by which the app takes a page to have said all that it knows.
+        say({ type: "shares" });
         openLayers(0);
     } else if (message.type === "back") {
         openLayers(layers - 1);

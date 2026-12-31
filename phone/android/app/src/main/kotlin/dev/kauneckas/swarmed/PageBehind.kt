@@ -13,6 +13,8 @@ internal class PageBehind(
     /** Whose page it is, or null without one. */
     private val host: HostId? = null,
     private val newer: List<String> = emptyList(),
+    /** Whether the page knows what other apps shared, or null as long as it has not said. */
+    val knowsShares: Boolean? = null,
     /** Has the page tried once more, where [stands] says that it cannot be seen. */
     val onTry: () -> Unit = {},
 ) {

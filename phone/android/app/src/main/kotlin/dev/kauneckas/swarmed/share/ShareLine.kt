@@ -16,15 +16,15 @@ import dev.kauneckas.swarmed.LineButton
 import dev.kauneckas.swarmed.LocalEndOfWords
 import dev.kauneckas.swarmed.R
 
-/** That a share waits, and where that leads. It stays until the share is placed or dropped. */
+/** That a share waits, and where that [leads]. It stays until the share is placed or dropped. */
 @Composable
 internal fun ShareLine(
-    onMore: () -> Unit,
+    leads: LeadsToShare,
     colour: Color = MaterialTheme.colorScheme.primary,
     isEnabled: Boolean = true,
 ) {
     Line(stringResource(R.string.share_line), Modifier.fillMaxWidth()) {
-        LineButton(stringResource(R.string.share_more), onMore, colour, isEnabled)
+        LineButton(stringResource(leads.words), leads.opens, colour, isEnabled)
     }
 }
 
@@ -39,7 +39,8 @@ internal fun BelowShareLine(
 ) {
     val waiting by shares.waiting.collectAsState()
     val end = LocalEndOfWords.current
-    val line = @Composable { ShareLine(shares.desk::opens) }
+    val line =
+        @Composable { ShareLine(LeadsToShare(R.string.share_more, shares.desk::opens)) }
     when {
         waiting.first == null -> {
             screen()

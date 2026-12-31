@@ -316,7 +316,7 @@ export interface RemoteLink {
  * What the phone app can bring to a page beyond the link to the host, by the name it says it with.
  * One more that a user would miss has its words for `newer` too (`bridge.ts`).
  */
-export type AppOffer = "views" | "photos" | "look" | "own-screen" | "drafts" | "notices";
+export type AppOffer = "views" | "photos" | "look" | "own-screen" | "drafts" | "notices" | "share";
 
 /** The colours a user can tell a host by in the phone app, by the words the app keeps them by. */
 export type HostColour = "blue" | "green" | "violet" | "berry" | "grey";
@@ -417,6 +417,50 @@ export interface PhoneApp {
      * one pressed while nobody listened is kept, and is the first that the next listener hears of.
      */
     onOpen(listener: (session: number) => void): Unsubscribe;
+    /** What other apps shared with this one. */
+    shares: AppShares;
+}
+
+/**
+ * Something that another app shared with the phone app, which may have done so without the user. It
+ * waits until the user chose where it goes, or dropped it.
+ */
+export interface AppShare {
+    id: number;
+    hasText: boolean;
+    /** How many images are in it. */
+    images: number;
+    /** Whether a page was given it before, so that it may be in a message already. */
+    again: boolean;
+}
+
+/** What is in an `AppShare`. */
+export interface SharedContent {
+    text: string | null;
+    /** What each image is asked for by (`AppShares.image`), once. */
+    images: string[];
+}
+
+/** What other apps shared with the phone app, one at a time. None ever comes where it does not offer `share`. */
+export interface AppShares {
+    /**
+     * Calls `listener` with what waits for a place, and with `null` once it does no more without the
+     * page's doing. What waits already is the first it hears of.
+     */
+    onShare(listener: (share: AppShare | null) => void): Unsubscribe;
+    /** What is in share `id`, for which the user chose a place; `null` once it is gone, or put off. */
+    take(id: number): Promise<SharedContent | null>;
+    /**
+     * The image that is asked for by `address`, as the app drew it anew; `null` for one that it cannot
+     * read. Fails where the app gives none, such as after it shows another host.
+     */
+    image(address: string): Promise<Blob | null>;
+    /** All of it is where the user wanted it, and the app has been told what was typed there. */
+    placed(id: number): void;
+    /** The user does not want it. */
+    dropped(id: number): void;
+    /** The user turned away from it, or it could not be put anywhere. */
+    later(id: number): void;
 }
 
 /** Everything the UI asks of the app. The Tauri shell implements it; so does the mock. */

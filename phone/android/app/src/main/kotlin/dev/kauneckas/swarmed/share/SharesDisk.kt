@@ -39,6 +39,12 @@ internal class SharesDisk(
         val unread: List<Long>,
     )
 
+    /** What is in a share. */
+    class Given(
+        val text: String?,
+        val images: List<SealedImage>,
+    )
+
     /** What is in the record of a share. */
     private class Record(
         val text: String?,
@@ -77,6 +83,22 @@ internal class SharesDisk(
         val isGone = its.renameTo(gone)
         if (isGone) syncNames(folder)
         deleteAll(if (isGone) gone else its)
+    }
+
+    /**
+     * What is in the share with this [number], for a page that is to put it somewhere, or null if it cannot
+     * be read. From here on the phone knows it as one that may have been put somewhere already
+     * ([Share.isAgain]), also if it loses its power right after.
+     */
+    fun gives(number: Long): Given? {
+        val its = folderOf(number)
+        // Deleting works where the disk is full, too.
+        File(its, FRESH).delete()
+        syncNames(its)
+        return record(number)?.let { record ->
+            val images = record.images.map { SealedImage(File(its, "$it"), record.key, it) }
+            Given(record.text, images)
+        }
     }
 
     private fun folderOf(number: Long) = File(folder, "$number")

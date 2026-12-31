@@ -1,6 +1,6 @@
 /*
- * Photos in the message box (AddPhotos.tsx): the plus before the words, the photos over them, which
- * scroll past two rows or so, and a line on how much of a message they take.
+ * Photos in the message box (AddPhotos.tsx) and in New: the plus before the words, the photos over
+ * them, which scroll past two rows or so, and a line on how much of a message they take.
  */
 
 .phone-add {
@@ -12,7 +12,7 @@
     padding-inline-start: 0;
 }
 
-.phone-box .file-chips {
+:is(.phone-box, .phone-new-body) .file-chips {
     max-height: 28cqh;
     overflow-y: auto;
     overscroll-behavior: contain;

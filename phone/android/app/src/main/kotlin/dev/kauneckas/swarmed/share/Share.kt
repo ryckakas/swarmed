@@ -10,7 +10,10 @@ internal class Share(
     val missed: Missed,
     /** Whether a page was given it before, so that it may have been put somewhere already. */
     val isAgain: Boolean,
-)
+) {
+    /** The same, once a page was given it. */
+    fun isNowGiven() = Share(number, hasText, images, missed, isAgain = true)
+}
 
 /** What was left out of a share, and why. */
 internal data class Missed(

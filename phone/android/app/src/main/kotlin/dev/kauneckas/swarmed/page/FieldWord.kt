@@ -28,7 +28,7 @@ internal class FieldWord(
     /** Another one, for the field that the page is about to open. */
     @Synchronized
     fun next(): String {
-        val next = String(CharArray(LENGTH) { SIGNS[random.nextInt(SIGNS.length)] })
+        val next = SecretWords.next()
         word = next
         givenAt = now()
         return next
@@ -55,10 +55,16 @@ internal class FieldWord(
 
         /** What stands before the word: a kind of file that there is none of. */
         const val KIND = "application/x-swarmed-"
-
-        /** With so many of these [SIGNS] there are more than 2 to the 128th words. */
-        private const val LENGTH = 25
-        private const val SIGNS = "abcdefghijklmnopqrstuvwxyz0123456789"
-        private val random = SecureRandom()
     }
+}
+
+/** Words that nobody can guess. */
+internal object SecretWords {
+    /** With so many of these [SIGNS] there are more than 2 to the 128th words. */
+    private const val LENGTH = 25
+    private const val SIGNS = "abcdefghijklmnopqrstuvwxyz0123456789"
+    private val random = SecureRandom()
+
+    /** Another one, of small letters and digits. */
+    fun next(): String = String(CharArray(LENGTH) { SIGNS[random.nextInt(SIGNS.length)] })
 }

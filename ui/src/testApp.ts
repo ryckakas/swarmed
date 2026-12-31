@@ -171,8 +171,11 @@ export class TestApp implements AppPort {
 export function testPage() {
     const shown = new Set<() => void>();
     const opened: string[] = [];
+    /** What the app has at its own door, by its address; nothing is there but what the test puts there. */
+    const doors = new Map<string, () => Response>();
     const page: PageAround = {
         hostname: "app.swarmed.invalid",
+        load: async (address) => doors.get(address)?.() ?? new Response(null, { status: 404 }),
         open: (url) => void opened.push(url),
         onShown: (listener) => {
             shown.add(listener);
@@ -184,5 +187,5 @@ export function testPage() {
             listener();
         }
     };
-    return { page, opened, show };
+    return { page, opened, show, doors };
 }

@@ -1,6 +1,7 @@
 package dev.kauneckas.swarmed.page
 
 import android.webkit.WebResourceResponse
+import dev.kauneckas.swarmed.share.Drawn
 import java.io.ByteArrayInputStream
 
 /**
@@ -41,6 +42,31 @@ internal fun given(document: Document): WebResourceResponse =
         "OK",
         ofView(document.policy, document.reaches),
         document.body,
+    )
+
+/**
+ * What the app gives the page that asks for an image which another app shared. One that cannot be read has a
+ * status of its own: the page puts the rest where the user wants it, and says how many are missing. Where
+ * the app gives nothing at all ([refused]) it puts nothing there.
+ */
+internal fun given(image: Drawn): WebResourceResponse {
+    val jpeg = (image as? Drawn.Anew)?.jpeg
+    return WebResourceResponse(
+        if (jpeg == null) "text/plain" else "image/jpeg",
+        null,
+        if (jpeg == null) UNREAD else OK,
+        if (jpeg == null) "Unread" else "OK",
+        withOwn(OF_AN_IMAGE),
+        ByteArrayInputStream(jpeg ?: ByteArray(0)),
+    )
+}
+
+/** Nothing keeps it, and nothing but the page's own address can have it in what it shows. */
+private val OF_AN_IMAGE =
+    mapOf(
+        "Cache-Control" to "no-store",
+        "X-Content-Type-Options" to "nosniff",
+        "Cross-Origin-Resource-Policy" to "same-origin",
     )
 
 /**
@@ -109,4 +135,7 @@ internal const val LIST_HEADER = "Connection-Allowlist"
 private const val TYPE = "Content-Type"
 private const val OK = 200
 private const val FORBIDDEN = 403
+
+/** As `ui/src/api/bridge.ts` knows it. */
+internal const val UNREAD = 422
 private val CHARSET = Regex("""charset="?([A-Za-z0-9_-]+)""", RegexOption.IGNORE_CASE)

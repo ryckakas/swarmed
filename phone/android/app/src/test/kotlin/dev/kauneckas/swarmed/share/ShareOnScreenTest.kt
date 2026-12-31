@@ -13,10 +13,12 @@ import dev.kauneckas.swarmed.back
 import dev.kauneckas.swarmed.hosts.Shown
 import dev.kauneckas.swarmed.lock.provesInTheDialog
 import dev.kauneckas.swarmed.page.Place
+import dev.kauneckas.swarmed.page.ScriptedView
 import dev.kauneckas.swarmed.paragraphs
 import dev.kauneckas.swarmed.passes
 import dev.kauneckas.swarmed.paste
 import dev.kauneckas.swarmed.press
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -87,6 +89,74 @@ internal class ShareOnScreenTest : ShowsHosts() {
         assertSaysNothingOfIt()
         assertEquals(before, top(studio))
         assertNull(shares.waiting.value.first)
+    }
+
+    /** What the page was told of shares, by the kind of message. */
+    private fun told() =
+        page(studio)
+            .told
+            .map { JSONObject(it.second).getString("type") }
+            .filter { it.startsWith("share") }
+
+    private fun says(text: String) {
+        val before = told().size
+        page(studio).says(text)
+        // The app reads it on a thread of its own.
+        compose.waitUntil {
+            compose.waitForIdle()
+            told().size > before || shares.placing.now.value == null
+        }
+    }
+
+    @Test
+    fun `over a page that knows shares the line has the page ask, until it puts it somewhere`() {
+        shows(studio)
+        compose.runOnUiThread {
+            page(studio).loads()
+            page(studio).says(ScriptedView.HELLO)
+            page(studio).says("""{"type":"shares"}""")
+            page(studio).drew.value =
+                checkNotNull(page(studio).says(ScriptedView.layers(0)))
+        }
+        compose.waitUntil {
+            compose.waitForIdle()
+            page(studio).place == Place.Seen
+        }
+        comes()
+        compose.waitUntil { told().size == 1 }
+        compose.onNodeWithText("More").assertDoesNotExist()
+        says("""{"type":"share-later","share":1}""")
+        compose.press("Place it")
+        compose.waitUntil { told().size == 2 }
+        assertEquals(Place.Seen, page(studio).place)
+
+        says("""{"type":"share-take","share":1}""")
+        compose.waitUntil { told() == listOf("share", "share", "share-content") }
+        compose.waitForIdle()
+        line().assertDoesNotExist()
+        comes("the second")
+        assertEquals("nothing is asked meanwhile", Place.Seen, page(studio).place)
+        says("""{"type":"share-later","share":1}""")
+        compose.waitUntil { shares.placing.now.value == null }
+        compose.assertOn("Replace what waits?")
+        compose.press("Keep the first")
+        opensList()
+        compose.press("More")
+        assertTrue(
+            compose.paragraphs().any {
+                it == "On the host's screens you can choose where it goes."
+            },
+        )
+    }
+
+    @Test
+    fun `over the page of an older host the app says what helps`() {
+        pageIsSeen()
+        comes()
+        compose.press("More")
+        val says = "This host's Swarmed does not know sharing. Update Swarmed there."
+        assertTrue(says in compose.paragraphs())
+        assertEquals("the page hears nothing", emptyList<String>(), told())
     }
 
     /** Another app can do it without the user, who is not to be told that it was them. */

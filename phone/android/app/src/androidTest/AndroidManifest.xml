@@ -8,4 +8,22 @@
             android:name="listener"
             android:value="dev.kauneckas.swarmed.lock.LockIsOff,dev.kauneckas.swarmed.notices.AsksNobody" />
     </instrumentation>
+
+    <!-- For ShareToTryTest alone, which needs the app over a host of its own. -->
+    <instrumentation
+        android:name="dev.kauneckas.swarmed.share.RunnerToTry"
+        android:targetPackage="dev.kauneckas.swarmed.dev">
+        <meta-data
+            android:name="listener"
+            android:value="dev.kauneckas.swarmed.lock.LockIsOff,dev.kauneckas.swarmed.notices.AsksNobody" />
+    </instrumentation>
+
+    <application>
+        <!-- What another app has to share: OthersProvider.java. Any app may ask it, as it has nothing but
+             what a test puts there. -->
+        <provider
+            android:name="dev.kauneckas.swarmed.share.OthersProvider"
+            android:authorities="${applicationId}.others"
+            android:exported="true" />
+    </application>
 </manifest>

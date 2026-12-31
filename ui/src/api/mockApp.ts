@@ -1,5 +1,6 @@
 import { type Look, lookText } from "../look";
 import type { Api, AppClock, AppDraft, AppHost, AppLook, AppOffer, PhoneApp } from "./client";
+import { MockShares } from "./mockShares";
 
 // The sample inside the phone app, where the address of a window elsewhere asks for that. The app is
 // one that brings photos, which this browser's own window for files gives, and views, which this
@@ -13,7 +14,10 @@ import type { Api, AppClock, AppDraft, AppHost, AppLook, AppOffer, PhoneApp } fr
 //   before the listing came.
 // - `?remote&app&look`: the app kept a look of its host, dark and in plum with large text, in which
 //   the screens stand until the host says its own. With `app=slow` that takes as long as the listing.
-// - `?remote&app=old`: the app is one from before those showed views, and notices.
+// - `?remote&app=old`: the app is one from before those showed views, and notices, and took in what
+//   other apps share.
+// - `?remote&app&share`: another app shared a text and two images (`mockShares.ts`), and with
+//   `&share=broken` one of the images cannot be read.
 // - `?remote&app&views=lost`: the first document of each view and app does not come into its frame.
 //   Load again has it come, and so has the link as it is back.
 // - `?remote&app&drafts`: the app kept unsent text of a page before (`unsent`).
@@ -87,10 +91,11 @@ const BRINGS: ReadonlySet<AppOffer> = new Set<AppOffer>([
     "drafts",
     "views",
     "notices",
+    "share",
 ]);
 
 /** What came last, and an old app does not bring. */
-const NEW: ReadonlySet<AppOffer> = new Set<AppOffer>(["views", "notices"]);
+const NEW: ReadonlySet<AppOffer> = new Set<AppOffer>(["views", "notices", "share"]);
 
 /** How long after a frame was given an address the app says that nothing came of it. */
 const VIEW_LOST = 500;
@@ -117,7 +122,7 @@ export class MockApp implements PhoneApp {
     /**
      * One that keeps looks has the one it `kept`, or `null`; one that keeps none has nothing. The
      * `drafts` are those a page before this one handed it, and `hours` what the phone is set to. An
-     * `old` one shows no views and no notices.
+     * `old` one shows no views and no notices. The `shares` are what other apps shared with it.
      */
     constructor(
         saidIn = 0,
@@ -125,6 +130,7 @@ export class MockApp implements PhoneApp {
         drafts: readonly AppDraft[] = [],
         private readonly hours: AppClock | null = null,
         private readonly old = false,
+        readonly shares = new MockShares(),
     ) {
         this.unsent = new Map(drafts.map(({ place, text }) => [place, text]));
         this.greeted = saidIn === 0;
@@ -291,9 +297,13 @@ export function inMockApp(api: Api, search: string): Api {
     const kept = words.has("look") ? { text: lookText(KEPT), background: null } : undefined;
     const drafts = words.has("drafts") ? unsent() : [];
     const clock = CLOCKS.get(words.get("clock"));
-    const app = new MockApp(slow ? FIRST_WORD : 0, kept, drafts, clock, asked === "old");
+    const old = asked === "old";
+    const shares = new MockShares(words.has("share") && !old, words.get("share") === "broken");
+    const app = new MockApp(slow ? FIRST_WORD : 0, kept, drafts, clock, old, shares);
     const { pressBack, keptDrafts, pressNotice, noticesLeft } = app;
-    Object.assign(globalThis, { pressBack, keptDrafts, pressNotice, noticesLeft });
+    const { shareAgain, shareLeft } = shares;
+    const forConsole = { pressBack, keptDrafts, pressNotice, noticesLeft, shareAgain, shareLeft };
+    Object.assign(globalThis, forConsole);
     const views = words.get("views") === "lost" ? withLostViews(api, app) : {};
     const inApp = { ...api, ...views, remote: { ...api.remote, app } };
     if (!slow) {

@@ -66,6 +66,30 @@ class SharesDiskTest {
     }
 
     @Test
+    fun `whoever is given one has it as it came, and every start after that knows of it`() {
+        val disk = starts()
+        disk.keeps("Water", "a", "b")
+        disk.keeps(null, "c")
+        val given = checkNotNull(disk.gives(1))
+        assertEquals("Water", given.text)
+        assertEquals(listOf("a", "b"), given.images.map { String(checkNotNull(it.read())) })
+        assertEquals(listOf(true, false), starts().found().shares.map { it.isAgain })
+        assertNull(checkNotNull(disk.gives(2)).text)
+        assertEquals("as often as it is wanted", "Water", disk.gives(1)?.text)
+        assertNull(disk.gives(3))
+    }
+
+    @Test
+    fun `one that cannot be read is given to nobody, and stays`() {
+        val disk = starts()
+        disk.keeps("Water")
+        safe.replacesKey()
+        assertNull(disk.gives(1))
+        assertEquals(listOf("1"), folder.names())
+        assertEquals(listOf(1L), starts().found().unread)
+    }
+
+    @Test
     fun `nothing in it can be read, and a text of any usual length looks like any other`() {
         starts().keeps("Water the roses", "a picture")
         starts(temporary.newFolder("other")).keeps("Hi")

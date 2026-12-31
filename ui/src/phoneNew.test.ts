@@ -93,6 +93,13 @@ describe("the words in New's box", () => {
         }
     });
 
+    it("stay while photos are made for them, which would come to a box that is empty by then", () => {
+        const making = { ...NO_DRAFT, making: [{ id: 1 }] };
+        const state = { ...NOTHING, newTaskDrafts: { [home.home]: making } };
+        expect(goesAlong(state, home, chat)).toBe(false);
+        expect(goesAlong(state, chat, home)).toBe(true);
+    });
+
     it("stay with the repository whose issue or pull request they were written for", () => {
         const issue = { ...NOTHING, newTaskIssues: { [home.home]: { number: 4 } } };
         const pull = { ...NOTHING, newTaskPulls: { [home.home]: { number: 5 } } };

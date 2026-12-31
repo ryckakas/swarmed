@@ -60,14 +60,21 @@ internal fun Shares.shows(): ShareShows? {
     val now by waiting.collectAsState()
     val isOpen by desk.isOpen.collectAsState()
     val later by desk.later.collectAsState()
+    val placing by placing.now.collectAsState()
     val over = said
     val (first, next) = now.first to now.next
     return when {
         lost -> ShareShows.Lost
+
         over != null -> ShareShows.Over(over)
+
         first == null -> null
-        next != null && next.number != later -> ShareShows.Asks(first, next)
+
+        // Not about one that is just being put somewhere: that one goes by itself.
+        next != null && next.number != later && placing == null -> ShareShows.Asks(first, next)
+
         isOpen -> ShareShows.Waits(first)
+
         else -> null
     }
 }

@@ -34,7 +34,7 @@ internal fun ShareScreen(
     shows: ShareShows,
     shares: Shares,
     /** Why it is not placed yet, and what helps. */
-    why: String?,
+    why: String,
 ) {
     when (shows) {
         is ShareShows.Lost -> {
@@ -131,7 +131,7 @@ private fun AsksScreen(
 private fun WaitsScreen(
     share: Share,
     shares: Shares,
-    why: String?,
+    why: String,
 ) {
     val desk = shares.desk
     BackHandler(onBack = desk::closes)
@@ -150,7 +150,7 @@ private fun WaitsScreen(
         },
     ) {
         Body(stringResource(R.string.share_waits_what, share.inWords()))
-        if (why != null) Body(why)
+        Body(why)
         MissedLines(share.missed)
         Body(stringResource(R.string.share_kept))
         Body(stringResource(R.string.share_not_you))
@@ -165,10 +165,17 @@ private fun MissedLines(missed: Missed) {
     if (missed.unread > 0) Body(stringResource(R.string.share_missed_unread, missed.unread))
 }
 
-/** Why a share has to wait, or null where nothing is known of that. */
+/** Why a share still waits, by the host that is shown and by whether its page [knows] shares, and what helps. */
 @Composable
-internal fun Shown.whyNotPlaced(): String? =
-    if (this is Shown.Nobody) stringResource(R.string.share_no_host) else null
+internal fun Shown.whyNotPlaced(knows: Boolean?): String =
+    stringResource(
+        when {
+            this is Shown.Nobody -> R.string.share_no_host
+            knows == true -> R.string.share_on_page
+            knows == false -> R.string.share_host_too_old
+            else -> R.string.share_no_page
+        },
+    )
 
 /** Of what kind it is, within a sentence. */
 @Composable

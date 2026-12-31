@@ -175,7 +175,7 @@ open class SwarmedApp(
             hosts = hosts,
             files = files(),
             web = web,
-            bridge = Bridge(version, watch.network, { DateFormat.is24HourFormat(this) }),
+            bridge = Bridge(version, watch.network, { DateFormat.is24HourFormat(this) }, shares),
             watch = watch,
             scope = onTheScreen(),
         )

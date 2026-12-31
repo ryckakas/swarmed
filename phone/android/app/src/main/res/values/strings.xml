@@ -310,6 +310,7 @@
     <!-- A line while it waits, above whatever the app shows, and the button at its end. -->
     <string name="share_line">Something was shared from another app, and waits.</string>
     <string name="share_more">More</string>
+    <string name="share_place">Place it</string>
     <!-- The screen that this leads to. %1$s is one of the next three, here and below. -->
     <string name="share_waits_heading">Something was shared from another app</string>
     <string name="share_waits_what">What waits: %1$s.</string>
@@ -321,6 +322,9 @@
     <!-- %1$s is one of those before. -->
     <string name="share_text_and">a text and %1$s</string>
     <string name="share_no_host">Pair this phone with a host first. Then you can choose where it goes.</string>
+    <string name="share_no_page">The host\'s screens are not there now. Once they are, you can choose where it goes.</string>
+    <string name="share_on_page">On the host\'s screens you can choose where it goes.</string>
+    <string name="share_host_too_old">This host\'s Swarmed does not know sharing. Update Swarmed there.</string>
     <string name="share_kept">It is encrypted on this phone, and stays there until it is put into a message or dropped. Nothing of it was sent.</string>
     <string name="share_not_you">If that was not you, drop it: an app on this phone can share something by itself.</string>
     <string name="share_drop">Drop it</string>

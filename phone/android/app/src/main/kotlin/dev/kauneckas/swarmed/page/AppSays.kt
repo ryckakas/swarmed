@@ -38,7 +38,7 @@ internal object AppSays {
         val version: String,
         /** What it brings beyond the link to the host, by the names that a page asks for it by. */
         val offers: List<String> =
-            listOf("drafts", "look", "notices", "own-screen", "photos", "views"),
+            listOf("drafts", "look", "notices", "own-screen", "photos", "share", "views"),
         /**
          * How the phone writes its times, which WebView does not go by. Without it the page writes them
          * as its language does. It counts until the page is loaded again.
@@ -156,7 +156,7 @@ internal enum class PhoneClock(
 }
 
 /** One message of this [type], with these [fields], the longest of which has about [length] letters. */
-private fun message(
+internal fun message(
     type: String,
     length: Int = 0,
     fields: JsonWriter.() -> Unit = {},

@@ -4,7 +4,9 @@ import android.app.Application
 import android.net.Uri
 import dev.kauneckas.swarmed.hosts.MadeUpSafe
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -45,6 +47,14 @@ class SharesTest {
     private var isHeldUp = false
     private val threads = Executor { if (isHeldUp) held += it else it.run() }
 
+    /** How many images a decoder has got. */
+    private var drawn = 0
+    private val draws =
+        ImageDraws {
+            drawn++
+            Drawn.Anew(it)
+        }
+
     private fun TestScope.starts(): Shares {
         val dispatcher = StandardTestDispatcher(testScheduler)
         val main =
@@ -58,6 +68,7 @@ class SharesTest {
             dispatcher,
             main,
             inUse,
+            draws,
         ).also { runCurrent() }
     }
 
@@ -145,6 +156,55 @@ class SharesTest {
             assertEquals(2L to null, shares.first to shares.next)
             runCurrent()
             assertEquals(listOf("2"), files())
+        }
+
+    @Test
+    fun `the first stays it while it is put somewhere, and its images are drawn one by one`() =
+        runTest {
+            val shares = starts()
+            shares(shares, "the first", image(), image("another"))
+            assertNull("a newcomer is not the first", shares.placing.begins(2))
+            assertNull(shares.placing.now.value)
+            assertEquals(0, drawn)
+            val given = checkNotNull(shares.placing.begins(1))
+            assertEquals("the first", given.text)
+            assertEquals(1L, shares.placing.now.value)
+            assertEquals("not before they are asked for", 0, drawn)
+            given.images.forEach { assertTrue(it.drawn() is Drawn.Anew) }
+            assertEquals(2, drawn)
+
+            shares(shares, "the second")
+            assertEquals(1L to 2L, shares.first to shares.next)
+            shares.placing.isOff(1)
+            assertNull(shares.placing.now.value)
+            assertEquals(
+                "it may be somewhere",
+                true,
+                starts()
+                    .waiting.value.first
+                    ?.isAgain,
+            )
+            shares.placing.isDone(1)
+            runCurrent()
+            assertEquals(2L to null, shares.first to shares.next)
+            assertEquals(listOf("2"), files())
+        }
+
+    @Test
+    fun `one that is dropped as it is read is given to nobody`() =
+        runTest {
+            val shares = starts()
+            shares(shares, "the first", image())
+            // So the disk is not read before this waits for it.
+            val given = async(start = CoroutineStart.UNDISPATCHED) { shares.placing.begins(1) }
+            assertEquals(1L, shares.placing.now.value)
+            shares.drops(1)
+            runCurrent()
+            assertNull(given.await())
+            assertFalse(shares.isLost.value)
+            assertNull(shares.placing.now.value)
+            assertEquals(emptyList<String>(), files())
+            assertEquals(0, drawn)
         }
 
     /** Another app can share just as the user presses. */

@@ -53,6 +53,9 @@ class PageCalls internal constructor(
     /** By what the app knows the page's own field for photos. */
     internal val word = FieldWord()
 
+    /** By what the page gets the images of a share. */
+    internal val images = ShareWords()
+
     /** Whether the page and the app understand each other. If not, a screen has to say so. */
     val talks: StateFlow<Talks> = far.asStateFlow()
 
@@ -130,7 +133,7 @@ class PageCalls internal constructor(
             // A page says nothing else until it was answered, nor without a common number.
             now == null -> Unit
 
-            says is PageSays.Layers -> closes.value = says.open > 0
+            says is PageSays.Layers -> now.hasOpen(says.open)
 
             says is PageSays.Look -> page.look.keep(says.look)
 
@@ -140,13 +143,15 @@ class PageCalls internal constructor(
 
             says is PageSays.Newer -> adds.value = plainLines(says.text)
 
-            says is PageSays.OwnScreen -> page.wishes.leaves()
+            says is PageSays.OwnScreen -> page.between.wishes.leaves()
 
-            says is PageSays.Try -> page.wishes.tries()
+            says is PageSays.Try -> page.between.wishes.tries()
 
             says is PageSays.Choosing -> post(AppSays.choose(word.next()))
 
-            says is PageSays.Waiting -> page.notices.waits(says.sessions)
+            says is PageSays.Waiting -> page.between.notices.waits(says.sessions)
+
+            says is PageSays.OfShares -> now.share.takes(says)
 
             says is PageSays.OfAnAsk -> now.asks.takes(says)
         }
@@ -171,6 +176,7 @@ class PageCalls internal constructor(
         life?.end()
         life = null
         word.goes()
+        images.goes()
         closes.value = false
         adds.value = emptyList()
     }
@@ -184,6 +190,7 @@ class PageCalls internal constructor(
             CoroutineScope(app.coroutineContext + SupervisorJob(app.coroutineContext.job))
         private val standing = TellsStanding(host, around.network, post)
         val asks = Asks(host, room, scope, Presses(app, page.drafts), standing, post)
+        val share = page.between.share.meets(images, app, scope, post)
 
         init {
             // Undispatched, so that how the link stands follows the hello before anything else does.
@@ -191,14 +198,24 @@ class PageCalls internal constructor(
             scope.launch(start = UNDISPATCHED) {
                 page.newer.filterNotNull().collect { post(AppSays.ui(it)) }
             }
-            scope.launch(start = UNDISPATCHED) { page.notices.tells { post(AppSays.open(it)) } }
+            scope.launch(start = UNDISPATCHED) {
+                page.between.notices.tells { post(AppSays.open(it)) }
+            }
+            scope.launch(start = UNDISPATCHED) { share.tells() }
             scope.launch(start = UNDISPATCHED) {
                 host.collect { if (it.asks === NoLink) asks.linkGone() }
             }
         }
 
+        /** The page's screens are drawn, and so many layers lie open on them. */
+        fun hasOpen(layers: Int) {
+            closes.value = layers > 0
+            share.isDrawn()
+        }
+
         fun end() {
             asks.end()
+            share.end()
             scope.cancel()
         }
     }
@@ -215,15 +232,21 @@ class PageCalls internal constructor(
 
     /**
      * What a page is told of the files that it was loaded from, [OpenPage.ui] and [OpenPage.newer], and
-     * what lies beside them: the look, and what was typed. And what it and the app say of notices.
+     * what lies beside them: the look, and what was typed.
      */
     internal class ItsUi(
         val fingerprint: String,
         val newer: StateFlow<String?>,
         val look: KeptLook,
         val drafts: KeptDrafts,
-        val wishes: Wishes = Wishes(),
-        val notices: PageNotices = PageNotices(),
+        val between: Between,
+    )
+
+    /** What the app and the page have to say to each other for the user, beside what the host is asked. */
+    internal class Between(
+        val wishes: Wishes,
+        val notices: PageNotices,
+        val share: PageShare,
     )
 
     /** What the user may ask of the app itself on the page. Each is called on a thread of the app's. */
