@@ -14,6 +14,7 @@ import dev.kauneckas.swarmed.hosts.Shown
 import dev.kauneckas.swarmed.hosts.Stands
 import dev.kauneckas.swarmed.hosts.UnreadHosts
 import dev.kauneckas.swarmed.hosts.madeUpFit
+import dev.kauneckas.swarmed.notices.BeforeTheProof
 import dev.kauneckas.swarmed.notices.CallsAtRest
 import dev.kauneckas.swarmed.notices.NoticesDisk
 import dev.kauneckas.swarmed.notices.NoticesOfHosts
@@ -187,6 +188,7 @@ class ScriptedHosts : Hosts {
     /** What a host says that is told of an address at rest. None is, but by a test that says so. */
     var toldAtRest: suspend (HostId, PushRegistration) -> PushDone = { _, _ -> error(NOT_HERE) }
 
+    @BeforeTheProof
     override val atRest = CallsAtRest { host, to, _ -> toldAtRest(host, to) }
 
     /** What [notices] has. */

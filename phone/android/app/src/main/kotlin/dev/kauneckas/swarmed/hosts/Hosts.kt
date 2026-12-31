@@ -1,5 +1,6 @@
 package dev.kauneckas.swarmed.hosts
 
+import dev.kauneckas.swarmed.notices.BeforeTheProof
 import dev.kauneckas.swarmed.notices.CallsAtRest
 import dev.kauneckas.swarmed.notices.NoticesOfHosts
 import dev.kauneckas.swarmed.rust.Broke
@@ -99,6 +100,7 @@ interface Hosts {
     val notices: NoticesOfHosts
 
     /** The one call to a host while nobody has the app before them. */
+    @BeforeTheProof
     val atRest: CallsAtRest
 
     /** Gives a host that the phone knows the [name] and the [colour] that the user chose. */

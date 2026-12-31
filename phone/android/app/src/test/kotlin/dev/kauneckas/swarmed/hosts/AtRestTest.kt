@@ -1,6 +1,7 @@
 package dev.kauneckas.swarmed.hosts
 
 import dev.kauneckas.swarmed.Wanted
+import dev.kauneckas.swarmed.notices.BeforeTheProof
 import dev.kauneckas.swarmed.rust.AskFailed
 import dev.kauneckas.swarmed.rust.PairFailed
 import dev.kauneckas.swarmed.rust.PushDone
@@ -32,7 +33,7 @@ import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
 
 /** The one call to a host while nobody has the app before them: over what, to whom, and until when. */
-@OptIn(ExperimentalCoroutinesApi::class)
+@OptIn(ExperimentalCoroutinesApi::class, BeforeTheProof::class)
 @RunWith(RobolectricTestRunner::class)
 // Without the app's own start, which logs from another thread that Rust is not there.
 @Config(application = android.app.Application::class)

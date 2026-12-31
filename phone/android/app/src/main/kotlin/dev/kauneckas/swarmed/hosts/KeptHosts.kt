@@ -1,6 +1,7 @@
 package dev.kauneckas.swarmed.hosts
 
 import dev.kauneckas.swarmed.Wanted
+import dev.kauneckas.swarmed.notices.BeforeTheProof
 import dev.kauneckas.swarmed.notices.CallsAtRest
 import dev.kauneckas.swarmed.notices.NoticesOfHosts
 import dev.kauneckas.swarmed.rust.AskFailed
@@ -102,6 +103,7 @@ class KeptHosts internal constructor(
 
     override val notices: NoticesOfHosts = KeptOfHosts(forNotices, entries, ::alone)
 
+    @BeforeTheProof
     override val atRest: CallsAtRest =
         AtRest(wanted) { host, takes -> alone { lends(host, takes) } }
 
