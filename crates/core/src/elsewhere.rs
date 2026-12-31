@@ -482,6 +482,7 @@ impl Core {
     /// at each look, the runs whose Swarmed went without ending them (`action_runs.rs`).
     pub fn notice_others(&self) -> Result<()> {
         self.house_if_free();
+        self.window_say();
         let passing = lock(&self.elsewhere.passing);
         let (events, _) = self.store().events_elsewhere()?;
         // The events are passed on whatever this look finds: they are past the mark already,
@@ -847,10 +848,10 @@ impl Core {
 }
 
 impl Drop for Core {
-    /// A core that goes lets go of the sessions it ran, of the actions it runs in the background
-    /// and of the house, as its process would by ending: a core opened on the same data after
-    /// it, as a Swarmed started again, may run them, settle those runs and keep house. What of
-    /// its agents is still on its way out is no longer any core's.
+    /// A core that goes lets go of the sessions it ran, of the actions it runs in the background,
+    /// of the house and of having a window, as its process would by ending: a core opened on the
+    /// same data after it, as a Swarmed started again, may run them, settle those runs and keep
+    /// house. What of its agents is still on its way out is no longer any core's.
     fn drop(&mut self) {
         let mut held = lock(&self.live.runs_held);
         let ids: Vec<i64> = held.keys().copied().collect();
@@ -861,8 +862,9 @@ impl Drop for Core {
         // So are the actions it runs in the background.
         self.action_runs_let_go();
         // Unlocked before it is closed, as in `let_go_run`.
-        if let Some(house) = lock(&self.house).take() {
-            house.unlock().ok();
+        let locks = [&self.house, &self.window_held];
+        for file in locks.into_iter().filter_map(|held| lock(held).take()) {
+            file.unlock().ok();
         }
     }
 }
@@ -946,7 +948,7 @@ pub(crate) fn claim_run(live: &Live, paths: &Paths, id: i64, agent: &str) -> Res
 
 /// The file at `path`, to lock, made with its folder if it is not there. To be read too, by a program
 /// an agent's lock is lent to ([`AgentHeld::lent`]).
-fn lock_file(path: &Path) -> Result<File> {
+pub(crate) fn lock_file(path: &Path) -> Result<File> {
     if let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder)?;
     }
@@ -1014,8 +1016,18 @@ pub(crate) fn agent_held(paths: &Paths, agent: &str) -> bool {
 
 /// Locks `file` for this process alone, trying again for a moment. Whether it was locked.
 pub(crate) fn taken(file: &File) -> Result<bool> {
+    taken_by(|| file.try_lock())
+}
+
+/// Locks `file` for this process and any other that does the same, trying again for a moment.
+/// Whether it was locked.
+pub(crate) fn taken_shared(file: &File) -> Result<bool> {
+    taken_by(|| file.try_lock_shared())
+}
+
+fn taken_by(try_it: impl Fn() -> std::result::Result<(), TryLockError>) -> Result<bool> {
     for attempt in 1..=CLAIM_TRIES {
-        match file.try_lock() {
+        match try_it() {
             Ok(()) => return Ok(true),
             Err(TryLockError::WouldBlock) if attempt < CLAIM_TRIES => {
                 std::thread::sleep(CLAIM_PAUSE);

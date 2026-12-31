@@ -20,10 +20,25 @@
 //! and takes the house once it is free. Only one with a window shows notices, and says so in
 //! the locks of the agents it runs (`elsewhere.rs`), so that an app keeping house beside
 //! `swarmed serve` shows the notices of `serve`'s agents.
+//!
+//! Whether any of them has a window is said by a second lock, on `run/window.lock`
+//! ([`Core::window_open`]): the house asks, which may have none itself, as a notice that shows on
+//! this Mac need not go to a phone too (`phone_push.rs`).
+//!
+//! - **Each with a window holds it, shared,** from its start until its process ends, however it
+//!   ends. So nothing has to be cleaned up, and none that is gone counts.
+//! - **To ask is to try for it alone,** for a moment, which is refused while anybody holds it. One
+//!   that starts in that moment does not get its own, and tries again at each look
+//!   (`Core::notice_others`), so within a second.
+//! - **An app whose window was closed still counts:** it runs on and shows its notices.
+//! - **Where it cannot be told there is none:** on a file system that knows no locks, and beside an
+//!   app from before there was this lock.
 
-use std::fs::{File, TryLockError};
+use std::fs::{File, OpenOptions, TryLockError};
+use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 
+use crate::elsewhere::{lock_file, taken, taken_shared};
 use crate::error::Result;
 use crate::{Core, lock};
 
@@ -36,6 +51,7 @@ impl Core {
         // A window shows notices, and says so in the locks on the sessions it runs, so that
         // another Swarmed does not show them too; and it shows an interactive helper's terminal.
         self.live.window.store(true, Ordering::Relaxed);
+        self.window_say();
         self.arrive_without_window()
     }
 
@@ -128,8 +144,57 @@ impl Core {
     }
 
     /// The file whose lock says which Swarmed keeps house.
-    fn house_lock(&self) -> std::path::PathBuf {
+    fn house_lock(&self) -> PathBuf {
         self.paths.data_dir.join("run").join("first.lock")
+    }
+
+    /// Whether a Swarmed on the same data has a window, this one or another: notices show on this
+    /// Mac then. No is the answer too where that cannot be told.
+    ///
+    /// For the house alone to ask: of two that ask in the same moment, one could take the other for
+    /// a window.
+    #[must_use]
+    pub fn window_open(&self) -> bool {
+        self.live.window.load(Ordering::Relaxed) || self.window_elsewhere()
+    }
+
+    /// Whether another Swarmed on the same data holds the lock of those that have a window.
+    fn window_elsewhere(&self) -> bool {
+        let there = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(self.window_lock());
+        // Never made here: where there is no file, nobody has had a window yet.
+        let Ok(file) = there else {
+            return false;
+        };
+        let alone = taken(&file);
+        // Unlocked before it is closed, as in `let_go_run`.
+        file.unlock().ok();
+        alone.is_ok_and(|alone| !alone)
+    }
+
+    /// Says to others on the same data that this Swarmed has a window, if it has one and did not say so
+    /// yet. What keeps it from that is no reason not to start: it is tried again at each look.
+    pub(crate) fn window_say(&self) {
+        if !self.live.window.load(Ordering::Relaxed) {
+            return;
+        }
+        let mut held = lock(&self.window_held);
+        if held.is_none() {
+            *held = self.window_said().ok().flatten();
+        }
+    }
+
+    /// The lock of those that have a window, or none while somebody asks for it.
+    fn window_said(&self) -> Result<Option<File>> {
+        let file = lock_file(&self.window_lock())?;
+        Ok(taken_shared(&file)?.then_some(file))
+    }
+
+    /// The file that every Swarmed with a window has a lock on.
+    fn window_lock(&self) -> PathBuf {
+        self.paths.data_dir.join("run").join("window.lock")
     }
 
     /// Whether this is the Swarmed that arrived first, taking that place if nobody has it.

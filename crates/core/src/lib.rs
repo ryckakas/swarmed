@@ -385,6 +385,9 @@ pub struct Core {
     stays: bool,
     /// The lock that says this was the first Swarmed to arrive on its data, once it has it.
     house: Mutex<Option<std::fs::File>>,
+    /// The lock that says to others on the same data that this Swarmed has a window, once it has it
+    /// (`presence.rs`).
+    window_held: Mutex<Option<std::fs::File>>,
     /// The names of tasks being created, by project id, from when each name is chosen until
     /// its task is written down, so that tasks created at once never pick the same name.
     names_claimed: Mutex<std::collections::HashSet<(i64, String)>>,
@@ -480,6 +483,7 @@ impl Core {
             git_hooks: Mutex::default(),
             stays: false,
             house: Mutex::new(None),
+            window_held: Mutex::new(None),
             names_claimed: Mutex::default(),
             setups: Arc::default(),
             publish_hooks: Arc::default(),
