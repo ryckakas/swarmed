@@ -1202,7 +1202,10 @@ asked. What stays on the phone is less:
   answer does not, since you may have said yes to it here.
 - **After that, until the app next starts:** the emptied place in WebView, and the host ID with the
   note that this place is still to be deleted. Then nothing of this Mac is on the phone any more:
-  what was still in memory went as the app ended.
+  what was still in memory went as the app ended. **One case takes longer:** where WebView itself has
+  lost track of that place, as after a crash, and the app cannot read WebView's own list of such
+  places, it deletes none, since it could be another host's. The host ID with that note then stays
+  until a start at which the app can read the list.
 
 **Scanning is Google's.** The app may not use the camera, and does not ask to. When you press **Scan
 a code**, Google Play services, which most Android phones have, shows a camera of its own and gives

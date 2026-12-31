@@ -248,6 +248,12 @@ It passes only if at least one test ran and all of them passed; one that was lef
 failed. Never use Gradle's own `connectedAndroidTest`: it installs on every device that is
 connected.
 
+**Seven of the tests need a network,** so on a device without one the command always fails: one in
+`RustBorderTest`, two in `LeftOutTest` and four in `WaysOutOfViewsTest`. If it is these seven and no
+other, nothing is wrong. The command stops after them, so run by hand what follows in
+`phone/device-test.sh`: `KeptApartTest` a second time, and each of the two tests of the lock in a new
+process.
+
 **The test build on that device must not be paired.** The command installs over the one that is
 there, which keeps its pairings, and a paired app shows its host's page.
 `RustOnAndroidTest#the_screen_shows_the_version_that_rust_says` then fails with "A WebView method
