@@ -52,6 +52,11 @@ notice adds its line under Unreleased.
   before it. If your MCP server declares one like that, its app now shows without it, and the
   address is named above the app as left out. See [Apps MCP servers attach to their
   tools](docs/coding-agents.md#apps-mcp-servers-attach-to-their-tools).
+- **Agents find your programs again if your shell prints a lot as it starts.** Opened from the Dock
+  or the Finder, Swarmed asks your shell for its `PATH`, so that agents, setup commands and stacks
+  find what you installed. A shell whose start-up files print more than 64 KB, or leave a program
+  running that can still print there, never got its answer through, and all of them had only the
+  usual folders. Swarmed now hears it in both cases.
 
 ## [0.4.41] - 2026-12-30
 
