@@ -13,6 +13,7 @@ import { ActionsSettings } from "./ActionsSettings";
 import { AgentsSettings } from "./AgentsSettings";
 import { ApiKeys, RepositorySecrets } from "./ApiKeys";
 import { AppearanceSettings } from "./AppearanceSettings";
+import { AwakeWhileRunning } from "./AwakeSettings";
 import { BrowserSettings } from "./BrowserSettings";
 import { DeviceSettings } from "./DeviceSettings";
 import { Dialog } from "./Dialog";
@@ -244,7 +245,10 @@ function SessionsPart({ part, settings }: { part: PartOf<"sessions">; settings: 
     }
 }
 
-/** What a new task and its sessions start with, the apps they open in and when a snooze ends. */
+/**
+ * What a new task and its sessions start with, the apps they open in, when a snooze ends, and
+ * whether the Mac stays awake for them.
+ */
 function NewSessions({ settings }: { settings: Settings }) {
     const change = useStore((state) => state.changeSettings);
     return (
@@ -294,6 +298,7 @@ function NewSessions({ settings }: { settings: Settings }) {
                 />
             </Row>
             <SnoozeTimes settings={settings} />
+            <AwakeWhileRunning settings={settings} />
         </section>
     );
 }

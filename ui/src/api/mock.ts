@@ -6507,6 +6507,7 @@ export function createMockApi(search = ""): Api {
         put_away_remove_days: 0,
         snooze_morning_hour: 9,
         snooze_evening_hour: 18,
+        keep_awake: false,
         browser_program: "",
         browser_idle_minutes: 30,
         browser_display: "pane",

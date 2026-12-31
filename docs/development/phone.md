@@ -185,7 +185,7 @@ How the crates fit together with the core and the server is in
 - **All of pairing is decided in the core** (`phone_pairing.rs`). A front end that finds itself
   deciding something about it adds that to the core instead, so that every front end pairs alike.
 - **No test keeps the machine it runs on awake.** A core gets a stand-in with
-  `Core::set_keep_awake_program` before a test turns `remote_keep_awake` on.
+  `Core::set_keep_awake_program` before a test turns `remote_keep_awake` or `keep_awake` on.
 - **No test goes by whether somebody uses the machine it runs on.** A core gets a stand-in with
   `Core::set_ioreg_program` where a test has notices on and a window open.
 - **No test and no agent sends a push to Google, or registers the app there.** The tests of

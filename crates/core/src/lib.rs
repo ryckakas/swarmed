@@ -424,7 +424,7 @@ pub struct Core {
     remote_server: remote_access::RemoteServer,
     /// The look after the agents' programs and models under way, if any (`agent_upkeep.rs`).
     upkeep: agent_upkeep::Upkeep,
-    /// What keeps this Mac awake for the phone app, while anything does (`keep_awake.rs`).
+    /// What keeps this Mac awake, while anything does (`keep_awake.rs`).
     keep_awake: keep_awake::KeepAwake,
     /// How it stands with the notices for each phone while its app is closed or locked
     /// (`phone_push.rs`).

@@ -247,6 +247,10 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   New task and Quit. The sac's brood circles while anything runs, slowly while only commands run
   in the background, and is gone once nothing does. Only the first Swarmed on a data directory
   shows it. macOS only. `swarmed inbox` prints the same list.
+- **Keep the Mac awake while Swarmed runs.** Off unless you turn it on, in Settings → Sessions →
+  General as **Keep this Mac awake**: the Mac does not go to sleep by itself then, on battery too.
+  Closed on battery, it does. See [Awake while Swarmed
+  runs](configuration.md#awake-while-swarmed-runs).
 - **Pin what you keep.** The pin on a row, or ⌘D, keeps a repository, a task or a session
   above the rest of its list. A pinned session is not closed or deleted, and a pinned task, or
   one with a pinned session, is not put away or removed: not by you, an agent, a rule or

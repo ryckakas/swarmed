@@ -219,7 +219,10 @@ export interface SettingEntry {
 }
 
 /** Where a setting is, as a result says it: its tab, and its part where that has a name here. */
-export function placeLabel({ tab, part }: SettingEntry, words: Words): string {
+export function placeLabel(
+    { tab, part }: Pick<SettingEntry, "tab" | "part">,
+    words: Words,
+): string {
     const parts: Partial<Record<SettingsTab, readonly SettingsPart[]>> = settingsParts(words);
     const named = parts[tab]?.find(([id]) => id === part)?.[1];
     return named === undefined ? tabLabel(tab, words) : `${tabLabel(tab, words)} › ${named}`;
@@ -314,6 +317,10 @@ function sessionEntries(words: Words): SettingEntry[] {
             ["New sessions start in", "supervision, auto, plan mode"],
             ["Name new sessions", "titles, named automatically"],
             ["Snooze times", "morning, evening, hour"],
+            [
+                "Keep this Mac awake",
+                "sleep, caffeinate, while Swarmed runs, battery, lid closed, energy",
+            ],
         ]),
         ...inPart("sessions", "conversation", [
             ["Tool calls", "all, folded, hidden"],

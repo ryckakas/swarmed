@@ -63,10 +63,10 @@
 //! - **The phone app has a way in of its own beside this one** (`phone/`, #857): over iroh, from
 //!   any network, with a setting, a pairing and tests of its own. [`follow_remote`] runs both, and
 //!   makes what they share once for both (`desk.rs`).
-//! - **A Mac is kept awake for the phone app from here** (#862), since this looks at the settings,
-//!   the house and the paired devices anyway: a third loop, with the same looks. What it does, and
-//!   whether, is the core's to say (`Core::keep_awake_look`). It is a task of its own, which goes
-//!   on for as long as the core is there, however the ways in end.
+//! - **A Mac is kept awake from here,** for the phone app (#862) and for as long as Swarmed runs,
+//!   since this looks at the settings, the house and the paired devices anyway: a third loop, with
+//!   the same looks. What it does, and whether, is the core's to say (`Core::keep_awake_look`). It
+//!   is a task of its own, which goes on for as long as the core is there, however the ways in end.
 //! - **What waits is told to a phone whose app is closed or locked** (`push/`, #874), through
 //!   Google's push service: a fourth loop, for as long as the ways in are looked at. The core
 //!   decides whether anything is sent, and by default nothing is.
@@ -161,9 +161,8 @@ enum Serving {
 ///
 /// It follows for as long as the core is there: starts, stops, and listens elsewhere as the
 /// settings, the house and the Tailscale address change. Beside the server for browsers it keeps
-/// the way in for the phone app, while the user has that on too (`phone/`), and the Mac awake for
-/// it where they asked for that. And it sends phones whose app is closed or locked their notices
-/// (`push/`).
+/// the way in for the phone app, while the user has that on too (`phone/`), and the Mac awake where
+/// they asked for that. And it sends phones whose app is closed or locked their notices (`push/`).
 pub async fn follow_remote(core: Weak<Core>, assets: Arc<dyn Assets>) {
     follow_both(core, assets, Ways::default()).await;
 }

@@ -281,6 +281,10 @@ pub struct Settings {
     /// The hour, 0 to 23, a snooze until this evening wakes a session at. Not reachable
     /// through `configure`.
     pub snooze_evening_hour: u8,
+    /// Whether the Swarmed that keeps house keeps the Mac from going to sleep by itself for as long
+    /// as it runs, on battery too (`keep_awake.rs`). On macOS. Off unless chosen: it uses power day
+    /// and night. Not reachable through `configure`: an agent must not empty the user's battery.
+    pub keep_awake: bool,
     /// Whether a browser on another device can reach Swarmed, once paired (#714,
     /// `remote_access.rs`): on loopback and the Mac's Tailscale address, served by the Swarmed
     /// that keeps house. A paired device reads every conversation and answers permission
@@ -670,6 +674,7 @@ impl Default for Settings {
             device_idle_minutes: 30,
             snooze_morning_hour: 9,
             snooze_evening_hour: 18,
+            keep_awake: false,
             remote_access: false,
             remote_port: REMOTE_PORT,
             remote_shell: false,
@@ -1474,6 +1479,7 @@ mod tests {
             device_idle_minutes: 45,
             snooze_morning_hour: 7,
             snooze_evening_hour: 20,
+            keep_awake: true,
             remote_access: true,
             remote_port: 24_300,
             remote_shell: true,
@@ -2095,13 +2101,29 @@ mod tests {
     }
 
     #[test]
-    fn keeping_the_mac_awake_is_off_and_named_in_the_file_only_while_it_is_on() {
+    fn keeping_the_mac_awake_while_swarmed_runs_is_off_unless_chosen() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let path = dir.path().join("settings.toml");
+        assert!(!Settings::load(&path).expect("defaults").keep_awake);
+        std::fs::write(&path, "keep_awake = true\n").expect("writes");
+        let read = Settings::load(&path).expect("loads");
+        assert!(read.keep_awake);
+        assert!(!read.remote_keep_awake, "the phone app's is another");
+        // A value it cannot take is off, and is said.
+        std::fs::write(&path, "keep_awake = \"always\"\n").expect("writes");
+        let (read, problems) = Settings::read(&path).expect("reads");
+        assert!(!read.keep_awake);
+        assert!(problems[0].contains("`keep_awake`"), "{problems:?}");
+    }
+
+    #[test]
+    fn keeping_the_mac_awake_for_phones_is_off_and_named_in_the_file_only_while_it_is_on() {
         let dir = tempfile::tempdir().expect("temp dir");
         let path = dir.path().join("settings.toml");
         let named = || {
             std::fs::read_to_string(&path)
                 .expect("reads")
-                .contains("awake")
+                .contains(REMOTE_KEEP_AWAKE)
         };
         assert!(!Settings::load(&path).expect("defaults").remote_keep_awake);
         // The phone app alone does not name it.

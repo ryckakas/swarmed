@@ -37,14 +37,16 @@
 //!   how much an agent may do without asking, and notes. An agent must not widen what it may do,
 //!   and has no business with the keys it runs on. Nor the branch prefix, nor the hours a snooze
 //!   wakes a session at (`snooze_morning_hour`, `snooze_evening_hour`): the user sets them once,
-//!   and they are not worth a line in a description every agent is sent. Nor whether the Changes
-//!   tab marks who wrote each line (`line_authors`): it is switched where it is used, and is not
-//!   worth that line either. Nor how many sessions
-//!   may work for one (`max_workers`): it caps how many agents one session keeps running, and
-//!   so what it can spend, and an agent must not raise its own ceiling. Nor the model, effort
-//!   and supervision each role's sessions start on (`role_defaults`): they decide what agents
-//!   cost and what they do unasked, and an agent picks the model and effort of a session it
-//!   starts in its call, where the user sees it. Nor whether an architect decides in the user's
+//!   and they are not worth a line in a description every agent is sent. Nor whether the Mac is
+//!   kept awake for as long as Swarmed runs (`keep_awake`, `keep_awake.rs`): that empties its
+//!   battery, and is set once too. Nor whether the Changes tab marks who wrote each line
+//!   (`line_authors`): it is switched where it is used, and is not worth that line either. Nor how
+//!   many sessions may work for one (`max_workers`): it caps how many agents one session keeps
+//!   running, and so what it can spend, and an agent must not raise its own ceiling. Nor the
+//!   model, effort and supervision each role's sessions start on (`role_defaults`): they decide
+//!   what agents cost and what they do unasked, and an agent picks the model and effort of a
+//!   session it starts in its call, where the user sees it. Nor whether an architect decides in
+//!   the user's
 //!   place for the sessions that work for it (`architect_decides`, `deciding.rs`): who answers
 //!   an agent's requests is the user's to say. Nor the accounts agents run on: adding or
 //!   removing one, a repository's default, or a task's or session's (`accounts.rs`). An
@@ -1101,9 +1103,9 @@ impl Core {
                  terminal, environment, hooks, schedule, watch, secret, issues, notifications, \
                  devices. API keys, MCP servers, sign-ins, permissions, notes, voice input, how \
                  many devices run at once, how long they are left unused, the Android SDK and \
-                 its quick boot, remote access, how many sessions may work for one, the roles' \
-                 models, efforts and modes and the user's own stylesheet cannot be changed by \
-                 an agent.",
+                 its quick boot, remote access, whether the Mac is kept awake, how many sessions \
+                 may work for one, the roles' models, efforts and modes and the user's own \
+                 stylesheet cannot be changed by an agent.",
             )),
         }?;
         // A proposal changes nothing yet; and a list never does.

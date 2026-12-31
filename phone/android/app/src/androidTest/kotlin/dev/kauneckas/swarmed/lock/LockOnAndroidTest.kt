@@ -8,6 +8,7 @@ import android.view.WindowManager.LayoutParams.FLAG_SECURE
 import android.view.inspector.WindowInspector
 import android.webkit.WebView
 import androidx.core.view.allViews
+import androidx.lifecycle.Lifecycle.State
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -22,17 +23,14 @@ import dev.kauneckas.swarmed.hosts.loadedRust
 import dev.kauneckas.swarmed.page.onMain
 import dev.kauneckas.swarmed.page.tell
 import dev.kauneckas.swarmed.page.until
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -144,19 +142,36 @@ class LockOnAndroidTest {
         putsKey(counts = 20)
         until("no unlock counts any more") { UnlockKey().looks() == KeySays.NotProven }
         phone.isUnlocked()
-        val stood = mutableListOf<LockStands>()
-        val looksOn = CoroutineScope(Dispatchers.Main.immediate)
-        looksOn.launch { app.lock.stands.collect { stood += it } }
+        val seen = LockSeen(app.lock)
         opensApp()
+        val again = comesUntilItOpens(seen)
+        tell("The lock went by the phone's key, after it looked again $again times: $seen")
         assertOpens()
-        looksOn.cancel()
-        val asked = onMain { stood.count { it is LockStands.Asking } }
-        assertEquals("how often it asked", 0, asked)
+        assertEquals("how often it asked, which went through $seen", again, seen.asked)
 
         // The app's own key, made as the app makes it, for which the same unlock counts longer.
         keys().deleteEntry(UnlockKey.ALIAS)
         assertEquals(KeySays.MadeAnew, UnlockKey().looks())
         assertEquals(KeySays.Usable, UnlockKey().looks())
+    }
+
+    /**
+     * How often the app came again before it opened, with nobody who proves anything.
+     *
+     * An emulator can be so slow that the app is busy with its first picture for longer than the lock
+     * waits. Then the lock asks the user, as it should, though the key would say that the phone was just
+     * unlocked. That alone is no fault: the app leaves the screen and comes back, and the lock looks
+     * anew. Whatever else has it ask is one, and fails at once.
+     */
+    private fun comesUntilItOpens(seen: LockSeen): Int {
+        var again = 0
+        while (!seen.opens()) {
+            if (!seen.gaveUpTheKey() || again == MOST) fail("it asked, and went through: $seen")
+            again++
+            phone.closesDialog(app.getString(R.string.lock_ask_unlock))
+            checkNotNull(screen).moveToState(State.CREATED).moveToState(State.RESUMED)
+        }
+        return again
     }
 
     private fun opensApp() {
@@ -216,5 +231,8 @@ class LockOnAndroidTest {
 
     private companion object {
         const val HOST = "Somebody's Mac"
+
+        /** So often it may come again. */
+        const val MOST = 3
     }
 }
