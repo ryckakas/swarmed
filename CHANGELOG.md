@@ -38,6 +38,12 @@ notice adds its line under Unreleased.
 
 ### Fixed
 
+- **The phone screens no longer go on saying that the Mac is away once it is back.** If the Mac
+  offered other things than before as the link to it came back, such as after an update or after
+  **Terminals and the task's browser** was switched, the line about the lost link stayed, and all
+  that needs the Mac stayed off, until the link was lost once more or the page was loaded again.
+  This was so in a phone's browser and in the phone app. Now all of it is there again as soon as
+  your sessions are read.
 - **A link to a place in the same view works in a paired browser.** A press on a link such as a table
   of contents has asked whether to open the view's own address, which led nowhere. It now goes to
   that place, as it does in the window.

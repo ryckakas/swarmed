@@ -10,7 +10,7 @@ import {
 } from "./api/client";
 import { createMockApi } from "./api/mock";
 import type { AgentEvent, Project } from "./api/types";
-import { READ_AGAIN } from "./linkShown";
+import { LinkShown, READ_AGAIN } from "./linkShown";
 import { connect, reportUnasked, useStore } from "./store";
 
 const GONE: LinkStanding = { up: false, kind: "silent", since: 1000, trying: false };
@@ -73,8 +73,15 @@ async function phone(own: Partial<Api> = {}) {
         ...own,
         remote,
     };
-    stops.push(connect(api));
+    let stop = connect(api);
+    stops.push(() => stop());
     await settled();
+    /** The window is drawn anew, with what `meanwhile` does while none is there. */
+    const drawnAnew = (meanwhile?: () => void) => {
+        stop();
+        meanwhile?.();
+        stop = connect(api);
+    };
     const says = (next: LinkStanding) => {
         standing = next;
         for (const listener of listeners) {
@@ -86,7 +93,7 @@ async function phone(own: Partial<Api> = {}) {
         says(LINK_UP);
         lagged();
     };
-    return { api, projects, overview, retry, says, made };
+    return { api, projects, overview, retry, says, made, drawnAnew };
 }
 
 describe("how the link stands on screen", () => {
@@ -164,6 +171,83 @@ describe("how the link stands on screen", () => {
         await settled();
         expect(store().link).toEqual(LINK_UP);
         store().retryLink();
+        expect(store().link).toEqual(LINK_UP);
+    });
+});
+
+describe("a window drawn anew while it waits for the tree over a new link", () => {
+    it("is up with the tree that it reads itself, and with no other", async () => {
+        const { overview, projects, says, made, drawnAnew } = await phone();
+        const { asked, ask } = answers<Project[]>();
+        overview.mockImplementation(ask);
+        says(GONE);
+        made();
+        drawnAnew();
+        await settled();
+        expect(store().link).toEqual({ ...GONE, trying: true });
+        // One by the window before, one by this.
+        expect(asked).toHaveLength(2);
+        asked[0]?.give(projects);
+        await settled();
+        expect(store().link.up).toBe(false);
+        asked[1]?.give(projects);
+        await settled();
+        expect(store().link).toEqual(LINK_UP);
+    });
+
+    it("reads the tree again where that fails, after a pause and by hand", async () => {
+        const { overview, retry, says, made, drawnAnew } = await phone();
+        overview.mockRejectedValue("the database is locked");
+        says(GONE);
+        made();
+        drawnAnew();
+        await settled();
+        const before = overview.mock.calls.length;
+        await vi.advanceTimersByTimeAsync(READ_AGAIN);
+        expect(overview).toHaveBeenCalledTimes(before + 1);
+        overview.mockResolvedValue([]);
+        store().retryLink();
+        await settled();
+        expect(retry).not.toHaveBeenCalled();
+        expect(store().link).toEqual(LINK_UP);
+    });
+
+    it("has a tree read where the only one under way was asked for before", async () => {
+        const link = { standing: () => LINK_UP, onStanding: () => () => undefined, retry: vi.fn() };
+        const tree = { last: () => 7, begin: vi.fn() };
+        const show = vi.fn();
+        const shown = new LinkShown(link, tree, GONE, show);
+        await settled();
+        expect(tree.begin).toHaveBeenCalledTimes(1);
+        expect(shown.answered(7)).toBe(false);
+        expect(shown.answered(8)).toBe(true);
+        shown.stop();
+    });
+});
+
+describe("a window drawn anew after the link changed with none there", () => {
+    const LATER = { ...GONE, since: 2000 };
+
+    it.each([
+        { was: LINK_UP, screen: "up" },
+        { was: GONE, screen: "down for longer" },
+    ])("says that it is down, where the screen says $screen", async ({ was }) => {
+        const { says, made, drawnAnew } = await phone();
+        says(was);
+        drawnAnew(() => says(LATER));
+        expect(store().link).toEqual(LATER);
+        made();
+        expect(store().link).toEqual({ ...LATER, trying: true });
+        await settled();
+        expect(store().link).toEqual(LINK_UP);
+    });
+
+    it("is up once it read the tree, where the screen says down", async () => {
+        const { says, drawnAnew } = await phone();
+        says(GONE);
+        drawnAnew(() => says(LINK_UP));
+        expect(store().link).toEqual({ ...GONE, trying: true });
+        await settled();
         expect(store().link).toEqual(LINK_UP);
     });
 });
