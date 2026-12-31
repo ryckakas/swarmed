@@ -68,6 +68,10 @@ notice adds its line under Unreleased.
   before it. If your MCP server declares one like that, its app now shows without it, and the
   address is named above the app as left out. See [Apps MCP servers attach to their
   tools](docs/coding-agents.md#apps-mcp-servers-attach-to-their-tools).
+- **A message is no longer lost after an agent ended unexpectedly.** When Claude Code's process
+  ended by itself, Swarmed went on counting it as running. The next message, or **Go on**, went to
+  the agent that was gone, and the session showed that it was working while nothing was. Now the
+  session has no agent from the moment its end is known, and what you send next starts it again.
 
 ## [0.4.41] - 2026-12-30
 

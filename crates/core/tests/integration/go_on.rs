@@ -3,7 +3,6 @@
 //! session that did not stop with an error, a closed one, and one another Swarmed runs.
 
 use std::sync::Arc;
-use std::time::Duration;
 
 use swarmed_core::agent::{AgentEvent, Auth, FakeBackend};
 use swarmed_core::{
@@ -28,7 +27,8 @@ fn started(core: &Core) -> i64 {
     id
 }
 
-/// Has the session's agent exit with an error, and waits until it has gone.
+/// Has the session's agent exit with an error, and waits until that is heard: from then on it no
+/// longer runs.
 async fn crashed(core: &Core, id: i64) {
     let mut bus = core.subscribe();
     core.session_send(id, "crash").expect("sends");
@@ -39,13 +39,8 @@ async fn crashed(core: &Core, id: i64) {
             break;
         }
     }
-    for _ in 0..500 {
-        if !core.running_sessions().contains(&id) {
-            return;
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    panic!("the agent of session {id} is still running");
+    let running = core.running_sessions();
+    assert!(!running.contains(&id), "{id} still runs: {running:?}");
 }
 
 fn status(core: &Core, id: i64) -> SessionStatus {

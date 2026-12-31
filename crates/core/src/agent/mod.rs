@@ -1531,7 +1531,8 @@ pub enum SiteAnswer {
 /// A running session. Dropping `commands` asks it to end; aborting `tasks` ends it for certain.
 #[derive(Debug)]
 pub struct AgentHandle {
-    /// Everything the session reports, ending with [`AgentEvent::Exited`].
+    /// Everything the session reports, ending with [`AgentEvent::Exited`]. Nothing after that is
+    /// read, so a backend need not close the channel with it.
     pub events: mpsc::UnboundedReceiver<AgentEvent>,
     /// The way to talk to the session.
     pub commands: mpsc::UnboundedSender<AgentCommand>,
@@ -1539,6 +1540,7 @@ pub struct AgentHandle {
     pub pid: Option<u32>,
     /// The tasks that drive the agent and hold its process. Aborting them kills the process,
     /// for an agent that carries on after it was asked to end. Nothing is reported after that.
+    /// Once the agent has said that it exited, whatever is left of them is aborted too.
     pub tasks: Vec<AbortHandle>,
 }
 

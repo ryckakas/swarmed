@@ -33,6 +33,7 @@ mod cloud;
 mod commands;
 mod compacting;
 mod continuation;
+mod dead_agent;
 mod deciding;
 mod device_pane;
 mod devices;

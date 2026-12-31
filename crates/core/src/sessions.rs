@@ -2978,16 +2978,18 @@ type Commands = HashMap<i64, Run>;
 /// A hold on the end of one run: for making it certain, and for waiting until it has come.
 #[derive(Debug, Clone)]
 struct Ending {
-    /// The tasks that hold the agent's process.
+    /// The tasks that drive the agent and hold its process.
     tasks: Vec<AbortHandle>,
-    /// Closed when the run's last event has been dealt with.
+    /// Closed when the run's last event has been dealt with: stored, the run forgotten, and
+    /// published.
     gone: watch::Receiver<()>,
     /// Set when the session was deleted: what the run still says has nowhere to go.
     discarded: Arc<AtomicBool>,
 }
 
 impl Ending {
-    /// Kills the agent. Nothing more is heard from it.
+    /// Kills the agent, if it still runs, and ends what is left of the tasks that drive it.
+    /// Nothing more is heard from it.
     fn kill(&self) {
         for task in &self.tasks {
             task.abort();
@@ -3142,8 +3144,9 @@ struct Worked {
 #[derive(Debug)]
 pub(crate) struct Live {
     commands: Mutex<Commands>,
-    /// Every run that has not ended yet, by its number, with its session: the running ones,
-    /// and the ones that were stopped and are on their way out.
+    /// Every run whose end has not been dealt with yet, by its number, with its session: the
+    /// running ones, and the ones that were stopped, or whose agent has gone, and are on their
+    /// way out.
     endings: Mutex<HashMap<u64, (i64, Ending)>>,
     /// What each session waits on besides its turn: permission requests nobody has decided
     /// yet, and site questions nobody has answered.
@@ -3212,7 +3215,8 @@ pub(crate) struct Live {
     /// (`github_mentions.rs`).
     pub(crate) github: github_mentions::Known,
     /// The lock on each session whose agent runs in this process, held until the agent has
-    /// gone, so that no other Swarmed starts it meanwhile (`elsewhere.rs`).
+    /// gone and its end is stored, so that no other Swarmed starts it meanwhile
+    /// (`elsewhere.rs`).
     pub(crate) runs_held: Mutex<HashMap<i64, File>>,
     /// Whether this process has a window, as the app does and `swarmed serve` does not: it shows
     /// notices, and says so in the locks it holds, so that another does not show the same ones;
@@ -3468,8 +3472,8 @@ impl Live {
         drop(stopped);
     }
 
-    /// The session's runs that have not ended yet: the one running, and any that were
-    /// stopped and are on their way out.
+    /// The session's runs whose end has not been dealt with yet: the one running, and any that
+    /// were stopped, or whose agent has gone, and are on their way out.
     fn endings_of(&self, id: i64) -> Vec<Ending> {
         let endings = lock(&self.endings);
         let of_session = endings.values().filter(|(session, _)| *session == id);
@@ -3645,6 +3649,25 @@ impl Live {
         session_id: i64,
         event: AgentEvent,
     ) -> Result<()> {
+        let (untold, settled, stored) = self.keep(store, session_id, event);
+        self.tell_all(untold);
+        // Once the row says it: the run reads it to see whether a turn is under way.
+        if settled {
+            self.tell_sites_settled(session_id);
+        }
+        stored
+    }
+
+    /// The first half of [`Live::note`]: stores an event, unless it is one that is only ever
+    /// shown, and returns it to be published with [`Live::tell_all`], which it is to be even if
+    /// storing it failed. Says too whether the event closed the session's last site question,
+    /// and how storing it went.
+    fn keep(
+        &self,
+        store: &Mutex<Store>,
+        session_id: i64,
+        event: AgentEvent,
+    ) -> (Untold, bool, Result<()>) {
         let event = self.timed(session_id, event);
         // Read before the lock on what is open is taken, which is never held with the store's.
         let row = matches!(event, AgentEvent::SiteAsked { .. })
@@ -3664,26 +3687,38 @@ impl Live {
         };
         let recorded = stored.as_ref().ok().copied().flatten();
         let usage = self.usage.hear(store, session_id, &event);
+        let event = SessionEvent {
+            session_id,
+            event_id: recorded.map(|recorded| recorded.id),
+            status,
+            unread,
+            background: recorded.and_then(|recorded| recorded.background),
+            active_at: recorded.map(|recorded| recorded.at),
+            status_since: recorded.and_then(|recorded| recorded.status_since),
+            event,
+            elsewhere: false,
+        };
+        (Untold { event, usage }, settled, stored.map(|_| ()))
+    }
+
+    /// The second half of [`Live::note`]: publishes an event, and after it the account's usage
+    /// if the event changed that. It takes none of the locks here, so any may be held.
+    fn tell_all(&self, untold: Untold) {
         // An error only means nobody is subscribed right now.
-        self.bus
-            .send(SessionEvent {
-                session_id,
-                event_id: recorded.map(|recorded| recorded.id),
-                status,
-                unread,
-                background: recorded.and_then(|recorded| recorded.background),
-                active_at: recorded.map(|recorded| recorded.at),
-                status_since: recorded.and_then(|recorded| recorded.status_since),
-                event,
-                elsewhere: false,
-            })
-            .ok();
-        self.publish_usage(usage);
-        // Once the row says it: the run reads it to see whether a turn is under way.
-        if settled {
-            self.tell_sites_settled(session_id);
-        }
-        stored.map(|_| ())
+        self.bus.send(untold.event).ok();
+        self.publish_usage(untold.usage);
+    }
+
+    /// Stores an event as [`Live::note`] does, to be published later: for what is to be stored
+    /// before a run is forgotten and heard of after ([`ended`]). Not for one about a site
+    /// question.
+    pub(crate) fn note_untold(
+        &self,
+        store: &Mutex<Store>,
+        session_id: i64,
+        event: AgentEvent,
+    ) -> Untold {
+        self.keep(store, session_id, event).0
     }
 
     /// Publishes an event another Swarmed process stored, as [`Live::note`] would have here,
@@ -3821,27 +3856,42 @@ impl Live {
 
     /// Forgets a run whose agent has gone. The session no longer counts as running, unless
     /// it was started again in the meantime. A restart kept for its turn's end goes with it:
-    /// that turn never ends, and an agent started later is started with what holds then.
+    /// that turn never ends, and an agent started later is started with what holds then. Once
+    /// for each run: the lock another run of the session holds would go with a second time.
     fn forget(&self, id: i64, run: u64) {
-        lock(&self.endings).remove(&run);
+        self.forget_then(id, run, || {});
+    }
+
+    /// Forgets a run as [`Live::forget`] does, then has `tell` publish its end, before the
+    /// session can be started again here: so whoever hears of the end finds no run, and hears
+    /// of it before anything a later run says. `tell` takes no lock on the running sessions.
+    fn forget_then(&self, id: i64, run: u64, tell: impl FnOnce()) {
         let mut commands = self.commands();
         if commands.get(&id).is_some_and(|live| live.number == run) {
             commands.remove(&id);
         }
-        // Let go of under the same lock as a start takes it under, so that a start meanwhile
-        // never finds it taken and then loses it.
+        // All of it under the same lock as a start takes the run's lock under, so that a start
+        // meanwhile never finds that taken and then loses it, nor anything else of its own.
         if !commands.contains_key(&id) {
             elsewhere::let_go_run(&mut lock(&self.runs_held), id);
-        }
-        let running = commands.contains_key(&id);
-        drop(commands);
-        self.sending_ends_unless_running(id);
-        if !running {
+            // An agent that has gone answers nobody, and they hear so at once.
+            lock(&self.sending).remove(&id);
             // Variables kept in it are let go of too, rather than held for no agent.
             lock(&self.restarts).remove(&id);
             self.apps.end(id);
         }
+        tell();
     }
+}
+
+/// An event that is stored, unless it is one that is only ever shown, and is still to be
+/// published ([`Live::tell_all`]).
+#[derive(Debug)]
+#[must_use = "whoever follows the session hears of it only once it is published"]
+pub(crate) struct Untold {
+    event: SessionEvent,
+    /// The account's usage, if the event changed that.
+    usage: Option<AgentEvent>,
 }
 
 /// Records and publishes the views the session's tool server was given since last time.
@@ -4062,8 +4112,9 @@ fn relaunch(shared: &Shared, id: i64, renewed: Option<Renewed>) -> Result<()> {
     launch(next, id, Launch::Replacing)
 }
 
-/// Follows one run to its end: hands out its events, and sees that an agent that was stopped
-/// goes, by killing it if it has not gone by itself after [`GRACE`].
+/// Follows one run to its end, which is the [`AgentEvent::Exited`] of its agent: hands out its
+/// events, and sees that an agent that was stopped goes, by killing it if it has not gone by
+/// itself after [`GRACE`].
 struct Reaper {
     /// Resolves when the run is dropped from the running ones: stopped, or replaced.
     stopped: oneshot::Receiver<()>,
@@ -4089,7 +4140,7 @@ enum Heard {
 }
 
 impl Reaper {
-    /// What the run hears next, or `None` when its agent has gone or was killed.
+    /// What the run hears next, or `None` when its agent was killed, or has gone without a word.
     async fn next(&mut self, events: &mut mpsc::UnboundedReceiver<AgentEvent>) -> Option<Heard> {
         loop {
             let kill_at = self.kill_at;
@@ -4109,7 +4160,10 @@ impl Reaper {
     }
 }
 
-/// Stores and publishes a run's events until its agent has gone.
+/// Stores and publishes a run's events until its agent has gone: up to its first
+/// [`AgentEvent::Exited`], whatever still holds the channel they come through. A backend's task
+/// that writes to the agent may hold it for as long as commands can come, which is until the run
+/// is forgotten here: waiting for the channel to close would be waiting for each other.
 ///
 /// Takes only the event half of the agent's handle: holding a command sender here would keep
 /// the agent's input open, and [`Core::session_stop`] could never end it.
@@ -4119,27 +4173,65 @@ async fn record_and_publish(
     (id, run): (i64, u64),
     mut reaper: Reaper,
 ) {
-    let mut exited = false;
-    while let Some(heard) = reaper.next(&mut events).await {
-        if let Heard::Event(event) = heard {
-            exited |= matches!(event, AgentEvent::Exited { .. });
-            take(&shared, (id, run), &reaper.ending, event);
-        } else if matches!(
-            shared.live.standing(id, run, &reaper.ending),
-            Standing::Current
-        ) {
-            sites_settled(&shared, id);
+    let exited = loop {
+        match reaper.next(&mut events).await {
+            Some(Heard::Event(event @ AgentEvent::Exited { .. })) => break event,
+            Some(Heard::Event(event)) => take(&shared, (id, run), &reaper.ending, event),
+            Some(Heard::SitesSettled) => settled_in(&shared, (id, run), &reaper.ending),
+            // Killed, or gone without a word: that it has ended is said for it.
+            None => {
+                break AgentEvent::Exited {
+                    code: None,
+                    stderr: String::new(),
+                };
+            }
         }
+    };
+    reaper.ending.kill();
+    match shared.live.standing(id, run, &reaper.ending) {
+        Standing::Current => ended(&shared, (id, run), exited),
+        Standing::Replaced => {
+            shared.live.note_late(&shared.store, id, exited);
+            shared.live.forget(id, run);
+        }
+        Standing::Discarded => shared.live.forget(id, run),
     }
-    if !exited {
-        // Killed, or gone without a word: that it has ended is said for it.
-        let ended = AgentEvent::Exited {
-            code: None,
-            stderr: String::new(),
-        };
-        take(&shared, (id, run), &reaper.ending, ended);
-    }
-    shared.live.forget(id, run);
+    // Last, as `reaper` goes after it: whoever waits for the run's end finds all of the above
+    // done.
+    lock(&shared.live.endings).remove(&run);
+}
+
+/// Deals with the end of run number `run`, the session's own: `exited` is stored, then the run is
+/// forgotten, and only then is it published. So whoever hears of the end finds no run, and what
+/// they send next starts another agent; and no other Swarmed gets the lock on the run before the
+/// end is stored, which would then stand after what its own agent says.
+///
+/// What else the end means for the session is done before the run is forgotten too: once it is,
+/// another may have started, of which none of this is true.
+fn ended(shared: &Shared, (id, run): (i64, u64), exited: AgentEvent) {
+    let (store, live) = (&shared.store, &shared.live);
+    // What it was told and never heard waits in the queue again, so that nothing the user wrote
+    // goes missing or is shown as said to an agent that did not get it.
+    let unheard = live.never_heard(id);
+    queue::wait_again(store, live, id, &unheard);
+    lock(&live.sent).remove(&id);
+    // A full disk must not keep the session from being started again: the run is forgotten and
+    // its end published even if storing it failed.
+    let exited = live.note_untold(store, id, exited);
+    // An agent that went in the middle of a turn the user stopped never ends it. Once the end is
+    // stored: until then the session counts as busy, and a turn can still be marked as stopped.
+    live.queues.pressing().remove(&id);
+    live.checkpoints.forget(id);
+    let paused = remote::paused(store, live, id);
+    // The first turn of a session a switch made decides whether its source still goes on at its
+    // reset (`switching.rs`).
+    switching::after_turn(store, live, id, false);
+    live.forget_then(id, run, || {
+        live.tell_all(exited);
+        if let Some(paused) = paused {
+            live.tell_all(paused);
+        }
+    });
 }
 
 /// Whether an event of a run that another has taken the place of changes nothing and is
@@ -4247,9 +4339,8 @@ fn allow_unasked(shared: &Shared, id: i64, event: &AgentEvent) -> bool {
 
 /// What an event of the agent's is once messages told to it mid-turn are accounted for: a
 /// message it says it took in is recorded as the user's, there, as they typed it; any other it
-/// says back is dropped, since it was recorded when it was sent; and at the agent's end what it
-/// never heard waits in the queue again, so that nothing the user wrote goes missing or is
-/// shown as said to an agent that did not get it.
+/// says back is dropped, since it was recorded when it was sent. What it never heard is seen to
+/// at its end ([`ended`]).
 fn heard_as(shared: &Shared, id: i64, event: AgentEvent) -> Option<AgentEvent> {
     let live = &shared.live;
     match event {
@@ -4285,17 +4376,12 @@ fn heard_as(shared: &Shared, id: i64, event: AgentEvent) -> Option<AgentEvent> {
                 pull_fix: None,
             })
         }
-        AgentEvent::Exited { .. } => {
-            let unheard = live.never_heard(id);
-            queue::wait_again(&shared.store, live, id, &unheard);
-            lock(&live.sent).remove(&id);
-            Some(event)
-        }
         _ => Some(event),
     }
 }
 
-/// Stores and publishes an event of the session's agent, and does what follows from it.
+/// Stores and publishes an event of the session's agent, and does what follows from it. Its end
+/// is dealt with apart ([`ended`]).
 fn on_event(shared: &Shared, id: i64, event: AgentEvent) {
     let (store, live) = (&shared.store, &shared.live);
     let event = heard_as(shared, id, event);
@@ -4303,7 +4389,6 @@ fn on_event(shared: &Shared, id: i64, event: AgentEvent) {
         return;
     };
     let turn_over = matches!(event, AgentEvent::TurnDone { .. });
-    let gone = matches!(event, AgentEvent::Exited { .. });
     let refused = continuation::refused_until_reset(&event);
     // A turn that ended well makes room for the next message the user left waiting, and so
     // does one the user stopped (marked by `session_interrupt`). One that failed does not:
@@ -4340,19 +4425,11 @@ fn on_event(shared: &Shared, id: i64, event: AgentEvent) {
         show_views(store, live, id, &shared.spool);
         notice_moved(shared, id);
     }
-    if turn_over || gone {
+    if turn_over {
         // The first turn of a session a switch made decides whether its source still goes on
         // at its reset (`switching.rs`).
         switching::after_turn(store, live, id, finished);
-    }
-    if turn_over {
         end_turn(shared, id, finished);
-    }
-    if gone {
-        // An agent that went in the middle of a turn the user stopped never ends it.
-        live.queues.pressing().remove(&id);
-        live.checkpoints.forget(id);
-        remote::paused(store, live, id);
     }
 }
 
@@ -4384,6 +4461,13 @@ fn end_turn(shared: &Shared, id: i64, finished: bool) {
     }
     if sends {
         queue::send_next_by_itself(&shared.outbox(), id).ok();
+    }
+}
+
+/// [`sites_settled`], unless run number `run` of session `id` is no longer the session's own.
+fn settled_in(shared: &Shared, (id, run): (i64, u64), ending: &Ending) {
+    if shared.live.standing(id, run, ending) == Standing::Current {
+        sites_settled(shared, id);
     }
 }
 
@@ -4435,7 +4519,7 @@ fn restart(shared: &Shared, id: i64, sends: bool, why: Restart) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::agent::RemoteState;
+    use crate::agent::{AgentHandle, RemoteState};
 
     #[test]
     fn a_replaced_run_has_no_say_on_remote_control_but_its_words_are_kept() {
@@ -4511,6 +4595,132 @@ mod tests {
         live.forget(7, 1);
         let kept: Vec<i64> = lock(&live.restarts).keys().copied().collect();
         assert_eq!(kept, [8]);
+    }
+
+    /// An agent that says what the test has it say. A task of its keeps the channel of its events
+    /// open until it is aborted, as one that waits for commands does.
+    #[derive(Debug, Default)]
+    struct Prompted {
+        says: Mutex<Option<mpsc::UnboundedSender<AgentEvent>>>,
+        /// Closed once that task has ended.
+        held: Mutex<Option<oneshot::Receiver<()>>>,
+    }
+
+    impl AgentBackend for Prompted {
+        fn start(&self, _spec: SessionSpec) -> Result<AgentHandle> {
+            let (says, events) = mpsc::unbounded_channel();
+            let (commands, heard) = mpsc::unbounded_channel();
+            let (holds, held) = oneshot::channel();
+            *lock(&self.says) = Some(says.clone());
+            *lock(&self.held) = Some(held);
+            let holding = tokio::spawn(hold((says, heard, holds)));
+            Ok(AgentHandle {
+                events,
+                commands,
+                pid: None,
+                tasks: vec![holding.abort_handle()],
+            })
+        }
+    }
+
+    /// Keeps `held` and never ends by itself.
+    async fn hold<T>(held: T) {
+        std::future::pending::<()>().await;
+        drop(held);
+    }
+
+    /// Woken by the next event published, in the thread that publishes it: looks there and then
+    /// whether session `id` still counts as running, which whoever hears the event could find.
+    struct LooksAtOnce {
+        live: Arc<Live>,
+        id: i64,
+        found: Mutex<Option<bool>>,
+    }
+
+    impl std::task::Wake for LooksAtOnce {
+        fn wake(self: Arc<Self>) {
+            // Where the lock is taken, whoever asks waits for it, until the run is forgotten.
+            let running = self.live.commands.try_lock();
+            let found = running.is_ok_and(|running| running.contains_key(&self.id));
+            lock(&self.found).get_or_insert(found);
+        }
+    }
+
+    /// The next event published, which `publishes` brings about, once `looks` has been woken by
+    /// it.
+    async fn heard_by(
+        looks: &Arc<LooksAtOnce>,
+        bus: &mut broadcast::Receiver<SessionEvent>,
+        publishes: impl FnOnce(),
+    ) -> SessionEvent {
+        let waker = std::task::Waker::from(Arc::clone(looks));
+        let mut next = std::pin::pin!(bus.recv());
+        let mut asked = std::task::Context::from_waker(&waker);
+        assert!(next.as_mut().poll(&mut asked).is_pending());
+        publishes();
+        // Not asked again before that: whoever asks last is the one that is woken.
+        while lock(&looks.found).is_none() {
+            tokio::task::yield_now().await;
+        }
+        next.await.expect("published")
+    }
+
+    /// A core on `backend` in `dir`, and a session of a task there.
+    fn core_with_session(dir: &Path, backend: Arc<Prompted>) -> (Core, i64) {
+        let paths = crate::own_config::tests::paths_in(dir);
+        let core = Core::with_backend(paths, backend).expect("opens");
+        let task = {
+            let store = core.store();
+            let project = store.project_insert("p", dir).expect("inserts");
+            let task = crate::store::NewTask {
+                project_id: project.id,
+                name: "t",
+                branch: "b",
+                base_ref: "main",
+                worktree_path: dir,
+                slot: 1,
+                environment: None,
+                branch_made: true,
+                issue: None,
+                tracker_issue: None,
+                fetched_head: None,
+                account: None,
+                group_task: None,
+            };
+            store.task_insert(&task).expect("inserts").id
+        };
+        let session = core.session_insert(task, &SessionOptions::default());
+        (core, session.expect("inserts").id)
+    }
+
+    #[tokio::test]
+    async fn an_agents_end_is_heard_once_its_run_is_forgotten_whatever_holds_its_channel() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let agent = Arc::new(Prompted::default());
+        let (core, id) = core_with_session(dir.path(), Arc::clone(&agent));
+        core.session_start(id, Auth::default()).expect("starts");
+        let says = lock(&agent.says).take().expect("started");
+        let looks = Arc::new(LooksAtOnce {
+            live: Arc::clone(&core.live),
+            id,
+            found: Mutex::default(),
+        });
+        let mut bus = core.subscribe();
+        let exited = AgentEvent::Exited {
+            code: Some(143),
+            stderr: String::new(),
+        };
+        let heard = heard_by(&looks, &mut bus, || says.send(exited).expect("followed"));
+        let heard = tokio::time::timeout(Duration::from_secs(5), heard).await;
+        let heard = heard.expect("published");
+        assert!(matches!(heard.event, AgentEvent::Exited { .. }));
+        assert_eq!(*lock(&looks.found), Some(false));
+        assert!(!core.live.is_running(id));
+
+        // What was left of the agent's tasks goes with it.
+        let held = lock(&agent.held).take().expect("started");
+        let gone = tokio::time::timeout(Duration::from_secs(5), held).await;
+        assert!(gone.expect("aborted").is_err());
     }
 
     #[test]
