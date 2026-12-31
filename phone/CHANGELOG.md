@@ -13,6 +13,23 @@ Swarmed it was built from. Each entry begins with one of these:
 
 ## 2026-12-31
 
+**New APK worth installing**: the app tells you on a locked phone that a session waits.
+
+- **A notice comes when a session needs you, stopped with an error or has finished,** while the app
+  is closed or shows another host. Press it, and the app opens at that session.
+- **It is off until you turn it on, in two places:** on the Mac, in Settings → Remote access → Phone
+  app, and in the app for each host, behind the three dots beside it in **Your hosts**. Both are
+  called **Notices on a locked phone**. The Mac needs a Swarmed that has that switch. **Try** in the
+  app has the Mac send a sample.
+- **They come through Google's push service,** which cannot read them. So the phone needs Google
+  Play services.
+- **The locked phone may show what your sessions are called.** Whether it does is among the phone's
+  own settings for the lock screen, so look there first.
+- **If none comes,** the phone may be saving battery on the app. That and the rest is in [Projects
+  and configuration](../docs/configuration.md#notices-on-a-locked-phone).
+- **What Google learns, and what the app keeps for it,** is in
+  [SECURITY.md](../SECURITY.md#notices-on-a-locked-phone).
+
 **New APK worth installing**: the app has a lock, and it is on.
 
 - **Your fingerprint, your face or the phone's PIN opens the app,** in Android's own dialog. Until

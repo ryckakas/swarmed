@@ -5,8 +5,8 @@
 This will be Swarmed's own app for a phone, Android first. It is at its beginning. It pairs with a
 host, a computer that runs Swarmed, by a code that you scan or paste, connects to it and shows the
 phone screens of the Swarmed there: read your sessions with agents' views and MCP servers' apps in
-them, answer what agents ask, send messages with photos and start work. How to pair and what is
-different from a browser is in
+them, answer what agents ask, send messages with photos and start work. While it is closed it can
+tell you that sessions wait. How to pair and what is different from a browser is in
 [Projects and configuration](../docs/configuration.md#the-phone-app-not-released), and what the app
 runs, keeps and sends in [SECURITY.md](../SECURITY.md#the-phone-app-not-released).
 
@@ -119,6 +119,16 @@ stays, with the permission it brings, `ACCESS_NETWORK_STATE`, which the app also
 notice when the phone gets a network. What the app does leave out is the part that would start
 Google's library each time the app starts: it is started when you first scan.
 
+## Notices on a locked phone
+
+What [tells you that sessions wait](../docs/configuration.md#notices-on-a-locked-phone) while the
+app is closed comes through Google's push service, which on the phone is a part of Google Play
+services. A phone without those gets no notices, and the rest of the app works there. The app does
+without Google's own library for that, Firebase Cloud Messaging. It uses two of
+[UnifiedPush](https://unifiedpush.org)'s, `connector` and `embedded-fcm-distributor`, which are open
+source, as is all that they bring. What Google learns is in
+[SECURITY.md](../SECURITY.md#notices-on-a-locked-phone).
+
 ## Before this project gives it to anyone
 
 None of this is done yet, and all of it is due first:
@@ -126,11 +136,15 @@ None of this is done yet, and all of it is due first:
 - **Which relays it uses unless told otherwise**, since n0's public ones are for development and
   hobby use alone.
 - **How the app is handed out**, and how people verify that it is the real one.
-- **The licence notices** of its libraries, the push library's among them (LGPL) once it has one.
-  Google's scanner brings libraries that are not open source: `play-services-code-scanner` and
-  `com.google.mlkit` come under the [ML Kit terms](https://developers.google.com/ml-kit/terms), and
-  `play-services-base`, `play-services-basement`, `play-services-tasks` and
-  `com.google.android.odml:image` under the
+- **The licence notices** of its libraries. One of them needs more than a notice:
+  `embedded-fcm-distributor`, for notices on a locked phone, is under the LGPL 2.1 by the `LICENSE`
+  in its source, though its package says Apache License 2.0. The LGPL also wants whoever gets the
+  app to be able to get the library's source, and to put a changed version of it into the app. How
+  that is done has to be settled first. The other push library, `connector`, and what it brings are
+  under the Apache License 2.0 and the BSD licence. Google's scanner brings libraries that are not
+  open source: `play-services-code-scanner` and `com.google.mlkit` come under the [ML Kit
+  terms](https://developers.google.com/ml-kit/terms), and `play-services-base`,
+  `play-services-basement`, `play-services-tasks` and `com.google.android.odml:image` under the
   [Android SDK licence](https://developer.android.com/studio/terms). The rest of what the scanner
   brings is under the Apache License 2.0.
 - **A privacy policy.** Section 3d of the
