@@ -99,9 +99,9 @@ class HostPagesTest {
         withKeptPage { app ->
             repeat(3) {
                 passes(3.seconds)
-                app.watch.inFront.value = false
+                app.watch.inUse.value = false
                 passes(1.hours)
-                app.watch.inFront.value = true
+                app.watch.inUse.value = true
                 assertEquals(Seen(PAGE), app.sees())
             }
             passes(3.seconds)

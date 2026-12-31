@@ -2344,11 +2344,12 @@ What Swarmed keeps for this, and what the app does, is in
 After that the app connects to that Mac, says whether it is directly or through a relay, and shows
 the Mac's screens as soon as they are there.
 
-**It is connected while you have it in front of you.** A few seconds after you leave it the
-connection ends, as Android would cut it off soon anyway, and once you are back the app connects
-anew at once. It also tries at once when the phone gets a network or goes to another one. What
-agents do goes on without it, since they run on the Mac. The app does not end a pairing while you
-look at another app, and asks for the Mac's answer at once when you are back.
+**It is connected while you have it open in front of you.** A few seconds after you leave it the
+connection ends, as Android would cut it off soon anyway. Once you are back, and past [the app's
+lock](#the-apps-lock) if it asks, the app connects anew at once. It also tries at once when the
+phone gets a network or goes to another one. What agents do goes on without it, since they run on
+the Mac. The app does not end a pairing while you look at another app, and asks for the Mac's answer
+at once when you are back.
 
 **What it shows are the phone screens** of the Swarmed on that Mac, the same as
 [in a narrow browser](#on-a-phone), at any width. They come from the Mac and stay on the phone.
@@ -2364,6 +2365,8 @@ it.", "Reloading now loses the photos." or "Reloading now loses it." What is dif
   **Show**. An MCP server's app that names addresses lists them first and waits for **Show** in
   any case, as in the window. Your yes holds until the app is started again at most. With a phone
   app from before it showed them, their place says that it needs a newer one.
+- **The app has [a lock of its own](#the-apps-lock),** which asks for your fingerprint, your face or
+  the phone's PIN before it opens.
 - **There is no full window.** What the phone screens do not have is on the Mac.
 - **The line about a lost connection says more,** and has a second button, **Phone app**:
   [what it says](#when-the-mac-is-not-there).
@@ -2373,9 +2376,51 @@ Google's keyboard. It writes into the message box as your typing does. The app h
 button and may not use the microphone: Swarmed's own [voice input](#voice-input) is part of the
 Mac's app. Where the keyboard sends what it hears is for its settings to say.
 
+#### The app's lock
+
+**Before the app opens, Android asks who you are,** by your fingerprint, your face, or the phone's
+PIN, pattern or password. Until then the app says "Swarmed is locked", shows nothing of your hosts
+and connects to none. The lock is for the whole app, and is on unless you turn it off.
+
+| When | What the app does |
+| --- | --- |
+| You open it within five minutes of unlocking the phone | it opens |
+| You open it later than that | it asks |
+| You come back to it within five minutes | it is as you left it. If Android ended it meanwhile, the first two lines count |
+| You come back later than that | it asks, unless you unlocked the phone within the last five minutes. Then it is as you left it, with what you typed |
+| You stay in it, also beside another app on a split screen | it never asks, however long that is |
+| You take your time in Android's photo picker | the same as long as the picker lies over the app, which is still in front then. If you go to the home screen from there, you have left the app |
+| You come back from the phone's camera app or the scanner after more than five minutes | it asks, and goes on with the picture or the code after that |
+| You open it for the first time, or for the first time since the phone's screen lock was taken away and set again | it asks |
+
+- **After unlocking the phone by your face it may ask all the same:** Android takes the face unlock
+  of many phones for a weaker one, and does not count it here. In the dialog your face is enough.
+- **If you close the dialog,** the app stays locked. **Unlock** brings the dialog back. By itself it
+  comes once each time you come to the app. If Android could not ask, the app says why, where Android
+  gave a reason, and **Unlock** tries again.
+- **To turn the lock off,** press **App lock** in [the list of hosts](#several-hosts), below the
+  hosts. Android asks once more, and without your proof the lock stays on. If it says "Android could
+  not ask, so the lock stays on. Press it to try again.", nothing has changed either. To turn the
+  lock on, press it again: that asks nothing. If it says "It was not kept. Check that the phone has
+  free storage.", the lock is as it was before.
+- **A phone without a screen lock has no app lock either,** as there is nothing that Android could
+  ask for. The app opens, and **App lock** cannot be pressed. A line above the Mac's screens says
+  "This phone has no screen lock. Anyone who holds it can use your hosts." until you press **OK**.
+  Once you have set a screen lock in the phone's settings, the app asks for it.
+- **The list of recent apps shows no picture of the app** while the lock is on. If you go there
+  straight from the app, its card is the app itself, which is still open, until you go elsewhere.
+- **Screenshots:** on Android 10 to 12 the phone takes none of the app while the lock is on, since
+  these know no other way to keep the picture out of that list. Turn the lock off if you need one.
+  From Android 13 on you can take them, but not of the locked screen on any version, nor while the
+  photo picker lies over the app.
+
+What the lock stops, and what it does not, is in
+[SECURITY.md](../SECURITY.md#the-phone-app-not-released). It does not replace [revoking a phone that
+you lost](#pairing-a-phone-app).
+
 #### When the Mac's screens show
 
-**They stay on the phone, so after a start they are there at once,** before the Mac is reached.
+**They stay on the phone, so they are there as soon as the app is open,** before the Mac is reached.
 Until then their places are empty, and they say "Connecting to Studio…", with the name you gave the
 Mac: nothing of your conversations is kept on the phone, but for what you typed yourself and [did
 not send](#what-you-typed-and-did-not-send).
@@ -2470,6 +2515,7 @@ calls each of them a host, and shows one at a time.
   **[Unpair](#unpairing-on-the-phone)**, also for one that has revoked this phone. For the host that
   is shown they also say [what may be behind a lost connection, and what
   helps](#when-the-mac-is-not-there).
+- **App lock,** below the hosts, turns [the app's lock](#the-apps-lock) off and on.
 - **Pair with another host,** at the end of the list, leads through [the same steps](#in-the-app) as
   the first time. The new host is shown afterwards, and the others stay paired.
 - **Two that look alike:** the app proposes a colour that no other host has, as long as there is
@@ -2601,12 +2647,12 @@ the phone's own store for keys does not work for it any more.
 
 ### What a paired phone app can do
 
-What [a paired browser](#what-a-paired-device-can-do) can do while
-[Terminals and the task's browser](#terminals-and-the-tasks-browser) is off: read every
-conversation, send messages, start tasks and sessions, answer what agents ask and allow what they
-want to run, and change how much a session may do without asking, but for
-[a mode in which it asks nothing](#what-stays-on-the-mac). So whoever holds the phone unlocked can
-have an agent run commands on this Mac.
+What [a paired browser](#what-a-paired-device-can-do) can do while [Terminals and the task's
+browser](#terminals-and-the-tasks-browser) is off: read every conversation, send messages, start
+tasks and sessions, answer what agents ask and allow what they want to run, and change how much a
+session may do without asking, but for [a mode in which it asks nothing](#what-stays-on-the-mac). So
+whoever can open the app on the phone can have an agent run commands on this Mac. What asks them who
+they are is [the app's lock](#the-apps-lock).
 
 **That switch, `remote_shell`, changes nothing for a phone app.** Terminals, Claude Code's screens
 and the tasks' browsers and devices stay on this Mac, whichever way it is, and so does the rest of
@@ -2615,10 +2661,10 @@ thing: a phone can take [itself](#unpairing-on-the-phone) off it.
 
 ### Notices on a locked phone
 
-The app is connected only [while you have it in front of you](#in-the-app). To tell you in between
-that sessions wait for you, this Mac can send the phone an encrypted message through Google's push
-service. Turn on **Notices on a locked phone** in Settings → Remote access → Phone app. It is off by
-default.
+The app is connected only [while you have it open in front of you](#in-the-app). To tell you in
+between that sessions wait for you, this Mac can send the phone an encrypted message through
+Google's push service. Turn on **Notices on a locked phone** in Settings → Remote access → Phone
+app. It is off by default.
 
 **So far this alone brings no notice:** each phone has to turn them on in the app too, and the app
 cannot do that yet. What follows is what this Mac does for a phone that has.

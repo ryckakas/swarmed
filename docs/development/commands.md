@@ -113,6 +113,18 @@ graphics lose them with multisampling, and the page is not at fault. To tell, pu
 `_ --gpu-rasterization-msaa-sample-count=0` into `/data/local/tmp/webview-command-line` on a test
 image, start the app anew, look whether they are back, and then delete the file.
 
+**To see what is on the emulator's screen for a moment only,** record it from outside Android, which
+also shows the windows that the app made secure, such as its lock's. Android's own `screenrecord`
+has those black:
+
+```sh
+adb -s <serial> emu screenrecord start --time-limit 60 --fps 60 /absolute/path/to/a.webm
+adb -s <serial> emu screenrecord stop
+```
+
+It has 20 to 40 pictures a second, at uneven times. What such a recording proves is in [The app
+lock](phone.md#the-app-lock).
+
 **The tests that need a real Android** are in `phone/android/app/src/androidTest`. They are few, and
 none needs a host:
 
@@ -128,6 +140,9 @@ none needs a host:
   forgotten. Without its key it is lost, and the key for the host still opens. A key for it that
   does not work is replaced, once in a start, and the file of another host is known to need another
   write then;
+- the app's lock with a PIN: without a recent unlock of the phone the app stays locked, and shows
+  and loads nothing of a host, until the PIN is typed into Android's dialog. The phone's own unlock
+  opens the app with no dialog;
 - the page in the app's WebView, with a small test page in the tests' `assets` in place of a host's:
   none of the ways that it tries to another address leads out of the app, only the page itself is
   heard, links lead out only after a touch, Back closes its layers, it is there again after its
@@ -163,6 +178,23 @@ own listener on the device: a test that sends nothing at all would pass otherwis
 WebView deletes what a forgotten host's page kept only in a process that has not used it. So the
 command runs `KeptApartTest` a second time, in a new process, which fails if it finds nothing to
 delete. In the first run that test prints that this is not checked there, as it should.
+
+**The app's lock is off for all of these tests but its own.** On a phone with a screen lock they
+would else wait at Android's dialog for ever. `LockIsOff` has the app read that it is off before the
+first test of each run, and puts back at once what the test build had in its own data.
+
+**The tests of the lock set a PIN,** 1234, and take it away again. So they run only on an emulator
+that has no screen lock, and print elsewhere that this is not checked there. The command runs each
+of them in a new process, since an app that was open stays so for five minutes, whatever the key
+says.
+
+**After a run that breaks off,** as by Ctrl-C, the command itself takes away the PIN and the host
+that the tests of the lock made up. Only if the command was killed do the two stay. Then take the PIN
+away, and remove the test build as told below:
+
+```sh
+adb -s <serial> shell locksettings clear --old 1234
+```
 
 On a test image (a `userdebug` build of Android, as Google's emulator images without the Play Store
 are) the command sets flags for the WebView, and takes them away at the end:

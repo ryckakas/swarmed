@@ -32,6 +32,7 @@ import java.util.Collections
 import kotlin.random.Random
 
 private const val NOT_HERE = "keeping hosts needs none of this"
+private const val KEEPS_AT_REST = "keeps at rest"
 
 /** A Rust side that opens nothing, and notes what it is asked for. */
 class MadeUpRust : Rust {
@@ -47,6 +48,9 @@ class MadeUpRust : Rust {
 
     /** What each phone waits for as it closes, as Rust does until the host has heard of it. */
     var closes: suspend () -> Unit = {}
+
+    /** Called as a link begins, before anything listens to that. */
+    var keeping: () -> Unit = {}
 
     /** What a host says that is asked to take the phone off its list. Until then it says nothing. */
     var unpairs: suspend (Host) -> Unpaired = { awaitCancellation() }
@@ -82,6 +86,11 @@ class MadeUpRust : Rust {
         what: String,
     ) {
         calls += "${phones.indexOf(phone)} $what"
+        counts()
+    }
+
+    /** Looks at which phones are open, whenever one may have opened something. */
+    internal fun counts() {
         val open = phones.filter { it.isOpen }
         val withOneKey = open.maxOfOrNull { one -> open.count { it.key.contentEquals(one.key) } }
         mostWithOneKey = maxOf(mostWithOneKey, withOneKey ?: 0)
@@ -111,7 +120,10 @@ class MadeUpPhone(
     val key: ByteArray,
     private val rust: MadeUpRust,
 ) : Phone {
-    /** Whether it has an endpoint: from the first call on until it has closed. */
+    /**
+     * Whether it has an endpoint: from the first call on until it has closed. A link that begins at
+     * rest is no call before it is tried.
+     */
     var isOpen = false
         private set
 
@@ -124,9 +136,18 @@ class MadeUpPhone(
     var closed = 0
         private set
 
-    override fun keep(host: Host): Kept {
-        begins("keeps")
-        return MadeUpLink(host) { link = null }.also { link = it }
+    override fun keep(
+        host: Host,
+        atRest: Boolean,
+    ): Kept {
+        begins(if (atRest) KEEPS_AT_REST else "keeps")
+        rust.keeping()
+        return MadeUpLink(host, atRest, ::opens) { link = null }.also { link = it }
+    }
+
+    private fun opens() {
+        isOpen = true
+        rust.counts()
     }
 
     /** As Rust does: over once the host answers, or the phone is asked for something else. */
@@ -149,8 +170,8 @@ class MadeUpPhone(
 
     /** Ends what it did before. */
     private fun begins(what: String) {
-        // To close one that is closed opens nothing.
-        isOpen = isOpen || what != "closes"
+        // To close one that is closed opens nothing either.
+        isOpen = isOpen || what !in setOf("closes", KEEPS_AT_REST)
         rust.hears(this, what)
         link?.stop()
         leaving?.complete(Unpaired.NotConfirmed)
@@ -168,6 +189,8 @@ class MadeUpPhone(
 
 class MadeUpLink(
     val host: Host,
+    val beganAtRest: Boolean,
+    private val opens: () -> Unit,
     private val ended: () -> Unit,
 ) : Kept {
     private val stands = MutableStateFlow<Standing>(Standing.Reaching(null))
@@ -219,6 +242,7 @@ class MadeUpLink(
 
     override fun tryNow() {
         looks += "try"
+        if (stands.value is Standing.Reaching || stands.value is Standing.Up) opens()
     }
 
     override fun rest() {

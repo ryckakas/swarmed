@@ -351,6 +351,47 @@ class AbovePageTest : ShowsHosts() {
         assertPageHasAll()
     }
 
+    @Test
+    fun `that the phone has no screen lock is said until the OK, with one host too`() {
+        shows(studio)
+        draws(studio, "#ffffff")
+        theLock(isOn = true, hasScreenLock = true)
+        assertPageHasAll()
+        theLock(isOn = true, hasScreenLock = false)
+        line(NO_SCREEN_LOCK).assertIsDisplayed()
+        assertTrue(top(studio) >= STRIP)
+        compose.press("OK")
+        line(NO_SCREEN_LOCK).assertDoesNotExist()
+        assertPageHasAll()
+    }
+
+    @Test
+    fun `with several hosts it is below the strip, and above the page of each until the OK`() {
+        bothAreThere()
+        theLock(isOn = true, hasScreenLock = false)
+        for (host in listOf(mac, studio)) {
+            shows(host)
+            val said = line(NO_SCREEN_LOCK).assertIsDisplayed().getUnclippedBoundsInRoot()
+            assertTrue("${said.top}", said.top >= STRIP.dp)
+            assertTrue(top(host) > STRIP)
+        }
+        compose.press("OK")
+        for (host in listOf(mac, studio)) {
+            shows(host)
+            line(NO_SCREEN_LOCK).assertDoesNotExist()
+            assertEquals(STRIP, top(host))
+        }
+    }
+
+    @Test
+    fun `whoever turned the lock off does not hear that there is no screen lock`() {
+        shows(studio)
+        draws(studio, "#ffffff")
+        theLock(isOn = false, hasScreenLock = false)
+        line(NO_SCREEN_LOCK).assertDoesNotExist()
+        assertPageHasAll()
+    }
+
     /** On a small phone with the largest text the two lines would have more than all of the window. */
     @Test
     @Config(qualifiers = "w320dp-h568dp-port")
@@ -426,6 +467,18 @@ class AbovePageTest : ShowsHosts() {
         draws(mac, "#ffffff")
     }
 
+    private fun theLock(
+        isOn: Boolean,
+        hasScreenLock: Boolean,
+    ) {
+        val switch = compose.app.lock.switch
+        compose.runOnUiThread {
+            switch.turns(isOn)
+            switch.hears(hasScreenLock)
+        }
+        compose.waitForIdle()
+    }
+
     /** These are left of what the user removed, each with whether it is being asked, by another name. */
     private fun removes(vararg hosts: Pair<HostId, Boolean>) {
         this.hosts.gone.value =
@@ -487,6 +540,8 @@ class AbovePageTest : ShowsHosts() {
     private companion object {
         const val STRIP = 48f
         const val LOW = 32f
+        const val NO_SCREEN_LOCK =
+            "This phone has no screen lock. Anyone who holds it can use your hosts."
         const val BACK = """"back""""
         val DUSK = Color(0xfff1e8ee)
     }

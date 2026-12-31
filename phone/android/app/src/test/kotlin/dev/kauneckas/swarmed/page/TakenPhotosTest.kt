@@ -41,32 +41,32 @@ class TakenPhotosTest {
     @Test
     fun `its time goes on while the phone sleeps, and is looked at as the app comes back`() {
         val photos = TakenPhotos(app)
-        app.screensInFront(1)
+        app.comes()
         photos.goesLater(taken("first.jpg"))
-        app.screensInFront(-1)
+        app.leaves()
         sleeps(minutes = 6)
         photos.goesLater(taken("second.jpg"))
         sleeps(minutes = 5)
         assertEquals("no message comes meanwhile", setOf("first.jpg", "second.jpg"), left())
-        app.screensInFront(1)
+        app.comes()
         assertEquals("only one had ten minutes", setOf("second.jpg"), left())
         sleeps(minutes = 5)
-        app.screensInFront(-1)
+        app.leaves()
         assertEquals("nothing is looked at as it goes", setOf("second.jpg"), left())
-        app.screensInFront(1)
+        app.comes()
         assertEquals(emptySet<String>(), left())
     }
 
     /** The camera can be open for longer than that, and its page is gone by then. */
     @Test
     fun `one that is written after its time is over goes as the app comes back`() {
-        app.screensInFront(1)
+        app.comes()
         val photo = TakenPhoto(File(folder, "late.jpg"), Uri.EMPTY)
         TakenPhotos(app).goesLater(photo)
-        app.screensInFront(-1)
+        app.leaves()
         ShadowLooper.idleMainLooper(TakenPhotos.LONGEST.inWholeMinutes + 1, TimeUnit.MINUTES)
         photo.file.writeText("a picture")
-        app.screensInFront(1)
+        app.comes()
         assertEquals(emptySet<String>(), left())
     }
 
@@ -75,7 +75,7 @@ class TakenPhotosTest {
     fun `one that this process knows nothing of goes as the app comes back`() {
         app.onCreate()
         taken("late.jpg")
-        app.screensInFront(1)
+        app.comes()
         assertEquals(emptySet<String>(), left())
     }
 
@@ -86,11 +86,11 @@ class TakenPhotosTest {
         val photo = photos.next()
         photo.file.writeText("a picture")
         sleeps(minutes = 11)
-        app.screensInFront(1)
+        app.comes()
         assertEquals(setOf(photo.file.name), left())
         photos.goesLater(photo)
         sleeps(minutes = 11)
-        app.screensInFront(1)
+        app.comes()
         assertEquals(emptySet<String>(), left())
     }
 
@@ -100,7 +100,7 @@ class TakenPhotosTest {
         val photo = photos.next()
         photos.goes(photo)
         photo.file.writeText("a picture")
-        app.screensInFront(1)
+        app.comes()
         assertEquals(emptySet<String>(), left())
     }
 

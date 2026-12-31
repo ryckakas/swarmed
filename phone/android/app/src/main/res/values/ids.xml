@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- On a window that the app's lock changed: what it did there, to take that back. -->
+    <item name="done_by_the_lock" type="id" />
+    <!-- On the window that the lock's screen is in, and on no other. -->
+    <item name="is_the_lock" type="id" />
+</resources>

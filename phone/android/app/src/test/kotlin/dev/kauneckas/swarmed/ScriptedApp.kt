@@ -21,6 +21,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.toSize
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import dev.kauneckas.swarmed.hosts.MadeUpCode
+import dev.kauneckas.swarmed.lock.LockedPhone
 import dev.kauneckas.swarmed.page.ScriptedWeb
 import dev.kauneckas.swarmed.pairing.ScriptedHosts
 import dev.kauneckas.swarmed.pairing.ScriptedRust
@@ -44,6 +45,8 @@ class ScriptedApp(
     val scanner: ScriptedScanner = ScriptedScanner(),
     /** What Android says of the network while the user is in the app. */
     val network: MutableStateFlow<Network> = MutableStateFlow(Network.There(1)),
+    /** What the app's lock goes by. It is off until a test turns it on. */
+    val locked: LockedPhone = LockedPhone(),
     atOnce: CoroutineDispatcher = Dispatchers.Unconfined,
 ) : SwarmedApp(
         load = {
@@ -54,6 +57,7 @@ class ScriptedApp(
         hosts = { _, _ -> hosts },
         scanner = { scanner },
         networks = { Networks { network } },
+        locks = locked::lock,
     ) {
     val pairer get() = checkNotNull(running.value).pairer
     val list get() = checkNotNull(running.value).list

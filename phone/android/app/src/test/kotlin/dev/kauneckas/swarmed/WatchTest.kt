@@ -18,12 +18,12 @@ import kotlin.time.Duration.Companion.seconds
 /** When the phone is to be linked, over a network and a user that do what a test says. */
 @OptIn(ExperimentalCoroutinesApi::class)
 class WatchTest {
-    private val inFront = MutableStateFlow(false)
+    private val inUse = MutableStateFlow(false)
     private val android = MutableSharedFlow<Network>(extraBufferCapacity = 8)
     private var watched = 0
     private val networks = Networks { android.also { watched++ } }
 
-    private fun TestScope.watch() = Watch(inFront, networks, backgroundScope).also { runCurrent() }
+    private fun TestScope.watch() = Watch(inUse, networks, backgroundScope).also { runCurrent() }
 
     /** Whether there are links now, and how often each was to be tried. */
     private val Watch.now get() = wanted.value.isUp to wanted.value.times
@@ -34,7 +34,7 @@ class WatchTest {
     }
 
     private fun TestScope.user(isThere: Boolean) {
-        inFront.value = isThere
+        inUse.value = isThere
         runCurrent()
     }
 

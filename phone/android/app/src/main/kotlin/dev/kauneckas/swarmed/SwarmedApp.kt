@@ -10,6 +10,7 @@ import dev.kauneckas.swarmed.hosts.Hosts
 import dev.kauneckas.swarmed.hosts.KeptHosts
 import dev.kauneckas.swarmed.hosts.Phones
 import dev.kauneckas.swarmed.list.HostList
+import dev.kauneckas.swarmed.lock.AppLock
 import dev.kauneckas.swarmed.page.AndroidWeb
 import dev.kauneckas.swarmed.page.Bridge
 import dev.kauneckas.swarmed.page.HostPages
@@ -26,29 +27,30 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.io.File
 
-/** What the app has once Rust is there: the hosts, what pairs with one, their pages and their list. */
+/**
+ * What the app has once Rust is there: the hosts, what pairs with one, their pages and their list. The
+ * lock is there before that, and is among them for the screens that say how it stands.
+ */
 class Running(
     val hosts: Hosts,
     val pairer: Pairer,
     val pages: HostPages,
     val list: HostList,
+    val lock: AppLock,
 )
 
 /**
  * The app itself, which Android makes once for each of its processes, before any screen.
  *
  * So it owns what there may be only one of: the Rust side, the phones that hosts know it as, the
- * pairing that goes on, the files of the hosts' pages and the bridge to them. For that to stay one,
- * no part of the app ever names a process of its own in the manifest.
+ * pairing that goes on, the files of the hosts' pages and the bridge to them, and the lock. For that to
+ * stay one, no part of the app ever names a process of its own in the manifest.
  */
 open class SwarmedApp(
     private val load: (Context) -> Loaded = ::loadRust,
@@ -57,10 +59,10 @@ open class SwarmedApp(
     private val hosts: (SwarmedApp, Rust) -> Hosts = SwarmedApp::keptHosts,
     private val scanner: (Context) -> CodeScanner = ::GoogleScanner,
     private val networks: (Context) -> Networks = ::AndroidNetworks,
+    private val locks: (SwarmedApp) -> AppLock = SwarmedApp::ownLock,
 ) : Application() {
     private val loaded = MutableStateFlow<Loaded?>(null)
     private val runs = MutableStateFlow<Running?>(null)
-    private val screens = MutableStateFlow(0)
 
     /** The Rust side, or null as long as it loads. */
     val rust: StateFlow<Loaded?> = loaded.asStateFlow()
@@ -71,11 +73,11 @@ open class SwarmedApp(
     /** Android's WebView, for the hosts' pages. */
     open val web: Web by lazy { AndroidWeb(this) }
 
-    /** Whether the user has the app before them. */
-    val inFront: Flow<Boolean> = screens.map { it > 0 }
+    /** Whether whoever holds the phone may see and use the app. */
+    val lock: AppLock by lazy { locks(this) }
 
     /** The network, and when the app looks after its links. */
-    internal val watch: Watch by lazy { Watch(inFront, networks(this), onTheScreen()) }
+    internal val watch: Watch by lazy { Watch(lock.inUse, networks(this), onTheScreen()) }
 
     /** The version of the app, as Android has it. */
     val version: String by lazy {
@@ -96,11 +98,14 @@ open class SwarmedApp(
         }
     }
 
-    /** Told by each screen as it comes before the user, and with -1 as it goes. */
-    fun screensInFront(more: Int) {
-        if (more > 0) TakenPhotos(this).overGo()
-        screens.update { it + more }
+    /** Told by each screen as it comes before the user, before anything of it goes by the [lock]. */
+    fun comes() {
+        TakenPhotos(this).overGo()
+        lock.comes()
     }
+
+    /** Told by each screen as it goes. */
+    fun leaves() = lock.leaves()
 
     private fun run(rust: Rust): Running {
         val kept = hosts(this, rust)
@@ -114,7 +119,8 @@ open class SwarmedApp(
                 scope = onTheScreen(),
             )
         val pages = pagesOf(kept)
-        return Running(kept, pairer, pages, HostList(kept, pages, onTheScreen(), rust::fit))
+        val list = HostList(kept, pages, onTheScreen(), rust::fit)
+        return Running(kept, pairer, pages, list, lock)
     }
 
     private fun pagesOf(hosts: Hosts) =
@@ -138,6 +144,8 @@ open class SwarmedApp(
 
     /** On Android's main thread, for as long as the app runs. */
     private fun onTheScreen() = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    private fun ownLock() = AppLock.of(this, besideTheScreen, onTheScreen())
 
     private fun keptHosts(rust: Rust): Hosts =
         KeptHosts(

@@ -467,9 +467,9 @@ remote access.
 A phone app that reaches Swarmed from any network, without Tailscale, is being built. It is not
 released. The part of it that runs on this Mac is in every release, so what it does is told here,
 for whoever never turns it on and for whoever does. The app itself is in no release: there is only
-its source, to [build yourself](phone/README.md). Whose code it runs, what it keeps on the phone,
-and what Google's scanner in it sends, is further below, and at the end what Google learns of
-[notices on a locked phone](#notices-on-a-locked-phone).
+its source, to [build yourself](phone/README.md). What its lock does, whose code it runs, what it
+keeps on the phone, and what Google's scanner in it sends, is further below, and at the end what
+Google learns of [notices on a locked phone](#notices-on-a-locked-phone).
 
 **Off, nothing of it runs.** It is off by default, and Settings and the command line show nothing of
 it until it is turned on by hand or a phone is paired. From then on, Settings → Remote access has a
@@ -654,9 +654,8 @@ While all of these are taken, whoever else calls without room of their own is re
 look. So whoever has the host ID can keep these places taken, and by that keep a new phone from
 pairing, but never a paired phone from getting in.
 
-**What a paired phone can do,** and so what whoever holds it unlocked can do: what
-[a paired browser](#remote-access) can do while `remote_shell` is off. What weighs most is that it
-can:
+**What a paired phone can do,** and so what whoever can open the app on it can do: what [a paired
+browser](#remote-access) can do while `remote_shell` is off. What weighs most is that it can:
 
 - read and search every conversation, of every repository and the chats;
 - read what each task and each turn of a session changed, as diffs, which can show a file git
@@ -675,8 +674,9 @@ servers' apps and the images of a conversation, and sends images with a message.
 **So a phone can have commands run on this Mac.** It never gets a shell itself. But agents run
 commands here, as you, and a phone can tell an agent what to do and allow what it asks, or put
 Claude Code or Codex in Auto, in which they ask less. Through an agent it can also read and change
-the files you can. Swarmed asks for nothing more than the phone's key, neither for a password nor
-for a yes on this Mac. Treat a paired phone as you would the Mac's unlocked screen.
+the files you can. Swarmed on this Mac asks for nothing more than the phone's key, neither for a
+password nor for a yes here. The app on the phone has a lock, told further below, but this Mac
+cannot tell whether it is on. So treat a paired phone as you would the Mac's unlocked screen.
 
 As it connects, a phone also learns the version of Swarmed, a fingerprint of the page it serves,
 which numbers of the phone app's protocol it speaks, and this Mac's network addresses, those on the
@@ -733,12 +733,12 @@ in a header, never as part of an address, and the page keeps it only until it kn
 **Revoking.** If you lose a phone, revoke it at once: in Settings → Remote access → Phone app, or
 with `swarmed device list`, which gives its number, and `swarmed device revoke ID`. A revoked phone
 gets into nothing here from then on. One that is connected, even the only one, is cut off and hears
-"not paired": at once when the Swarmed that serves it revoked it, and within 15 seconds when another one
-on the same data did. One that is away hears it when it next reaches this Mac, which it can do only
-while another phone is paired or being paired, since the way in is closed otherwise. A phone is away
-too while the app on it is not in front of anybody, or shows another host. Until it hears it, it
-keeps what it holds of this Mac. Putting back an older copy of the data directory can pair a revoked
-phone again, [as it can a browser](#remote-access).
+"not paired": at once when the Swarmed that serves it revoked it, and within 15 seconds when another
+one on the same data did. One that is away hears it when it next reaches this Mac, which it can do
+only while another phone is paired or being paired, since the way in is closed otherwise. A phone is
+away too while the app on it is not in front of anybody, is locked, or shows another host. Until it
+hears it, it keeps what it holds of this Mac. Putting back an older copy of the data directory can
+pair a revoked phone again, [as it can a browser](#remote-access).
 
 Until it is cut off, the phone still gets what was on its way to it and hears what happens in your
 sessions. It can have nothing new done: its next request is refused, and cuts it off at once. **What
@@ -767,7 +767,7 @@ This Mac may not hear of it, as when it is asleep, cannot be reached or runs a S
 know the request. Then the phone may still be on the list, though it has no key for this Mac any
 more and cannot get in. The app says so, and you take it off by revoking it.
 
-Whoever holds the phone unlocked can unpair it too. So a phone you lost may be gone from the list
+Whoever can open the app can unpair the phone too. So a phone you lost may be gone from the list
 without your doing. It gets in no more, but look at your sessions all the same.
 
 Turning `remote_phone` or remote access off closes the way in for every phone within a few seconds,
@@ -788,12 +788,71 @@ kept, neither the phone's nor this Mac's.
 **Nothing is logged,** here or by the app on the phone: no key, no pairing code, no number, no
 address and nothing of what passes, be it a request, its answer or the name it was given.
 
-**The app is connected only while it is in front of you.** Three seconds after you leave it, it ends
-its connection and tries nothing until you come back. Only a pairing goes on meanwhile, since you
-may have to look at another app for it. While you are in the app, it hears from Android whether the
-phone has a network, when that is another one, whether it wants a sign-in, and whether Android keeps
-the app off it. It does not ask what the network is called or where you are. For this it has the
-permission `ACCESS_NETWORK_STATE`, which Android gives without asking you.
+**The app has a lock of its own,** which is on unless you turn it off. Before the app opens, Android
+asks for your fingerprint, your face or the phone's PIN, pattern or password. The dialog is
+Android's: the app hears only whether it was you. Until then the app loads no page, connects to no
+host and names none on the screen. It does not ask within five minutes of the phone's last unlock or
+of the last such proof, nor as you come back within five minutes. When it asks and how to turn it
+off, which takes the same proof, is in [Projects and
+configuration](docs/configuration.md#the-apps-lock).
+
+- **What it stops:** somebody who gets hold of the phone while it is unlocked, once those five
+  minutes are over. As long as the app is locked, nothing of a host is to be had from it: not on the
+  screen, not by a screenshot and not by the phone's assistant.
+- **What it does not stop:**
+  - somebody who knows the phone's PIN, or whose finger or face the phone knows: what unlocks the
+    phone unlocks the app;
+  - whoever takes the phone within five minutes of its last unlock, or of when the app was last
+    open;
+  - whoever takes it while the app is open in front of you. It never asks then, however long that
+    is, also not beside another app on a split screen or behind Android's photo picker;
+  - somebody who breaks into the phone, or what has taken it over.
+- **It keeps the app's screens, and not its keys.** The key by which this Mac knows the phone, and
+  the one for what you typed and did not send, ask for no unlock. That is on purpose: Android throws
+  away a key that asks for one when the phone's screen lock is taken away, and all your pairings
+  would go with it. Nor does this Mac hear anything of the lock. So revoke a phone that you lost,
+  whether the lock was on or not.
+- **A phone without a screen lock has no app lock either,** since there is nothing that Android
+  could ask for. The app opens then. It says so above the Mac's screens until you press **OK**, and
+  in its list of hosts for as long as that is so.
+- **What the app cannot find out never opens it.** If Android does not say within two seconds
+  whether you just unlocked the phone, the app asks. If the file that says whether the lock is on is
+  damaged, it counts as on.
+- **How the app knows that you just unlocked the phone:** by a key in the Android Keystore that
+  works only for five minutes after that. It protects nothing. Android does not count every unlock
+  for it. The face unlock of many phones is one that it takes for weaker: the app asks after that,
+  and in the dialog the same face is enough. For the dialog the app has the permission
+  `USE_BIOMETRIC`, which Android gives without asking you.
+- **Pictures of the app.** While the lock is on, Android keeps none for the list of recent apps.
+  If you go there straight from the app, its card is the app itself, still open, until you go
+  elsewhere. From Android 13 on you can take screenshots all the same, but not while the app is
+  locked, nor while something of another app's lies over it, such as Android's photo picker. Android
+  10 to 12 can keep a picture out of that list only together with every screenshot and recording of
+  the screen: so on these you can take none for as long as the lock is on. While the phone has no
+  screen lock, Android does keep a picture. The one from then stays in that list after you set a
+  screen lock, until you open the app again.
+- **What goes on behind the lock** is what goes on while you use another app: a pairing that waits
+  for your yes, and what an MCP server's app has open to an address that you pressed **Show** for,
+  both told below. The page that you had open stays in the phone's memory, so that it is as you left
+  it. If you left the app while you were choosing a photo for a message or taking one, the photo goes
+  to that page as you return, also before the proof. Nobody sees it there, and nothing is sent, as
+  the app has no connection until it is open. So whoever holds the phone then could add a photo to
+  the message that you had open, but could neither see that message nor send it. You find the photo
+  in it once you have unlocked the app.
+- **One case is known in which a little of a page can be seen first.** For some seconds after your
+  last touch a page can open a small window by itself, such as the calendar of a date. It could be
+  seen for a moment if the phone falls asleep right after you left the app and you come back as it
+  wakes. Nobody has seen that happen.
+- **What was not tried:** Android 10 to 12, unlocking by face, more than five minutes in Google's
+  scanner, and what the phone's assistant gets of the locked app, which is nothing by Android's
+  source. The lock was tried on Android 17, on an emulator, with a PIN and a fingerprint.
+
+**The app is connected only while it is open in front of you.** Three seconds after you leave it, it
+ends its connection, and tries nothing until you are back and past its lock. Only a pairing goes on
+meanwhile, since you may have to look at another app for it. While the app is open, it hears from
+Android whether the phone has a network, when that is another one, whether it wants a sign-in, and
+whether Android keeps the app off it. It does not ask what the network is called or where you are.
+For this it has the permission `ACCESS_NETWORK_STATE`, which Android gives without asking you.
 
 **It is connected to one host at a time,** the one it shows. For the others that the phone is paired
 with it opens no connection, tries nothing and looks up no name. Only what you press yourself makes
@@ -908,9 +967,10 @@ its files and what it keeps, and has no way to speak to the app around it.
   in.
 - **From then on the way to these addresses is open for as long as that host is the one the app
   shows.** That is so also while you have another app in front of you, until Android stops this one,
-  and while a screen of the app's own, such as the list of hosts, is over the page. It shuts as you
-  go to another host, and opens again as you come back. It also shuts as the page is loaded anew or
-  closed. The press on **Show** is the page's to wait for: the app itself does not see it.
+  and while a screen of the app's own, such as the list of hosts or its lock, is over the page. It
+  shuts as you go to another host, and opens again as you come back. It also shuts as the page is
+  loaded anew or closed. The press on **Show** is the page's to wait for: the app itself does not
+  see it.
 - **As long as that way is open, it is so for all that is in the page.** What keeps the page, the
   views and the other apps from those addresses then is WebView alone, by the list and the policy
   that come with each of them. The app writes the list itself, and adds to the policy that this Mac
@@ -977,7 +1037,7 @@ app gives it to the next page of the same Mac alone.
   opens for this Mac and this pairing alone. It lies beside the page's files, so no other app can
   read it, and backups leave it out. Whoever has a copy of the files can see that there is such text
   for one of the hosts, when it last changed, and how much there is of all of it, in steps of 4 KB.
-  As with the pairings' key, it is no protection from whoever holds the phone unlocked, nor from
+  As with the pairings' key, the encryption is no protection from whoever can open the app, nor from
   what has taken over the phone itself.
 - **When it goes:** a text goes as soon as you have cleared it or this Mac has said that it got it,
   or once the page has heard from this Mac that its session, task or repository is not there any
@@ -1011,8 +1071,8 @@ forgets the host, as you unpair or revoke the phone. Each time the app only star
 WebView does it beside the rest, and the app does not wait for it. What the page itself keeps is
 told above, numbers and no names. The other exceptions are a picture that you take, and what WebView
 can log of a photo that it cannot open: both are told next. And Android keeps a picture of the last
-screen of each app, for its list of recent apps, and so of this one too. The app does not prevent
-that.
+screen of each app, for its list of recent apps. While the app's lock is on it keeps none of this
+one, as told above. With the lock off, or on a phone without a screen lock, it does.
 
 **A picture that you take is in the app's folder for ten minutes at most, or until you come back to
 the app.** A camera app hands over a whole picture in one way only: it writes it into a file. So the
@@ -1056,16 +1116,20 @@ for the places in WebView that its pages keep something in, and the phone's key 
 the version and the numbers the app says which of the two has to be updated, also while it is not
 connected. The key is the one secret among them, and it is encrypted, with another key that is in
 the Android Keystore and that Android gives out to nobody, the app included. So whoever has a copy
-of the files gets in nowhere with it. It is no protection from whoever holds the phone unlocked, nor
-from what has taken over the phone itself: the app may use its keys without asking for an unlock.
-Android 10 and 11 can fail to find that other key though it is there. So where a new one could cost
-the phone its key for another host, the app makes it on these two only after you said so.
+of the files gets in nowhere with it. The encryption is no protection from whoever can open the app,
+nor from what has taken over the phone itself: the keys ask for no unlock, and only the app's lock
+does, as told above. Android 10 and 11 can fail to find that other key though it is there. So where
+a new one could cost the phone its key for another host, the app makes it on these two only after
+you said so.
 
 A new key is kept from right before the app calls with a code, since a yes could come that the app
 does not hear of. If the pairing fails for good, that key is deleted at once. If it stays open how
 it ended, the app deletes the key when it next starts after a week. Removing the app deletes
 everything it holds, and tells this Mac nothing: unpair on the phone before you remove it, or revoke
 the phone here.
+
+**Of its lock** the app keeps one more small file in the same place, which backups leave out too. In
+it is whether you turned the lock off, and whether you have read that the phone has no screen lock.
 
 **What the app deletes when you revoke it.** It does so once it hears "not paired" from this Mac.
 Beside your own unpairing, nothing else has it delete anything: not when this Mac does not answer,
@@ -1150,9 +1214,9 @@ of it above the keys.
 
 ### Notices on a locked phone
 
-The app has no connection while it is closed. To tell the phone then that sessions wait for you,
-this Mac sends it an encrypted message, a push, by way of Google's push service, which is what wakes
-an app on Android.
+The app has no connection while it is closed or locked. To tell the phone then that sessions wait
+for you, this Mac sends it an encrypted message, a push, by way of Google's push service, which is
+what wakes an app on Android.
 
 **Off, none is sent.** That takes all of these: remote access, `remote_phone` and `remote_push` are
 on, a paired phone has asked for notices, and this Swarmed keeps house on the data directory. Tests
@@ -1189,7 +1253,8 @@ conversation is in it, no tool's name and nothing that a tool was given, but for
 name. **A session without a title of its own is called by the beginning of your first message,** and
 an agent may have chosen the title of a session or the name of a task. Each name is one line of 60
 characters at most. The phone may show them while it is locked, as its own settings say, and so to
-whoever holds it.
+whoever holds it. **That is the phone's own lock. The app's lock, told above, keeps no notice
+back:** this Mac cannot tell whether the app is locked.
 
 **What is kept for it.** The signing key, in `phone-push.key` in the data directory, readable by you
 alone, as the host key beside it is. And in `swarmed.db`, with the phone: the address at Google's
@@ -1245,6 +1310,9 @@ Anything that breaks one of the promises above is in scope, for example:
   a code**, starting anything of Google's scanner before you press **Scan a code**, connecting to a
   host that it does not show, but to pair with it or unpair from it, telling a host or its page of
   another, or giving one host's page what is for another's.
+- The phone app, with its lock on and on a phone with a screen lock, opening without the proof when
+  it should ask; showing anything of a host, loading its page or connecting to it before that; or
+  letting somebody turn the lock off without the proof.
 - A view or an MCP server's app in the phone app speaking to the app around the page, reading what
   the page or the phone keeps, or getting a photo.
 - A problem in a release artefact or the way it is built and published: the app, the install

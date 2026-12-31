@@ -47,8 +47,20 @@ state="$("${adb}" -s "${serial}" get-state 2>&1 || true)"
 work="$(mktemp -d)"
 flags=/data/local/tmp/webview-command-line
 flagged=
+pinned=
+nobody=cb05c9fac26332f9abc5f4f50b47e39edab18bd5afa645edefa27f5b527c57d2
 
+# What the tests do to the phone they take back themselves. This is for a run that breaks off: the app
+# may go on without anybody who listens, so it ends first.
 cleanup() {
+    "${adb}" -s "${serial}" shell am force-stop "${app}" </dev/null || true
+    if [ -n "${pinned}" ]; then
+        # The PIN of PhoneWithPin.kt.
+        "${adb}" -s "${serial}" shell locksettings clear --old 1234 </dev/null >/dev/null || true
+        # And the host that nobody is, by the one name that its file ever has.
+        "${adb}" -s "${serial}" shell "run-as ${app} sh -c 'rm -f no_backup/hosts/${nobody}*'" \
+            </dev/null 2>/dev/null || true
+    fi
     if [ -n "${flagged}" ]; then
         "${adb}" -s "${serial}" shell rm -f "${flags}" </dev/null || true
     fi
@@ -136,12 +148,29 @@ run() {
     [ "${how}" -eq 0 ] || fail "not every test passed on ${serial}"
 }
 
-run
+# These need a process of their own each: see there. The rest would find the app open already.
+locks=dev.kauneckas.swarmed.lock.LockOnAndroidTest
+run -e notClass "${locks}"
 
 # WebView deletes what a forgotten host's page kept only in a process that has not used it. So this
 # class leaves something behind for a second one, which fails if it finds nothing to delete.
 again=dev.kauneckas.swarmed.page.KeptApartTest
 echo "Once more in a new process, for what goes only at the app's next start: ${again##*.}"
 run -e second_run true -e class "${again}"
+
+# They set a PIN where there is no screen lock, and only on an emulator. Where there is one, it is not
+# theirs, and nothing here may try to take it away.
+hardware="$("${adb}" -s "${serial}" shell getprop ro.hardware </dev/null | tr -d '\r')"
+if [[ "${hardware}" == ranchu || "${hardware}" == goldfish ]] &&
+    "${adb}" -s "${serial}" shell locksettings verify </dev/null | grep -q 'verified successfully'; then
+    pinned=yes
+fi
+for test in \
+    without_a_recent_unlock_the_app_is_closed_until_the_pin_in_android_s_dialog \
+    the_phone_s_unlock_opens_the_app_by_its_key_and_nobody_is_asked; do
+    echo "In a new process: ${test}"
+    run -e by_itself true -e class "${locks}#${test}"
+done
+pinned=
 
 echo "OK: every test passed on ${serial}"

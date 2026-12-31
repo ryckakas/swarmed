@@ -27,7 +27,7 @@ import kotlin.time.Duration.Companion.seconds
 @RunWith(RobolectricTestRunner::class)
 class CodeScannerTest {
     private val scanner = ComesLater()
-    private val inFront = MutableStateFlow(true)
+    private val inUse = MutableStateFlow(true)
     private var waited = 0
 
     @Test
@@ -77,12 +77,12 @@ class CodeScannerTest {
             scanner.comes = 10.seconds
             val scan = async { scan() }
             runCurrent()
-            inFront.value = false
+            inUse.value = false
             advanceTimeBy(1.minutes)
             assertEquals(1, scanner.looks)
             assertFalse(scan.isCompleted)
 
-            inFront.value = true
+            inUse.value = true
             runCurrent()
             assertEquals("a code", (scan.await() as Scanned.Text).text)
         }
@@ -117,7 +117,7 @@ class CodeScannerTest {
 
     private suspend fun TestScope.scan(): Scanned {
         scanner.now = { currentTime }
-        return scanner.scanOnceThere(inFront) { waited++ }
+        return scanner.scanOnceThere(inUse) { waited++ }
     }
 
     /** A scanner that comes [comes] after the start, or never. */

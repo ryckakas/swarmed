@@ -62,10 +62,10 @@ private const val LOOKS_BEFORE_ASKING_AGAIN = 10
  * again until [SCANNER_WAIT] is over, which ends as [Scanned.NotThere].
  *
  * Each look opens the camera if the scanner has come. Android lets no app do that from behind, and
- * tells it nothing: so it looks only while the app is [inFront].
+ * tells it nothing: so it looks only while the app is [inUse].
  */
 internal suspend fun CodeScanner.scanOnceThere(
-    inFront: Flow<Boolean>,
+    inUse: Flow<Boolean>,
     waits: () -> Unit,
 ): Scanned {
     var scanned = scan()
@@ -75,7 +75,7 @@ internal suspend fun CodeScanner.scanOnceThere(
     while (scanned == Scanned.NotThere && look < looks) {
         if (look % LOOKS_BEFORE_ASKING_AGAIN == 0) fetch()
         delay(SCANNER_PAUSE)
-        inFront.first { it }
+        inUse.first { it }
         scanned = scan()
         look++
     }

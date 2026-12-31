@@ -56,20 +56,32 @@ class OpenedByAnotherAppTest {
     val compose = createEmptyComposeRule()
 
     private val app = ApplicationProvider.getApplicationContext<ScriptedApp>()
+    private val opens =
+        Intent(app, MainActivity::class.java)
+            .setAction(Intent.ACTION_VIEW)
+            .setData("swarmed://pair/$A_CODE".toUri())
+            .putExtra(Intent.EXTRA_TEXT, A_CODE)
+            .putExtra("code", A_CODE)
+            .apply { clipData = ClipData.newPlainText("", A_CODE) }
 
     @Test
     fun `an address, a text and extras in the intent change nothing`() {
-        val opens =
-            Intent(app, MainActivity::class.java)
-                .setAction(Intent.ACTION_VIEW)
-                .setData("swarmed://pair/$A_CODE".toUri())
-                .putExtra(Intent.EXTRA_TEXT, A_CODE)
-                .putExtra("code", A_CODE)
-        opens.clipData = ClipData.newPlainText("", A_CODE)
         ActivityScenario.launch<MainActivity>(opens).use { scenario ->
             assertNothingHappened()
             scenario.onActivity { it.startActivity(opens.addFlags(TO_THE_SAME_ONE)) }
             assertNothingHappened()
+        }
+    }
+
+    @Test
+    fun `nor do they open it while it is locked`() {
+        app.locked.turnsOn(app)
+        ActivityScenario.launch<MainActivity>(opens).use { scenario ->
+            assertNothingHappened()
+            assertFalse(app.lock.inUse.value)
+            scenario.onActivity { it.startActivity(opens.addFlags(TO_THE_SAME_ONE)) }
+            assertNothingHappened()
+            assertFalse(app.lock.inUse.value)
         }
     }
 

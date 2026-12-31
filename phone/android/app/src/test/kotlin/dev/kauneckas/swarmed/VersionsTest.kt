@@ -6,6 +6,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import dev.kauneckas.swarmed.lock.LockedPhone
 import dev.kauneckas.swarmed.pairing.ScriptedHosts
 import dev.kauneckas.swarmed.pairing.ScriptedRust
 import dev.kauneckas.swarmed.rust.Loaded
@@ -64,4 +65,5 @@ class LoadsWhenTold(
 ) : SwarmedApp(
         load = { runBlocking { told.await() } },
         hosts = { _, _ -> ScriptedHosts() },
+        locks = LockedPhone()::lock,
     )

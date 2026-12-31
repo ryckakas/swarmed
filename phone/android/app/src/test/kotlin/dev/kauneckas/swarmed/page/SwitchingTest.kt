@@ -100,8 +100,8 @@ class SwitchingTest {
         /** Runs once, right after a page has heard that it may be opened. */
         var asOneMayOpen: (() -> Unit)? = null
 
-        private val inFront =
-            watch.inFront.onCompletion {
+        private val inUse =
+            watch.inUse.onCompletion {
                 asOneMayOpen?.also { asOneMayOpen = null }?.invoke()
             }
 
@@ -120,7 +120,7 @@ class SwitchingTest {
             for (page in alive.all) {
                 val (view, _) =
                     views.getOrPut(page) {
-                        val view = PageOnScreen(page, web, inFront)
+                        val view = PageOnScreen(page, web, inUse)
                         val screen = RuntimeEnvironment.getApplication()
                         view to test.backgroundScope.launch { view.run(screen) }
                     }
@@ -220,11 +220,11 @@ class SwitchingTest {
     fun `a page that has to wait just as it may be opened gets its WebView once it is shown`() =
         with { app ->
             val (studio, den) = app.there
-            app.watch.inFront.value = false
+            app.watch.inUse.value = false
             app.shows(studio)
             val page = app.shown
             app.asOneMayOpen = page::goesAway
-            app.watch.inFront.value = true
+            app.watch.inUse.value = true
             runCurrent()
             assertNull("it did come to that", app.asOneMayOpen)
             app.sees(den)
@@ -456,13 +456,13 @@ class SwitchingTest {
             app.types(studio, "r")
             app.types(studio, "roses")
             assertEquals("somebody types", "r", app.typed(studio))
-            app.watch.inFront.value = false
+            app.watch.inUse.value = false
             runCurrent()
             assertEquals("roses", app.typed(studio))
             app.types(studio, "roses and")
             assertEquals("at once from then on", "roses and", app.typed(studio))
 
-            app.watch.inFront.value = true
+            app.watch.inUse.value = true
             runCurrent()
             app.types(studio, "roses and tulips")
             assertEquals("roses and", app.typed(studio))

@@ -72,17 +72,17 @@ private val LINE = 1.2.em
 private class Lines(
     /** The hosts that may still list the phone, though the user unpaired it. */
     val mayList: List<RemovedHost>,
-    /** What became of the text that they typed on the page that is shown. */
-    val ofText: List<OfText>,
+    /** Of this phone, and of what became of the text that they typed on the page that is shown. */
+    val toRead: List<ToRead>,
 ) {
     /** One that waits for the user's OK. */
-    class OfText(
+    class ToRead(
         @StringRes val words: Int,
         /** They have read it. */
         val onKnown: () -> Unit,
     )
 
-    val areNone: Boolean get() = ofText.isEmpty() && mayList.isEmpty()
+    val areNone: Boolean get() = toRead.isEmpty() && mayList.isEmpty()
 }
 
 /**
@@ -144,13 +144,18 @@ private fun HostPage.itsHost(all: List<KnownHost>): KnownHost =
 private fun Running.linesOver(shown: HostPage?): Lines {
     val anew by pages.openedAnew.collectAsState()
     val isAnew = anew != null && anew == shown?.id
-    val ofText =
+    val switch = lock.switch
+    val hasNoScreenLock by switch.saysNoScreenLock.collectAsState()
+    val ofPhone =
         listOfNotNull(
-            Lines.OfText(R.string.line_opened_anew, pages::knowsOpenedAnew).takeIf { isAnew },
+            Lines
+                .ToRead(R.string.line_no_screen_lock) { switch.knowsNoScreenLock() }
+                .takeIf { hasNoScreenLock },
+            Lines.ToRead(R.string.line_opened_anew, pages::knowsOpenedAnew).takeIf { isAnew },
         )
     return Lines(
         hosts.removed.mayList(),
-        ofText +
+        ofPhone +
             shown
                 ?.ui
                 ?.drafts
@@ -161,7 +166,7 @@ private fun Running.linesOver(shown: HostPage?): Lines {
 
 /** Of what the phone keeps for this one host. */
 @Composable
-private fun KeptDrafts.lines(): List<Lines.OfText> =
+private fun KeptDrafts.lines(): List<Lines.ToRead> =
     // Else the first frame with another page would still have what is said of the one before.
     key(this) {
         val lost by disk.isLost.collectAsState()
@@ -173,11 +178,11 @@ private fun KeptDrafts.lines(): List<Lines.OfText> =
             onPage.knowsUnheard()
         }
         listOfNotNull(
-            Lines.OfText(R.string.line_text_lost, disk::knowsLost).takeIf { lost },
+            Lines.ToRead(R.string.line_text_lost, disk::knowsLost).takeIf { lost },
             Lines
-                .OfText(R.string.line_text_not_kept, knowsNotKept)
+                .ToRead(R.string.line_text_not_kept, knowsNotKept)
                 .takeIf { keeps == DraftsDisk.Keeps.No || unheard },
-            Lines.OfText(R.string.line_text_held_back, onPage::knowsHeldBack).takeIf { heldBack },
+            Lines.ToRead(R.string.line_text_held_back, onPage::knowsHeldBack).takeIf { heldBack },
         )
     }
 
@@ -305,7 +310,7 @@ private fun LinesAbove(
                     Modifier.leadsToTheList(isSeen, onHosts),
                 ) { LeadsOn() }
             }
-            for (line in lines.ofText) {
+            for (line in lines.toRead) {
                 Line(stringResource(line.words), Modifier.fillMaxWidth()) {
                     OkButton(line.onKnown, LocalContentColor.current, isSeen)
                 }

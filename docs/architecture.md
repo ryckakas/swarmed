@@ -338,6 +338,7 @@ stops no phone, and an endpoint that cannot open stops no browser.
 | `hosts/` in the app (`phone/android`) | keeps the hosts the phone is paired with, each with a key of its own that the Android Keystore encrypts, and the link to the one that is shown. Goes from one host to another, and forgets one as the user unpairs it, whether that host can be reached or not (`KeptHosts`) |
 | `pairing/` in the app | takes a pairing from the code to the host's name and colour (`Pairer`), beside the screens, which draw it and decide nothing. Google's scanner is behind `CodeScanner` |
 | `list/` in the app | the list of hosts, which is the app's own screen: where in it the user is, and what they do there: go to another host, rename one, unpair one (`HostList`), beside the screens that draw it |
+| `lock/` in the app | the app's lock: says whether the app is open or locked (`AppLock`), has Android ask who holds the phone, and keeps the app's windows from sight and touch until then |
 | `page/` in the app | what is around [the host's page](#the-page-in-the-app): keeps the page of the shown host, and of the one before it, which waits without a link (`HostPages`), and the files of each host's UI (`PageFiles`), passes on what a page asks of its host (`Bridge`), and decides what the page gets at an address (`Doors.kt`) and where a link leads (`Links.kt`) |
 
 A phone comes over iroh alone and a browser over HTTP alone, so neither can pass as the other. What
@@ -393,11 +394,11 @@ The app has no screens of its own for sessions. It shows the host's page, the `u
 browser gets too, in an Android WebView. So the phone screens come with the Swarmed on the host, and
 a newer one there brings newer screens without a new app.
 
-- **At a start the page that is kept shows at once,** and connects. Without a network, or after ten
-  seconds without a link, a screen of the app's own takes its place and says what is the case, until
-  a link is up. From then on the page stays, also when the link is lost (`Sight`). The app's own
-  screen lies over the page until that says that its screens are drawn. Where the page does not come,
-  it says why (`PageOnScreen`).
+- **At a start the page that is kept shows as soon as the app is open,** and connects. Without a
+  network, or after ten seconds without a link, a screen of the app's own takes its place and says
+  what is the case, until a link is up. From then on the page stays, also when the link is lost
+  (`Sight`). The app's own screen lies over the page until that says that its screens are drawn.
+  Where the page does not come, it says why (`PageOnScreen`).
 - **It starts in the user's own look,** before it has heard anything of the host. The page hands the
   app the look that the host said (`ui/src/keptLook.ts`), which keeps it beside the files of that
   host (`KeptLook`) and gives it to the next page with its first word. What the host says since then
