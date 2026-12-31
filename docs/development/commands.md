@@ -459,7 +459,9 @@ comes back to it.
 **No notice ever comes from it.** It takes a phone's registration and answers as a real host does,
 also a sample, but nothing goes to Google: a phone that hears "sent" gets none. It shows nothing of
 what a phone registered with. It only says that the phone did, which kinds its user turned off, and
-whether the address was dead before. Its key for notices is made up anew in each run.
+whether the address was dead before or is another one than the phone gave last. Its key for notices
+is made up anew in each run. After `unpair` it sends no last push either: a phone that is away hears
+of it only as it calls.
 
 `off` to `nosample` end no link, as nothing of the kind does at a real host. A phone that is connected
 hears of it only as it asks: for a sample, as it registers, or how notices stand. To have it ask that

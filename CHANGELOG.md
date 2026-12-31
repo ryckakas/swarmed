@@ -26,6 +26,14 @@ notice adds its line under Unreleased.
   has notices, `swarmed device list` says in a new last field of its line whether they are on or
   stopped, and what to do then. See [Notices on a locked
   phone](docs/configuration.md#notices-on-a-locked-phone).
+- **Notices on a locked phone wait while you use this Mac.** Once you have locked it or left it
+  alone for two minutes, the phone is told what still waits. To have each sent at once all the same,
+  turn on **Notices also while you use this Mac**, right below the switch for notices. See [While
+  you use this Mac](docs/configuration.md#while-you-use-this-mac).
+- **A phone that you revoke can forget this Mac while its app is closed or locked.** If it gets
+  notices, Swarmed sends it one last message for that, which can come late or not at all. It takes
+  [an app](phone/CHANGELOG.md) built from this version or a newer one. See [The last message to a
+  phone you revoke](docs/configuration.md#the-last-message-to-a-phone-you-revoke).
 
 ### Changed
 

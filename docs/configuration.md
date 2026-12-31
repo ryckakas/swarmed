@@ -2165,6 +2165,7 @@ Phone app are:
 | How phones reach this Mac | the relay they reach it by, or since when none can and why. Under it [the relays](#the-relays) they look for it at, with a mark at the one in use |
 | Pair the phone app | [pairing one](#pairing-a-phone-app), while remote access and the phone app are on |
 | Notices on a locked phone | [tells a paired phone that sessions wait for you](#notices-on-a-locked-phone), also while its app is closed or locked, once they are turned on in the app too. It can be turned on only while remote access and the phone app are on, and off at any time |
+| Notices also while you use this Mac | sends them [while you are at this Mac](#while-you-use-this-mac) too, instead of once you have left it. It can be turned on and off at any time, and counts while the notices are on |
 | Keep this Mac awake for the phone app | [keeps it from going to sleep by itself](#keeping-this-mac-awake), so that a phone reaches it. It can be turned on only while remote access and the phone app are on, and off at any time |
 | Paired phones | the phones, how each is connected, [whether its app or Swarmed has to be updated](#whether-a-phone-app-and-swarmed-fit), whether it gets [notices](#notices-on-a-locked-phone), and Revoke. The browsers stay under General, as Paired browsers |
 
@@ -2270,8 +2271,10 @@ and the code goes on waiting: close the dialog, or press Ctrl-C.
 
 **A phone you lost:** **Revoke** in Settings → Remote access → Phone app, or `swarmed device revoke
 ID`. It gets into nothing here from then on. The app deletes what it holds of this Mac as it hears
-of that: at once if it is connected, otherwise when it next gets through to this Mac, which it may
-never do. An app that shows another host is not connected to this one.
+of that: at once if it is connected, otherwise by [a last
+message](#the-last-message-to-a-phone-you-revoke) if it gets notices of this Mac, or when it next
+gets through to this Mac. It may never hear of it. An app that shows another host is not connected
+to this one.
 
 **A phone you no longer use** can go the same way, or [unpair on the
 phone](#unpairing-on-the-phone): then it takes itself off the list here.
@@ -2381,9 +2384,10 @@ Mac's app. Where the keyboard sends what it hears is for its settings to say.
 
 **Before the app opens, Android asks who you are,** by your fingerprint, your face, or the phone's
 PIN, pattern or password. Until then the app says "Swarmed is locked", shows nothing of your hosts
-on its screen and connects to none. [Notices](#notices-on-a-locked-phone) come all the same, if you
-turned them on, and can name a host and its sessions. The lock is for the whole app, and is on
-unless you turn it off.
+on its screen and connects to none, but to tell one [where its notices go
+now](#when-google-gives-the-phone-another-address). [Notices](#notices-on-a-locked-phone) come all
+the same, if you turned them on, and can name a host and its sessions. The lock is for the whole
+app, and is on unless you turn it off.
 
 | When | What the app does |
 | --- | --- |
@@ -2528,9 +2532,12 @@ calls each of them a host, and shows one at a time.
 
 **The app is connected to the host it shows, and to no other.** So an agent that waits for you on
 another one shows only once you go there, or by a [notice](#notices-on-a-locked-phone) if you turned
-them on for that host. And what a host has to tell the phone, such as that you revoked it there or
-that the host has [other relays](#what-a-change-does), the phone hears only while it shows that
-host.
+them on for that host. And what a host has to tell the phone, such as that it has [other
+relays](#what-a-change-does), the phone hears only while it shows that host. There are two
+exceptions, both for a host that sends this phone notices. That you revoked the phone there can also
+come as [a last message](#the-last-message-to-a-phone-you-revoke). And while the app is closed or
+locked, it calls such a host to tell it [another
+address](#when-google-gives-the-phone-another-address).
 
 **What you typed stays when you go to another host and come back,** and so does the place you were
 at. The app asks nothing before it goes. It keeps the screens of the host you were at last, and of
@@ -2715,7 +2722,8 @@ If it says "It was not kept" as you turn the switch, that is as with
 **Turned off in the app,** the notices of that host go from the phone, the phone gives up its
 address at Google, and the Mac is told: at once, or as the app next connects to it. The same goes
 when you [unpair](#unpairing-on-the-phone), or once the app hears that the phone was revoked. If you
-pair with a Mac again that the phone is still paired with, the switch stays as it was.
+pair with a Mac again that the phone is still paired with, the switch stays as it was, and the app
+sets the notices up once more.
 
 #### What a notice says
 
@@ -2769,7 +2777,8 @@ away.
 **When one is sent:**
 
 - **About five seconds after something changed.** So several that come at once make one notice, and
-  one that you answer right away makes none. It makes no difference yet whether you are at this Mac.
+  one that you answer right away makes none.
+- **Not while you use this Mac,** but [once you have left it](#while-you-use-this-mac).
 - **Requests and errors are sent as urgent,** a finished session is not. On a phone that has lain
   still for a while, that one can come late.
 - **For a phone that is off or has no network** Google keeps it for a day.
@@ -2799,16 +2808,88 @@ away.
 
 **The list of devices says how they stand,** in Settings and with `swarmed device list`: "Notices
 on", or **"Notices stopped: open the app on this phone once"**. They stop when Google no longer
-takes the address that the phone gave. Once the app has given another, the phone is told again what
-still waits. In Settings the phone's line says "Notices stopped", and the sentence stands below the
-list. While the switch is off, neither says anything.
+takes the address that the phone gave. Once the app has given
+[another](#when-google-gives-the-phone-another-address), the phone is told again what still waits.
+In Settings the phone's line says "Notices stopped", and the sentence stands below the list. While
+the switch is off, neither says anything.
 
-**Turned off on this Mac, it sends nothing more.** What is on a phone's screen stays there. The
+**Turned off on this Mac, it sends nothing more,** also no [last
+message](#the-last-message-to-a-phone-you-revoke). What is on a phone's screen stays there. The
 phones stay as they are, so that turning it on again needs nothing on them.
 
 The setting is `remote_push`. Swarmed does not write it into `settings.toml` while it is off, and it
 counts only while remote access and the phone app are on. Agents cannot turn it on: `configure`
 refuses it, and does not propose it either.
+
+#### While you use this Mac
+
+**A notice waits while you use this Mac,** since Swarmed tells you here already. You use it as long
+as it is not locked, somebody touched it less than two minutes ago, and Swarmed is open here.
+Closing its window leaves it open, quitting it does not.
+
+**Once you lock this Mac or have left it alone for two minutes,** all that still waits goes to the
+phone at once. What you answered here meanwhile never does. A finished session that waited so comes
+without a sound, unless Swarmed was started anew in between. Requests and errors make theirs.
+
+What does not wait:
+
+- **that something is over:** its notice goes from the phone while you are still here, and nothing
+  sounds;
+- **the sample** of **Try**, and [the last message](#the-last-message-to-a-phone-you-revoke);
+- **anything where only `swarmed serve` runs,** on a system other than macOS, or while macOS does
+  not say whether somebody is here.
+
+What Swarmed cannot do better:
+
+- **After you lock this Mac it can take up to 15 seconds** until it notices.
+- **Somebody else counts as you,** also under another account of this Mac.
+- **So does a program that moves the pointer,** as some do to keep a Mac awake. Notices then wait
+  for as long as it does that.
+
+**To get them at once all the same,** turn on **Notices also while you use this Mac** in Settings →
+Remote access → Phone app. The setting is `remote_push_always`. Swarmed does not write it into
+`settings.toml` while it is off, and it counts only while notices are on. Agents cannot turn it on:
+`configure` refuses it, and does not propose it either.
+
+#### The last message to a phone you revoke
+
+**If you revoke a phone that gets notices of this Mac, Swarmed sends it one more message,** which
+says only that the phone is not paired any more. The app then forgets this Mac and
+[deletes](../SECURITY.md#the-phone-app-not-released) what it holds of it, also while it is closed or
+locked and without you. The phone shows nothing for it: the notices of this Mac go, and the [list of
+hosts](#several-hosts) says "Not paired any more", with **Pair again**.
+
+**It shuts nobody out:** the phone gets into nothing here from the moment you revoke it, whether the
+message arrives or not. And it can stay away or come late:
+
+- **Notices have to be on, here and in the app for this Mac,** and must not have stopped. If you
+  turn them, the phone app or remote access off here before the message has gone, it never goes.
+- **Swarmed has to run here and reach Google.** It sends the message at once, and if that fails it
+  tries again for up to seven days. If none runs, the message waits for the next one that is started
+  within that time.
+- **It is not urgent.** A phone that has lain still for a while may take it only hours later. For
+  one that is off or has no network Google keeps it for four weeks.
+- **[What keeps a notice from you](#when-notices-come-and-when-not) keeps this one too.** After
+  "Force stop" it does not come until the app is opened.
+
+If the message does not arrive, the app hears of it as it next gets through to this Mac. A phone
+that [unpaired itself](#unpairing-on-the-phone) gets none. What waits in the data directory for it,
+and what somebody could do with that, is in [SECURITY.md](../SECURITY.md#notices-on-a-locked-phone).
+
+#### When Google gives the phone another address
+
+Google may give a phone another address for its notices at any time, and until this Mac knows it,
+none arrives. So the app tells it to each host that it concerns: as it next connects to that host,
+or before that by itself, while it is closed or locked. The same goes for the first address, if you
+left the app before Google had given it one.
+
+**For that the app makes one short call to each of these hosts,** and does nothing else: it keeps no
+connection, loads nothing, asks the host for nothing and shows nothing. **Android decides when,**
+and on a phone that has lain still that can take hours. If a host is not reached, the app tries
+again for three days, after longer and longer pauses, but no more once the phone was restarted.
+After that the notices of that host come again only once you have opened the app and gone to it.
+
+While you have the app open it makes no such call.
 
 #### The key for notices
 
@@ -2998,9 +3079,11 @@ right to read it if they have it, as after you put it back from a backup.
   delete it.
 - **Your phones are not told that you deleted it,** and keep what they hold of this Mac: the file
   may be gone for a moment only, so a phone that is connected is just asked to try again. To have
-  your phones delete what they hold, revoke them while they are connected, and delete the key after
-  that. A phone that is away hears that it was revoked only when it next reaches this Mac, which it
-  can do only while another phone is paired or being paired.
+  your phones delete what they hold, revoke them first, best while they are connected, and delete
+  the key once their [lists of hosts](#several-hosts) say "Not paired any more". A phone that is
+  away can hear that it was revoked by [a last message](#the-last-message-to-a-phone-you-revoke), or
+  when it next reaches this Mac, which it can do only while another phone is paired or being paired.
+  Neither is possible any more once the key is deleted, unless Google has the message by then.
   [Revoking](../SECURITY.md#the-phone-app-not-released) says more.
 - **Put back before you make another pairing code,** the file brings its phones back: they are on
   the list again and get in.

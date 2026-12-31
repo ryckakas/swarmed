@@ -70,9 +70,9 @@ bytes long: the JSON, and spaces behind it until it is that long. The files leav
   the same notice, and any other is a new one.
 - **The names are somebody else's words:** an agent may have chosen one. Each is one line of 60
   characters at most, may be empty, and is shown as text and nothing else.
-- **`quiet` says that the user has seen this one in the app already,** so the phone shows it without
-  a sound. It is left out otherwise. The host does not mark what it only sent before: the app knows
-  which notices it showed.
+- **`quiet` says that the user has seen this one already,** in the app or at the host, so the phone
+  shows it without a sound. It is left out otherwise. The host does not mark what it only sent
+  before: the app knows which notices it showed.
 - **`protocol` is the number the push is written for,** the one that the phone picked when it was
   last connected.
 
@@ -121,7 +121,8 @@ last, and 405 for another method. 500 is a fault on the host, which its user has
 for another:
 
 - **It asks how notices stand on each connection,** and goes by the answer if its user wants notices
-  from this host. While `on` is false there is nothing to do.
+  from this host. While `on` is false there is nothing to do. Only on a connection that it makes to
+  register another address, while it is closed or locked, does it not ask.
 - **An address is good for one `key` only,** the one it was made for: the push service takes nothing
   there that another key has signed. So the app keeps the two together. If the host says another
   `key`, the app gets a new address for that one, and registers with it.

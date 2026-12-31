@@ -449,18 +449,18 @@ paired again.
 
 **Agents cannot reach it through Swarmed.** The `configure` tool cannot turn remote access on,
 change its port, turn on terminals and the task's browser (`remote_shell`), the phone app
-(`remote_phone`), notices on a locked phone (`remote_push`) or keeping the Mac awake for the app
-(`remote_keep_awake`), choose the relays phones find it at (`remote_relays`), or pair a device, not
-even as a proposal, and `swarmed device pair`,
-`revoke` and `swarmed serve` refuse to run in an agent's shell. The yes that lets a phone app in is
-pressed in Swarmed's window or typed into that same command, and no tool of Swarmed's gives it. A
-device an agent paired would answer that agent's own permission requests. These are rails, not
-walls: Swarmed does not sandbox agents, and a program running as you, an agent included, can do with
-Swarmed's files what you can. It can find a browser's waiting code from its hash in `swarmed.db` and
-pair with it, or turn `remote_access`, `remote_shell` and `remote_phone` on in `settings.toml`, add
-a device of its own to `swarmed.db` and call the server on `127.0.0.1`. This is the trust Swarmed
-places in agents everywhere else: what runs as you can already act as you on this Mac, without
-remote access.
+(`remote_phone`), notices on a locked phone (`remote_push`), having them sent while you use this Mac
+too (`remote_push_always`) or keeping the Mac awake for the app (`remote_keep_awake`), choose the
+relays phones find it at (`remote_relays`), or pair a device, not even as a proposal, and `swarmed
+device pair`, `revoke` and `swarmed serve` refuse to run in an agent's shell. The yes that lets a
+phone app in is pressed in Swarmed's window or typed into that same command, and no tool of
+Swarmed's gives it. A device an agent paired would answer that agent's own permission requests.
+These are rails, not walls: Swarmed does not sandbox agents, and a program running as you, an agent
+included, can do with Swarmed's files what you can. It can find a browser's waiting code from its
+hash in `swarmed.db` and pair with it, or turn `remote_access`, `remote_shell` and `remote_phone` on
+in `settings.toml`, add a device of its own to `swarmed.db` and call the server on `127.0.0.1`. This
+is the trust Swarmed places in agents everywhere else: what runs as you can already act as you on
+this Mac, without remote access.
 
 ## The phone app (not released)
 
@@ -496,7 +496,9 @@ keeps this Mac from going to sleep by itself on its power adapter and does nothi
 Another, `remote_push`, off by default too, lets Swarmed tell a phone that sessions wait for you
 while the app on it is closed or locked. The app has a switch of its own for that, which is off as
 well until you turn it on. It goes through Google's push service. What Google learns by it, and what
-it cannot, is told [below](#notices-on-a-locked-phone).
+it cannot, is told [below](#notices-on-a-locked-phone). Notices wait while you use this Mac, and how
+Swarmed knows that you do is told there too. A third setting, `remote_push_always`, off by default
+as well, has them sent all the same.
 
 **What it connects to, once it is open.** It is built on [iroh](https://www.iroh.computer), which
 connects two devices by their keys: directly where the network allows it, and through a relay, a
@@ -570,10 +572,9 @@ alone. A file that others can read, such as one put back from a backup, is set b
 Swarmed reads it, and not used if that fails. Swarmed never logs the key. Whoever has it gets into
 nothing on this Mac, but can pretend to be this Mac to your phones. If it may have been read, delete
 the file and pair your phones again: until then a phone still trusts the old key. Deleting it tells
-your phones nothing, so they keep what they hold: to have them delete that, revoke them first, while
-they are connected. How, and what else deleting the key does, is in
-[Projects and configuration](docs/configuration.md#the-host-key). A backup of the data directory
-holds the key.
+your phones nothing, so they keep what they hold: to have them delete that, revoke them first, and
+delete the file once they have. How, and what else deleting the key does, is in [Projects and
+configuration](docs/configuration.md#the-host-key). A backup of the data directory holds the key.
 
 **How a phone is paired.** With a one-time code, a number and your yes:
 
@@ -644,11 +645,13 @@ request is there, and right before anything is done or given.
 
 At the words "not paired" the app deletes what it holds of this Mac, as told further below, so
 Swarmed says them only to a phone that you revoked or that has just taken itself off the list, and
-only when it is sure. While it cannot read its list of phones, or the host key they were paired
-under is not in its file, it tells paired phones "try again", lets nobody in, does nothing they ask
-for and ends the connections there are. The phones keep their pairing. One that is neither paired
-nor revoked here, as after an older copy of the data directory was put back, hears "try again" if it
-is connected, and is refused like a stranger after that. Nothing tells it to delete anything.
+only when it is sure. It says them as the phone calls, and to one that you revoked also by [a last
+push](#notices-on-a-locked-phone). While it cannot read its list of phones, or the host key they
+were paired under is not in its file, it tells paired phones "try again", lets nobody in, does
+nothing they ask for and ends the connections there are. The phones keep their pairing. One that is
+neither paired nor revoked here, as after an older copy of the data directory was put back, hears
+"try again" if it is connected, and is refused like a stranger after that. Nothing tells it to
+delete anything.
 
 Strangers, revoked phones and phones that pair share a few places, for a few seconds each at most,
 apart from the room kept for paired phones. A phone that waits for your yes holds none of them.
@@ -738,9 +741,11 @@ gets into nothing here from then on. One that is connected, even the only one, i
 "not paired": at once when the Swarmed that serves it revoked it, and within 15 seconds when another
 one on the same data did. One that is away hears it when it next reaches this Mac, which it can do
 only while another phone is paired or being paired, since the way in is closed otherwise. A phone is
-away too while the app on it is not in front of anybody, is locked, or shows another host. Until it
-hears it, it keeps what it holds of this Mac. Putting back an older copy of the data directory can
-pair a revoked phone again, [as it can a browser](#remote-access).
+away too while the app on it is not in front of anybody, is locked, or shows another host. One that
+gets notices of this Mac is also sent [a last push](#notices-on-a-locked-phone) that says so, which
+can reach it while it is away, but may not. Until it hears it, it keeps what it holds of this Mac.
+Putting back an older copy of the data directory can pair a revoked phone again, [as it can a
+browser](#remote-access).
 
 Until it is cut off, the phone still gets what was on its way to it and hears what happens in your
 sessions. It can have nothing new done: its next request is refused, and cuts it off at once. **What
@@ -751,12 +756,14 @@ phone, and stop what you did not ask for.
 To say it, Swarmed still takes the call of a revoked phone, for about half a second, and answers
 nothing else. As that connection is made the phone can learn this Mac's network addresses. For this
 Swarmed keeps the public key of each revoked phone, without its name or a time, until that phone is
-paired again or there is a new host key. The key lets nobody in.
+paired again or there is a new host key. The key lets nobody in. Beside it stands for a while what
+the last push takes, if there is to be one, as told [below](#notices-on-a-locked-phone).
 
 **A revoked phone is sent no more notices.** What it takes to send them is deleted at once, with the
-phone. One that Google already has can still arrive, up to a day later if the phone was off, and
-those on its screen stay there, until the app hears that the phone was revoked. If an older copy of
-the data directory pairs the phone again, it can get notices again too.
+phone, but for what that last push takes. One that Google already has can still arrive, up to a day
+later if the phone was off, and those on its screen stay there, until the app hears that the phone
+was revoked. If an older copy of the data directory pairs the phone again, it can get notices again
+too.
 
 **Unpairing on the phone.** The app can end the pairing too, from its list of hosts. It first
 deletes what it holds of this Mac, as told further below, and then asks this Mac once, for about ten
@@ -794,12 +801,14 @@ Android and the library that brings the app its notices write into Android's log
 
 **The app has a lock of its own,** which is on unless you turn it off. Before the app opens, Android
 asks for your fingerprint, your face or the phone's PIN, pattern or password. The dialog is
-Android's: the app hears only whether it was you. Until then the app loads no page, connects to no
-host and names none on its screen. The [notices](#notices-on-a-locked-phone) that you turned on for
-a host are outside the app, and the lock keeps none of them back. It does not ask within five
-minutes of the phone's last unlock or of the last such proof, nor as you come back within five
-minutes. When it asks and how to turn it off, which takes the same proof, is in [Projects and
-configuration](docs/configuration.md#the-apps-lock).
+Android's: the app hears only whether it was you. Until then the app loads no page, keeps no
+connection to a host and names none on its screen. There is one exception: if Google has given the
+phone another address for a host's notices, the app calls that host, tells it the address and asks
+it for nothing else, as told [below](#notices-on-a-locked-phone). The
+[notices](#notices-on-a-locked-phone) that you turned on for a host are outside the app, and the
+lock keeps none of them back. It does not ask within five minutes of the phone's last unlock or of
+the last such proof, nor as you come back within five minutes. When it asks and how to turn it off,
+which takes the same proof, is in [Projects and configuration](docs/configuration.md#the-apps-lock).
 
 - **What it stops:** somebody who gets hold of the phone while it is unlocked, once those five
   minutes are over. As long as the app is locked, nothing of a host is to be had from its screens:
@@ -840,14 +849,15 @@ configuration](docs/configuration.md#the-apps-lock).
   screen lock, Android does keep a picture. The one from then stays in that list after you set a
   screen lock, until you open the app again.
 - **What goes on behind the lock** is what goes on while you use another app: a pairing that waits
-  for your yes, what an MCP server's app has open to an address that you pressed **Show** for, and a
-  push, which shows its notice and has the app load no page and connect to no host. All three are
+  for your yes, what an MCP server's app has open to an address that you pressed **Show** for, a
+  push, which shows its notice or has the app forget a host that you revoked the phone on, and the
+  call that tells a host another address for its notices. The last two load no page. All four are
   told below. The page that you had open stays in the phone's memory, so that it is as you left it.
   If you left the app while you were choosing a photo for a message or taking one, the photo goes to
   that page as you return, also before the proof. Nobody sees it there, and nothing is sent, as the
-  app has no connection until it is open. So whoever holds the phone then could add a photo to the
-  message that you had open, but could neither see that message nor send it. You find the photo in
-  it once you have unlocked the app.
+  page has no connection until the app is open. So whoever holds the phone then could add a photo to
+  the message that you had open, but could neither see that message nor send it. You find the photo
+  in it once you have unlocked the app.
 - **One case is known in which a little of a page can be seen first.** For some seconds after your
   last touch a page can open a small window by itself, such as the calendar of a date. It could be
   seen for a moment if the phone falls asleep right after you left the app and you come back as it
@@ -858,15 +868,18 @@ configuration](docs/configuration.md#the-apps-lock).
 
 **The app is connected only while it is open in front of you.** Three seconds after you leave it, it
 ends its connection, and tries nothing until you are back and past its lock. Only a pairing goes on
-meanwhile, since you may have to look at another app for it. While the app is open, it hears from
-Android whether the phone has a network, when that is another one, whether it wants a sign-in, and
-whether Android keeps the app off it. It does not ask what the network is called or where you are.
-For this it has the permission `ACCESS_NETWORK_STATE`, which Android gives without asking you.
+meanwhile, since you may have to look at another app for it. And as long as it is closed or locked,
+it may call a host to tell it another address for its notices, as told
+[below](#notices-on-a-locked-phone). While the app is open, it hears from Android whether the phone
+has a network, when that is another one, whether it wants a sign-in, and whether Android keeps the
+app off it. It does not ask what the network is called or where you are. For this it has the
+permission `ACCESS_NETWORK_STATE`, which Android gives without asking you.
 
 **It is connected to one host at a time,** the one it shows. For the others that the phone is paired
 with it opens no connection, tries nothing and looks up no name. Only what you press yourself makes
 a second connection meanwhile: pairing with another host, and unpairing, which asks the host that
-you unpair, once.
+you unpair, once. While it is closed or locked it shows none, and that call may go to several hosts
+at the same time.
 
 **Your hosts learn nothing of each other from the app.** A phone that is paired with several shares
 nothing between them:
@@ -1147,9 +1160,10 @@ the phone here.
 **Of its lock** the app keeps one more small file in the same place, which backups leave out too. In
 it is whether you turned the lock off, and whether you have read that the phone has no screen lock.
 
-**What the app deletes when you revoke it.** It does so once it hears "not paired" from this Mac.
-Beside your own unpairing, nothing else has it delete anything: not when this Mac does not answer,
-refuses the call or says "try again", nor when the versions do not fit.
+**What the app deletes when you revoke it.** It does so once it hears "not paired" from this Mac:
+while it is open and connected, or by [the last push](#notices-on-a-locked-phone), also while it is
+closed or locked. Beside your own unpairing, nothing else has it delete anything: not when this Mac
+does not answer, refuses the call or says "try again", nor when the versions do not fit.
 
 - **At once:** the phone's key for this Mac, the relays, the version and the protocol numbers of its
   Swarmed, the files of the page, your look and the text you had not sent. This Mac's
@@ -1233,15 +1247,22 @@ of it above the keys.
 
 ### Notices on a locked phone
 
-The app has no connection while it is closed or locked. To tell the phone then that sessions wait
+The app keeps no connection while it is closed or locked. To tell the phone then that sessions wait
 for you, this Mac sends it an encrypted message, a push, by way of Google's push service, which is
 what wakes an app on Android.
 
-**Off, none is sent.** That takes all of these: remote access, `remote_phone` and `remote_push` are
-on, a paired phone has asked for notices, which the app does only once you turned them on there for
-this Mac, and this Swarmed keeps house on the data directory. Tests hold this with each of them
-missing in turn. The key they are signed with is made only once a paired phone asks how notices
-stand while all three settings are on.
+**Off, none is sent.** To send one takes all of these: remote access, `remote_phone` and
+`remote_push` are on, a paired phone has asked for notices, which the app does only once you turned
+them on there for this Mac, and this Swarmed keeps house on the data directory. Tests hold this with
+each of them missing in turn. The key they are signed with is made only once a paired phone asks how
+notices stand while all three settings are on.
+
+**While you use this Mac they wait,** unless `remote_push_always` is on. To know whether you do,
+Swarmed has macOS's own `/usr/sbin/ioreg` say whether this Mac is locked and for how long nobody has
+touched it, and asks that only when a notice is due. What `ioreg` prints has the names of this Mac's
+users in it. Swarmed reads those two values and no name, and none of it is logged, stored or sent.
+What counts as using this Mac is in [Projects and
+configuration](docs/configuration.md#while-you-use-this-mac).
 
 **Where they go:** to `https://fcm.googleapis.com/` and nowhere else, whatever address a phone
 names, and only once the other end has proven to be that host by a certificate that this Mac trusts.
@@ -1259,7 +1280,10 @@ standard wants a contact in the signature. It is `https://example.com`, so it na
 - the public half of the signing key. It stays the same, so Google can tell which pushes come from
   the same Mac;
 - when one is sent, and whether it is urgent. It is if it tells the phone of a request or an error
-  that is new to it, or is a sample.
+  that is new to it, or is a sample. Since notices wait while you use this Mac, the time can also
+  tell when you left it;
+- for how long Google is to keep it if it cannot reach the phone: a day, and four weeks for the last
+  push to a phone that you revoked. So Google can tell which one that is.
 
 Google can also delay one, hold it back or drop it. **It cannot read one,** nor tell by its size how
 much waits: it is encrypted for that phone, and each is 2,151 bytes long. Nor can it make one up,
@@ -1271,7 +1295,8 @@ it
 
 - that the app with this ID wants an address, the public half of this Mac's signing key, for which
   the address is to be good, and a name for the address, made up at random. That is as you turn
-  notices on for this Mac, and later when the address has to be replaced;
+  notices on for this Mac, as you pair with it anew while they are on, and later when the address
+  has to be replaced;
 - that an address is over: as you turn them off, as you unpair, as the address is replaced, or as
   the app hears that the phone was revoked;
 - for each push, that it has arrived.
@@ -1308,27 +1333,63 @@ look at that setting in the phone before you turn notices on: it may be set to s
   without signs that nobody sees.
 - **Pressed, it leads to the app's lock.** The app loads no page and connects to no host for it
   before the proof, if it has to ask for one. Until then it has in memory alone what was pressed.
-- **A push wakes the app for the notice and nothing else.** The app then opens no page and connects
-  to no host. It has two permissions for this: `WAKE_LOCK`, to keep the phone awake until the notice
-  is there, which Android gives without asking you, and `POST_NOTIFICATIONS`, about which Android
-  asks you from version 13 on.
+- **A push wakes the app for the notice and nothing else,** but for the last one, told next. The app
+  then opens no page and connects to no host. It has two permissions for this: `WAKE_LOCK`, to keep
+  the phone awake until the notice is there, which Android gives without asking you, and
+  `POST_NOTIFICATIONS`, about which Android asks you from version 13 on.
 - **Other apps that you let read notices** get the text with the names, whatever the lock screen
   shows, such as one for a watch. Android itself keeps a history of notices if you turned that on.
 - **No other app can have it show one,** or open a session by one. Android lets only Google Play
   services hand it a push, and no other app at all send it what a press does.
+
+**The last push goes to a phone that you revoke,** if it gets notices of this Mac. It says that the
+phone is not paired any more, and nothing else. The app then deletes what it holds of this Mac, as
+told [above](#the-phone-app-not-released), without you and also while it is closed or locked, and
+shows nothing for it.
+
+- **It protects nothing by itself:** the phone gets in no more from the moment you revoke it. And it
+  is no promise that the phone deletes anything. It may come hours later or never, as when Google
+  does not reach the phone, no Swarmed runs here, or the app was ended by "Force stop" in Android's
+  settings. What can keep it away is in [Projects and
+  configuration](docs/configuration.md#the-last-message-to-a-phone-you-revoke).
+- **It ends one pairing, with one host.** The address that it comes to was made for that pairing
+  alone. So the app forgets no other host by it. One that comes twice, or only after you paired the
+  phone with this Mac anew, does nothing.
+- **It is sent under the same rules as a notice,** but does not wait until you leave this Mac. If
+  you turn off one of the three settings before it has gone, it is never sent.
+
+**When Google gives the phone another address,** as it may at any time, the app tells this Mac,
+since no notice would arrive otherwise. The same goes for the first address, if you left the app
+before it came. If it is closed or locked, Android starts it for that once the phone has a network,
+and the app makes one short call, over the same encrypted link and by the same key as ever. In that
+call it says where the notices go now and which kinds are off on the phone. It asks for nothing,
+loads no page, shows nothing and closes the connection. What this Mac answers has it delete nothing,
+not even "not paired". If it does not get through, it tries again for three days at most. After that
+it tells this Mac as it next connects. While you have the app open it makes no such call. The relays
+and this Mac see it as they see any other connection of the phone's.
 
 **What is kept for it on this Mac.** The signing key, in `phone-push.key` in the data directory,
 readable by you alone, as the host key beside it is. And in `swarmed.db`, with the phone: the
 address at Google's push service that is this phone's, the public key and the secret that its pushes
 are encrypted with, the kinds that are turned off on it, the number of its last push, and what it
 was last told, by numbers, kinds and times and without a name. All of it goes with the phone as it
-leaves the list, and all but that number when notices are turned off on the phone. Once Google no
-longer takes the address, that goes too, with the key and the secret. Turning `remote_push` off
-sends nothing more and keeps it all, so that turning it on again needs nothing on the phone.
+leaves the list, but for what the last push takes, and all but that number when notices are turned
+off on the phone. Once Google no longer takes the address, that goes too, with the key and the
+secret. Turning `remote_push` off sends nothing more and keeps it all, so that turning it on again
+needs nothing on the phone.
 
-One case is different: if you delete `phone-host.key`, every phone is off the list at once and is
-sent nothing more, but what is kept for it stays in `swarmed.db` until Swarmed makes a new host key,
-as you next pair a phone. To have it gone at once, revoke the phones before you delete the file.
+**For the last push** there stays, beside the public key of the revoked phone: that address with its
+public key and secret, the number that the phone had on the list, which signing key they are for, by
+its hash, the protocol numbers that its app speaks, and until when to try. All of this goes once
+Google has taken the push or does not know the address any more, once you turn off one of the three
+settings, as you pair the phone again, and after seven days at the latest. But a Swarmed has to run
+to delete it. While none does it stays, and the next one that starts sends the push or deletes it.
+One that is too old to know of it does neither.
+
+If you delete `phone-host.key`, every phone is off the list at once and is sent nothing more, but
+what is kept for it stays in `swarmed.db` until Swarmed makes a new host key, as you next pair a
+phone. If you revoke the phones before you delete the file, no more stays than what the last push
+takes, and no longer than that.
 
 **What the app keeps for it** is in its own folder, where no other app can read it. Backups leave it
 out, and so does moving to a new phone.
@@ -1346,9 +1407,10 @@ out, and so does moving to a new phone.
   files has that secret, but can read no push with it, which takes the private key, and send none,
   which takes the address and this Mac's signing key.
 - **When it goes:** as you turn notices off for this Mac, as you unpair, and as the app hears that
-  the phone was revoked. The app then also has Google told that the address is over, once. If Google
-  is not reached just then, the address stays there until Google drops it. The phone has no key any
-  more for what still comes to it, and shows nothing of that.
+  the phone was revoked. If you pair with this Mac anew, all of it but your choice is replaced. The
+  app then also has Google told that the address is over, once. If Google is not reached just then,
+  the address stays there until Google drops it. The phone has no key any more for what still comes
+  to it, and shows nothing of that.
 
 **In Android's log** UnifiedPush's libraries write the first three characters of such a random name,
 and what Play services answer as an address is given up, or when there is none to be had. What they
@@ -1364,7 +1426,9 @@ it. But a program that runs as you, an agent's command included, can read the ke
 as it can the host key, and so can whoever has a backup of the data directory. With both they could
 send notices of their own to your phone. The database alone is not enough, since an address takes
 only what is signed with the key it was made for. They could not read the ones that Swarmed sends:
-only the phone has the key for that.
+only the phone has the key for that. The last push they could send too, which makes the app forget
+this Mac. That shows them nothing and lets them in nowhere, and costs you a new pairing. For as long
+as what the last push to a revoked phone takes is kept here, all of this goes for that phone too.
 
 ## What counts
 
@@ -1390,24 +1454,28 @@ Anything that breaks one of the promises above is in scope, for example:
   whichever way `remote_shell` is; a request for a file or a view having anything done; a view or an
   app handed to a phone reaching another device; a phone taking another device off the list of
   paired ones; or a phone's network address being kept.
-- A notice for a locked phone being sent while they are off, to a phone after it was revoked, or to
-  anywhere but Google's push service; holding more than the names, kinds, times and numbers told
-  above; or the signing key, or what a phone's pushes go to and are encrypted with, reaching a log,
-  an agent or a page, but for what is told above of an address that was given up.
+- A notice for a locked phone being sent while they are off, to a phone after it was revoked, but
+  for the one last push that tells it so, or to anywhere but Google's push service; holding more
+  than the names, kinds, times and numbers told above; or the signing key, or what a phone's pushes
+  go to and are encrypted with, reaching a log, an agent or a page, but for what is told above of an
+  address that was given up.
 - The phone app showing a notice of a host for which you did not turn them on, or one that another
-  app, a page or another host made up; giving Android a name in the text that has none; telling
+  app, a page or another host made up; forgetting a host by a push that another host sent, or by one
+  from before the two were paired anew; giving Android a name in the text that has none; telling
   Google anything for notices before you turn them on for a host; or keeping a phone's address for
   pushes, or the private key for them, where a copy of the app's files gives it away. The secret of
   16 bytes that lies there unencrypted is known, as said above.
 - The phone app keeping a key, or text that you have not sent, where a copy of its files gives it
   away, logging either, a pairing code or an address, reading the clipboard before you press **Paste
   a code**, starting anything of Google's scanner before you press **Scan a code**, connecting to a
-  host that it does not show, but to pair with it or unpair from it, telling a host or its page of
-  another, or giving one host's page what is for another's.
+  host that it does not show, but to pair with it, to unpair from it or, while the app is closed or
+  locked, to tell it another address for its notices, telling a host or its page of another, or
+  giving one host's page what is for another's.
 - The phone app, with its lock on and on a phone with a screen lock, opening without the proof when
-  it should ask; loading a host's page or connecting to it before that; showing anything of a host
-  before that, but for the [notices](#notices-on-a-locked-phone) that you turned on for it; or
-  letting somebody turn the lock off without the proof.
+  it should ask; loading a host's page or connecting to it before that, but to tell it another
+  address for its notices; showing anything of a host before that, but for the
+  [notices](#notices-on-a-locked-phone) that you turned on for it; or letting somebody turn the lock
+  off without the proof.
 - A view or an MCP server's app in the phone app speaking to the app around the page, reading what
   the page or the phone keeps, or getting a photo.
 - A problem in a release artefact or the way it is built and published: the app, the install
