@@ -59,7 +59,7 @@ fn is_at(asked: &Asked, method: Method, path: &str) {
 
 #[tokio::test]
 async fn each_is_asked_at_the_door_for_pushes_and_its_answer_read() {
-    let world = world(quick()).await;
+    let world = world(&quick()).await;
     let (kept, seen) = world.up().await;
     let host = async {
         let standing = asked(&seen.connection).await;
@@ -98,7 +98,8 @@ async fn each_is_asked_at_the_door_for_pushes_and_its_answer_read() {
 
 #[tokio::test]
 async fn a_host_that_is_too_old_is_told_from_one_that_refuses() {
-    let (old, newer) = tokio::join!(world(quick()), world(quick()));
+    let quick = quick();
+    let (old, newer) = tokio::join!(world(&quick), world(&quick));
     let (by_old, by_newer) = tokio::join!(
         all_answered(&old, 404, r#"{"error":"Nothing is here."}"#),
         all_answered(&newer, 409, r#"{"error":"Notices are off."}"#),
@@ -114,7 +115,7 @@ async fn a_host_that_is_too_old_is_told_from_one_that_refuses() {
 
 #[tokio::test]
 async fn how_they_stand_is_asked_once_more_of_a_host_that_went_and_what_does_something_is_not() {
-    let world = world(quick()).await;
+    let world = world(&quick()).await;
     let (kept, seen) = world.up().await;
     let goes = async {
         asked(&seen.connection).await;
@@ -140,7 +141,7 @@ async fn how_they_stand_is_asked_once_more_of_a_host_that_went_and_what_does_som
 
 #[tokio::test]
 async fn nothing_is_sent_without_a_link() {
-    let world = world(patient()).await;
+    let world = world(&patient()).await;
     let kept = world.phone.keep(&world.host);
     let not_sent = || Err(PushError::Asked(AskError::NotSent));
     assert_eq!(kept.push_register(&registration()).await, not_sent());

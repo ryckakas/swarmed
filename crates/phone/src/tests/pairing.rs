@@ -62,10 +62,10 @@ fn limits() -> Limits {
 }
 
 async fn world() -> World {
-    world_with(limits()).await
+    world_with(&limits()).await
 }
 
-async fn world_with(limits: Limits) -> World {
+async fn world_with(limits: &Limits) -> World {
     let relay = relay().await;
     let endpoint = endpoint_on(relay.map.clone(), SecretKey::generate()).await;
     let key = PhoneKey::generate();
@@ -493,13 +493,13 @@ async fn a_connection_lost_while_the_user_is_asked_is_made_again() {
 #[tokio::test]
 async fn a_pairing_hears_its_yes_at_once_when_the_app_is_back() {
     let young = Duration::from_millis(300);
-    let world = world_with(Limits {
+    let limits = Limits {
         young,
         // So long that nothing here waits for it.
         pause: PATIENCE * 2,
         ..limits()
-    });
-    let world = world.await;
+    };
+    let world = world_with(&limits).await;
     let (pairing, _dead) = world.asked().await;
     let first = world.phone.caller.bound().await;
     pairing.try_now();
@@ -613,11 +613,11 @@ async fn a_host_that_is_not_there_or_cannot_say_hears_no_claim() {
     assert_eq!(error, PairError::TryAgain);
     assert_eq!(taken.answer, None);
 
-    let gone = world_with(Limits {
+    let limits = Limits {
         connect: Duration::from_secs(1),
         ..limits()
-    });
-    let gone = gone.await;
+    };
+    let gone = world_with(&limits).await;
     gone.endpoint.close().await;
     let (error, ()) = gone.fails(async {}).await;
     assert_eq!(error, PairError::NotReached(Unreached::NoAnswer));
@@ -626,11 +626,11 @@ async fn a_host_that_is_not_there_or_cannot_say_hears_no_claim() {
 #[tokio::test]
 async fn versions_that_do_not_fit_leave_the_code_usable() {
     // This host leaves it to the phone to close, which first gives it the time to.
-    let world = world_with(Limits {
+    let limits = Limits {
         farewell: Duration::from_millis(300),
         ..limits()
-    });
-    let world = world.await;
+    };
+    let world = world_with(&limits).await;
     let does_not_fit = |older| PairError::VersionsDoNotFit {
         older,
         host_version: "0.4.40".into(),
@@ -663,7 +663,7 @@ async fn nobody_is_waited_for_without_end() {
         ..limits()
     };
     let (silent, gone, cannot_say) =
-        tokio::join!(world_with(quick), world_with(quick), world_with(quick));
+        tokio::join!(world_with(&quick), world_with(&quick), world_with(&quick));
     let (waits, _shown) = silent.asked().await;
     assert_eq!(
         answered(&waits).await,
@@ -686,11 +686,11 @@ async fn nobody_is_waited_for_without_end() {
 
 #[tokio::test]
 async fn whatever_else_the_app_asks_for_ends_the_wait() {
-    let world = world_with(Limits {
+    let limits = Limits {
         pause: Duration::from_millis(200),
         ..limits()
-    });
-    let world = world.await;
+    };
+    let world = world_with(&limits).await;
     let done = CloseCode::Done.number();
 
     let (dropped, shown) = world.asked().await;

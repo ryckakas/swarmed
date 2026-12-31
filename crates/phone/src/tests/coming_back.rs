@@ -55,7 +55,7 @@ async fn answers_a_look(host: &Connection) {
 
 #[tokio::test]
 async fn a_link_that_rests_tries_nothing_and_is_back_once_wanted() {
-    let world = world(quick()).await;
+    let world = world(&quick()).await;
     let (kept, seen) = world.up().await;
     kept.rest();
     stands(&kept, &REACHING).await;
@@ -79,7 +79,7 @@ async fn a_link_that_rests_tries_nothing_and_is_back_once_wanted() {
 /// As an app has it that is locked, or that the user left before it had read its hosts.
 #[tokio::test]
 async fn a_link_that_begins_at_rest_opens_nothing_and_calls_nobody_before_it_is_wanted() {
-    let world = world(quick()).await;
+    let world = world(&quick()).await;
     let kept = world.phone.keep_at_rest(&world.host);
     assert_eq!(kept.standing(), REACHING);
     world.is_left_alone().await;
@@ -96,7 +96,7 @@ async fn a_link_that_begins_at_rest_opens_nothing_and_calls_nobody_before_it_is_
 /// The user may be back before the link has got as far as to rest.
 #[tokio::test]
 async fn a_link_that_begins_at_rest_is_tried_however_soon_it_is_wanted() {
-    let world = world(quick()).await;
+    let world = world(&quick()).await;
     let kept = world.phone.keep_at_rest(&world.host);
     kept.try_now();
     let _seen = world.takes().await;
@@ -105,7 +105,7 @@ async fn a_link_that_begins_at_rest_is_tried_however_soon_it_is_wanted() {
 
 #[tokio::test]
 async fn a_link_that_begins_at_rest_ends_what_the_phone_had_open() {
-    let world = world(quick()).await;
+    let world = world(&quick()).await;
     let (before, seen) = world.up().await;
     let kept = world.phone.keep_at_rest(&world.host);
     let done = CloseCode::Done.number();
@@ -120,7 +120,7 @@ async fn a_link_that_begins_at_rest_ends_what_the_phone_had_open() {
 /// The system may tell the app these things in any order, and the user may be quick.
 #[tokio::test]
 async fn resting_goes_with_whatever_the_app_does_before_and_after() {
-    let world = world(quick()).await;
+    let world = world(&quick()).await;
     let (kept, seen) = world.up().await;
     // The phone had no time to begin to rest, so it is the same link.
     kept.rest();
@@ -152,7 +152,7 @@ async fn a_phone_that_looks_for_its_host_rests_too() {
     let relay = relay().await;
     let (endpoint, host) = host_on(&relay).await;
     endpoint.close().await;
-    let phone = phone().with_limits(Limits {
+    let phone = phone().with_limits(&Limits {
         connect: Duration::from_millis(300),
         ..quick()
     });
@@ -174,7 +174,7 @@ async fn a_phone_that_looks_for_its_host_rests_too() {
 /// for ever, since no time runs while it rests.
 #[tokio::test]
 async fn a_link_that_the_app_has_left_for_another_ends_also_while_it_rests() {
-    let world = world(quick()).await;
+    let world = world(&quick()).await;
     let (first, _seen) = world.up().await;
     comes_to_rest(&world.phone, &first).await;
     let file = file();
@@ -204,11 +204,11 @@ async fn answers_whatever_it_is(host: &Connection) {
 async fn what_waits_for_a_link_does_not_run_out_while_it_rests() {
     // Long enough to be called again in, also on a machine that has much to do.
     let limit = Duration::from_millis(1500);
-    let world = world(Limits {
+    let limits = Limits {
         link: limit,
         ..quick()
-    });
-    let world = world.await;
+    };
+    let world = world(&limits).await;
     let (kept, _seen) = world.up().await;
     comes_to_rest(&world.phone, &kept).await;
     let host = async {
@@ -239,11 +239,11 @@ async fn what_waits_for_a_link_does_not_run_out_while_it_rests() {
 #[tokio::test]
 async fn a_press_that_was_lost_before_the_rest_is_asked_after_it() {
     let found_out = Duration::from_millis(1500);
-    let world = world(Limits {
+    let limits = Limits {
         found_out,
         ..quick()
-    });
-    let world = world.await;
+    };
+    let world = world(&limits).await;
     let (kept, seen) = world.up().await;
     let host = async {
         let _sent = asked(&seen.connection).await;
@@ -267,7 +267,7 @@ async fn a_phone_whose_relay_was_away_for_long_is_through_soon_once_wanted() {
     let relay = relay().await;
     let gate = Gate::to(&relay).await;
     let (endpoint, _) = host_on(&relay).await;
-    let phone = phone().with_limits(patient());
+    let phone = phone().with_limits(&patient());
     let kept = phone.keep(&gate.leads_to(&endpoint));
     let seen = takes(&endpoint, welcomes()).await;
     stands_up(&kept).await;
@@ -305,7 +305,7 @@ async fn ten_wishes_in_a_row_make_one_new_endpoint_and_the_old_one_is_gone() {
     let relay = relay().await;
     let gate = Gate::to(&relay).await;
     let (endpoint, _) = host_on(&relay).await;
-    let phone = phone().with_limits(Limits {
+    let phone = phone().with_limits(&Limits {
         young: Limits::default().young,
         ..patient()
     });
@@ -329,7 +329,7 @@ async fn a_wish_breaks_off_a_try_that_is_no_longer_young() {
     let gate = Gate::to(&relay).await;
     let (endpoint, _) = host_on(&relay).await;
     let young = Duration::from_millis(500);
-    let phone = phone().with_limits(Limits { young, ..patient() });
+    let phone = phone().with_limits(&Limits { young, ..patient() });
     gate.shuts();
     let kept = phone.keep(&gate.leads_to(&endpoint));
     sleep(young / 2).await;
@@ -357,12 +357,12 @@ async fn opens_another(phone: &Phone, old: Option<SocketAddr>) {
 /// Its relay may be one that iroh waits to dial again.
 #[tokio::test]
 async fn a_try_over_an_old_endpoint_is_broken_off_however_young() {
-    let world = world(Limits {
+    let limits = Limits {
         pause: Duration::from_millis(20),
         young: PATIENCE,
         ..patient()
-    });
-    let world = world.await;
+    };
+    let world = world(&limits).await;
     let (kept, _seen) = world.up().await;
     let old = world.phone.caller.bound().await;
     // Nobody is there from now on, and so the try goes on and on.
@@ -378,7 +378,7 @@ async fn a_try_over_an_old_endpoint_is_broken_off_however_young() {
 /// Two with one key would take the relay from each other.
 #[tokio::test]
 async fn nothing_of_the_old_endpoint_runs_any_more_as_a_new_one_begins() {
-    let world = world(patient()).await;
+    let world = world(&patient()).await;
     let (_kept, _seen) = world.up().await;
     let caller = &world.phone.caller;
     let mut old = caller.relay_status().await.expect("an endpoint");
@@ -396,7 +396,7 @@ async fn nothing_of_the_old_endpoint_runs_any_more_as_a_new_one_begins() {
 /// Nobody would close an endpoint opened after that, and a host that is not shown would have a link.
 #[tokio::test]
 async fn a_call_that_the_app_closed_the_phone_under_opens_no_endpoint() {
-    let world = world(patient()).await;
+    let world = world(&patient()).await;
     let caller = &world.phone.caller;
     let turn = caller.next_turn();
     let mut earlier = caller.held(turn).await.expect("it is wanted");
@@ -410,7 +410,7 @@ async fn a_call_that_the_app_closed_the_phone_under_opens_no_endpoint() {
 /// The phone is told of the change, and its link goes another way or none.
 #[tokio::test]
 async fn a_link_on_which_nobody_answers_a_look_is_replaced_after_two_seconds() {
-    let world = world(patient()).await;
+    let world = world(&patient()).await;
     let (kept, seen) = world.up().await;
     let since = Instant::now();
     kept.try_now();
@@ -424,11 +424,11 @@ async fn a_link_on_which_nobody_answers_a_look_is_replaced_after_two_seconds() {
 
 #[tokio::test]
 async fn a_link_that_is_young_is_not_even_looked_at() {
-    let world = world(Limits {
+    let limits = Limits {
         young: Duration::from_millis(500),
         ..patient()
-    });
-    let world = world.await;
+    };
+    let world = world(&limits).await;
     let (kept, seen) = world.up().await;
     kept.try_now();
     let looked = timeout(Duration::from_millis(300), asked(&seen.connection)).await;
@@ -450,7 +450,7 @@ fn doubtful() -> Limits {
 
 #[tokio::test]
 async fn a_host_that_is_slow_to_answer_is_looked_at_once_and_keeps_its_link() {
-    let world = world(doubtful()).await;
+    let world = world(&doubtful()).await;
     let (kept, seen) = world.up().await;
     let host = async {
         let slow = asked(&seen.connection).await;
@@ -468,7 +468,7 @@ async fn a_host_that_is_slow_to_answer_is_looked_at_once_and_keeps_its_link() {
 /// The user pressed something, and the host's machine is asleep since a moment ago.
 #[tokio::test]
 async fn a_host_that_answers_neither_a_press_nor_a_look_is_given_up() {
-    let world = world(doubtful()).await;
+    let world = world(&doubtful()).await;
     let (kept, seen) = world.up().await;
     let host = async {
         let _sent = asked(&seen.connection).await;
@@ -514,7 +514,7 @@ async fn lets_in_only_to_close(world: &World) -> Instant {
 #[tokio::test]
 async fn a_host_that_lets_in_only_to_close_is_called_less_and_less_however_often_the_page_asks() {
     let pause = Duration::from_millis(500);
-    let world = world(Limits { pause, ..quick() }).await;
+    let world = world(&Limits { pause, ..quick() }).await;
     let kept = world.phone.keep(&world.host);
     let calls = async {
         [
@@ -534,11 +534,11 @@ async fn a_host_that_lets_in_only_to_close_is_called_less_and_less_however_often
 /// A pause starts over only together with a new endpoint, so there is none.
 #[tokio::test]
 async fn no_pause_starts_over_because_the_page_asks_while_the_host_is_gone() {
-    let world = world(Limits {
+    let limits = Limits {
         connect: Duration::from_millis(200),
         ..quick()
-    });
-    let world = world.await;
+    };
+    let world = world(&limits).await;
     world.endpoint.close().await;
     let kept = world.phone.keep(&world.host);
     let gone = Standing::Reaching(Some(ReachError::NotReached(Unreached::NoAnswer)));
@@ -551,7 +551,7 @@ async fn no_pause_starts_over_because_the_page_asks_while_the_host_is_gone() {
 /// What the phone hears of a host it finds behind `gate`, where nobody is.
 async fn hears_behind(gate: &Gate) -> ReachError {
     let (gone, _) = host_on(&relay().await).await;
-    let phone = phone().with_limits(Limits {
+    let phone = phone().with_limits(&Limits {
         connect: Duration::from_secs(6),
         // Longer than iroh's own look at the relays takes, which is five seconds at most.
         named: Duration::from_millis(5500),

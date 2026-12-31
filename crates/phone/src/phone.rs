@@ -123,11 +123,11 @@ impl Phone {
 
     /// The same phone with other time limits, so that a test need not wait for the real ones.
     #[cfg(all(test, feature = "loopback"))]
-    pub(crate) fn with_limits(self, limits: Limits) -> Self {
+    pub(crate) fn with_limits(self, limits: &Limits) -> Self {
         let (key, version) = (self.caller.key().clone(), self.caller.version().into());
         let looks_up = self.caller.looks_up().clone();
         Self {
-            caller: Arc::new(Caller::new(key, version, looks_up, Arc::new(limits))),
+            caller: Arc::new(Caller::new(key, version, looks_up, Arc::new(*limits))),
         }
     }
 

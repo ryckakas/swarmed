@@ -753,8 +753,8 @@ mod tests {
         Host::new(&PhoneKey::generate().public(), &relays).expect("a host")
     }
 
-    fn keeping(limits: Limits) -> Keeping {
-        let (key, limits) = (PhoneKey::generate(), Arc::new(limits));
+    fn keeping(limits: &Limits) -> Keeping {
+        let (key, limits) = (PhoneKey::generate(), Arc::new(*limits));
         let caller = Caller::new(key, "a test".into(), LooksUp::Iroh, limits);
         Keeping {
             host: watch::Sender::new(host()),
@@ -774,7 +774,7 @@ mod tests {
             longest_pause: of(5),
             ..Limits::default()
         };
-        let keeping = keeping(limits);
+        let keeping = keeping(&limits);
         assert_eq!(keeping.waits(of(1)).await, of(2));
         assert_eq!(keeping.waits(of(2)).await, of(4));
         assert_eq!(keeping.waits(of(4)).await, of(5));
@@ -800,7 +800,7 @@ mod tests {
 
     #[tokio::test]
     async fn no_try_begins_while_it_rests() {
-        let keeping = keeping(Limits::default());
+        let keeping = keeping(&Limits::default());
         keeping.rests.send_replace(true);
         assert_eq!(begun_of_twenty(&keeping).await, 0);
     }
@@ -823,7 +823,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_link_whose_task_panics_broke_and_stays_so() {
-        let keeping = Arc::new(keeping(Limits::default()));
+        let keeping = Arc::new(keeping(&Limits::default()));
         let keeps = Keeps(Arc::clone(&keeping));
         let task = tokio::spawn(breaks(keeps));
         let kept = Kept {
