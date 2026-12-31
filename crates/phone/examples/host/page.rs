@@ -47,7 +47,7 @@ const NEVER_COUNT: [&str; 3] = ["origin", "cookie", "authorization"];
 /// The largest body that a call may have.
 const MOST_BODY: usize = 8 * 1024 * 1024;
 
-const PING_EVERY: Duration = Duration::from_secs(15);
+pub(crate) const PING_EVERY: Duration = Duration::from_secs(15);
 
 /// How long the answer to a press takes once the stand-in is slow: long enough to put the app away
 /// and have Android end it.
