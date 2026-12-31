@@ -95,8 +95,9 @@ any width.
 - **A notice of the phone app opens its session** (`phone/notices.ts`), with the Waiting tab under
   it, and closes the sheets and dialogs that lie over the screens (`uncover` in `back.ts`). One that
   the page does not know waits until the sessions are read anew, and opens only where the user still
-  is. To the app the page says which sessions wait, as `inbox` lists them without the open one, and
-  only what was read over the link there is: the app takes away the notices of all others.
+  is and has typed nothing since. To the app the page says which sessions wait, as `inbox` lists them
+  without the open one, and only what was read over the link there is: the app takes away the notices
+  of all others.
 - **New keeps its words and choices by place** (`phoneNew.ts`): a repository's box is the window's
   own New task (`newTaskDrafts`), so that what is typed in one is there in the other. The words
   come first there and the place second, so both go along to another place, but for what is of one

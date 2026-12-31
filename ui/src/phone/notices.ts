@@ -19,9 +19,10 @@ import { TABS, tabShown } from "./tabs";
 //   knows the session it does so at once, also without a link: what was read of it before is there,
 //   and the rest comes as the link does. The host tells a phone of a session that the page may not
 //   have heard of yet. Then the sessions are read again first, as soon as there is a link.
-// - That can take minutes. If the user went on to something else by then, nothing comes up under their
-//   finger: they find the session on the Waiting tab, as any other. A conversation that went from the
-//   screen by itself, closed on the Mac, is no such move of theirs.
+// - That can take minutes. If the user went on to something else by then, or typed anything where they
+//   are, a message or a search, nothing comes up under their fingers: they find the session on the
+//   Waiting tab, as any other. A conversation that went from the screen by itself, closed on the Mac, is
+//   no such move of theirs.
 
 type State = ReturnType<typeof useStore.getState>;
 
@@ -101,9 +102,10 @@ export function noticePressed(sessionId: number, layers: Layers) {
     const from = whereabouts(layers);
     // The next time that the sessions are read over a link they are read anew, if there is none now.
     let isAnew = !isRead(useStore.getState());
-    let isOver = false;
+    const over = new AbortController();
+    const { signal } = over;
     const look = () => {
-        if (isOver) {
+        if (signal.aborted) {
             return;
         }
         const state = useStore.getState();
@@ -115,13 +117,12 @@ export function noticePressed(sessionId: number, layers: Layers) {
             shown(sessionId, layers);
         }
     };
-    const unwatch = useStore.subscribe(look);
-    giveUp = () => {
-        isOver = true;
-        unwatch();
-    };
+    signal.addEventListener("abort", useStore.subscribe(look));
+    giveUp = () => over.abort();
+    // Before any box hears of it, whatever that does with what is typed.
+    document.addEventListener("input", giveUp, { capture: true, signal });
     look();
-    if (!(isOver || isAnew)) {
+    if (!(signal.aborted || isAnew)) {
         void useStore
             .getState()
             .refresh(api)

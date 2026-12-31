@@ -62,6 +62,7 @@ const listing = (...sessions: Session[]) =>
 
 beforeEach(() => {
     vi.useFakeTimers();
+    vi.stubGlobal("document", new EventTarget());
     useStore.setState({ ...useStore.getInitialState(), onePane: true });
 });
 afterEach(() => {
@@ -70,6 +71,7 @@ afterEach(() => {
     }
     forgotten();
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
     vi.useRealTimers();
     delete api.remote;
     useStore.setState(before, true);
@@ -348,6 +350,33 @@ describe("a notice that was pressed", () => {
         comes(listing(session(5), session(12), session(30)));
         expect(opened()).toEqual([]);
         expect(store()).toMatchObject({ phoneTab, selectedSessionId });
+    });
+
+    /** The user types in a box, wherever that is. */
+    const types = () => document.dispatchEvent(new Event("input"));
+
+    it("opens nothing once the user has typed anything, with a link or without", async () => {
+        noticePressed(30, layers);
+        types();
+        await answer(listing(session(12), session(30)));
+        expect(opened()).toEqual([]);
+        expect(store().phoneTab).toBe("tasks");
+
+        useStore.setState({ link: AWAY });
+        noticePressed(31, layers);
+        types();
+        comes(listing(session(12), session(31)));
+        expect(opened()).toEqual([]);
+        expect(store().phoneTab).toBe("tasks");
+    });
+
+    it("opens after what was typed before it was pressed", () => {
+        useStore.setState({ link: AWAY });
+        noticePressed(30, layers);
+        types();
+        noticePressed(31, layers);
+        comes(listing(session(30), session(31)));
+        expect(opened()).toEqual([31]);
     });
 
     it("opens where the conversation on the screen went by itself", () => {

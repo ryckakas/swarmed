@@ -250,7 +250,8 @@ Both sides keep to these rules:
   so once, to the page there is, or to the next one right after its `hello`. The page shows the
   session's conversation, with the list of all that waits behind it. If it does not know the session,
   it waits until it has read the sessions anew over a link, and shows that list if it is not there
-  then either. If the user goes elsewhere on the page meanwhile, the page passes the `open` over.
+  then either. If the user goes elsewhere on the page meanwhile, or types anything there, the page
+  passes the `open` over.
 - **A body comes in pieces, up to the one that is `last`.** An ask says how many follow it, and 0 is
   no body. An answer has at least one, with an empty `text` if there is nothing to say.
 - **A piece never ends inside a character.** It may end inside a line of the events, which can be
