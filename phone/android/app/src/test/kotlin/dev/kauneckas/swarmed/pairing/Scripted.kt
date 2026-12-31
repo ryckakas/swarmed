@@ -12,6 +12,7 @@ import dev.kauneckas.swarmed.hosts.RemovedHosts
 import dev.kauneckas.swarmed.hosts.Saved
 import dev.kauneckas.swarmed.hosts.Shown
 import dev.kauneckas.swarmed.hosts.Stands
+import dev.kauneckas.swarmed.hosts.UnreadHosts
 import dev.kauneckas.swarmed.hosts.madeUpFit
 import dev.kauneckas.swarmed.notices.NoticesDisk
 import dev.kauneckas.swarmed.notices.NoticesOfHosts
@@ -169,11 +170,16 @@ class ScriptedHosts : Hosts {
     /** What [notices] has. */
     internal val kept = MutableStateFlow(emptyMap<HostId, NoticesDisk>())
 
+    /** Those whose files could not be read. */
+    var unread = UnreadHosts(emptySet(), emptySet())
+
     override val notices =
         object : NoticesOfHosts {
             override val hosts = kept
 
             override suspend fun all() = kept.value
+
+            override suspend fun unread() = this@ScriptedHosts.unread
         }
 
     override suspend fun describe(

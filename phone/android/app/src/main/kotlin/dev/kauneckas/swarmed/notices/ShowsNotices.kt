@@ -96,7 +96,8 @@ internal class ShowsNotices(
 
     /**
      * Takes away what no push ever would: all of the hosts whose notices are not on, or that are gone, and
-     * the sessions of which nothing is kept, as of before a host was paired anew.
+     * the sessions of which nothing is kept, as of before a host was paired anew. Those of a host whose file
+     * could not be read stay. Once it can be, they are told by it, and no push would post them again.
      */
     suspend fun othersGo() =
         alone {
@@ -113,6 +114,7 @@ internal class ShowsNotices(
                             .map { it.session }
                             .toSet()
                 },
+                hosts.notices.unread()::mayHave,
             )
         }
 

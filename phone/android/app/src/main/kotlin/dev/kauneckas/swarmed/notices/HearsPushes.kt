@@ -12,7 +12,8 @@ import kotlinx.coroutines.async
  * - **It asks neither the lock nor a host,** and needs nothing but the files. What there is to mend it
  *   only notes: that is done over the next link.
  * - **An instance that no host has any more is given up,** as that of a host which was forgotten while a
- *   push was under way. Nothing is shown of what comes for it.
+ *   push was under way. Nothing is shown of what comes for it. While a host's file could not be read it
+ *   may be that one's, and is left alone: given up, the host would send to an address that is no more.
  */
 internal class HearsPushes(
     private val kept: NoticesOfHosts,
@@ -66,6 +67,10 @@ internal class HearsPushes(
         does: suspend (HostId, NoticesDisk) -> Unit,
     ) {
         val found = kept.all().entries.find { (_, disk) -> disk.now.value.isFor(instance) }
-        if (found == null) addresses.forgets(instance) else does(found.key, found.value)
+        if (found != null) {
+            does(found.key, found.value)
+        } else if (kept.unread().isNone) {
+            addresses.forgets(instance)
+        }
     }
 }

@@ -8,6 +8,7 @@ import dev.kauneckas.swarmed.notices.LastTold
 import dev.kauneckas.swarmed.notices.NoticesDisk
 import dev.kauneckas.swarmed.notices.Place
 import dev.kauneckas.swarmed.notices.PushAddress
+import dev.kauneckas.swarmed.rust.PairFailed
 import dev.kauneckas.swarmed.rust.Unpaired
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -286,6 +287,59 @@ class KeptOfHostsTest : StartsApp() {
         assertEquals(LastTold.Nothing, kept().told)
         assertEquals(listOf("one"), kept().left.map { it.name })
     }
+
+    /** A try has a file of its own then, which can be read. That says nothing of the one set aside. */
+    @Test
+    fun `a host whose file cannot be read is unread until it is paired anew, also in a try`() =
+        runTest {
+            val phone = paired().setUp().phone
+            phone.file().writeText("nobody reads this now")
+            val app = start(phone)
+            app.pairs(mac, "Mac")
+            app.assertUnread(studio)
+
+            val attempt = (app.hosts.ready(studio) as Ready.Go).attempt
+            assertEquals(EntryStands.Asked, studio.keptIn(phone)?.stands)
+            app.assertUnread(studio)
+            attempt.failed(PairFailed.Used)
+            app.assertUnread(studio)
+
+            app.pairs(studio)
+            assertTrue(
+                app.hosts.notices
+                    .unread()
+                    .isNone,
+            )
+        }
+
+    @Test
+    fun `where the files cannot be listed all may be unread but those that were read`() =
+        runTest {
+            val app = paired().setUp()
+            val folder = File(app.root, "hosts")
+            folder.setReadable(false)
+            val unread = app.hosts.notices.unread()
+            folder.setReadable(true)
+            assertFalse(unread.isNone)
+            assertFalse(unread.mayHave(studio.id().hashed()))
+            assertTrue(unread.mayHave(mac.id().hashed()))
+            assertTrue(
+                app.hosts.notices
+                    .unread()
+                    .isNone,
+            )
+        }
+
+    private suspend fun Running.assertUnread(code: MadeUpCode) {
+        val unread = hosts.notices.unread()
+        assertFalse(unread.isNone)
+        assertTrue(unread.mayHave(code.id().hashed()))
+        assertFalse(unread.mayHave(mac.id().hashed()))
+        assertNull("it is none of those", hosts.notices.all()[code.id()])
+    }
+
+    private fun MadeUpCode.keptIn(phone: Phone): Entry? =
+        HostFiles(File(phone.root, "hosts")).read().find { it.id == id() }
 
     @Test
     fun `what is asked for before the files were read waits for that`() =

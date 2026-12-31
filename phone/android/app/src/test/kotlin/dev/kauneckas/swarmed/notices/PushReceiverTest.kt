@@ -297,6 +297,52 @@ internal class PushReceiverTest : StartsApp() {
             assertEquals("nobody reads it", 0, read.size)
         }
 
+    /** One comes after the other, and nothing of a push is seen for this one. */
+    private fun allIsHeard() {
+        brings("UNREGISTERED", "another token")
+        until { "another token is over" in app.google.log }
+        shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    /** The disk may have failed for a moment, or a newer version of the app wrote the file. */
+    @Test
+    fun `a host whose file cannot be read at one start loses nothing, and has all at the next`() =
+        onPhone { token ->
+            ranBefore()
+            says(waits())
+            app.starts()
+            pushes(token)
+            until { kept().told.number == 1L }
+            val folder = app.noBackupFilesDir.resolve("hosts")
+            val file = checkNotNull(folder.listFiles()).single()
+            val whole = file.readText()
+            app.google.log.clear()
+
+            file.writeText("nobody reads this now")
+            // As Android starts the app once more.
+            app.onCreate()
+            says(waits(number = 2))
+            read.clear()
+            pushes(token)
+            brings("NEW_ENDPOINT", token) { putExtra("endpoint", "https://push.example/two") }
+            allIsHeard()
+            assertEquals(
+                "no key goes, no instance",
+                listOf("another token is over"),
+                app.google.log,
+            )
+            assertEquals("nobody reads it", 0, read.size)
+            assertEquals("that of before stays", listOf("Water the roses"), titles())
+
+            file.writeText(whole)
+            app.onCreate()
+            assertEquals("keeps only [$A_REAL_KEY]", app.google.log.last())
+            assertEquals("it is still told", 1L, kept().told.number)
+            says(Pushed.Waits(number = 2, emptyList(), more = 0))
+            pushes(token)
+            until { titles().isEmpty() }
+        }
+
     @Test
     fun `a push that was sent to no instance at all changes nothing`() =
         onPhone { token ->

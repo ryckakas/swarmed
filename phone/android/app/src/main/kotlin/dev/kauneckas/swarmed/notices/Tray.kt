@@ -88,10 +88,17 @@ internal class Tray(
         listOf(LINE, SOMETHING, SAMPLE).forEach { android.cancel(host.hash, it) }
     }
 
-    /** Takes away the notices of every host that is not among these [hosts], and of every other session. */
-    fun keepsOnly(hosts: Map<String, Set<Long>>) {
+    /**
+     * Takes away the notices of every host that is not among these [hosts], and of every other session. It
+     * leaves alone what [mayBe] of a host that nobody knows anything of.
+     */
+    fun keepsOnly(
+        hosts: Map<String, Set<Long>>,
+        mayBe: (host: String) -> Boolean,
+    ) {
         android.activeNotifications
             .filter { it.id in ALL && !it.isOf(hosts[it.host()]) }
+            .filterNot { mayBe(it.host().orEmpty()) }
             .forEach { android.cancel(it.tag, it.id) }
     }
 

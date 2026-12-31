@@ -96,8 +96,12 @@ class Notices internal constructor(
         lets.value = withContext(beside) { tray.lets() }
     }
 
-    /** What the push library kept of hosts of which it was told, just before the app was killed. */
+    /**
+     * What the push library kept of hosts of which it was told, just before the app was killed. While a
+     * host's file could not be read nobody knows which key is its own, and so none goes.
+     */
     private suspend fun leftoversGo() {
+        if (!hosts.notices.unread().isNone) return
         val kept =
             hosts.notices
                 .all()

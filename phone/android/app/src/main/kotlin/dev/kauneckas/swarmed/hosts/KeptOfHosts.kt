@@ -37,6 +37,15 @@ internal class KeptOfHosts(
         return there.value
     }
 
+    override suspend fun unread(): UnreadHosts {
+        lateinit var unread: UnreadHosts
+        alone {
+            unread = entries.unread()
+            true
+        }
+        return unread
+    }
+
     private fun are(all: Collection<Entry>) {
         val before = there.value
         val counting = all.filter { it.stands == EntryStands.Paired || !isNothingLeft(it.notices) }
