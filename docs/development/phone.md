@@ -221,7 +221,9 @@ rules:
   WebView does not say which frame has the user choose, and a view can open a field too. So from the
   first document in a frame on, whatever comes without the word is refused, and at once, or the
   page's own request would wait behind it (`PageLoads.photosFor`). A page that had no document yet
-  needs none, since the page of an older host knows nothing of it.
+  needs none, since the page of an older host knows nothing of it. While a view keeps asking, WebView
+  can drop the page's own field too, and tells neither the page nor the app. Another press of the plus
+  helps then (`PhotoChooser.kt`).
 - **A page reads the photos it gets and never writes to them** (`PhotosWanted.kt`). WebView lets it
   write to whatever `showOpenFilePicker` opened without asking anybody, so that is refused.
 - **What the app's script takes from a page is still there in a frame that has nothing loaded**

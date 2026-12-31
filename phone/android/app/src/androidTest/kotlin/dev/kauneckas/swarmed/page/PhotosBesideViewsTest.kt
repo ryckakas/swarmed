@@ -5,6 +5,7 @@ import android.app.Instrumentation.ActivityMonitor
 import android.app.Instrumentation.ActivityResult
 import android.content.Intent
 import android.net.Uri
+import android.os.SystemClock
 import android.provider.MediaStore
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -15,6 +16,7 @@ import androidx.activity.result.contract.ActivityResultContracts.PickVisualMedia
 import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.json.JSONArray
+import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -81,16 +83,14 @@ class PhotosBesideViewsTest : ShowsThePage() {
             Thread.sleep(A_MOMENT)
             assertEquals("the view opens nothing", emptyList<String?>(), opened)
 
-            pressesPlus("the page hears of its field") { web.says("seen.length") == "1" }
+            pressesPlus(kind, "the page hears of its field") { web.says("seen.length") == "1" }
             Thread.sleep(A_MOMENT)
             assertEquals("the page alone opens one", listOf<String?>(screen), opened)
             val (asked, answered) = web.saysIn("asks", "[asked, answered]").split(",")
             tell("$kind: the view asked $asked times, and was answered $answered times")
             assertTrue("it hears each time that nothing was chosen", answered.toInt() > MANY)
         }
-        val words = JSONArray(web.says("JSON.stringify(words)"))
-        for (at in 0 until words.length()) {
-            val one = words.getJSONObject(at)
+        for (one in words()) {
             tell("The word for the field came after ${one["took"]} ms")
             assertEquals(emptyList<String>(), logWith(one.getString("word")))
         }
@@ -113,7 +113,7 @@ class PhotosBesideViewsTest : ShowsThePage() {
         opens = true
         touchAtOnce(down = VIEW)
         web.until("viewSaid.asks !== undefined")
-        pressesPlus("the picker is open") { rule.scenario.state != Lifecycle.State.RESUMED }
+        pressesPlus("one", "the picker is open") { rule.scenario.state != Lifecycle.State.RESUMED }
         Thread.sleep(A_MOMENT)
         web.says("views.asks.remove()")
         instrumentation.uiAutomation.performGlobalAction(GLOBAL_ACTION_BACK)
@@ -122,7 +122,10 @@ class PhotosBesideViewsTest : ShowsThePage() {
         opens = false
         opened.clear()
         offers("announcedPhoto", "one")
-        pressesPlus("the page hears of its field") { web.says("seen.length") == "1" }
+        // No view asks for anything now, so nothing may be lost any more.
+        pressesPlus("one", "the page hears of its field", atMost = 1) {
+            web.says("seen.length") == "1"
+        }
         assertEquals(1, opened.size)
     }
 
@@ -145,25 +148,67 @@ class PhotosBesideViewsTest : ShowsThePage() {
         }
     }
 
-    /** Presses the plus and waits until [holds]. If it does not, the error says how far the press came. */
+    /**
+     * Presses the plus until [holds], [atMost] this often, and prints how often that was.
+     *
+     * While a view keeps asking, WebView can drop the page's own field: see [PhotoChooser]. A user would
+     * press again then, and so does this, but for nothing else: whatever else goes wrong is an error,
+     * which says how far the presses came.
+     */
     private fun pressesPlus(
+        kind: String,
         what: String,
+        atMost: Int = MOST_PRESSES,
         holds: () -> Boolean,
     ) {
-        touchAtOnce(down = PLUS)
+        var presses = 0
+        var lost = 0
         try {
-            until(what, holds)
+            while (lost == presses && presses < atMost) {
+                presses += 1
+                if (!pressLeads(what, holds)) lost += 1
+            }
+            check(lost < presses) { "it did not come to this: $what" }
         } catch (late: IllegalStateException) {
             throw AssertionError("${late.message}. ${howFar()}", late)
+        } finally {
+            val late = if (presses == MOST_PRESSES) ", the last after the view's flood" else ""
+            tell("$kind: presses of the plus: $presses, lost: $lost$late")
         }
     }
 
-    /** How far the last presses of the plus came: to the page, to the app and to Android. */
-    private fun howFar(): String {
+    /** Presses once and waits until [holds]. False if WebView has dropped the page's field instead. */
+    private fun pressLeads(
+        what: String,
+        holds: () -> Boolean,
+    ): Boolean {
+        val before = words().size
+        touchAtOnce(down = PLUS)
+        // The page opens its field right as it has the word, so only from then on can that be lost.
+        until(what) { holds() || words().size > before }
+        val lostFrom = SystemClock.elapsedRealtime() + LONG_ENOUGH
+        until(what) { holds() || (SystemClock.elapsedRealtime() >= lostFrom && isDropped()) }
+        return holds()
+    }
+
+    /** Whether the app was not asked about the field with the last word, and the page heard nothing. */
+    private fun isDropped(): Boolean {
+        val word = words().last().getString("word")
+        return fields.toList().flatten().none { word in it } && web.says("seen.length") == "0"
+    }
+
+    /** Each word that the page was given for a field, and how long that took. */
+    private fun words(): List<JSONObject> {
         val given = JSONArray(web.says("JSON.stringify(words)"))
-        val words = List(given.length()) { given.getJSONObject(it) }
-        val asked = fields.toList().map { it.toString() }
-        val own = words.map { it.getString("word") }.count { word -> asked.any { word in it } }
+        return List(given.length()) { given.getJSONObject(it) }
+    }
+
+    /** How far the presses of the plus came: to the page, to the app and to Android. */
+    private fun howFar(): String {
+        val words = words()
+        val asked = fields.toList()
+        val takes = asked.flatten().toString()
+        val own = words.count { it.getString("word") in takes }
         val took = words.map { it["took"] }
         return "The page was given a word after $took ms, the app was asked about $own fields " +
             "with one and ${asked.size} in all, Android about the screens " +
@@ -193,6 +238,15 @@ class PhotosBesideViewsTest : ShowsThePage() {
 
         /** Longer than a screen takes to be asked for. */
         const val A_MOMENT = 500L
+
+        /** Longer than a field waits in WebView's line behind the four before it, in milliseconds. */
+        const val LONG_ENOUGH = 2_000L
+
+        /**
+         * Three that are lost take longer than a view asks after its touch ([ASKS]). So the fourth comes
+         * when no view asks any more, and one that leads nowhere then is no matter of chance.
+         */
+        const val MOST_PRESSES = 4
 
         /**
          * From a touch on, `most` times and for as long as that touch counts and longer. Every

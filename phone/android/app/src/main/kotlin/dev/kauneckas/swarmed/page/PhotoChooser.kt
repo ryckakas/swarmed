@@ -29,6 +29,12 @@ import dev.kauneckas.swarmed.R
  *   just as a load puts the new frame there, and before WebView tells of the page, is answered into
  *   nothing, and nobody is choosing any more by then. In this WebView the plus then does nothing
  *   again. It takes a pick within a few passes of the main loop.
+ * - **WebView can drop the page's field before the app is asked,** and another press of the plus helps
+ *   then, unlike in that gap. While more than four choices of a page and its frames wait for an
+ *   answer, it drops the next one: no event comes to the page, and the app hears nothing of it. That
+ *   was seen with WebView 149, and the reason was read in Chromium's source
+ *   (`ChromeClientImpl::OpenFileChooser`). Only a frame that keeps asking brings it about, and only for
+ *   the seconds in which a touch on it counts.
  * - **One choice is open at a time.** Whatever a page asks for meanwhile it does not get.
  * - **What comes may be for nobody.** Android can end the app while the user chooses, the page can be
  *   loaded anew, and another host can be shown. Android keeps the result then, and hands it to whoever

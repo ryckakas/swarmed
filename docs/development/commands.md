@@ -144,10 +144,12 @@ none needs a host:
 - a photo from the camera or the gallery reaches the page byte for byte, neither opens without a
   touch, and no picture is left once the page has closed or loaded itself again. Android's own
   screens do not open for this: the test stands in for them, with pictures that it draws. Those for
-  the gallery it puts among the device's photos, and takes them out again. Only one test opens
-  Android's picker: the page loads itself again behind it, and can have photos chosen after that;
+  the gallery it puts among the device's photos, and takes them out again. Only two tests open
+  Android's picker. Behind it the page loads itself again in one, and loses a view in the other, and
+  can have photos chosen after that;
 - the page's own field opens for photos while a view asks for them all the time, and the view gets
-  none;
+  none. WebView can drop the page's field meanwhile, which takes another press of the plus. The test
+  presses again for that alone, four times at most, and prints how many it took;
 - a page does not get what it has no use for, and from an empty frame, where it still finds the
   functions that open files, it opens none;
 - what a page keeps on the phone is there for its own host's next page and for no other host's, and

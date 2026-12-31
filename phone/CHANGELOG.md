@@ -20,7 +20,8 @@ Swarmed it was built from. Each entry begins with one of these:
   phone until you go to another host, also while you use another app. The host needs a Swarmed that
   has this too: with an older one their place goes on saying that they show in Swarmed on the Mac.
 - **A view cannot have you give it a photo.** Once there is one in the conversation, the app opens the
-  gallery and the camera only for the **+** beside the message box.
+  gallery and the camera only for the **+** beside the message box. While a view keeps asking for
+  files, the **+** may need a second press.
 - **If a view makes the screens hang, they come back by themselves** after some seconds, with what you
   had typed. The view is not shown again until you go back to its conversation.
 - **What it means for you** is in
