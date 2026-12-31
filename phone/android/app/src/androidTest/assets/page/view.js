@@ -14,7 +14,8 @@ function answerTo(reply, said) {
 
 addEventListener("message", ({ data, source }) => {
     // An answer comes from a frame within, and whatever is to be done from the page or frame around.
-    if (Object.values(within).some((frame) => frame.contentWindow === source)) {
+    // It comes without a source where that frame has gone elsewhere since.
+    if (source === null || Object.values(within).some((frame) => frame.contentWindow === source)) {
         if (data.reply) {
             parent.postMessage(data, "*");
         }

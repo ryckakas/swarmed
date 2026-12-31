@@ -163,7 +163,9 @@ class LinksOnAndroidTest : ShowsThePage() {
         web.says("answers.delete('touched')")
         touchAtOnce()
         // It is true only where a script may do what a touch lets it do.
-        web.until("answers.get('touched') === 'true'")
+        until("$path hears a touch on $name, which leads to $href") {
+            web.says("answers.get('touched')") == "true"
+        }
     }
 
     private fun leadsOut(

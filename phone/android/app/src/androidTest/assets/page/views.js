@@ -12,12 +12,13 @@ const answers = new Map();
 const viewSaid = {};
 addEventListener("message", ({ data, source }) => {
     const from = Object.keys(views).find((name) => views[name].contentWindow === source);
-    if (from === undefined) {
+    // What a document said right before its frame went elsewhere comes with none.
+    if (from === undefined && source !== null) {
         return;
     }
     if (data?.reply) {
         answers.set(data.reply, data.said);
-    } else {
+    } else if (from !== undefined) {
         viewSaid[from] = JSON.stringify(data);
     }
 });
