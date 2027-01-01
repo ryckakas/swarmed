@@ -16390,15 +16390,19 @@ kbd {
     color: var(--clay);
 }
 
-/* What the sessions did, drawn. The series colours are a set checked for colour-blind
-   separation against these surfaces, in a dark and a light step each; they are not the app's
-   own accents, which sit too close to one another to tell series apart. */
+/* What the sessions did, drawn. The series colours are a set checked in this order for
+   colour-blind separation against these surfaces, in a dark and a light step each; they are not
+   the app's own accents, which sit too close to one another to tell series apart. How many there
+   are, and which model is drawn in which, is in `analytics.ts`. */
 .activity-charts {
     --series-0: #3987e5;
     --series-1: #d95926;
     --series-2: #199e70;
     --series-3: #c98500;
     --series-4: #d55181;
+    --series-5: #0aac23;
+    --series-6: #9887ef;
+    --series-7: #eb6263;
 }
 
 @media (prefers-color-scheme: light) {
@@ -16408,6 +16412,9 @@ kbd {
         --series-2: #1baf7a;
         --series-3: #eda100;
         --series-4: #e87ba4;
+        --series-5: #008a17;
+        --series-6: #6a4ce2;
+        --series-7: #ec4647;
     }
 }
 
@@ -16417,31 +16424,14 @@ kbd {
     --series-2: #1baf7a;
     --series-3: #eda100;
     --series-4: #e87ba4;
+    --series-5: #008a17;
+    --series-6: #6a4ce2;
+    --series-7: #ec4647;
 }
 
-.activity-series-0 {
-    fill: var(--series-0);
-    background: var(--series-0);
-}
-
-.activity-series-1 {
-    fill: var(--series-1);
-    background: var(--series-1);
-}
-
-.activity-series-2 {
-    fill: var(--series-2);
-    background: var(--series-2);
-}
-
-.activity-series-3 {
-    fill: var(--series-3);
-    background: var(--series-3);
-}
-
-.activity-series-4 {
-    fill: var(--series-4);
-    background: var(--series-4);
+.activity-series {
+    fill: var(--series);
+    background: var(--series);
 }
 
 .activity-card {
@@ -16558,13 +16548,15 @@ kbd {
     border-radius: 2px;
 }
 
-/* The chart's key, beside its totals: the models that reported no cost together, last. */
+/* The chart's key, beside its totals, in as many lines as its models need: those that reported no
+   cost together, last. */
 .activity-legend {
     display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    gap: var(--space-1);
-    margin: 0 0 0 auto;
+    flex: 1 1 16rem;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--space-1) var(--space-3);
+    margin: 0;
     padding: 0;
     color: var(--muted);
     font-size: var(--text-xs);
@@ -16586,6 +16578,9 @@ kbd {
     display: flex;
     align-items: center;
     gap: 6px;
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
 }
 
 .activity-table {

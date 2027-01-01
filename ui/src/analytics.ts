@@ -13,11 +13,19 @@ export const METRICS: [Metric, string][] = [
     ["turns", "Turns"],
 ];
 
-/** How many models get a colour of their own; the rest are drawn together. */
-export const MAX_SERIES = 5;
+/** How many hues the chart has: `--series-0` and on, in `app.css`. */
+export const HUES = 8;
 
-/** What the models beyond the first few are drawn and listed as. */
-export const OTHER = "Other";
+/** How much of a hue is left in each further pair of its shades. */
+const SHADE_STEP = 0.6;
+
+/** A model as the chart draws it. */
+export interface Series {
+    model: string;
+    hue: number;
+    /** How many newer models shown share the hue. 0 is drawn in the hue itself. */
+    shade: number;
+}
 
 /** A value of a metric as people read it. */
 export function formatMetric(metric: Metric, value: number): string {
@@ -43,18 +51,50 @@ export function lastDays(today: Date, count: number): string[] {
 }
 
 /**
- * The models that get a colour, in the order they first appear in everything that was ever
- * counted. A model keeps its place, and so its colour, whatever range or metric is shown.
+ * The hue of each model ever counted, in the order they first appear. A new model takes the hue
+ * that went unused the longest, so that the models of one time differ however many came before
+ * them. Only what was counted before a model decides its hue, so it keeps it for good.
  */
-export function seriesOf(stats: TurnStats[]): string[] {
-    const seen = [...new Set(stats.map((entry) => entry.model))];
-    return seen.length > MAX_SERIES ? [...seen.slice(0, MAX_SERIES - 1), OTHER] : seen;
+function huesOf(stats: TurnStats[]): Map<string, number> {
+    const hues = new Map<string, number>();
+    const lastUsed = Array.from({ length: HUES }, () => -1);
+    stats.forEach(({ model }, at) => {
+        const hue = hues.get(model) ?? lastUsed.indexOf(Math.min(...lastUsed));
+        hues.set(model, hue);
+        lastUsed[hue] = at;
+    });
+    return hues;
 }
 
-/** The series a model is drawn in. */
-function seriesIndex(series: string[], model: string): number {
-    const own = series.indexOf(model);
-    return own === -1 ? series.indexOf(OTHER) : own;
+/**
+ * Every model used in `days`, in the order they first appear in `stats`, which is everything that
+ * was ever counted, the oldest day first. None is left out or drawn with others: a model is known
+ * by nothing but its turns, so a new one shows with its first. Its hue is the same whatever range
+ * or metric is shown; of those shown that share one, the newest has the hue itself.
+ */
+export function seriesOf(stats: TurnStats[], days: string[]): Series[] {
+    const within = new Set(days);
+    const used = new Set(stats.filter((one) => within.has(one.day)).map((one) => one.model));
+    const shown = [...huesOf(stats)].filter(([model]) => used.has(model));
+    return shown.map(([model, hue], at) => {
+        const newer = shown.slice(at + 1).filter(([, other]) => other === hue).length;
+        return { model, hue, shade: newer };
+    });
+}
+
+/**
+ * The colour a model is drawn in, for CSS. Each model that shares a hue with newer ones goes a
+ * step further from it, by turns towards the text's colour and the surface's: a fixed few shades
+ * would run out, as the hues in use all the time leave the other models only some of the eight.
+ */
+export function colourOf({ hue, shade }: Series): string {
+    const own = `var(--series-${hue})`;
+    if (shade === 0) {
+        return own;
+    }
+    const towards = shade % 2 === 1 ? "var(--text)" : "var(--dusk)";
+    const mixed = Math.round(100 * (1 - SHADE_STEP ** Math.ceil(shade / 2)));
+    return `color-mix(in oklab, ${own}, ${towards} ${mixed}%)`;
 }
 
 export interface DayColumn {
@@ -70,15 +110,16 @@ export interface DayColumn {
 export function columns(
     stats: TurnStats[],
     days: string[],
-    series: string[],
+    series: Series[],
     metric: Metric,
 ): DayColumn[] {
+    const places = new Map(series.map(({ model }, at) => [model, at]));
     const byDay = new Map(days.map((day) => [day, series.map(() => 0)]));
     const unpriced = new Map<string, number>();
     for (const entry of stats) {
         const values = byDay.get(entry.day);
-        const at = seriesIndex(series, entry.model);
-        if (values && at !== -1) {
+        const at = places.get(entry.model);
+        if (values && at !== undefined) {
             values[at] = (values[at] ?? 0) + entry[metric];
         }
         unpriced.set(entry.day, (unpriced.get(entry.day) ?? 0) + entry.turns - entry.priced);
@@ -184,22 +225,20 @@ export function modelsDetail(rows: ModelRow[], terms: { models: string }): strin
  * the line folding the table names it.
  */
 export function legendOf(
-    series: string[],
+    series: Series[],
     rows: ModelRow[],
     metric: Metric,
-): { keyed: { name: string; index: number }[]; silent: string[] } {
+): { keyed: Series[]; silent: string[] } {
     if (series.length < 2) {
         return { keyed: [], silent: [] };
     }
-    const silent = (index: number) => {
-        const own = rows.filter((row) => seriesIndex(series, row.model) === index);
-        const { turns, priced } = rowsCoverage(own);
+    const silent = ({ model }: Series) => {
+        const { turns, priced } = rowsCoverage(rows.filter((row) => row.model === model));
         return metric === "usd" && turns > 0 && priced === 0;
     };
-    const all = series.map((name, index) => ({ name, index }));
     return {
-        keyed: all.filter(({ index }) => !silent(index)),
-        silent: all.filter(({ index }) => silent(index)).map(({ name }) => name),
+        keyed: series.filter((one) => !silent(one)),
+        silent: series.filter(silent).map(({ model }) => model),
     };
 }
 
