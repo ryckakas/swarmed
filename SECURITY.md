@@ -410,9 +410,10 @@ names alone, every value empty. Each command the window calls is classified as s
 while `remote_shell` is on, or not, and a test fails for one in none of these or in more than one.
 
 **What went to an agent is the conversation's.** What you ran in a session's terminal since its
-agent's last turn goes to the agent with your next message, and the conversation shows it from
-then on: a paired device reads it there, whichever way `remote_shell` is. With it off, only the
-terminal itself, as it runs, stays on the Mac.
+agent's last turn goes to the agent with your next message, or with the one after it if that is a
+command Claude Code carries out itself, such as `/compact`. The conversation shows it from then on:
+a paired device reads it there, whichever way `remote_shell` is. With it off, only the terminal
+itself, as it runs, stays on the Mac.
 
 **Requests from web pages are refused.** A request whose `Host` is not one of the server's own
 addresses is refused, whatever it asks for (DNS rebinding): the server is reached by its address,

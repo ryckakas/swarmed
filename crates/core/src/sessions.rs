@@ -62,7 +62,7 @@ use crate::{
 mod handover;
 mod waiting;
 
-pub(crate) use handover::{Reached, send_text};
+pub(crate) use handover::{Brought, Reached, Turn, in_a_command, send_text};
 
 /// How long a session title derived from the first message may be.
 /// What stands above the user's rules where an agent reads them.
@@ -2374,7 +2374,7 @@ impl Core {
         // Read first: the store is let go before the loop, which records in it.
         let ids = self.store().session_ids(task_id)?;
         for id in ids {
-            self.live.queues.clear(id);
+            self.live.forget_waiting(id);
             self.forget_session_files(id);
             // Its sessions are in no list any more: none is to be started again for it.
             self.remote_control_closing(id)?;
@@ -2575,7 +2575,7 @@ impl Core {
         self.helper_closing(id, by);
         self.terminal_close(id);
         self.action_runs_end(id);
-        self.live.queues.clear(id);
+        self.live.forget_waiting(id);
         self.store().session_close(id, by)?;
         self.live.note(&self.store, id, AgentEvent::Closed)
     }
@@ -2604,7 +2604,7 @@ impl Core {
         self.helper_forget(id);
         self.terminal_close(id);
         self.action_runs_end(id);
-        self.live.queues.clear(id);
+        self.live.forget_waiting(id);
         // Views the agent showed and nobody has read yet. Gone already is as good as removed.
         match std::fs::remove_dir_all(self.paths.view_spool(id)) {
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error.into()),
@@ -2740,6 +2740,24 @@ impl Origin {
 /// where it was, if there was one: by the user, from Swarmed or by hand, or by another session.
 /// The agent knows where it is from now on, and so does the watch for moves.
 fn moved_since(store: &Mutex<Store>, live: &Live, id: i64) -> Option<(Head, Head)> {
+    let now = worktree_seen(store, live, id)?;
+    let before = live.branch_known(id, &now)?;
+    Some((before, now))
+}
+
+/// Takes note of where the task's worktree is as a command goes to the agent of session `id` alone,
+/// which is told of no move with it. It counts as seen, so that the end of the command's turn takes
+/// no earlier move for one of the agent's own. As what the agent knows it counts only where nothing
+/// was known: a move is still to be told with the next message ([`moved_since`]).
+fn worktree_noted(store: &Mutex<Store>, live: &Live, id: i64) {
+    if let Some(now) = worktree_seen(store, live, id) {
+        lock(&live.branches_known).entry(id).or_insert(now);
+    }
+}
+
+/// Where the worktree of session `id`'s task is now, which the watch for moves knows from now on.
+/// `None` for one with no worktree.
+fn worktree_seen(store: &Mutex<Store>, live: &Live, id: i64) -> Option<Head> {
     if without_repository(store, id) {
         return None;
     }
@@ -2750,8 +2768,7 @@ fn moved_since(store: &Mutex<Store>, live: &Live, id: i64) -> Option<(Head, Head
     };
     let now = git::head_now(&worktree)?;
     live.branch_seen(&worktree, &now);
-    let before = live.branch_known(id, &now)?;
-    Some((before, now))
+    Some(now)
 }
 
 /// What an agent is told along with the user's message when its worktree moved since its last

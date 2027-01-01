@@ -23,6 +23,14 @@ notice adds its line under Unreleased.
   while you rename it or a find box, and so they do in the terminal, the browser's page and the
   emulator. In an answer of your own to an agent's question, ⌘⌫ now deletes text instead of
   skipping the question.
+- **`/config key=value` makes the setting also when there is something new to tell the agent.**
+  After you had run something in the session's terminal, moved the worktree or changed the
+  session's role or parent, and as the first message of a fork, Claude Code refused it, and the
+  agent never heard of the rest. The answers to Swarmed's own `/config` questions failed the same
+  way. Every command that Claude Code carries out itself is now sent alone, `/mcp reconnect` and
+  `/compact` with instructions among them, and your next message to the agent brings what waited.
+  **Tell now** on a waiting message while such a command runs puts it first in the queue, and it
+  goes as the command is done; while the agent works on a `/goal` it is told at once, as before.
 
 ## [0.4.42] - 2027-01-01
 

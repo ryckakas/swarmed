@@ -218,7 +218,9 @@ Everything Swarmed does, in short, with a link to where each part is explained i
   [Mentioning another session](coding-agents.md#mentioning-another-session) and
   [Mentioning a pull request or an issue](coding-agents.md#mentioning-a-pull-request-or-an-issue).
 - **A terminal in each session.** What you ran there since the agent's last turn goes with your
-  next message, so it can act on a command it asked for without you pasting anything.
+  next message, so it can act on a command it asked for without you pasting anything. A command
+  that Claude Code carries out itself, such as `/config` or `/compact`, goes without it, and the
+  message after that one brings it.
 - **Work left running is never hidden.** Sub-agents and commands an agent left in the background
   are listed, readable and stoppable, and a running command or sub-agent can be sent to the
   background as Ctrl+B does in Claude Code. So are the actions you run in the background. See

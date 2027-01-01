@@ -252,6 +252,44 @@ impl Bench {
         sent.expect("sends")
     }
 
+    /// Has `agent` say that its turn ended well, and waits until that is heard.
+    async fn turn_ends(&mut self, agent: &Agent) {
+        agent.says(DONE);
+        self.heard(turn_over).await;
+    }
+
+    /// Sends `text`, and gives what `agent` is sent for it once its turn is over.
+    async fn told(&mut self, agent: &mut Agent, text: &str) -> String {
+        assert_eq!(self.send(text), Reached::Agent);
+        let sent = agent.is_sent().await;
+        self.turn_ends(agent).await;
+        sent
+    }
+
+    /// Moves the task's worktree to the new branch `name`, as the user does by hand.
+    fn moves_to(&self, name: &str) {
+        let worktree = self.dir.path().join("data/worktrees/demo/one");
+        git(&worktree, &["switch", "--quiet", "-c", name]);
+    }
+
+    /// Gives the model all there is to tell it with its next message but what a terminal printed:
+    /// the worktree moves, and the session gets a role and a session it works for.
+    fn changes_all(&self) {
+        self.moves_to("moved");
+        let options = SessionOptions::default();
+        let parent = self.core.session_new("demo", "one", &options);
+        let parent = parent.expect("creates").id;
+        let changed = self.core.session_set_parent(self.id, Some(parent));
+        changed.expect("changes");
+        let changed = self.core.session_set_role(self.id, Some("implementer"));
+        changed.expect("changes");
+    }
+
+    /// The id of the message that waits first in the queue.
+    fn first_waiting(&self) -> u64 {
+        self.core.session_queue(self.id).expect("reads")[0].id
+    }
+
     /// Waits for an event of the session that `pick` picks.
     async fn heard(&mut self, pick: impl Fn(&AgentEvent) -> bool) -> AgentEvent {
         let mut published = soon(self.bus.recv()).await.expect("open");
@@ -723,6 +761,340 @@ async fn what_an_agent_was_to_be_told_besides_goes_with_the_message_once_it_is_s
     let mut next = bench.start();
     bench.core.session_send_queued(bench.id).expect("sends");
     assert_eq!(next.is_sent().await, format!("two, then three{along}"));
+}
+
+/// A command that Claude Code carries out itself.
+const COMMAND: &str = "/config verbose=true";
+
+/// Whether `sent` is `text` and below it, once, each of what [`Bench::changes_all`] changed.
+#[track_caller]
+fn carries_all(sent: &str, text: &str) {
+    assert!(sent.starts_with(&format!("{text}\n\n")), "{sent}");
+    for once in ["<worktree>", "<role>", "<sessions>"] {
+        assert_eq!(sent.matches(once).count(), 1, "{once}: {sent}");
+    }
+}
+
+#[tokio::test]
+async fn a_command_goes_alone_and_what_was_to_go_with_it_goes_once_with_the_next_message() {
+    for command in [COMMAND, "/compact keep the plan", "/goal the tests pass"] {
+        let mut bench = Bench::new().await;
+        let mut agent = bench.start();
+        assert_eq!(bench.told(&mut agent, "one").await, "one");
+        bench.changes_all();
+        assert_eq!(bench.told(&mut agent, command).await, command);
+        assert_eq!(bench.told(&mut agent, command).await, command);
+        carries_all(&bench.told(&mut agent, "two").await, "two");
+        assert_eq!(bench.told(&mut agent, "three").await, "three");
+    }
+}
+
+#[tokio::test]
+async fn a_command_goes_alone_whichever_blank_follows_it() {
+    let mut bench = Bench::new().await;
+    let mut agent = bench.start();
+    assert_eq!(bench.told(&mut agent, "one").await, "one");
+    bench.changes_all();
+    for blank in ['\n', '\u{a0}', '\u{feff}'] {
+        let command = format!("/config{blank}verbose=true");
+        assert_eq!(bench.told(&mut agent, &command).await, command);
+    }
+    carries_all(&bench.told(&mut agent, "two").await, "two");
+}
+
+#[test]
+fn what_is_over_without_a_turns_end_does_not_make_a_commands_turn_the_models() {
+    let said = |text: &str| Origin::default().recorded(text);
+    let taken_in = AgentEvent::TakenIn {
+        agent: CLAUDE.into(),
+        conversation: "earlier".into(),
+        cost_before: None,
+        from: None,
+        left_changes: false,
+    };
+    let rewound = AgentEvent::Rewound {
+        to: 1,
+        files: false,
+        resume_at: None,
+        commits_since: None,
+    };
+    let started_anew = AgentEvent::CopyStartedAnew {
+        conversation: "gone".into(),
+    };
+    let turn = |text: &str| match text {
+        COMMAND => Turn::Command,
+        _ => Turn::Model,
+    };
+    let forked = AgentEvent::Forked { from: 7 };
+    for mark in [EXITED, forked, taken_in, started_anew, rewound] {
+        let events = [said("one"), mark.clone(), said(COMMAND), DONE];
+        let brought = Brought::by(&events, turn);
+        let something: Vec<usize> = (0..4).filter(|at| brought.something(*at)).collect();
+        assert_eq!(something, [0, 1], "{mark:?}");
+        let under_way = Brought::by(&events[..3], turn).under_way;
+        assert_eq!(under_way, Some(Turn::Command), "{mark:?}");
+    }
+    // Told to the agent in the middle of the model's turn, a command starts no turn there.
+    let events = [said("one"), said(COMMAND), DONE];
+    let brought = Brought::by(&events, turn);
+    let something: Vec<usize> = (0..3).filter(|at| brought.something(*at)).collect();
+    assert_eq!(something, [0, 2]);
+}
+
+#[tokio::test]
+async fn a_command_as_the_first_message_leaves_what_changes_after_it_to_be_told() {
+    let mut bench = Bench::new().await;
+    let mut agent = bench.start();
+    assert_eq!(bench.told(&mut agent, COMMAND).await, COMMAND);
+    bench.changes_all();
+    carries_all(&bench.told(&mut agent, "one").await, "one");
+}
+
+#[tokio::test]
+async fn a_forks_first_message_goes_alone_if_it_is_a_command() {
+    for command in [COMMAND, "/goal the tests pass"] {
+        let mut bench = Bench::new().await;
+        let mut agent = bench.start();
+        assert_eq!(bench.told(&mut agent, "one").await, "one");
+        let fork = bench.core.session_fork(bench.id, None, None);
+        bench.id = fork.expect("forks").id;
+        let mut agent = bench.start();
+        assert_eq!(bench.told(&mut agent, command).await, command);
+        let sent = bench.told(&mut agent, "two").await;
+        assert!(
+            sent.starts_with("two\n\n<earlier-conversation>") && sent.contains("User:\none\n"),
+            "{sent}"
+        );
+        assert_eq!(bench.told(&mut agent, "three").await, "three");
+    }
+}
+
+/// A way to hand a message to session `id`, whose agent is between turns or not running.
+type Way = fn(&Core, i64, &str) -> Result<()>;
+
+const WAYS: [(&str, Way); 7] = [
+    ("sent", |core, id, text| {
+        core.session_start(id, Auth::default())?;
+        core.session_send(id, text)
+    }),
+    ("the message an agent is started for", |core, id, text| {
+        core.session_message(id, text, &Attached::default(), Auth::default())
+    }),
+    ("the next in the queue", |core, id, text| {
+        core.session_enqueue(id, text)?;
+        core.session_resume_queue(id, Auth::default())
+    }),
+    ("sent now from the queue", |core, id, text| {
+        let queue = core.session_enqueue(id, text)?;
+        core.session_send_now(id, queue[0].id, Auth::default())
+    }),
+    ("sent now as typed", |core, id, text| {
+        core.session_send_text_now(id, text, Auth::default())
+    }),
+    ("told between turns", |core, id, text| {
+        core.session_start(id, Auth::default())?;
+        let queue = core.session_enqueue(id, text)?;
+        core.session_tell_now(id, queue[0].id)
+    }),
+    ("sent by a schedule", |core, id, text| {
+        core.deliver_into(id, text, Origin::default()).map(drop)
+    }),
+];
+
+#[tokio::test]
+async fn a_command_goes_alone_whichever_way_it_goes() {
+    for (how, goes) in WAYS {
+        let mut bench = Bench::new().await;
+        let mut agent = bench.start();
+        assert_eq!(bench.told(&mut agent, "one").await, "one");
+        bench.core.session_stop(bench.id);
+        agent.says(STOPPED);
+        bench.heard(exited).await;
+        bench.changes_all();
+        goes(&bench.core, bench.id, COMMAND).expect(how);
+        let mut agent = bench.started().expect(how);
+        assert_eq!(agent.is_sent().await, COMMAND, "{how}");
+        bench.turn_ends(&agent).await;
+        carries_all(&bench.told(&mut agent, "two").await, "two");
+    }
+}
+
+#[tokio::test]
+async fn a_command_that_waited_for_a_turns_end_goes_alone_before_what_waits_behind_it() {
+    let mut bench = Bench::new().await;
+    let mut agent = bench.start();
+    assert_eq!(bench.send("one"), Reached::Agent);
+    assert_eq!(agent.is_sent().await, "one");
+    for text in [COMMAND, "two"] {
+        bench.core.session_enqueue(bench.id, text).expect("queues");
+    }
+    let changed = bench.core.session_set_role(bench.id, Some("implementer"));
+    changed.expect("changes");
+    bench.turn_ends(&agent).await;
+    assert_eq!(agent.is_sent().await, COMMAND);
+    bench.turn_ends(&agent).await;
+    let sent = agent.is_sent().await;
+    assert!(sent.starts_with("two\n\n<role>"), "{sent}");
+}
+
+#[tokio::test]
+async fn a_command_whose_agent_ended_before_it_had_it_goes_alone_again() {
+    let mut bench = Bench::new().await;
+    let mut agent = bench.start();
+    assert_eq!(bench.told(&mut agent, "one").await, "one");
+    bench.changes_all();
+    assert_eq!(bench.send(COMMAND), Reached::Agent);
+    bench.ends(&agent).await;
+    assert_eq!(bench.waiting(), [(COMMAND.to_string(), None)]);
+    let mut next = bench.start();
+    bench.core.session_send_queued(bench.id).expect("sends");
+    assert_eq!(next.is_sent().await, COMMAND);
+    bench.turn_ends(&next).await;
+    carries_all(&bench.told(&mut next, "two").await, "two");
+}
+
+/// A session whose message "two" waits again with what it was sent with, and was edited into
+/// [`COMMAND`] since, and the agent that was started after.
+async fn edited_into_a_command() -> (Bench, Agent) {
+    let mut bench = Bench::new().await;
+    let mut agent = bench.start();
+    assert_eq!(bench.told(&mut agent, "one").await, "one");
+    bench.changes_all();
+    assert_eq!(bench.send("two"), Reached::Agent);
+    carries_all(&agent.is_sent().await, "two");
+    bench.ends(&agent).await;
+    let edited = bench
+        .core
+        .session_queue_edit(bench.id, bench.first_waiting(), COMMAND);
+    edited.expect("edits");
+    let next = bench.start();
+    (bench, next)
+}
+
+#[tokio::test]
+async fn a_message_edited_into_a_command_leaves_what_it_had_along_to_the_next_one() {
+    let (mut bench, mut agent) = edited_into_a_command().await;
+    bench.core.session_send_queued(bench.id).expect("sends");
+    assert_eq!(agent.is_sent().await, COMMAND);
+    bench.turn_ends(&agent).await;
+    carries_all(&bench.told(&mut agent, "three").await, "three");
+    assert_eq!(bench.told(&mut agent, "four").await, "four");
+}
+
+#[tokio::test]
+async fn a_command_stopped_on_its_way_leaves_what_it_had_along_to_the_next_message_once() {
+    let (mut bench, agent) = edited_into_a_command().await;
+    let held = bench.hold();
+    let sent = bench.has(Core::session_send_queued);
+    bench.heard(|event| is_message(event, COMMAND)).await;
+    bench.core.session_stop(bench.id);
+    drop(held);
+    assert!(matches!(came(sent).await, Err(Error::AgentStopped(_))));
+    assert_eq!(bench.waiting(), [(COMMAND.to_string(), None)]);
+    agent.says(STOPPED);
+    bench.heard(exited).await;
+
+    let mut next = bench.start();
+    bench.core.session_send_queued(bench.id).expect("sends");
+    assert_eq!(next.is_sent().await, COMMAND);
+    bench.turn_ends(&next).await;
+    carries_all(&bench.told(&mut next, "three").await, "three");
+    assert_eq!(bench.told(&mut next, "four").await, "four");
+}
+
+#[tokio::test]
+async fn what_was_held_back_goes_with_the_queue_of_a_session_that_is_closed() {
+    let (mut bench, mut agent) = edited_into_a_command().await;
+    bench.core.session_send_queued(bench.id).expect("sends");
+    assert_eq!(agent.is_sent().await, COMMAND);
+    bench.turn_ends(&agent).await;
+    let held_back = || lock(&bench.core.live.handovers.held_back).len();
+    assert_eq!(held_back(), 1);
+    bench.core.session_close(bench.id, false).expect("closes");
+    assert_eq!(held_back(), 0);
+}
+
+#[tokio::test]
+async fn a_skill_named_like_a_command_is_told_with_what_its_call_had_along() {
+    let (mut bench, mut agent) = edited_into_a_command().await;
+    let saved = bench.core.skill_save("config", "Say less.", "Cut it down.");
+    saved.expect("saves");
+    assert_eq!(bench.send("three"), Reached::Agent);
+    assert_eq!(agent.is_sent().await, "three");
+    let told = bench.core.session_tell_now(bench.id, bench.first_waiting());
+    told.expect("tells");
+    let sent = agent.is_sent().await;
+    carries_all(
+        &sent,
+        "The user calls the skill `config`. Follow what it says:",
+    );
+    assert!(sent.contains("Cut it down."), "{sent}");
+    bench.turn_ends(&agent).await;
+    assert_eq!(bench.told(&mut agent, "four").await, "four");
+}
+
+#[tokio::test]
+async fn a_command_told_in_the_middle_of_a_turn_goes_alone_too() {
+    let (mut bench, mut agent) = edited_into_a_command().await;
+    assert_eq!(bench.send("three"), Reached::Agent);
+    assert_eq!(agent.is_sent().await, "three");
+    let told = bench.core.session_tell_now(bench.id, bench.first_waiting());
+    told.expect("tells");
+    assert_eq!(agent.is_sent().await, COMMAND);
+    assert_eq!(bench.waiting(), []);
+    agent.says(AgentEvent::Heard {
+        text: COMMAND.into(),
+    });
+    bench.turn_ends(&agent).await;
+    carries_all(&bench.told(&mut agent, "four").await, "four");
+    assert_eq!(bench.told(&mut agent, "five").await, "five");
+}
+
+#[tokio::test]
+async fn a_message_told_in_a_commands_own_turn_goes_first_after_it_with_all_there_is_to_tell() {
+    let mut bench = Bench::new().await;
+    let mut agent = bench.start();
+    assert_eq!(bench.told(&mut agent, "one").await, "one");
+    bench.changes_all();
+    assert_eq!(bench.send("/compact"), Reached::Agent);
+    assert_eq!(agent.is_sent().await, "/compact");
+    bench
+        .core
+        .session_enqueue(bench.id, "later")
+        .expect("queues");
+    let queue = bench.core.session_enqueue(bench.id, "two").expect("queues");
+    let told = bench.core.session_tell_now(bench.id, queue[1].id);
+    told.expect("puts it first");
+    assert_eq!(agent.was_sent(), Vec::<String>::new());
+    let waiting = ["two", "later"].map(|text| (text.to_string(), None));
+    assert_eq!(bench.waiting(), waiting);
+    bench.turn_ends(&agent).await;
+    carries_all(&agent.is_sent().await, "two");
+}
+
+#[tokio::test]
+async fn a_message_told_while_the_agent_works_on_a_goal_goes_at_once_and_brings_nothing_along() {
+    let mut bench = Bench::new().await;
+    let mut agent = bench.start();
+    assert_eq!(bench.told(&mut agent, "one").await, "one");
+    bench.changes_all();
+    let goal = "/goal the tests pass";
+    assert_eq!(bench.send(goal), Reached::Agent);
+    assert_eq!(agent.is_sent().await, goal);
+    bench
+        .core
+        .session_enqueue(bench.id, "a hint")
+        .expect("queues");
+    let told = bench.core.session_tell_now(bench.id, bench.first_waiting());
+    told.expect("tells");
+    assert_eq!(agent.is_sent().await, "a hint");
+    agent.says(AgentEvent::Heard {
+        text: "a hint".into(),
+    });
+    bench.heard(|event| is_message(event, "a hint")).await;
+    bench.turn_ends(&agent).await;
+    carries_all(&bench.told(&mut agent, "two").await, "two");
+    assert_eq!(bench.told(&mut agent, "three").await, "three");
 }
 
 /// Has the agent `quiet` started last end by itself, and waits until that is heard.

@@ -11,6 +11,16 @@
 //! terminal, which Claude Code answers itself, marked as such. A screen, a setting's
 //! questions and a refusal start no turn and record no message.
 //!
+//! What is sent on is of two halves, which the table keeps apart and the window does not. Some
+//! are prompts of Claude Code's own (`/init`, `/review`): the model reads them, with all that
+//! follows. Any other command Claude Code carries out itself and reads all that follows as part
+//! of it: `/config verbose=true`, `/mcp reconnect docs`, `/compact keep the plan`. Such a one goes
+//! alone, with nothing of Swarmed's below it ([`carried_out_itself`], `sessions/handover.rs`).
+//! `/goal` is one of these and a little more: its condition is Claude Code's, but its turn is the
+//! agent at work ([`sets_to_work`]). For most, which they are was tried with Claude Code 2.1.358.
+//! The others, such as `/import` and `/skill-doctor`, stand as sent alone, since nothing is lost if
+//! that is wrong: what was held back only comes one message later.
+//!
 //! `/config key=value` is sent on, whatever the key, but for the one that sets Claude Code's own
 //! permission mode ([`leaves_mode_alone`]). Claude Code 2.1.333 takes it even without its screen
 //! and writes it into the user's own settings, for every session after; 2.1.348 and 2.1.358
@@ -80,8 +90,15 @@ enum Setting {
 /// What is done with one of Claude Code's commands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Handling {
-    /// Sent on: Claude Code answers it in words, or it is a prompt.
-    Send,
+    /// Sent on for the model: a prompt of Claude Code's own, which the model reads together with
+    /// what follows the command.
+    ForModel,
+    /// Sent on for Claude Code, which carries it out itself, takes all that follows as part of the
+    /// command, and is done with it at once: its turn holds no work of the agent's.
+    ForClaudeCode,
+    /// Sent on for Claude Code as [`Handling::ForClaudeCode`] is, but it then sets the agent to
+    /// work.
+    SetsToWork,
     Show(ScreenKind),
     Ask(Setting),
     /// Remote Control turned on, or off with `off` after it: Swarmed asks Claude Code itself.
@@ -92,7 +109,7 @@ enum Handling {
     Terminal(&'static str),
 }
 
-use Handling::{Ask, Choice, Remote, Send, Show, Terminal};
+use Handling::{Ask, Choice, ForClaudeCode, ForModel, Remote, SetsToWork, Show, Terminal};
 
 const MODE_MENU: &str = "What an agent may do without asking is chosen in the session's mode menu.";
 const FORK: &str = "A session is forked from one of its messages.";
@@ -138,30 +155,30 @@ const CLAUDE_COMMANDS: &[(&str, Handling)] = &[
     ("config", Ask(Setting::Config)),
     // Turned on and off by Swarmed, which records what is typed on claude.ai.
     ("remote-control", Remote),
-    // Answered by Claude Code in words, or prompts of its own.
-    ("advisor", Send),
-    ("agents", Send),
-    ("auto-mode-setup", Send),
-    ("autocompact", Send),
-    ("compact", Send),
-    ("design-consent", Send),
-    ("design-revoke", Send),
-    ("focus", Send),
-    ("goal", Send),
-    ("heapdump", Send),
-    ("import", Send),
-    ("init", Send),
-    ("insights", Send),
-    ("list-agents", Send),
-    ("output-style", Send),
-    ("recap", Send),
-    ("reload-plugins", Send),
-    ("reload-skills", Send),
-    ("review", Send),
-    ("security-review", Send),
-    ("skill-doctor", Send),
-    ("team-onboarding", Send),
-    ("ultrareview", Send),
+    // Carried out by Claude Code itself, or prompts of its own.
+    ("advisor", ForClaudeCode),
+    ("agents", ForClaudeCode),
+    ("auto-mode-setup", ForClaudeCode),
+    ("autocompact", ForClaudeCode),
+    ("compact", ForClaudeCode),
+    ("design-consent", ForClaudeCode),
+    ("design-revoke", ForClaudeCode),
+    ("focus", ForClaudeCode),
+    ("goal", SetsToWork),
+    ("heapdump", ForClaudeCode),
+    ("import", ForClaudeCode),
+    ("init", ForModel),
+    ("insights", ForModel),
+    ("list-agents", ForClaudeCode),
+    ("output-style", ForClaudeCode),
+    ("recap", ForClaudeCode),
+    ("reload-plugins", ForClaudeCode),
+    ("reload-skills", ForClaudeCode),
+    ("review", ForModel),
+    ("security-review", ForModel),
+    ("skill-doctor", ForClaudeCode),
+    ("team-onboarding", ForModel),
+    ("ultrareview", ForClaudeCode),
     // Screens and switches of the terminal that Swarmed has its own way to do.
     ("clear", Terminal(NEW_SESSION)),
     // Where a session works, and what runs it, are Swarmed's: these are refused whether or not
@@ -278,6 +295,26 @@ pub(crate) fn is_claude_command(name: &str) -> bool {
     claude_handling(name).is_some()
 }
 
+/// What is done with `text` if it is one of Claude Code's own commands and `agent` is that.
+fn claude_command(agent: &str, text: &str) -> Option<Handling> {
+    let (name, _) = called(text).filter(|_| agent == CLAUDE)?;
+    claude_handling(name)
+}
+
+/// Whether `text`, sent to `agent`, is a command its agent carries out itself, reading all that
+/// follows as part of it: any of Claude Code's own but its prompts to the model. One that Swarmed
+/// shows, asks about or refuses is among them for when it is sent on all the same, as with words
+/// after it or from a queue. A skill by such a name is for the caller to look for.
+pub(crate) fn carried_out_itself(agent: &str, text: &str) -> bool {
+    claude_command(agent, text).is_some_and(|how| how != ForModel)
+}
+
+/// Whether `text`, sent to `agent`, is a command that its agent carries out itself and whose turn
+/// is the agent at work all the same, maybe for hours.
+pub(crate) fn sets_to_work(agent: &str, text: &str) -> bool {
+    claude_command(agent, text) == Some(SetsToWork)
+}
+
 /// Commands Swarmed shows a part of, whose screen in Claude Code's terminal does the rest:
 /// `/usage-credits` buys credits and sets their cap, which Swarmed leaves to Claude Code.
 const SHOWN_IN_PART: &[&str] = &["usage-credits"];
@@ -295,11 +332,19 @@ pub(crate) fn opens_its_screen(agent: &str, name: &str) -> bool {
     agent == CLAUDE && named && left
 }
 
-/// A message taken apart as a command: its name without the slash, and what follows it.
+/// Whether Claude Code splits a command at `c`: at what JavaScript counts as a blank, which has
+/// U+FEFF besides those Rust knows.
+fn is_blank(c: char) -> bool {
+    c.is_whitespace() || c == '\u{feff}'
+}
+
+/// A message taken apart as a command: its name without the slash, and what follows it. Before
+/// the slash only Rust's blanks are passed over: after a U+FEFF, Claude Code reads the message as
+/// text for the model.
 fn called(text: &str) -> Option<(&str, &str)> {
     let rest = text.trim().strip_prefix('/')?;
-    let (name, argument) = rest.split_once(char::is_whitespace).unwrap_or((rest, ""));
-    (!name.is_empty()).then_some((name, argument.trim()))
+    let (name, argument) = rest.split_once(is_blank).unwrap_or((rest, ""));
+    (!name.is_empty()).then_some((name, argument.trim_matches(is_blank)))
 }
 
 /// The setting of `/config` that is Claude Code's own permission mode, by the name it takes in any
@@ -313,7 +358,8 @@ fn sets(pairs: &str, key: &str) -> bool {
     // What follows the last `=` is a value.
     before.pop();
     before.iter().any(|before| {
-        let mut words = before.trim_end().rsplit(|c: char| !c.is_alphanumeric());
+        let before = before.trim_end_matches(is_blank);
+        let mut words = before.rsplit(|c: char| !c.is_alphanumeric());
         words
             .next()
             .is_some_and(|word| word.eq_ignore_ascii_case(key))
@@ -340,7 +386,7 @@ pub(crate) fn leaves_mode_alone(agent: &str, text: &str) -> Result<()> {
 
 fn kind_of(how: Handling) -> (CommandKind, &'static str) {
     match how {
-        Send => (CommandKind::Prompt, ""),
+        ForModel | ForClaudeCode | SetsToWork => (CommandKind::Prompt, ""),
         Show(_) => (CommandKind::Screen, ""),
         Ask(_) => (CommandKind::Setting, ""),
         Remote => (CommandKind::Own, ""),
@@ -614,7 +660,7 @@ impl Core {
             return Ok(false);
         };
         let how = match handling(&session.agent, name) {
-            None | Some(Send) => return Ok(false),
+            None | Some(ForModel | ForClaudeCode | SetsToWork) => return Ok(false),
             // A skill of the user's by a command's name is what they call: it is sent. Not by
             // the name of one of Swarmed's own, which the window opens whatever skill there is.
             Some(_) if !is_own(name) && self.calls_skill(id, text) => return Ok(false),
@@ -639,7 +685,9 @@ impl Core {
                 let said = self.set_as_chosen(&session, setting, name, argument)?;
                 self.live.note(&self.store, id, said_plainly(name, said))?;
             }
-            (Send | Choice(_) | Terminal(_), _) => return Ok(false),
+            (ForModel | ForClaudeCode | SetsToWork | Choice(_) | Terminal(_), _) => {
+                return Ok(false);
+            }
         }
         Ok(true)
     }
@@ -935,7 +983,11 @@ pub(crate) mod tests {
             "hooks",
             "permissions",
         ] {
-            assert_ne!(handling(CLAUDE, screen), Some(Send), "/{screen}");
+            assert_ne!(
+                handling(CLAUDE, screen).map(|how| kind_of(how).0),
+                Some(CommandKind::Prompt),
+                "/{screen}"
+            );
         }
     }
 
@@ -1070,6 +1122,49 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_command_is_for_the_model_or_carried_out_by_claude_code_itself() {
+        let for_model = [
+            "init",
+            "insights",
+            "review",
+            "security-review",
+            "team-onboarding",
+        ];
+        for (name, how) in CLAUDE_COMMANDS {
+            let itself = !for_model.contains(name);
+            let goal = *name == "goal";
+            let [bare, more] = [format!("/{name}"), format!(" /{name}\nmore below")];
+            assert_eq!(carried_out_itself(CLAUDE, &bare), itself, "{bare}");
+            assert_eq!(carried_out_itself(CLAUDE, &more), itself, "{more}");
+            assert_eq!(sets_to_work(CLAUDE, &bare), goal, "{bare}");
+            assert_eq!(sets_to_work(CLAUDE, &more), goal, "{more}");
+            // The window is told nothing of it: either way the command is sent.
+            let sent = matches!(how, ForModel | ForClaudeCode | SetsToWork);
+            assert!(
+                !sent || kind_of(*how) == (CommandKind::Prompt, ""),
+                "{bare}"
+            );
+        }
+        for name in for_model {
+            assert_eq!(handling(CLAUDE, name), Some(ForModel), "/{name}");
+        }
+        // By another of its names too.
+        assert!(carried_out_itself(CLAUDE, "/settings verbose=true"));
+        // A skill, a command of the user's own and a message that only names one.
+        for text in [
+            "/my-own-skill x",
+            "/plugin:compact",
+            "run /compact",
+            "/",
+            "",
+        ] {
+            assert!(!carried_out_itself(CLAUDE, text), "{text:?}");
+        }
+        assert!(!carried_out_itself("codex", "/compact"));
+        assert!(!sets_to_work("codex", "/goal the tests pass"));
+    }
+
+    #[test]
     fn other_agents_commands_and_unknown_names_are_sent_on() {
         assert_eq!(handling("codex", "usage"), None);
         assert_eq!(handling(CLAUDE, "my-own-skill"), None);
@@ -1088,6 +1183,16 @@ pub(crate) mod tests {
             called("/config\nthinking=false"),
             Some(("config", "thinking=false"))
         );
+        // Whichever blank follows the name, but only Rust's before the slash.
+        for text in [
+            "/config\u{a0}verbose=true",
+            "/config\u{feff}verbose=true",
+            "/config \u{feff} verbose=true\u{feff}\n",
+        ] {
+            assert_eq!(called(text), Some(("config", "verbose=true")), "{text:?}");
+        }
+        assert_eq!(called("/usage\u{feff}"), Some(("usage", "")));
+        assert_eq!(called("\u{feff}/config verbose=true"), None);
         assert_eq!(called("look at /usage"), None);
         assert_eq!(called("/"), None);
         assert_eq!(called(""), None);

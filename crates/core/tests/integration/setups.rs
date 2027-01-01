@@ -12,6 +12,7 @@ use swarmed_core::{
 };
 use tokio::sync::broadcast::Receiver;
 
+use crate::commands::{prints, sent};
 use crate::common::{self, core_with_project, fixture, turn, write_config};
 
 /// A setup that waits for a file called `go` in the worktree, then prints and ends.
@@ -105,6 +106,29 @@ async fn a_task_started_from_a_prompt_has_its_session_at_once_and_sends_the_prom
     );
     assert!(whole.text.contains("setup finished in"), "{}", whole.text);
     assert!(whole.end >= log.end);
+}
+
+#[tokio::test]
+async fn a_prompt_that_is_a_command_goes_as_it_is_once_the_task_is_set_up() {
+    let fx = fixture();
+    write_config(&fx, WAITS_FOR_GO);
+    let core = Arc::new(core_with_project(&fx).await);
+    let mut bus = core.subscribe();
+    let command = "/config verbose=true";
+    let (started, going) = started(&core, "one", command).await;
+    let session = started.session.id;
+    soon(|| step_of(&core, "one") == Some(SetupStep::Hook)).await;
+    prints(&core, session, 41).await;
+
+    std::fs::write(started.task.worktree_path.join("go"), "").expect("test setup");
+    going.finished().await.expect("sets up");
+    assert_eq!(sent(&mut bus, session).await, command);
+    core.session_send(session, "go on").expect("sends");
+    let told = sent(&mut bus, session).await;
+    assert!(
+        told.starts_with("go on\n\n<terminal>") && told.contains("term-41"),
+        "{told}"
+    );
 }
 
 #[tokio::test]

@@ -1838,8 +1838,9 @@ setup are looked for.
 
 Each agent is told who works with it when it starts. When you change it, the conversations it
 concerns say so on a line of their own, and their agents are told who works with them now along
-with your next message. Deleting a session leaves those that worked for it working for nobody. A
-fork starts working for nobody.
+with your next message (not with a command that Claude Code carries out itself, such as
+`/compact`: then with the one after it). Deleting a session leaves those that worked for it working
+for nobody. A fork starts working for nobody.
 
 **Closing a session** leaves those that work for it open, still working for it, unless you ask.
 When others work for it, however far down and in whichever task, the close dialog lists every
@@ -1893,7 +1894,8 @@ and `swarmed task new --prompt`, or `swarmed session role 12 planner` (`none` fo
 agent is told its role, what every role is for and who works with it when it starts. Once
 something was said in a session, a change of role shows on a line of its own in the
 conversation, and its agent is told the new role's rules, and that the old one's no longer
-apply, along with your next message.
+apply, along with your next message (not with a command that Claude Code carries out itself, such
+as `/compact`: then with the one after it).
 
 Every agent is given the same table, so it knows which role a piece of work belongs to. A
 session with a role starts only the roles its own may: an architect starts planners (a task for
