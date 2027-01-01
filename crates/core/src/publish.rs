@@ -19,10 +19,9 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use tokio::process::Command;
 
-use crate::agent::{Answering, COMMIT_INSTRUCTIONS, PULL_INSTRUCTIONS, TextAsked, TextKind};
+use crate::agent::{COMMIT_INSTRUCTIONS, PULL_INSTRUCTIONS, TextAsked, TextKind};
 use crate::agent_setup::find_program;
 use crate::agents::DEFAULT_AGENT;
-use crate::asking::Ask;
 use crate::changes::untracked;
 use crate::error::Error;
 use crate::hooks::OutputSink;
@@ -447,39 +446,41 @@ impl Core {
         diff.push('\n');
         diff.push_str(&new_files(worktree, &untracked(worktree).await?));
         let changes = changes_for_message(&status, &diff);
-        let write = self.task_writer(&task, session)?;
-        let write = write.ok_or_else(|| refused("nothing here can write a commit message"))?;
-        let answer = write(TextKind::CommitMessage, COMMIT_INSTRUCTIONS, changes).await;
+        let asked = (TextKind::CommitMessage, COMMIT_INSTRUCTIONS, changes);
+        let nobody = "nothing here can write a commit message";
+        let answer = self.task_text(&task, session, asked, nobody).await?;
         let message = answer.map(|answer| message_of(&answer));
         message
             .filter(|message| !message.is_empty())
             .ok_or_else(|| refused("no commit message came back: is the agent signed in?"))
     }
 
-    /// Who writes a text about the work of `task`, settled: the agent of `session`, on that
-    /// session's model, or without one the default agent on its own; on the task's account, where
-    /// that agent is asked on one. It takes the kind of text, the instructions for it and what it
-    /// is about. `None` if nothing here can write.
-    fn task_writer(
+    /// Has a text about the work of `task` written: by the agent of `session`, on that session's
+    /// model, or without one by the default agent on its own; on the task's account, where that
+    /// agent is asked on one. It is given the kind of text, the instructions for it and what it is
+    /// about. `None` if no text came back; refused with `nobody` where nothing here can write.
+    async fn task_text(
         &self,
         task: &Task,
         session: Option<i64>,
-    ) -> Result<Option<impl FnOnce(TextKind, &'static str, String) -> Answering + use<>>> {
+        (kind, instructions, input): (TextKind, &'static str, String),
+        nobody: &str,
+    ) -> Result<Option<String>> {
         let session = session.map(|id| self.session(id)).transpose()?;
         let (agent, model) = session.map_or_else(
             || (DEFAULT_AGENT.to_string(), None),
             |session| (session.agent, session.model),
         );
         let ask = self.asks(&agent, || self.task_account_dir(task))?;
-        let asked = move |kind, instructions, input| TextAsked {
+        let ask = ask.ok_or_else(|| refused(nobody))?;
+        let asked = TextAsked {
             kind,
             instructions,
             input,
             model,
             limit: ASKING_TIMEOUT,
         };
-        let write = |ask: Ask| move |kind, told, input| ask(asked(kind, told, input));
-        Ok(ask.map(write))
+        Ok(ask(asked).await)
     }
 
     /// Pushes the branch a task's worktree is on to `origin`, and makes that its upstream:
@@ -563,9 +564,9 @@ impl Core {
         let template = pull_template(worktree);
         let mut branch = branch_for_message(&log, &stat, &diff, template.as_deref());
         branch.push_str(&issue_for_message(task.issue, task.tracker_issue.as_ref()));
-        let write = self.task_writer(&task, session)?;
-        let write = write.ok_or_else(|| refused("nothing here can write a pull request"))?;
-        let answer = write(TextKind::PullRequest, PULL_INSTRUCTIONS, branch).await;
+        let asked = (TextKind::PullRequest, PULL_INSTRUCTIONS, branch);
+        let nobody = "nothing here can write a pull request";
+        let answer = self.task_text(&task, session, asked, nobody).await?;
         let draft = answer.as_deref().and_then(draft_of);
         let draft = draft
             .ok_or_else(|| refused("no pull request text came back: is the agent signed in?"))?;
