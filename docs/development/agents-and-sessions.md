@@ -11,6 +11,23 @@ to agents, sessions, roles or Swarmed's own tools keeps to.
   assume for ACP agents what only Claude Code has (allow rules, appended instructions, its
   config). `agent/claude.rs` alone knows Claude Code's JSON shapes, and tolerates unknown
   messages.
+- **Ask what an agent can do or how it does it, never which agent it is.** What is specific to
+  one goes:
+  - what it can do, as a yes, a no or a value: a field of `Capabilities` (`agents.rs`), set in its
+    entry in `agent_setup.rs`. An agent the user set up by hand has the default, none of it;
+  - how a session on it runs, and what it is asked or sent there: a method of `AgentBackend`
+    (`agent/mod.rs`);
+  - what Swarmed reads of its own files: a method of `OwnConfig` (`own_config.rs`);
+  - a table that needs no running agent (usage, commands, models): a static registry by id, as
+    `READERS` (`account_usage/readers.rs`) and `own_configs()` (`own_config.rs`) are. `KNOWN`
+    (`agent_setup.rs`) is one more, for how an agent is installed, signed in to and brought up to
+    date.
+
+  With a `Core` at hand, ask `agents_now().capabilities(id)`; without one,
+  `agent_setup::capabilities(id)`, which says the same. The agent taken where none is named is
+  `DEFAULT_AGENT`, not `CLAUDE`. The core's test `asks_by_id.rs` fails for a comparison with
+  Claude Code's id that is not on its list, in the core or the command, and for one that is gone
+  and still listed. The list only gets shorter.
 - **What Swarmed reads of an agent's own files** is one `OwnConfig` per agent
   (`own_config.rs`), such as whether the user turned its own updates off (`holds_updates`); how it
   speaks is detected from what it says (`agent/acp.rs`), never looked up by id. Claude Code's are

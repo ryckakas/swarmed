@@ -125,6 +125,11 @@ tracing = { version = "0.1.44", default-features = false, features = ["max_level
 # in (`times.rs`), and the core works out when a schedule runs next (`schedules/times.rs`).
 jiff = "1.0.3"
 pty-process = { version = "0.5.4", features = ["async"] }
+# Read the core's and the command's own sources in one test of the core's, which holds that no new
+# place asks for an agent by its id (`asks_by_id.rs`). The versions serde's and tokio's macros
+# already bring in, so no second ones, and in no build but the tests'.
+proc-macro2 = "1.0.107"
+syn = { version = "3.0.10", default-features = false, features = ["full", "parsing", "visit"] }
 # Markdown drawn as HTML, for a conversation exported as a file (`export/html.rs`).
 pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
 # The QR code of the address a phone opens to pair with Swarmed (`pairing.rs`): the modules alone,
