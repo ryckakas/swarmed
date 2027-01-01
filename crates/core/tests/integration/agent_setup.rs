@@ -4,7 +4,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use swarmed_core::agent::FakeBackend;
-use swarmed_core::{AgentSetup, Core, Error, ModelInfo};
+use swarmed_core::{AgentSetup, Core, Error, ModelInfo, ModelList};
 
 use crate::common::{self, fixture};
 
@@ -93,7 +93,8 @@ echo '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s","configOptions":[{"id":"
 sleep 5"#;
     executable(&tools.join("codex-acp"), answers);
 
-    let setup = core.agent_models_refresh("codex").await.expect("asks");
+    core.agent_models_refresh("codex").await.expect("asks");
+    let setup = setup_of(&core, "codex");
     assert_eq!(setup.models, ["gpt-a", "gpt-b"]);
     assert_eq!(setup.model_source, "agent");
     let codex = core.agents().into_iter().find(|agent| agent.id == "codex");
@@ -121,7 +122,8 @@ echo '{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"sign in first"}}
     assert_eq!(setup_of(&core, "codex").models, ["gpt-a", "gpt-b"]);
     // Nothing to ask of an agent whose models the user picks.
     executable(&tools.join("opencode"), "exit 0");
-    let picked = core.agent_models_refresh("opencode").await.expect("keeps");
+    core.agent_models_refresh("opencode").await.expect("keeps");
+    let picked = setup_of(&core, "opencode");
     assert_eq!(picked.model_source, "openrouter");
     assert_eq!(picked.models.len(), 3);
 }
@@ -155,7 +157,8 @@ read session
 echo '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s","configOptions":[{"id":"model","options":[{"value":"grok-'"$GROK_AUTO_PERMISSION_MODE-$GROK_LOG"'"}]}]}}'
 sleep 5"#;
     executable(&tools.join("grok"), answers);
-    let setup = core.agent_models_refresh("grok").await.expect("asks");
+    core.agent_models_refresh("grok").await.expect("asks");
+    let setup = setup_of(&core, "grok");
     // Asked with what it is started with, and nothing of the user's.
     assert_eq!(setup.models, ["grok-false-"]);
 
@@ -245,7 +248,8 @@ sleep 5"#;
     assert!(refused, "{unsigned:?}");
     core.set_api_key("CURSOR_API_KEY", "cursor-key-test")
         .expect("stores");
-    let setup = core.agent_models_refresh("cursor").await.expect("asks");
+    core.agent_models_refresh("cursor").await.expect("asks");
+    let setup = setup_of(&core, "cursor");
     assert_eq!(setup.models, ["auto-smart", "gpt-5.5"]);
 
     let written = std::fs::read_to_string(fx.paths.agents_config()).expect("written");
@@ -292,7 +296,8 @@ echo '{"jsonrpc":"2.0","id":3,"result":{"configOptions":[{"id":"model","options"
     );
 
     executable(&tools.join("cursor-agent"), answers);
-    let setup = core.agent_models_refresh("cursor").await.expect("asks");
+    core.agent_models_refresh("cursor").await.expect("asks");
+    let setup = setup_of(&core, "cursor");
     assert_eq!(setup.models, ["auto"]);
 }
 
@@ -343,12 +348,14 @@ sleep 5"#,
 
     // Reading the models again keeps it first while the agent still offers it.
     offering("auto-smart gpt-5.6 grok-4.7");
-    let again = core.agent_models_refresh("cursor").await.expect("asks");
+    core.agent_models_refresh("cursor").await.expect("asks");
+    let again = setup_of(&core, "cursor");
     assert_eq!(again.models, ["grok-4.7", "auto-smart", "gpt-5.6"]);
     assert_eq!(cursor_default(&core).as_deref(), Some("grok-4.7"));
     // Gone from what it offers, the agent's own order is taken as it is.
     offering("auto-smart gpt-5.6");
-    let gone = core.agent_models_refresh("cursor").await.expect("asks");
+    core.agent_models_refresh("cursor").await.expect("asks");
+    let gone = setup_of(&core, "cursor");
     assert_eq!(gone.models, ["auto-smart", "gpt-5.6"]);
     assert_eq!(cursor_default(&core).as_deref(), Some("auto-smart"));
 
@@ -442,6 +449,64 @@ fn the_models_offered_are_the_users_to_choose() {
         core.agent_configure("nope", None),
         Err(Error::AgentNotFound(id)) if id == "nope"
     ));
+}
+
+#[tokio::test]
+async fn an_agent_added_by_hand_offers_what_its_entry_lists_and_is_never_asked() {
+    let fx = fixture();
+    let tools = fx.paths.data_dir.join("tools");
+    let core = core_with_tools(&fx, &tools);
+    let started = fx.paths.data_dir.join("started");
+    let logs = format!("echo started >>'{}'", started.display());
+    executable(&tools.join("goose"), &logs);
+    let config = fx.paths.agents_config();
+    let goose = "[goose]\ncommand = \"goose\"\nmodels = [\"own\", \"gpt-a\"]\n";
+    std::fs::write(&config, goose).expect("writes");
+    core.agent_configure("codex", Some(vec!["gpt-a".into(), "gpt-b".into()]))
+        .expect("configures");
+
+    // By their names alone, in its order, whatever the account: only Claude Code has accounts.
+    let plain = |names: &[&str]| ModelList {
+        default: None,
+        models: names.iter().copied().map(ModelInfo::plain).collect(),
+    };
+    let expected = [
+        ("goose", plain(&["own", "gpt-a"])),
+        ("codex", plain(&["gpt-a", "gpt-b"])),
+        ("nobody", plain(&[])),
+    ];
+    for (id, offered) in &expected {
+        assert_eq!(core.models_offered(id, None), *offered, "{id}");
+        assert_eq!(core.models_offered(id, Some("work")), *offered, "{id}");
+    }
+
+    let written = || std::fs::read_to_string(&config).expect("reads");
+    let before = written();
+    let refused = core.agent_models_refresh("goose").await;
+    assert!(refused.is_err(), "{refused:?}");
+    assert_eq!(written(), before);
+    assert_eq!(core.models_offered("goose", None), expected[0].1);
+    assert!(!started.exists());
+}
+
+#[tokio::test]
+async fn an_agent_that_is_not_here_is_neither_asked_for_its_models_nor_set_up() {
+    let fx = fixture();
+    let core = core_with_tools(&fx, &fx.paths.data_dir.join("tools"));
+    for (id, program) in [
+        ("codex", "codex-acp"),
+        ("opencode", "opencode"),
+        ("antigravity", "agy"),
+        ("grok", "grok"),
+        ("cursor", "cursor-agent"),
+    ] {
+        let refused = core.agent_models_refresh(id).await;
+        assert!(
+            matches!(&refused, Err(Error::AgentMissing(missing)) if missing == program),
+            "{refused:?}"
+        );
+    }
+    assert!(!fx.paths.agents_config().exists());
 }
 
 #[tokio::test]

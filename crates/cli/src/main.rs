@@ -1489,37 +1489,15 @@ fn auto_title(core: &Core, state: Option<Switch>) -> Result<()> {
 }
 
 async fn agent(core: &Core, command: AgentCommand) -> Result<()> {
-    let row = |setup: &AgentSetup| {
-        let installed = setup.installed.as_ref().map_or_else(
-            || format!("not installed ({})", setup.install_command),
-            |path| path.display().to_string(),
-        );
-        let configured = if setup.configured {
-            "configured"
-        } else {
-            "not configured"
-        };
-        say(&format!(
-            "{}\t{installed}\t{configured}\t{}",
-            setup.id,
-            setup.models.join(", ")
-        ));
-    };
+    let row = |setup: &AgentSetup| say(&setup_row(setup));
     match command {
         AgentCommand::Status => core.agent_setups()?.iter().for_each(row),
         AgentCommand::Install { id } => row(&core.agent_install(&id, &hook_line).await?),
-        AgentCommand::Models { id, account } if id == CLAUDE => {
-            let account = account.as_deref().and_then(account_named);
-            core.claude_models_refresh(account)
-                .await?
-                .models
-                .iter()
-                .for_each(|model| say(&model_row(model)));
+        AgentCommand::Models { id, account } => {
+            for line in models_read(core, &id, account.as_deref()).await? {
+                say(&line);
+            }
         }
-        AgentCommand::Models {
-            account: Some(_), ..
-        } => anyhow::bail!("only Claude Code has accounts, so `--account` is for `claude` alone"),
-        AgentCommand::Models { id, .. } => row(&core.agent_models_refresh(&id).await?),
         AgentCommand::Default { id, model } => row(&core.agent_default_model(&id, &model)?),
         AgentCommand::Configure { id, models } => {
             let models = (!models.is_empty()).then_some(models);
@@ -1528,6 +1506,42 @@ async fn agent(core: &Core, command: AgentCommand) -> Result<()> {
         AgentCommand::Updates { state } => upkeep::updates(core, state)?,
     }
     Ok(())
+}
+
+/// An agent that can be set up, as the `agent` commands print it: its id, where it is installed,
+/// whether it is configured, and the models offered for it.
+fn setup_row(setup: &AgentSetup) -> String {
+    let installed = setup.installed.as_ref().map_or_else(
+        || format!("not installed ({})", setup.install_command),
+        |path| path.display().to_string(),
+    );
+    let configured = if setup.configured {
+        "configured"
+    } else {
+        "not configured"
+    };
+    format!(
+        "{}\t{installed}\t{configured}\t{}",
+        setup.id,
+        setup.models.join(", ")
+    )
+}
+
+/// Reads again which models agent `id` offers, and returns what `agent models` prints of them: a
+/// line for each that Claude Code offers the account the word `account` names, and for any other
+/// agent the one line it has everywhere.
+async fn models_read(core: &Core, id: &str, account: Option<&str>) -> Result<Vec<String>> {
+    if id == CLAUDE {
+        let list = core
+            .claude_models_refresh(account.and_then(account_named))
+            .await?;
+        return Ok(list.models.iter().map(model_row).collect());
+    }
+    if account.is_some() {
+        anyhow::bail!("only Claude Code has accounts, so `--account` is for `claude` alone");
+    }
+    let setup = core.agent_models_refresh(id).await?;
+    Ok(vec![setup_row(&setup)])
 }
 
 #[derive(Debug, Args)]
@@ -2070,6 +2084,12 @@ fn task_row(task: &Task) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::path::Path;
+    use std::sync::Mutex;
+
+    use swarmed_core::ModelList;
+    use swarmed_core::agent::{ModelsAsking, ModelsOffered, Namer};
+
     use super::*;
 
     /// `swarmed` with `words` after it, as read, or `None` if it is refused.
@@ -2322,5 +2342,122 @@ mod tests {
         assert_eq!(place(&api, &groups), "/code/api");
         let chats = project(".chats", "/w/.chats", true, false);
         assert_eq!(place(&chats, &groups), "the chats, with no repository");
+    }
+
+    /// Puts `script` at `path`, to be run. By a child process: a file this process had open for
+    /// writing could not be run on Linux while a process another test started still has it too.
+    fn executable(path: &Path, script: &str) {
+        let source = path.with_extension("source");
+        std::fs::write(&source, format!("#!/bin/sh\n{script}\n")).expect("test setup");
+        let put = std::process::Command::new("install")
+            .args(["-m", "755"])
+            .args([&source, path])
+            .status();
+        assert!(put.expect("test setup").success());
+    }
+
+    /// Says which models Claude Code offers, one of each kind, and keeps on which accounts it was
+    /// asked.
+    #[derive(Debug, Clone, Default)]
+    struct Lister(Arc<Mutex<Vec<Option<PathBuf>>>>);
+
+    impl Namer for Lister {
+        fn models(&self, account: Option<PathBuf>) -> Option<ModelsAsking> {
+            self.0.lock().expect("not poisoned").push(account);
+            let model = |value: &str, name: &str, efforts: Option<&[&str]>| ModelInfo {
+                name: name.to_string(),
+                pinned: value.starts_with("claude-"),
+                efforts: efforts.map(|efforts| efforts.iter().map(ToString::to_string).collect()),
+                ..ModelInfo::plain(value)
+            };
+            let models = vec![
+                model("opus", "Opus 5.5", Some(&["low", "high"])),
+                model("haiku", "Haiku 5.5", Some(&[])),
+                model("claude-fable-5-1", "Fable 5.1", None),
+            ];
+            let list = ModelList {
+                default: Some(model("default", "Default (recommended)", None)),
+                models,
+            };
+            let version = None;
+            let offered = ModelsOffered { list, version };
+            Some(Box::pin(std::future::ready(Ok(offered))))
+        }
+    }
+
+    /// A core that finds programs in the folder `tools` of `root` and nowhere else, with Claude Code
+    /// asked through `lister`, and its account `work` in the folder of that name.
+    fn core_with_tools(root: &Path, lister: &Lister) -> Core {
+        let tools = root.join("tools");
+        std::fs::create_dir(&tools).expect("test setup");
+        let mut core = testing::core_on(root);
+        core.set_tool_dirs(vec![tools]);
+        core.set_namer(Arc::new(lister.clone()));
+        core.account_add("work", CLAUDE, &root.join("work"))
+            .expect("adds");
+        core
+    }
+
+    /// The lines `agent models` prints for agent `id` and the account the word `account` names.
+    async fn printed(core: &Core, id: &str, account: Option<&str>) -> Vec<String> {
+        models_read(core, id, account).await.expect("reads")
+    }
+
+    #[tokio::test]
+    async fn claude_code_s_models_are_printed_one_on_a_line_for_the_account_named() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let lister = Lister::default();
+        let core = core_with_tools(dir.path(), &lister);
+        let expected = [
+            "opus\tOpus 5.5\talias\tlow, high",
+            "haiku\tHaiku 5.5\talias\tnone",
+            "claude-fable-5-1\tFable 5.1\tpinned\tany",
+        ];
+        assert_eq!(printed(&core, CLAUDE, None).await, expected);
+        assert_eq!(printed(&core, CLAUDE, Some("main")).await, expected);
+        assert_eq!(printed(&core, CLAUDE, Some("work")).await, expected);
+        let refused = models_read(&core, CLAUDE, Some("nope")).await;
+        assert!(refused.is_err(), "{refused:?}");
+        let asked = lister.0.lock().expect("not poisoned").clone();
+        assert_eq!(asked, [None, None, Some(dir.path().join("work"))]);
+    }
+
+    #[tokio::test]
+    async fn another_agent_s_models_are_printed_on_its_line_and_it_has_no_account_to_name() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let core = core_with_tools(dir.path(), &Lister::default());
+        let tools = dir.path().join("tools");
+        let started = dir.path().join("started");
+        let answers = r#"echo started >>'STARTED'
+read greeting
+echo '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}'
+read session
+echo '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s","configOptions":[{"id":"model","options":[{"value":"gpt-a"},{"value":"gpt-b"}]}]}}'"#;
+        let answers = answers.replace("STARTED", &started.to_string_lossy());
+        executable(&tools.join("codex-acp"), &answers);
+        executable(&tools.join("opencode"), "exit 1");
+
+        let refused = models_read(&core, "codex", Some("work")).await;
+        assert!(refused.is_err(), "{refused:?}");
+        assert!(!started.exists(), "refused before it is asked");
+
+        let picked = ["openrouter/a/one", "openrouter/b/two"].map(String::from);
+        core.agent_configure("opencode", Some(picked.to_vec()))
+            .expect("sets up");
+        let (codex, opencode) = (tools.join("codex-acp"), tools.join("opencode"));
+        let codex = format!("codex\t{}\tconfigured\tgpt-a, gpt-b", codex.display());
+        assert_eq!(printed(&core, "codex", None).await, [codex]);
+        let opencode = format!(
+            "opencode\t{}\tconfigured\topenrouter/a/one, openrouter/b/two",
+            opencode.display()
+        );
+        assert_eq!(printed(&core, "opencode", None).await, [opencode]);
+        // As every one of the `agent` commands has it, for one that is not here too.
+        let setups = core.agent_setups().expect("reads");
+        let grok = setups.iter().find(|setup| setup.id == "grok");
+        assert_eq!(
+            setup_row(grok.expect("a known agent")),
+            "grok\tnot installed (curl -fsSL https://x.ai/cli/install.sh | bash)\tnot configured\t"
+        );
     }
 }

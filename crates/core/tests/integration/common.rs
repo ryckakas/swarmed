@@ -1,12 +1,15 @@
 //! Shared fixtures for the integration tests.
 #![allow(unreachable_pub, reason = "pub marks the helpers the test files call")]
 
+use std::fmt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 use std::time::Duration;
 
-use swarmed_core::agent::{AgentEvent, Answering, Auth, FakeBackend, TextAsked, TextKind};
+use swarmed_core::agent::{
+    AgentEvent, Answering, Auth, FakeBackend, ModelsAsking, Namer, TextAsked, TextKind,
+};
 use swarmed_core::{
     AgentInfo, CLAUDE, Capabilities, ChromeCaches, Core, Paths, SessionEvent, SessionOptions,
 };
@@ -213,6 +216,30 @@ pub fn names(core: &mut Core, answer: &'static str, asked: &Arc<std::sync::Mutex
         });
         answered(named)
     });
+}
+
+/// Has `answers` say from now on which models Claude Code offers, given the directory of the account
+/// it is asked on, `None` for its own sign-in.
+pub fn lists(
+    core: &mut Core,
+    answers: impl Fn(Option<PathBuf>) -> ModelsAsking + Send + Sync + 'static,
+) {
+    core.set_namer(Arc::new(Lists(answers)));
+}
+
+/// What [`lists`] has Claude Code's models asked of.
+struct Lists<F>(F);
+
+impl<F> fmt::Debug for Lists<F> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Lists").finish_non_exhaustive()
+    }
+}
+
+impl<F: Fn(Option<PathBuf>) -> ModelsAsking + Send + Sync> Namer for Lists<F> {
+    fn models(&self, account: Option<PathBuf>) -> Option<ModelsAsking> {
+        Some((self.0)(account))
+    }
 }
 
 /// Waits until `folder` holds `count` entries at most, as the deletions moved out of the
