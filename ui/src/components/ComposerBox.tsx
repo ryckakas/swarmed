@@ -237,6 +237,7 @@ export function ComposerBox(props: Props) {
                     assign(props.inputRef, element);
                 }}
                 aria-label="Message"
+                data-gives-answer-keys={true}
                 rows={1}
                 value={value}
                 placeholder={offered || placeholder}

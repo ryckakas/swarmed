@@ -459,21 +459,47 @@ function guideStepsHere(event: KeyboardEvent, now: HotkeysNow): boolean {
     return !field && now.guide !== null;
 }
 
-/**
- * What keeps ⌘↩ and ⌘⌫ to itself while it has the keyboard, whatever the agent waits for: a box a
- * comment is written in, where ⌘↩ says that it is done. A command allowed by it would be allowed
- * unseen, by someone who looks at the code.
- */
-const KEEPS_ANSWER_KEYS = "[data-keeps-answer-keys]";
+/** The types of `<input>` that take no text. One not listed here counts as written into. */
+const TAKES_NO_TEXT = new Set([
+    "button",
+    "checkbox",
+    "color",
+    "file",
+    "image",
+    "radio",
+    "range",
+    "reset",
+    "submit",
+]);
 
-/** Whether a key press is in such a box. */
-function keptByABox({ target }: KeyboardEvent): boolean {
-    return target instanceof Element && target.closest(KEEPS_ANSWER_KEYS) !== null;
+/** Whether `target` is something the keyboard writes into. */
+function writtenInto(target: EventTarget | null): target is HTMLElement {
+    if (target instanceof HTMLInputElement) {
+        return !TAKES_NO_TEXT.has(target.type);
+    }
+    return (
+        target instanceof HTMLTextAreaElement ||
+        (target instanceof HTMLElement && target.isContentEditable)
+    );
+}
+
+/** What a field is marked with that gives ⌘↩ and ⌘⌫ away: the message box alone. */
+const GIVES_ANSWER_KEYS = "data-gives-answer-keys";
+
+/**
+ * Whether a key press is in a field that keeps ⌘↩ and ⌘⌫ to itself, whatever the agent waits for.
+ * Someone who writes there edits the text with them or says that it is done, and would answer a
+ * request unseen. So every field does, and the one that does not is marked: a new field is then
+ * safe without anybody thinking of it. The terminal, the browser's page and the emulator take
+ * their keys through a hidden `<textarea>`, and keep them as any field does.
+ */
+function keptByAField({ target }: KeyboardEvent): boolean {
+    return writtenInto(target) && !target.hasAttribute(GIVES_ANSWER_KEYS);
 }
 
 /**
  * Whether a shortcut's key is left to what has the keyboard, where it means what it means there: a
- * guide's without a guide to step through, and an answer's without a request, or in a box that
+ * guide's without a guide to step through, and an answer's without a request, or in a field that
  * keeps it (`kept`).
  */
 function leftWhereItIs(
@@ -537,11 +563,11 @@ function onVisibility() {
 /** Listens for the keyboard shortcuts for as long as the app is on screen. */
 export function useHotkeys() {
     useEffect(() => {
-        // Whether the key now held down was a box's: it repeats once that has closed, too, and
+        // Whether the key now held down was a field's: it repeats once that has closed, too, and
         // would answer then.
         let kept = false;
         const onKeyDown = (event: KeyboardEvent) => {
-            kept = keptByABox(event) || (kept && event.repeat);
+            kept = keptByAField(event) || (kept && event.repeat);
             const id = matchHotkey(event);
             if (!forTheWindow(id, event)) {
                 return;
@@ -561,7 +587,8 @@ export function useHotkeys() {
             run(id, read);
         };
         // Heard on the way down, before whatever is typed into: only so can an answer keep its
-        // key from the message box, and the terminal cannot take a shortcut for its shell.
+        // key from the message box. The terminal keeps the keys of an answer, as any field does,
+        // and cannot take another shortcut for its shell.
         window.addEventListener("keydown", onKeyDown, true);
         window.addEventListener("keyup", onKeyUp, true);
         // The window's own, not its fields': `blur` does not bubble, and is not caught here.

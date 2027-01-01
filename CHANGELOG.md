@@ -15,6 +15,15 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+### Fixed
+
+- **⌘↩ and ⌘⌫ in a text field no longer answer the agent's request.** While the agent waits for
+  permission, they allow or deny it only from the message box, or with the keyboard in no field.
+  Everywhere else you write they stay with the field, as in a commit message, a session's title
+  while you rename it or a find box, and so they do in the terminal, the browser's page and the
+  emulator. In an answer of your own to an agent's question, ⌘⌫ now deletes text instead of
+  skipping the question.
+
 ## [0.4.42] - 2027-01-01
 
 ### Added

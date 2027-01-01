@@ -337,7 +337,8 @@ interface CommentBoxProps {
 /**
  * Where a comment is written. It holds the comment itself, so there is nothing to save, and what is
  * typed outlasts the box; once the comment was sent or discarded, the box closes. ⌘↩ and ⌘⌫ are its
- * own while it has the keyboard, never an answer to the agent (`useHotkeys.ts`).
+ * own while it has the keyboard, as any field's are, never an answer to the agent
+ * (`useHotkeys.ts`).
  */
 export function CommentBox({ said, newer, onSay, onDone }: CommentBoxProps) {
     const [typed, setTyped] = useState(said);
@@ -359,7 +360,6 @@ export function CommentBox({ said, newer, onSay, onDone }: CommentBoxProps) {
         <form
             ref={box}
             className="diff-comment-box"
-            data-keeps-answer-keys={true}
             onSubmit={(event) => {
                 event.preventDefault();
                 onDone();
