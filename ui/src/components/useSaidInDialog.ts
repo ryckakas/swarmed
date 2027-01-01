@@ -16,7 +16,7 @@ export interface SaidInDialog {
 /**
  * Says in a dialog what the app says of a press in it at the top of the phone screens, which the
  * dialog can lie over: what went wrong, and that the Mac cannot be reached. With a pointer it says
- * nothing: there the app's line is over the centre, and read beside the dialog.
+ * nothing: there the app's line is above the conversation, and read beside the dialog.
  */
 export function useSaidInDialog(): SaidInDialog {
     const touch = useTouch();
