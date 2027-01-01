@@ -64,7 +64,8 @@
       "in_auto": "asks",
       "effort": true,
       "fast": false,
-      "compact_window": true
+      "compact_window": true,
+      "reports_servers": true
     },
     "usage": {
       "shows": "used",
@@ -93,7 +94,8 @@
       "in_auto": "asks",
       "effort": true,
       "fast": true,
-      "compact_window": false
+      "compact_window": false,
+      "reports_servers": false
     },
     "usage": null
   }

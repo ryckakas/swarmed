@@ -29,6 +29,7 @@ const NOTHING_KNOWN: Capabilities = {
     effort: false,
     fast: false,
     compact_window: false,
+    reports_servers: false,
 };
 
 /** What each known agent can do, as the core's table has it (`agent_setup.rs`). */
@@ -47,6 +48,7 @@ const CAPABILITIES: Record<string, Capabilities> = {
         effort: true,
         fast: false,
         compact_window: true,
+        reports_servers: true,
     },
     codex: { ...NOTHING_KNOWN, in_auto: "asks", effort: true, fast: true },
     antigravity: { ...NOTHING_KNOWN, effort: true },

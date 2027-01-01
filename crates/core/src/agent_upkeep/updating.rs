@@ -8,11 +8,10 @@
 //!
 //! **An agent whose own updates the user turned off is left alone too** ([`own_setting`]), however it
 //! was installed: they want it at the version it has. That is read where the agent reads it: a file
-//! of its own (`OwnConfig::holds_updates`, and the `env` of Claude Code's `settings.json`), or a
-//! variable, where Swarmed's own environment has it or the user's shell sets it, which a Swarmed
-//! opened from the Dock asks (`shellenv.rs`). While the shell has not answered yet, no program is
-//! updated. Not from `autoUpdates` in `~/.claude.json`, which Claude Code's installer writes there
-//! itself.
+//! of its own (`OwnConfig::holds_updates`), or a variable, where Swarmed's own environment has it or
+//! the user's shell sets it, which a Swarmed opened from the Dock asks (`shellenv.rs`). While the
+//! shell has not answered yet, no program is updated. Not from `autoUpdates` in `~/.claude.json`,
+//! which Claude Code's installer writes there itself.
 //!
 //! **By its own command** where it has one. Those keep versions side by side, or replace a file that
 //! running processes keep open, and do the same in the background while sessions run: nothing has to
@@ -58,7 +57,6 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use serde::Deserialize;
-use serde_json::Value;
 use tokio::process::Command;
 use toml::Table;
 
@@ -67,7 +65,6 @@ use super::{
 };
 use crate::account_usage::seconds_now;
 use crate::agent_setup::{KNOWN, Known, Runs, find_program, known, read_config};
-use crate::agents::CLAUDE;
 use crate::elsewhere::{AgentHeld, claim_agent};
 use crate::error::{Error, Result};
 use crate::hooks::Outliving;
@@ -216,31 +213,12 @@ fn own_setting(agent: &Known, paths: &Paths, on: &dyn Fn(&str) -> bool) -> Optio
     if let Some(name) = agent.updates_off.iter().find(|name| on(name)) {
         return Some((*name).to_string());
     }
-    let file = if agent.id == CLAUDE {
-        claude_file(agent, paths)
-    } else {
-        own_config(agent.id).and_then(|config| config.holds_updates(paths))
-    };
-    file.map(|file| from_home(&file))
-}
-
-/// Claude Code's `settings.json`, if its `env` turns updates off: Claude Code sets those variables
-/// for itself as it starts. The main account's, whose program every account runs.
-fn claude_file(agent: &Known, paths: &Paths) -> Option<PathBuf> {
-    let file = paths.claude_home().join("settings.json");
-    let text = std::fs::read_to_string(&file).ok()?;
-    let settings: Value = serde_json::from_str(&text).ok()?;
-    let env = settings.get("env")?;
-    let set = |name: &&str| match env.get(name) {
-        Some(Value::String(value)) => is_on(value),
-        Some(value) => is_on(&value.to_string()),
-        None => false,
-    };
-    agent.updates_off.iter().any(set).then_some(file)
+    let file = own_config(agent.id)?.holds_updates(paths)?;
+    Some(from_home(&file))
 }
 
 /// Whether a variable with this value turns something on, as the agents read theirs.
-fn is_on(value: &str) -> bool {
+pub(crate) fn is_on(value: &str) -> bool {
     let value = value.trim().to_lowercase();
     !matches!(value.as_str(), "" | "0" | "false" | "no" | "off" | "null")
 }

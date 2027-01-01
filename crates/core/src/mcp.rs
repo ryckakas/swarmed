@@ -14,7 +14,9 @@
 //! The second place is not the user's own. Whoever wrote the branch that is checked out
 //! wrote that file, and a server in it is a command to run. Claude Code asks before it uses
 //! one, and writes the answer down; Swarmed asks nothing, so it hands such a server to
-//! another agent only where that answer is yes (`claude_code_servers_to_share`).
+//! another agent only where that answer is yes (`claude_code_servers_to_share`). Which of these
+//! readers answers which question about Claude Code is in `mcp_claude.rs`, and the rest of
+//! Swarmed asks there.
 //!
 //! Server definitions hold secrets (tokens in `env` and `headers`). They are passed on and
 //! never logged, which is why [`McpServer`]'s `Debug` output leaves the values out.

@@ -8,18 +8,23 @@
 //! An agent is never given a server by a name it already has, switched on or off: it would
 //! refuse the second, and one the user switched off there is off for a reason.
 //!
+//! What an agent has by name is not what others are given of it ([`OwnConfig`]): a server the
+//! user has not approved in it counts as had, and is nobody's to hand on.
+//!
 //! Claude Code's servers are read from the files of the account it runs on (`accounts.rs`): a
 //! Claude Code session's from its own account's, so that it is given nothing by a name it
 //! has. Sessions of other agents take Claude Code's servers from the main account's, the
-//! user's own sign-in.
+//! user's own sign-in. Whoever starts the session says which ([`Where`]).
+//!
+//! An agent that takes a server handed to it in place of its own can also be handed back some of
+//! its own, pointed at the task's browser or simulator ([`hand_back`]).
+//!
+//! [`OwnConfig`]: crate::own_config::OwnConfig
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::agents::CLAUDE;
-use crate::mcp::{self, McpServer};
-use crate::mcp_plugins;
+use crate::mcp::McpServer;
 use crate::own_config::{Where, own_config, own_configs};
-use crate::paths::ClaudeDirs;
 
 /// The servers of one agent, by the id that agent goes by.
 pub(crate) type Source = (&'static str, Vec<McpServer>);
@@ -39,49 +44,31 @@ pub(crate) fn pooled(agent: &str, sources: Vec<Source>, has: &BTreeSet<String>) 
 }
 
 /// What a session on `agent` is given of the other agents' servers, each read from its agent's
-/// own configuration as it is now: Claude Code's from its files in `at`, the session's account's
-/// for a Claude Code session and the main account's for any other.
+/// own configuration as it is now. One whose files Swarmed does not read counts as having none.
 pub(crate) fn shared_mcp_servers(agent: &str, at: Where<'_>) -> Vec<McpServer> {
-    // Claude Code reads the repository's `.mcp.json` itself and asks the user about it.
-    // What it has counts whole, so that it is given no second server of a name; what
-    // the others are given of it is only what the user approved there.
-    let configured = if agent == CLAUDE {
-        mcp::claude_code_servers(&at.claude.config, at.repo, at.worktree)
-    } else {
-        mcp::claude_code_servers_to_share(at.claude, at.repo, at.worktree)
-    };
-    let claude = claude_code_servers(at.claude, configured);
-    let name = |server: &McpServer| server.name.clone();
-    let has = if agent == CLAUDE {
-        claude.iter().map(name).collect()
-    } else {
-        own_config(agent).map_or_else(BTreeSet::new, |config| config.mcp_names(at))
-    };
-    let others = own_configs().iter();
-    let others = others.map(|config| (config.id(), config.mcp_servers(at)));
-    let sources = std::iter::once((CLAUDE, claude)).chain(others).collect();
-    pooled(agent, sources, &has)
+    let has = own_config(agent).map_or_else(BTreeSet::new, |config| config.mcp_names(at));
+    // Its own are left out of the pool, so they are not read for it either.
+    let others = own_configs().iter().filter(|config| config.id() != agent);
+    let sources = others.map(|config| (config.id(), config.mcp_servers(at)));
+    pooled(agent, sources.collect(), &has)
 }
 
-/// Claude Code's own servers for the session `at` is for, by the names it starts them under:
-/// the user's, those of the repository's it was allowed to start, and its plugins'. One it would
-/// ask about first is not among them: handed over under its name, it would start without that
-/// question.
-pub(crate) fn claude_code_own_servers(at: Where<'_>) -> Vec<McpServer> {
-    let mut own = mcp::claude_code_servers_to_share(at.claude, at.repo, at.worktree);
-    own.extend(mcp_plugins::plugin_servers_as_claude_code_names_them(
-        &at.claude.home,
-    ));
-    own
-}
-
-/// Claude Code's servers: the ones its plugins in `claude` bring, and the ones `configured`,
-/// which go before a plugin's of the same name.
-fn claude_code_servers(claude: &ClaudeDirs, configured: Vec<McpServer>) -> Vec<McpServer> {
-    let mut servers = mcp_plugins::plugin_servers(&claude.home);
-    servers.retain(|plugin| configured.iter().all(|server| server.name != plugin.name));
-    servers.extend(configured);
-    servers
+/// Adds to `servers`, which a session on `agent` is given, those of the agent's own it may be
+/// handed back ([`OwnConfig::mcp_handed_back`](crate::own_config::OwnConfig::mcp_handed_back))
+/// and `wanted` takes, to take the place of its own. One of a name `servers` has already is left.
+pub(crate) fn hand_back(
+    agent: &str,
+    at: Where<'_>,
+    wanted: impl Fn(&McpServer) -> bool,
+    servers: &mut Vec<McpServer>,
+) {
+    let own = own_config(agent).map_or_else(Vec::new, |config| config.mcp_handed_back(at));
+    let taken = |server: &McpServer| servers.iter().any(|known| known.name == server.name);
+    let own: Vec<McpServer> = own
+        .into_iter()
+        .filter(|server| wanted(server) && !taken(server))
+        .collect();
+    servers.extend(own);
 }
 
 #[cfg(test)]

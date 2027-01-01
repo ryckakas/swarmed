@@ -3709,6 +3709,11 @@ export interface Capabilities {
     fast: boolean;
     /** Whether its sessions can be given a size to compact at (`Session.compact_window`). */
     compact_window: boolean;
+    /**
+     * Whether it tells, as a session on it starts, what became of every server it has, its own
+     * among them, which the list of servers then shows (`McpServerView.status`).
+     */
+    reports_servers: boolean;
 }
 
 /** Which side of a usage window is stated: how much is used, or how much remains. */

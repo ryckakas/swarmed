@@ -168,6 +168,10 @@ pub struct Capabilities {
     pub fast: bool,
     /// Whether its sessions can be given a size to compact at (`compacting.rs`).
     pub compact_window: bool,
+    /// Whether it tells, as a session on it starts, what became of every server it has, its own
+    /// among them: the list of servers then shows that, and the ones only it knows of
+    /// (`mcp_own.rs`). What an ACP agent's start lists is only what Swarmed passed it.
+    pub reports_servers: bool,
 }
 
 impl Capabilities {
@@ -186,6 +190,7 @@ impl Capabilities {
         effort: false,
         fast: false,
         compact_window: false,
+        reports_servers: false,
     };
 
     /// Whether it is never given a variable of this name.

@@ -18,7 +18,6 @@ use super::address::{self, endpoint};
 use super::hold::HOLD_LIMIT;
 use super::servers::pointed;
 use super::{Browser, BrowserEvent, BrowserState, BrowserTab, input};
-use crate::agents::CLAUDE;
 use crate::error::Result;
 use crate::mcp::McpServer;
 use crate::own_config::Where;
@@ -115,9 +114,9 @@ impl Core {
     }
 
     /// What the agent of `session`, in `task`, is given of the task's browser: its address,
-    /// and the browser servers among `servers` pointed at it. For Claude Code, its own browser
-    /// servers, read from its files in `at`, are added to `servers`, pointed, to take the place
-    /// of its own.
+    /// and the browser servers among `servers` pointed at it. Of an agent that takes back servers
+    /// of its own (`mcp_pool::hand_back`), as Claude Code does, its browser servers are added to
+    /// `servers`, pointed, to take the place of those it has.
     pub(crate) fn browser_for_agent(
         &self,
         (session, at): (&Session, Where<'_>),
@@ -125,15 +124,8 @@ impl Core {
         servers: &mut Vec<McpServer>,
     ) -> Option<AgentBrowser> {
         let endpoint = self.browser_address(session.id, task.id)?;
-        if session.agent == CLAUDE {
-            let own = mcp_pool::claude_code_own_servers(at);
-            let taken = |server: &McpServer| servers.iter().any(|known| known.name == server.name);
-            let own: Vec<McpServer> = own
-                .into_iter()
-                .filter(|server| pointed(server, &endpoint).is_some() && !taken(server))
-                .collect();
-            servers.extend(own);
-        }
+        let acts_there = |server: &McpServer| pointed(server, &endpoint).is_some();
+        mcp_pool::hand_back(&session.agent, at, acts_there, servers);
         let names = point_all(servers, &endpoint);
         Some(AgentBrowser {
             endpoint,

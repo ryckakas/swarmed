@@ -3,16 +3,25 @@
 //! An agent keeps its own MCP servers and skills in files of its own, which Swarmed reads and
 //! never writes: to show them, to give the other agents what this one has, and to give this one
 //! nothing it would have twice. Whether the user turned its own updates off is read there too
-//! (`agent_upkeep.rs`). Each agent whose files Swarmed reads has one implementation,
-//! beside its reader (`mcp_codex.rs`, `mcp_opencode.rs`, `mcp_grok.rs`, `mcp_cursor.rs`),
-//! listed in [`own_configs`]. Adding an agent of this kind is one more implementation and one
-//! more line there; nothing else looks an agent up by its id for what is in its files.
+//! (`agent_upkeep.rs`), and the model it runs on when it is given none (`agents.rs`). Each agent
+//! whose files Swarmed reads has one implementation, beside its reader (`mcp_claude.rs`,
+//! `mcp_codex.rs`, `mcp_opencode.rs`, `mcp_grok.rs`, `mcp_cursor.rs`), listed in
+//! [`own_configs`]. Adding an agent of this kind is one more implementation and one more line
+//! there; nothing else looks an agent up by its id for what is in its files.
 //!
-//! Claude Code is not here: what it has depends on the repository and the worktree, its plugins
-//! and what the user approved in it, and it says what became of each server as it starts. It
-//! stays the case of its own wherever it is read (`mcp_pool.rs`, `builtin_mcp.rs`,
-//! `mcp_own.rs`, `skills.rs`). An agent with no implementation has no files Swarmed reads: it
-//! is given every server of the others and reads the skills `skills::reads_by_default` says.
+//! What an agent has may depend on more than where its files are: on the repository and the
+//! worktree a session works in, and on the account it runs on. So whoever asks says all of that
+//! ([`Where`]), and each implementation takes what it needs. An agent with no implementation has
+//! no files Swarmed reads: it is given every server of the others and reads the skills
+//! `skills::reads_by_default` says.
+//!
+//! **What an agent has is asked in several ways**, which for most agents have the same answer and
+//! for one do not: a repository's file may hold a server the user never approved
+//! (`mcp_claude.rs`). So what it has by name ([`OwnConfig::mcp_names`]), what others are given of
+//! it ([`OwnConfig::mcp_servers`]), what it is handed back itself
+//! ([`OwnConfig::mcp_handed_back`]), what is shown ([`OwnConfig::mcp_views`]) and where the user
+//! registered a server ([`OwnConfig::mcp_registered`]) are each a method, and none is to be taken
+//! for another.
 //!
 //! What does not belong here is how an agent speaks: its modes, its effort, what it says of
 //! usage and sub-agents. That is detected from what it says (`agent/acp.rs`), never looked up
@@ -25,7 +34,7 @@ use crate::mcp::McpServer;
 use crate::mcp_own::McpServerView;
 use crate::paths::{ClaudeDirs, Paths};
 use crate::repolore::Registration;
-use crate::{mcp_codex, mcp_cursor, mcp_grok, mcp_opencode, skills};
+use crate::{mcp_claude, mcp_codex, mcp_cursor, mcp_grok, mcp_opencode, skills};
 
 /// What an agent's files are read for: a session's start, or a list no session asks for
 /// ([`Where::nowhere`]). Most agents only need `paths`. Whoever builds one says which Claude
@@ -57,6 +66,15 @@ impl<'a> Where<'a> {
     }
 }
 
+/// A server in an agent's configuration, with where it is registered there.
+pub(crate) struct Registered {
+    /// Where in the agent, as repolore's doctor names it: `user`, `local`, `plugin`.
+    pub(crate) scope: &'static str,
+    /// The place it is to be taken out of, as a sentence names it.
+    pub(crate) place: String,
+    pub(crate) server: McpServer,
+}
+
 /// An agent whose own files Swarmed reads: where its MCP servers and its skills are.
 pub(crate) trait OwnConfig: Sync {
     /// The agent's id, which front ends also know its servers and skills by.
@@ -68,7 +86,8 @@ pub(crate) trait OwnConfig: Sync {
     /// The place its servers are kept, as a sentence names it ("Codex's config.toml").
     fn mcp_place(&self) -> &'static str;
 
-    /// Every server in its configuration, switched on or off, as a front end shows it.
+    /// Every server in its configuration, switched on or off, as a front end shows it: without
+    /// what the agent said of it, which `mcp_own.rs` adds.
     fn mcp_views(&self, at: Where<'_>) -> Vec<McpServerView>;
 
     /// The names of every server it has, switched on or off: none is given it again.
@@ -77,8 +96,28 @@ pub(crate) trait OwnConfig: Sync {
         views.into_iter().map(|view| view.name).collect()
     }
 
-    /// The servers it has switched on, as another agent is given them.
+    /// The servers it has switched on, as another agent is given them: only those it starts
+    /// without asking the user. Where two have one name, the first is the one handed on.
     fn mcp_servers(&self, at: Where<'_>) -> Vec<McpServer>;
+
+    /// Those of its own servers that it may be handed back with something changed, such as
+    /// pointed at the task's browser, by the names it starts them under: one handed to it takes
+    /// the place of its own. None by default: any other agent goes on with its own as the user
+    /// set them up (`browser/agents.rs`).
+    fn mcp_handed_back(&self, _at: Where<'_>) -> Vec<McpServer> {
+        Vec::new()
+    }
+
+    /// Every server it has switched on wherever it is registered, for looking for one the user set
+    /// up before (`builtin_mcp.rs`).
+    fn mcp_registered(&self, at: Where<'_>) -> Vec<Registered> {
+        let registered = |server| Registered {
+            scope: "user",
+            place: self.mcp_place().to_string(),
+            server,
+        };
+        self.mcp_servers(at).into_iter().map(registered).collect()
+    }
 
     /// The command that takes out the server repolore's doctor lists as `said`, if it has one
     /// Swarmed may run. `builtin_mcp.rs` still runs only the shapes its `remover` knows.
@@ -110,6 +149,7 @@ pub(crate) trait OwnConfig: Sync {
 /// Every agent whose own files Swarmed reads. The order is the pool's: where two of them name a
 /// server alike, the one earlier here has it.
 static OWN_CONFIGS: &[&dyn OwnConfig] = &[
+    &mcp_claude::ClaudeCode,
     &mcp_codex::Codex,
     &mcp_opencode::OpenCode,
     &mcp_grok::Grok,
@@ -139,13 +179,13 @@ pub(crate) mod tests {
         let ids: Vec<&str> = own_configs().iter().map(|config| config.id()).collect();
         let unique: BTreeSet<&str> = ids.iter().copied().collect();
         assert_eq!(unique.len(), ids.len(), "{ids:?}");
-        // Claude Code's and the shared skills folder's are no agent's of this kind.
-        assert!(!ids.contains(&CLAUDE), "{ids:?}");
+        // Claude Code's servers go before any other agent's of the same name.
+        assert_eq!(ids.first(), Some(&CLAUDE), "{ids:?}");
+        // The shared skills folder's is no agent's.
         assert!(!ids.contains(&skills::AGENTS), "{ids:?}");
         for id in ids {
             assert_eq!(own_config(id).map(OwnConfig::id), Some(id));
         }
-        assert!(own_config(CLAUDE).is_none());
     }
 
     /// Every path Swarmed uses, in `dir`.

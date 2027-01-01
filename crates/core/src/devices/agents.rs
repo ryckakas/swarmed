@@ -45,7 +45,6 @@ use serde_json::Value;
 
 use super::{DeviceIds, DevicePlatform, DeviceState};
 use super::{records, servers};
-use crate::agents::CLAUDE;
 use crate::error::{Error, Result};
 use crate::mcp::McpServer;
 use crate::own_config::Where;
@@ -250,9 +249,11 @@ fn platform_asked(arguments: &Value) -> Result<DevicePlatform> {
 
 impl Core {
     /// What the agent of `session`, in `task`, is told of the task's devices, with the
-    /// simulator servers among `servers` pointed at its simulator once it is made. For Claude
-    /// Code, its own such servers, read from its files in `at`, are added to `servers`,
-    /// pointed, to take the place of its own. `None` for a chat, which has no device.
+    /// simulator servers among `servers` pointed at its simulator once it is made. Of an agent
+    /// that takes back servers of its own (`mcp_pool::hand_back`), as Claude Code does, its
+    /// simulator servers are added to `servers`, pointed, to take the place of those it has; one
+    /// of a name `servers` has already, the browser's step's among them, is left. `None` for a
+    /// chat, which has no device.
     pub(crate) fn devices_for_agent(
         &self,
         (session, at): (&Session, Where<'_>),
@@ -263,11 +264,11 @@ impl Core {
             return None;
         }
         let ids = self.device_ids(task.id);
-        let udid = ids.ios.as_deref();
-        if let Some(udid) = udid.filter(|_| session.agent == CLAUDE) {
-            claude_code_simulator_servers(at, udid, servers);
-        }
-        let pointed = udid.map_or_else(Vec::new, |udid| servers::point_all(servers, udid));
+        let pointed = ids.ios.as_deref().map_or_else(Vec::new, |udid| {
+            let acts_there = |server: &McpServer| servers::pointed(server, udid).is_some();
+            mcp_pool::hand_back(&session.agent, at, acts_there, servers);
+            servers::point_all(servers, udid)
+        });
         Some(AgentDevices {
             picked: picked(settings),
             ids,
@@ -346,19 +347,6 @@ impl Core {
             self.restart_with_new_environment(id);
         }
     }
-}
-
-/// Adds to `servers` Claude Code's own servers, read from its files in `at`, that would be given
-/// the simulator `udid`: those it starts without asking and its plugins'. One of a name `servers`
-/// has already, the browser's step's among them, is left.
-fn claude_code_simulator_servers(at: Where<'_>, udid: &str, servers: &mut Vec<McpServer>) {
-    let own = mcp_pool::claude_code_own_servers(at);
-    let taken = |server: &McpServer| servers.iter().any(|known| known.name == server.name);
-    let own: Vec<McpServer> = own
-        .into_iter()
-        .filter(|server| servers::pointed(server, udid).is_some() && !taken(server))
-        .collect();
-    servers.extend(own);
 }
 
 /// What `show_browser` with `device` answers: which device runs, that its window is not brought

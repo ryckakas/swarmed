@@ -156,6 +156,7 @@ pub(crate) const KNOWN: &[Known] = &[
             in_auto: InAuto::Asks,
             effort: true,
             compact_window: true,
+            reports_servers: true,
             ..Capabilities::NONE
         },
         sign_in: "To sign in, run `claude` in a terminal once and follow /login. Swarmed uses \
@@ -935,6 +936,7 @@ mod tests {
             effort: false,
             fast: false,
             compact_window: false,
+            reports_servers: false,
         };
         let claude = Capabilities {
             hears_mid_turn: true,
@@ -950,6 +952,7 @@ mod tests {
             effort: true,
             fast: false,
             compact_window: true,
+            reports_servers: true,
         };
         let codex = Capabilities {
             in_auto: InAuto::Asks,
@@ -1007,6 +1010,7 @@ mod tests {
                 "effort": true,
                 "fast": false,
                 "compact_window": true,
+                "reports_servers": true,
             })
         );
         let by_hand = told("goose");
