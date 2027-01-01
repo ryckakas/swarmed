@@ -1,7 +1,18 @@
 //! One question to an agent, outside every session, for the small things an agent can write for
-//! the user. Its backend says how it is asked ([`AgentBackend::text_way`]): in one call of its
-//! own, on an account, or in a conversation of its own that Swarmed does not keep, with the
-//! user's keys ([`Core::asks`]).
+//! the user: a title, a commit message, a guide. [`Core::asks`] is the one way to it.
+//!
+//! How an agent is asked is its backend's to say ([`AgentBackend::text_way`]). Where it says
+//! nothing, the agent is asked in a conversation of its own that Swarmed does not keep, held to
+//! words, with the user's keys: an agent the user added by hand needs nothing more to write. An
+//! agent with a call made for it, as Claude Code is, hands that over ([`TextWay::OwnCall`]): it is
+//! asked on an account, and is given no keys.
+//!
+//! To add a kind of text:
+//! - give it a [`TextKind`], and say what each way makes of it: [`question`], which tag a
+//!   conversation puts round what the text is about; an agent's own call, how it is made;
+//! - write its instructions, beside the others' in `agent/mod.rs`;
+//! - call [`Core::asks`] once, where the text is wanted, and ask with the model and the time it
+//!   is to have.
 
 use std::path::PathBuf;
 use std::sync::Arc;

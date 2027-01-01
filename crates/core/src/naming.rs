@@ -7,8 +7,8 @@
 //! Whoever names is the agent the task or session runs on, with its own login (`asking.rs`):
 //! Claude Code in one short call with nothing of the user's setup, on the session's account,
 //! or for a new task on the account it is to be made on (`accounts.rs`), any other agent in a
-//! conversation of its own that is held to words, which that agent may keep in
-//! its own history. The model is the one the user chose for that agent's naming
+//! conversation of its own that is held to words, which that agent may keep in its own history.
+//! The model is the one the user chose for that agent's naming
 //! (`Settings::naming_models`), or else the agent's default, as a session that leaves the
 //! model open gets it: no model is assumed to be there. Claude Code's is the one it comes
 //! with, not a `model` from its own settings, which the call leaves out with the rest of the
@@ -36,7 +36,7 @@ pub(crate) const SESSION_TIMEOUT: Duration = Duration::from_secs(30);
 /// How long a task name made from a title may be, and of how many words.
 const NAME_CHARS: usize = 40;
 const NAME_WORDS: usize = 5;
-/// How much of a skill's description the namer is given: enough to say what it is for.
+/// How much of a skill's description whoever names is given: enough to say what it is for.
 const DESCRIPTION_CHARS: usize = 300;
 
 /// What a new task and its first session are called.
@@ -82,7 +82,7 @@ pub(crate) fn command_called(message: &str) -> Option<(&str, &str)> {
     named.then(|| (name, rest.trim()))
 }
 
-/// What the namer is asked to name for a message that calls `name` with `rest` after it: the
+/// What whoever names is asked to name for a message that calls `name` with `rest` after it: the
 /// request it stands for, with what the skill says it is for when that is known. The text as
 /// typed would be read as a command, and a bare command's name says little of the request.
 pub(crate) fn naming_request(name: &str, rest: &str, description: Option<&str>) -> String {
@@ -117,7 +117,7 @@ fn unique(name: &str, taken: &[String]) -> String {
 }
 
 impl Core {
-    /// What the namer is asked to name for `message`, sent to `agent` working in `worktree`
+    /// What whoever names is asked to name for `message`, sent to `agent` working in `worktree`
     /// where those are known: the message itself, or for a message that calls a skill or
     /// command, the request that stands for, read with Claude Code's files in `claude`.
     pub(crate) fn naming_prompt(

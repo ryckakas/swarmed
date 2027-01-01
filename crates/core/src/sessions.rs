@@ -1393,7 +1393,7 @@ pub(crate) fn is_busy_status(status: SessionStatus) -> bool {
     matches!(status, SessionStatus::Working | SessionStatus::Waiting)
 }
 
-/// A namer's answer to naming `message` as a title, or `None` if it is none: empty, markup
+/// An agent's answer to naming `message` as a title, or `None` if it is none: empty, markup
 /// such as the `<invoke_skill_or_bash_placeholder>` a model without tools answers in place of
 /// a tool call, a command, or a command's message repeated.
 pub(crate) fn title_of(answer: &str, message: &str) -> Option<String> {

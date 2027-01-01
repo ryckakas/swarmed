@@ -35,6 +35,10 @@ to agents, sessions, roles or Swarmed's own tools keeps to.
   asks for reads the main account's.
 - **Guidance has one way in** (`Core::guidance`, `SessionSpec::append_system_prompt`): Claude
   Code takes it as its system prompt, an ACP agent with its first message after each start.
+- **A short text outside every session is asked for through `Core::asks` alone** (`asking.rs`): a
+  title, a commit message, a pull request's text, a guide, a side question. How an agent is asked
+  is its backend's to say (`AgentBackend::text_way`), never an id's. The user's API keys go to a
+  conversation alone, and the account to an agent's own call alone.
 - **A `UserMessage` is what the user typed** (`send_text` in `sessions/handover.rs`). What Swarmed
   adds for the agent (an earlier conversation after a fork or rewind, terminal output, a moved
   worktree, a skill's text, a change of role or parent) goes to the agent only.

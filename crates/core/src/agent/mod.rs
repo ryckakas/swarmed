@@ -3,6 +3,9 @@
 //! The rest of the core only sees [`AgentEvent`]s coming out and [`AgentCommand`]s going in.
 //! [`ClaudeBackend`] drives the Claude Code CLI, [`AcpBackend`] any agent that speaks the Agent
 //! Client Protocol, and [`FakeBackend`] is a scripted stand-in for tests and front-end work.
+//!
+//! A short text outside every session, such as a title, is asked for with a [`TextAsked`], in the
+//! way the agent's backend says ([`AgentBackend::text_way`], `asking.rs`).
 
 mod acp;
 mod claude;

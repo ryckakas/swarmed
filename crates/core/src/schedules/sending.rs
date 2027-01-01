@@ -408,7 +408,7 @@ impl Core {
     }
 
     /// A name and a title for a task started from `prompt` on `agent` in `project`, asked on
-    /// the account the task is made on, and whether the namer gave them: made from the prompt's
+    /// the account the task is made on, and whether that agent gave them: made from the prompt's
     /// first words when it cannot answer, as the window does.
     async fn task_named(
         &self,
@@ -417,7 +417,7 @@ impl Core {
         agent: Option<&str>,
         account: &AccountChoice,
     ) -> (String, String, bool) {
-        // A namer that cannot answer leaves the name to the prompt, as the window does.
+        // An agent that cannot answer leaves the name to the prompt, as the window does.
         let naming = self.task_name_for(project, prompt, agent, account).await;
         let naming = naming.ok().flatten();
         let named = naming.is_some();

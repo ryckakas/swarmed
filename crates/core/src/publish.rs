@@ -426,10 +426,10 @@ impl Core {
     }
 
     /// A commit message for everything in a task's worktree, for the user to read and change
-    /// before anything is committed. It is written by the agent of `session`, on that
-    /// session's model, in a conversation of its own; for a session on Claude Code, or without
-    /// one, by Claude Code's smallest model, on the task's account (`accounts.rs`). Whoever
-    /// writes is shown what git says changed, and nothing is committed here.
+    /// before anything is committed. It is written by the agent of `session`, or without one by the
+    /// default agent: in a conversation of its own, on the session's model, or by Claude Code in
+    /// one call, on its smallest model and the task's account (`accounts.rs`). Whoever writes is
+    /// shown what git says changed, and nothing is committed here.
     pub async fn task_commit_message(
         &self,
         project: &str,
@@ -534,10 +534,8 @@ impl Core {
 
     /// A title and a description for the task's pull request, written from its commits and
     /// from what the branch changes against its base, for the user to read and change before
-    /// anything is opened. Written by the agent of `session` on that session's model, in a
-    /// conversation of its own; for a session on Claude Code, or without one, by the small
-    /// model that titles sessions, on the task's account (`accounts.rs`). A repository's own
-    /// pull request template is filled in. For
+    /// anything is opened. Whoever writes the commit message writes it, in the same way
+    /// ([`Core::task_commit_message`]). A repository's own pull request template is filled in. For
     /// a task started for an issue, the writer is told so, and the description closes or names
     /// it, as [`Core::task_pull_draft`]'s does; a member's links its siblings' pull requests,
     /// as that one's does too.
