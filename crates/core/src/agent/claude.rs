@@ -2192,6 +2192,229 @@ mod tests {
         );
     }
 
+    /// A kind of text Claude Code is asked for in one call of its own.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum Kind {
+        Title,
+        CommitMessage,
+        PullRequest,
+        Guide,
+        SideQuestion,
+    }
+
+    /// Has the `claude` at `program` write a text of `kind` about `input`, on `model` and on the
+    /// account whose directory is given: how every test below asks for one.
+    fn asked(
+        program: &Path,
+        (kind, input): (Kind, &str),
+        (model, account): (Option<&str>, Option<&Path>),
+    ) -> Naming {
+        let namer = ClaudeNamer {
+            backend: ClaudeBackend {
+                program: program.to_path_buf(),
+            },
+        };
+        let (input, model) = (input.to_string(), model.map(str::to_string));
+        let account = account.map(Path::to_path_buf);
+        match kind {
+            Kind::Title => namer.name(input, model, account),
+            Kind::CommitMessage => namer.commit_message(input, account),
+            Kind::PullRequest => namer.pull_message(input, account),
+            Kind::Guide => namer.guide(input, model, account),
+            Kind::SideQuestion => namer.side(input, model, account),
+        }
+    }
+
+    /// `script` in `folder`, to be run in place of `claude`. Put there by a child process: a file
+    /// this process had open for writing could not be run on Linux while a process another test
+    /// started has it open too, and a call that cannot be started gives no answer and no reason.
+    fn standing_in(folder: &Path, script: &str) -> PathBuf {
+        let (source, program) = (folder.join("source"), folder.join("claude"));
+        std::fs::write(&source, script).expect("written");
+        let installed = std::process::Command::new("install")
+            .args(["-m", "755"])
+            .args([&source, &program])
+            .status();
+        assert!(installed.expect("installs").success());
+        program
+    }
+
+    /// A `claude` that prints each of its arguments in brackets, the folder it runs in, where its
+    /// account's files are, and all it reads on its standard input.
+    const PRINTS: &str = "#!/bin/sh\nprintf '[%s]\\n' \"$@\"\nprintf 'in %s\\n' \"$(pwd -P)\"\n\
+        printf 'on %s\\n' \"${CLAUDE_CONFIG_DIR-its own sign-in}\"\n\
+        printf 'reads <'\ncat\nprintf '>'\n";
+
+    /// What [`PRINTS`] prints for a call on `model` under `instructions`, as they are in their
+    /// file, with `prompt` as its last argument, `account` and what it `reads`.
+    fn printed(
+        model: Option<&str>,
+        (instructions, prompt): (&str, &str),
+        (account, reads): (&str, &str),
+    ) -> String {
+        let model = model.map_or_else(String::new, |model| format!("[--model]\n[{model}]\n"));
+        let instructions = instructions.trim_end();
+        let folder = std::env::temp_dir().canonicalize().expect("there");
+        format!(
+            "[-p]\n{model}[--output-format]\n[text]\n[--setting-sources]\n[]\n\
+             [--strict-mcp-config]\n[--no-session-persistence]\n[--tools]\n[]\n\
+             [--disable-slash-commands]\n[--system-prompt]\n[{instructions}]\n[{prompt}]\n\
+             in {}\non {account}\nreads <{reads}>",
+            folder.display()
+        )
+    }
+
+    /// The instructions of `kind`, what the last argument is for one about `input`, and what is
+    /// read on the standard input.
+    fn told(kind: Kind, input: &'static str) -> ((&'static str, &'static str), &'static str) {
+        match kind {
+            Kind::Title => {
+                let told = include_str!("../../tests/fixtures/instructions/title.txt");
+                ((told, input), "")
+            }
+            Kind::CommitMessage => {
+                let told = include_str!("../../tests/fixtures/instructions/commit_message.txt");
+                ((told, input), "")
+            }
+            Kind::PullRequest => {
+                let told = include_str!("../../tests/fixtures/instructions/pull_request.txt");
+                ((told, input), "")
+            }
+            Kind::Guide => {
+                let told = include_str!("../../tests/fixtures/instructions/guide.txt");
+                let prompt = "Write the guided reading of the pull request given on standard \
+                              input, as your instructions say.";
+                ((told, prompt), input)
+            }
+            Kind::SideQuestion => {
+                let told = include_str!("../../tests/fixtures/instructions/side_question.txt");
+                let prompt = "Answer the side question given on standard input, as your \
+                              instructions say.";
+                ((told, prompt), input)
+            }
+        }
+    }
+
+    /// Has a `claude` that prints what it is called with asked for a text of `kind`: with the
+    /// model `opus` chosen and on an account, where it is called on `chosen`, then with neither,
+    /// where it is called on `open`, or on its own default for none.
+    async fn is_called(kind: Kind, chosen: &str, open: Option<&str>) {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let program = standing_in(dir.path(), PRINTS);
+        let account = dir.path().join("claude-work");
+        // Of several lines, and starting as a command does, which it must not be read as.
+        let input = "/review what is here\n\n  and \"here\"\n";
+        let (arguments, reads) = told(kind, input);
+
+        let on = (Some("opus"), Some(account.as_path()));
+        let said = asked(&program, (kind, input), on).await;
+        let on = account.to_string_lossy();
+        let expected = printed(Some(chosen), arguments, (&on, reads));
+        assert_eq!(said.as_deref(), Some(expected.as_str()), "{kind:?}");
+
+        let said = asked(&program, (kind, input), (None, None)).await;
+        let expected = printed(open, arguments, ("its own sign-in", reads));
+        assert_eq!(said.as_deref(), Some(expected.as_str()), "{kind:?}");
+    }
+
+    #[tokio::test]
+    async fn claude_code_is_called_word_for_word_for_each_kind_of_text() {
+        is_called(Kind::Title, "opus", None).await;
+        // On its smallest model, whatever is chosen.
+        is_called(Kind::CommitMessage, "haiku", Some("haiku")).await;
+        is_called(Kind::PullRequest, "haiku", Some("haiku")).await;
+        is_called(Kind::Guide, "opus", None).await;
+        is_called(Kind::SideQuestion, "opus", None).await;
+    }
+
+    /// A `claude` that notes its process beside itself and never answers.
+    const HANGS: &str = "#!/bin/sh\nhere=$(dirname \"$0\")\necho $$ > \"$here/noting\"\n\
+        mv \"$here/noting\" \"$here/pid\"\nexec sleep 600\n";
+
+    /// A call to a `claude` that hangs, which runs by now.
+    struct Hanging<Answer> {
+        answer: Answer,
+        pid: u32,
+        /// When it was first waited for, which is when its time began.
+        began: tokio::time::Instant,
+    }
+
+    /// Calls a `claude` in `folder` that hangs for a text of `kind`.
+    async fn hanging(
+        folder: &Path,
+        kind: Kind,
+    ) -> Hanging<impl Future<Output = Option<String>> + use<>> {
+        let program = standing_in(folder, HANGS);
+        let mut answer = asked(&program, (kind, "anything"), (None, None));
+        let began = tokio::time::Instant::now();
+        let pid = tokio::select! {
+            answer = &mut answer => panic!("{kind:?} was answered: {answer:?}"),
+            pid = noted(folder.join("pid")) => pid,
+        };
+        assert!(crate::stacks::alive(pid).await, "{kind:?}: {pid} ended");
+        Hanging { answer, pid, began }
+    }
+
+    /// The process noted in `file`, once it is.
+    async fn noted(file: PathBuf) -> u32 {
+        while !file.exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let pid = std::fs::read_to_string(file).expect("reads");
+        pid.trim().parse().expect("a process")
+    }
+
+    /// Whether process `pid` ends within a few seconds.
+    async fn gone(pid: u32) -> bool {
+        let mut waited = 0;
+        while waited < 100 && crate::stacks::alive(pid).await {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+            waited += 1;
+        }
+        !crate::stacks::alive(pid).await
+    }
+
+    /// Has a `claude` that hangs asked for a text of `kind`, which is to be given up, and
+    /// `claude` ended, `limit` seconds later.
+    async fn is_ended_after(kind: Kind, limit: u64) {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let Hanging { answer, pid, began } = hanging(dir.path(), kind).await;
+        // It runs and never answers, so nothing is left to do but to wait: a paused clock goes
+        // straight on to when that is over.
+        tokio::time::pause();
+        assert_eq!(answer.await, None, "{kind:?}");
+        let took = began.elapsed();
+        tokio::time::resume();
+        assert_eq!(took.as_secs(), limit, "{kind:?}");
+        assert!(gone(pid).await, "{kind:?}: {pid} still runs");
+    }
+
+    #[tokio::test]
+    async fn claude_code_gets_its_time_for_each_kind_of_text_and_is_ended_once_that_is_over() {
+        is_ended_after(Kind::Title, 30).await;
+        is_ended_after(Kind::CommitMessage, 60).await;
+        is_ended_after(Kind::PullRequest, 60).await;
+        is_ended_after(Kind::Guide, 240).await;
+        is_ended_after(Kind::SideQuestion, 180).await;
+    }
+
+    /// Has a `claude` that hangs asked for a text of `kind`, which then nobody waits for.
+    async fn is_ended_unheard(kind: Kind) {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let Hanging { answer, pid, .. } = hanging(dir.path(), kind).await;
+        drop(answer);
+        assert!(gone(pid).await, "{kind:?}: {pid} still runs");
+    }
+
+    #[tokio::test]
+    async fn claude_code_is_ended_once_nobody_waits_for_its_answer_any_more() {
+        is_ended_unheard(Kind::Title).await;
+        is_ended_unheard(Kind::CommitMessage).await;
+        is_ended_unheard(Kind::PullRequest).await;
+        is_ended_unheard(Kind::Guide).await;
+        is_ended_unheard(Kind::SideQuestion).await;
+    }
+
     #[test]
     fn settings_change_through_control_requests() {
         let mut requests = 0;
