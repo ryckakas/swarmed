@@ -15,6 +15,8 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+## [0.4.42] - 2027-01-01
+
 ### Added
 
 - **Share into Swarmed from other apps on the phone.** The phone app is not released yet. If you
@@ -2714,7 +2716,8 @@ through Homebrew or a browser.
 - **Installing:** an install script, a Homebrew cask that also puts `swarmed` on the PATH, and
   `cargo install swarmed` for the command alone.
 
-[Unreleased]: https://github.com/ryckakas/swarmed/compare/v0.4.41...HEAD
+[Unreleased]: https://github.com/ryckakas/swarmed/compare/v0.4.42...HEAD
+[0.4.42]: https://github.com/ryckakas/swarmed/compare/v0.4.41...v0.4.42
 [0.4.41]: https://github.com/ryckakas/swarmed/compare/v0.4.40...v0.4.41
 [0.4.40]: https://github.com/ryckakas/swarmed/compare/v0.4.39...v0.4.40
 [0.4.39]: https://github.com/ryckakas/swarmed/compare/v0.4.38...v0.4.39
