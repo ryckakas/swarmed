@@ -5674,7 +5674,7 @@ checksum = "13c2bddecc57b384dee18652358fb23172facb8a2c51ccc10d74c157bdea3292"
 
 [[package]]
 name = "swarmed"
-version = "0.4.41"
+version = "0.4.42"
 dependencies = [
  "anyhow",
  "clap",
@@ -5691,7 +5691,7 @@ dependencies = [
 
 [[package]]
 name = "swarmed-app"
-version = "0.4.41"
+version = "0.4.42"
 dependencies = [
  "block2",
  "mac-notification-sys",
@@ -5715,7 +5715,7 @@ dependencies = [
 
 [[package]]
 name = "swarmed-core"
-version = "0.4.41"
+version = "0.4.42"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -5751,7 +5751,7 @@ dependencies = [
 
 [[package]]
 name = "swarmed-dictation"
-version = "0.4.41"
+version = "0.4.42"
 dependencies = [
  "cpal",
  "speech",
@@ -5761,7 +5761,7 @@ dependencies = [
 
 [[package]]
 name = "swarmed-phone"
-version = "0.4.41"
+version = "0.4.42"
 dependencies = [
  "flate2",
  "iroh",
@@ -5778,14 +5778,14 @@ dependencies = [
 
 [[package]]
 name = "swarmed-phone-bindgen"
-version = "0.4.41"
+version = "0.4.42"
 dependencies = [
  "uniffi",
 ]
 
 [[package]]
 name = "swarmed-phone-ffi"
-version = "0.4.41"
+version = "0.4.42"
 dependencies = [
  "async-trait",
  "iroh",
@@ -5798,7 +5798,7 @@ dependencies = [
 
 [[package]]
 name = "swarmed-protocol"
-version = "0.4.41"
+version = "0.4.42"
 dependencies = [
  "data-encoding",
  "serde",
@@ -5808,7 +5808,7 @@ dependencies = [
 
 [[package]]
 name = "swarmed-serve"
-version = "0.4.41"
+version = "0.4.42"
 dependencies = [
  "bytes",
  "flate2",
@@ -5836,7 +5836,7 @@ dependencies = [
 
 [[package]]
 name = "swarmed-webkit"
-version = "0.4.41"
+version = "0.4.42"
 dependencies = [
  "objc2",
  "objc2-foundation",
