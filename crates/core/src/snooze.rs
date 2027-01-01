@@ -138,10 +138,12 @@ mod tests {
         let failed = AgentEvent::Exited {
             code: Some(1),
             stderr: String::new(),
+            signal: None,
         };
         let stopped = AgentEvent::Exited {
             code: Some(0),
             stderr: String::new(),
+            signal: None,
         };
         let done = AgentEvent::TurnDone {
             is_error: false,
@@ -338,6 +340,7 @@ mod tests {
         let failed = AgentEvent::Exited {
             code: Some(1),
             stderr: String::new(),
+            signal: None,
         };
         record(failed, Some(SessionStatus::Errored));
         assert_eq!(snoozed(), None, "an error wakes it");

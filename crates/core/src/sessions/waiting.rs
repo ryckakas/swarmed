@@ -287,6 +287,7 @@ mod tests {
         AgentEvent::Exited {
             code: Some(code),
             stderr: format!("ended with {code}"),
+            signal: None,
         }
     }
 

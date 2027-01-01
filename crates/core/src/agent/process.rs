@@ -9,6 +9,18 @@
 //!
 //! An agent that closes its output and lives on has not ended.
 //!
+//! **A signal that ended it was not sent by Swarmed,** which ends an agent for certain by letting
+//! go of its process, and then nobody hears how that ended. The signal came from the system, as
+//! when memory runs low, from another program, or from the agent's own crash, and is passed on with
+//! the end. An agent may also go by one after it was asked to end, or along with a Swarmed that
+//! quits. Swarmed had begun to end it then, which is not known here: `ended` in `sessions.rs` takes
+//! the signal out again.
+//!
+//! Two signals are left out here ([`FROM_A_TERMINAL`]). An agent is in the process group of the
+//! Swarmed that started it, so Ctrl-C in the terminal of `swarmed session send` or `swarmed serve`
+//! reaches the agent too, and so does closing that terminal. That is the user ending Swarmed with
+//! all it runs, and no error of the agent's.
+//!
 //! **What an agent that ended by itself left behind is never ended.** It may be a server the user
 //! wants. Nobody reads what it prints any more, but a pipe with nobody at its other end ends whoever
 //! writes to it, and a full one stops them. So what it still prints is read to its end, and dropped.
@@ -17,6 +29,7 @@
 //! `sessions.rs`), and with it on the reading here if that is not over by then. What the agent left
 //! behind then ends at the next thing it prints.
 
+use std::os::unix::process::ExitStatusExt;
 use std::process::ExitStatus;
 use std::time::Duration;
 
@@ -51,18 +64,26 @@ const PATIENCE: Patience = Patience {
     at_most: Duration::from_secs(10),
 };
 
+/// The signals a terminal sends to all that runs in it: SIGHUP as it closes, SIGINT for Ctrl-C.
+const FROM_A_TERMINAL: [i32; 2] = [1, 2];
+
 /// How and when the process ended.
 #[derive(Debug, Clone, Copy)]
 struct Ended {
     /// The exit code, if it was not killed by a signal.
     code: Option<i32>,
+    /// The signal that killed it, unless it is one of [`FROM_A_TERMINAL`].
+    signal: Option<i32>,
     at: Instant,
 }
 
 impl Ended {
     fn now(status: std::io::Result<ExitStatus>) -> Self {
+        let status = status.ok();
+        let signal = status.and_then(|status| status.signal());
         Self {
-            code: status.ok().and_then(|status| status.code()),
+            code: status.and_then(|status| status.code()),
+            signal: signal.filter(|signal| !FROM_A_TERMINAL.contains(signal)),
             at: Instant::now(),
         }
     }
@@ -151,6 +172,7 @@ impl AgentProcess {
         AgentEvent::Exited {
             code: ended.code,
             stderr,
+            signal: ended.signal,
         }
     }
 
@@ -282,7 +304,7 @@ mod tests {
     /// The code the agent ended with, and what it said on stderr.
     async fn end_of(process: AgentProcess) -> (Option<i32>, String) {
         match in_time(process.exited()).await {
-            AgentEvent::Exited { code, stderr } => (code, stderr),
+            AgentEvent::Exited { code, stderr, .. } => (code, stderr),
             other => panic!("no end: {other:?}"),
         }
     }
@@ -342,6 +364,32 @@ mod tests {
         assert_eq!(line.as_deref(), Some("one half"));
         assert_eq!(in_time(process.next_line()).await, None);
         assert_eq!(end_of(process).await, (Some(3), String::new()));
+    }
+
+    /// The code and the signal that an agent which is `script` ends with.
+    async fn ended_by(script: &str) -> (Option<i32>, Option<i32>) {
+        let (mut process, _stdin) = agent(script, PATIENCE);
+        in_time(rest(&mut process)).await;
+        match in_time(process.exited()).await {
+            AgentEvent::Exited { code, signal, .. } => (code, signal),
+            other => panic!("no end: {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn a_signal_that_ended_an_agent_is_said() {
+        assert_eq!(ended_by("kill -KILL $$").await, (None, Some(9)));
+        assert_eq!(ended_by("exit 3").await, (Some(3), None));
+    }
+
+    #[test]
+    fn a_signal_the_terminal_sends_to_all_in_it_is_not_said() {
+        // No script ends itself by these: tests run in the background of a script ignore SIGINT,
+        // and those run under `nohup` SIGHUP, which all they start takes over.
+        for (signal, said) in [(15, Some(15)), (1, None), (2, None)] {
+            let ended = Ended::now(Ok(ExitStatus::from_raw(signal)));
+            assert_eq!((ended.code, ended.signal), (None, said), "{signal}");
+        }
     }
 
     #[tokio::test]

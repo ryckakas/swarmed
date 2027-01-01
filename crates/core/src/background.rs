@@ -729,6 +729,7 @@ mod tests {
         let exited = AgentEvent::Exited {
             code: None,
             stderr: String::new(),
+            signal: None,
         };
         let reported = vec![
             report(1, "a", BackgroundState::Running),

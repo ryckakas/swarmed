@@ -78,6 +78,7 @@ async fn answers(mut heard: UnboundedReceiver<AgentCommand>, says: UnboundedSend
         AgentEvent::Exited {
             code: Some(1),
             stderr: marked("error"),
+            signal: None,
         },
         AgentEvent::TurnDone {
             is_error: false,

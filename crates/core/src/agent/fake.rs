@@ -333,6 +333,7 @@ impl Script {
             self.emit(AgentEvent::Exited {
                 code: Some(0),
                 stderr: String::new(),
+                signal: None,
             });
             return Next::Stop;
         };
@@ -607,6 +608,7 @@ impl Script {
                 self.emit(AgentEvent::Exited {
                     code: Some(1),
                     stderr: "API Error: 529 overloaded".to_string(),
+                    signal: None,
                 });
                 Next::Stop
             }

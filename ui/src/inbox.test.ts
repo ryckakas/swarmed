@@ -337,7 +337,15 @@ describe("errorSaid", () => {
             line: "The agent stopped with exit code 1.",
             all: "The agent stopped with exit code 1.\nboom\nat line 3",
         });
+        const killed: AgentEvent = { type: "exited", code: null, stderr: "", signal: 9 };
+        expect(errorSaid([killed])).toEqual({
+            line: "The agent was ended from outside, not by Swarmed.",
+            all:
+                "The agent was ended from outside, not by Swarmed.\n" +
+                "The system can do this when memory runs low, and so can another program.",
+        });
         expect(errorSaid([{ type: "exited", code: 0, stderr: "" }])).toBeNull();
+        expect(errorSaid([{ type: "exited", code: null, stderr: "" }])).toBeNull();
         expect(errorSaid([])).toBeNull();
     });
 });

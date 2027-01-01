@@ -138,6 +138,7 @@ impl SessionStatus {
             AgentEvent::TurnDone { .. }
             | AgentEvent::Exited {
                 code: None | Some(0),
+                signal: None,
                 ..
             } => Some(Self::Idle),
             AgentEvent::Exited { .. } => Some(Self::Errored),
@@ -873,6 +874,7 @@ impl Store {
         let ended = AgentEvent::Exited {
             code: None,
             stderr: String::new(),
+            signal: None,
         };
         let event_id = self.keep(id, &ended)?;
         let left = self.background_refresh(id)?;
@@ -1301,7 +1303,9 @@ impl Store {
 pub(crate) fn leaves_something_to_read(event: &AgentEvent) -> bool {
     match event {
         AgentEvent::TurnDone { .. } => true,
-        AgentEvent::Exited { code, .. } => !matches!(code, None | Some(0)),
+        AgentEvent::Exited { code, signal, .. } => {
+            signal.is_some() || !matches!(code, None | Some(0))
+        }
         _ => false,
     }
 }
@@ -3179,6 +3183,9 @@ pub(crate) struct Live {
     /// change of settings another one stores on to the agents it runs: said in the locks it
     /// holds, so that the process that made the change can say what became of it.
     pub(crate) follows_others: AtomicBool,
+    /// Whether this Swarmed is quitting ([`Core::leave`]): an agent that ends from then on goes
+    /// with it ([`ended`]).
+    pub(crate) leaving: AtomicBool,
     runs: AtomicU64,
     pub(crate) bus: broadcast::Sender<SessionEvent>,
 }
@@ -3216,6 +3223,7 @@ impl Default for Live {
             runs_held: Mutex::default(),
             window: AtomicBool::new(false),
             follows_others: AtomicBool::new(false),
+            leaving: AtomicBool::new(false),
             runs: AtomicU64::new(0),
             bus: broadcast::Sender::new(EVENT_BUFFER),
         }
@@ -4200,6 +4208,7 @@ async fn record_and_publish(
                 break AgentEvent::Exited {
                     code: None,
                     stderr: String::new(),
+                    signal: None,
                 };
             }
         }
@@ -4242,9 +4251,25 @@ fn over(shared: &Shared, (id, run): (i64, u64), ending: &Ending, exited: AgentEv
 /// `untaken` is what the agent was sent and did not take in, if it ended by itself. That waits in
 /// the queue again, first, and is the user's to send: nothing starts an agent for it, which might
 /// end on it again and again.
-fn ended(shared: &Shared, (id, run): (i64, u64), untaken: Option<Vec<Told>>, exited: AgentEvent) {
+///
+/// A signal that ended the agent is an error only where Swarmed had not begun to end it, and is
+/// taken out otherwise. An agent that was stopped may go by one before its time is up, and whatever
+/// ends Swarmed as it quits may end its agents with it. `untaken` says whether it was stopped,
+/// looked at under the lock on the session's handovers: a stop that came first makes the end
+/// Swarmed's.
+fn ended(
+    shared: &Shared,
+    (id, run): (i64, u64),
+    untaken: Option<Vec<Told>>,
+    mut exited: AgentEvent,
+) {
     let (store, live) = (&shared.store, &shared.live);
     let died = untaken.is_some().then_some(run);
+    if (died.is_none() || live.leaving.load(Ordering::Relaxed))
+        && let AgentEvent::Exited { signal, .. } = &mut exited
+    {
+        *signal = None;
+    }
     if died.is_some() {
         lock(&live.left_to_user).insert(id);
     }
@@ -4743,6 +4768,7 @@ mod tests {
         let exited = AgentEvent::Exited {
             code: Some(143),
             stderr: String::new(),
+            signal: None,
         };
         let heard = heard_by(&looks, &mut bus, || says.send(exited).expect("followed"));
         let heard = tokio::time::timeout(Duration::from_secs(5), heard).await;
@@ -4940,22 +4966,23 @@ mod tests {
 
     #[test]
     fn exit_code_decides_between_idle_and_errored() {
-        let exited = |code| AgentEvent::Exited {
-            code,
-            stderr: String::new(),
-        };
-        assert_eq!(
-            SessionStatus::after(&exited(Some(0)), false),
-            Some(SessionStatus::Idle)
-        );
-        assert_eq!(
-            SessionStatus::after(&exited(None), false),
-            Some(SessionStatus::Idle)
-        );
-        assert_eq!(
-            SessionStatus::after(&exited(Some(1)), false),
-            Some(SessionStatus::Errored)
-        );
+        let ends = [
+            (Some(0), None, SessionStatus::Idle),
+            (None, None, SessionStatus::Idle),
+            (Some(1), None, SessionStatus::Errored),
+            (None, Some(9), SessionStatus::Errored),
+        ];
+        for (code, signal, stands) in ends {
+            let exited = AgentEvent::Exited {
+                code,
+                stderr: String::new(),
+                signal,
+            };
+            let after = SessionStatus::after(&exited, false);
+            assert_eq!(after, Some(stands), "{exited:?}");
+            let unread = leaves_something_to_read(&exited);
+            assert_eq!(unread, stands == SessionStatus::Errored, "{exited:?}");
+        }
     }
 
     #[test]
@@ -5154,6 +5181,7 @@ mod tests {
         let failed = AgentEvent::Exited {
             code: Some(1),
             stderr: String::new(),
+            signal: None,
         };
         check(vec![
             (

@@ -454,6 +454,7 @@ mod tests {
         let died = AgentEvent::Exited {
             code: Some(1),
             stderr: String::new(),
+            signal: None,
         };
         let failed = AgentEvent::TurnDone {
             is_error: true,

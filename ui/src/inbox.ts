@@ -219,7 +219,7 @@ export function requestsSaid(waiting: WaitingOn): string {
 
 /**
  * How the agent stopped, as the conversation says it (`exitNotice`): its first line for a row,
- * and all of it. Nothing where it ended with no error code.
+ * and all of it. Nothing where it ended with no error.
  */
 export function errorSaid(events: AgentEvent[]): { line: string; all: string } | null {
     const at = events.findLastIndex((event) => event.type === "exited");

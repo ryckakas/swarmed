@@ -87,7 +87,11 @@ impl Core {
     /// beside all the rest, for a second at most. So is an agent's new version that Homebrew is
     /// putting in place, for twenty at most, after which Homebrew is left to finish by itself
     /// (`agent_upkeep.rs`); any other update of an agent ends.
+    ///
+    /// Before anything else it is kept that Swarmed is going, and that what ends from then on ends
+    /// with it: an agent that whatever quits Swarmed kills too did not stop with an error.
     pub async fn leave(&self) {
+        self.live.leaving.store(true, Ordering::Relaxed);
         self.keep_awake.leave();
         // Begun before the rest, some of which holds this thread up.
         let phones_told = self.phones_leave();

@@ -13,11 +13,13 @@ use tokio::task::JoinHandle;
 
 use super::*;
 use crate::agent::{
-    AgentBackend, AgentHandle, Auth, BackgroundState, SessionSpec, TokenPhase, Tokens,
+    AgentBackend, AgentHandle, Auth, BackgroundState, Effort, SessionSpec, TokenPhase, Tokens,
 };
 use crate::builtin_mcp::RepoloreUse;
 use crate::schedules::{RunKind, Went};
-use crate::sessions::{Launched, Restart, SessionOptions, SessionStatus, Shared, relaunch};
+use crate::sessions::{
+    Launched, Restart, SessionOptions, SessionSettings, SessionStatus, Shared, relaunch,
+};
 use crate::{Attached, Core, Delivery, NewTaskOptions, SessionEvent, hooks};
 
 /// Agents that say and do nothing by themselves, those started and not taken yet.
@@ -85,12 +87,21 @@ const LONG: Duration = Duration::from_secs(10);
 const EXITED: AgentEvent = AgentEvent::Exited {
     code: Some(143),
     stderr: String::new(),
+    signal: None,
 };
 
 /// The end of an agent that was stopped.
 const STOPPED: AgentEvent = AgentEvent::Exited {
     code: None,
     stderr: String::new(),
+    signal: None,
+};
+
+/// The end of an agent that a signal killed, whoever sent it.
+const KILLED: AgentEvent = AgentEvent::Exited {
+    code: None,
+    stderr: String::new(),
+    signal: Some(9),
 };
 
 const DONE: AgentEvent = AgentEvent::TurnDone {
@@ -308,6 +319,17 @@ impl Bench {
 
     fn status(&self) -> SessionStatus {
         self.core.session(self.id).expect("reads").status
+    }
+
+    /// Has a signal kill `agent`, and gives its end as it is recorded, how the session stands then
+    /// and whether it is unread.
+    async fn killed(&mut self, agent: &Agent) -> (AgentEvent, SessionStatus, bool) {
+        agent.says(KILLED);
+        self.heard(exited).await;
+        let events = self.core.session_events(self.id).expect("reads");
+        let end = events.into_iter().rfind(exited).expect("recorded");
+        let session = self.core.session(self.id).expect("reads");
+        (end, session.status, session.unread)
     }
 
     fn runs(&self) -> bool {
@@ -731,6 +753,68 @@ async fn nothing_waits_again_after_a_stop() {
         (bench.waiting(), bench.status()),
         (vec![], SessionStatus::Idle)
     );
+}
+
+/// What becomes of a signal that killed an agent Swarmed had begun to end: nothing.
+const SWARMEDS_OWN: (AgentEvent, SessionStatus, bool) = (STOPPED, SessionStatus::Idle, false);
+
+#[tokio::test]
+async fn an_agent_that_a_signal_killed_stopped_with_an_error() {
+    let mut bench = Bench::new().await;
+    let agent = bench.start();
+    let failed = (KILLED, SessionStatus::Errored, true);
+    assert_eq!(bench.killed(&agent).await, failed);
+    let agent = bench.start();
+    assert_eq!(bench.send("hello"), Reached::Agent);
+    assert_eq!(bench.killed(&agent).await, failed);
+}
+
+#[tokio::test]
+async fn an_agent_killed_once_it_was_stopped_or_its_session_closed_did_not_fail() {
+    let ways: [fn(&Core, i64); 2] = [Core::session_stop, |core, id| {
+        core.session_close(id, false).expect("closes");
+    }];
+    for ends in ways {
+        let mut bench = Bench::new().await;
+        let agent = bench.start();
+        assert_eq!(bench.send("hello"), Reached::Agent);
+        ends(&bench.core, bench.id);
+        assert_eq!(bench.killed(&agent).await, SWARMEDS_OWN);
+    }
+}
+
+#[tokio::test]
+async fn an_agent_killed_once_it_was_to_start_again_for_new_settings_did_not_fail() {
+    let mut bench = Bench::new().await;
+    let agent = bench.start();
+    let settings = SessionSettings {
+        effort: Some(Effort::High),
+        ..SessionSettings::default()
+    };
+    let changed = bench.core.session_configure(bench.id, &settings);
+    changed.expect("changes");
+    assert!(!bench.runs());
+    assert_eq!(bench.killed(&agent).await, SWARMEDS_OWN);
+
+    // With another in its place already, its end is not the session's.
+    let agent = bench.start();
+    let run = bench.core.live.run_of(bench.id).expect("runs");
+    let before = bench.core.session_events(bench.id).expect("reads");
+    assert_eq!(replaces(&bench, &agent), Launched::Runs);
+    agent.says(KILLED);
+    bench.until_over(run).await;
+    let after = bench.core.session_events(bench.id).expect("reads");
+    assert_eq!(after, before);
+    assert_eq!((bench.runs(), bench.status()), (true, SessionStatus::Idle));
+}
+
+#[tokio::test]
+async fn an_agent_killed_as_swarmed_quits_did_not_fail() {
+    let mut bench = Bench::new().await;
+    let agent = bench.start();
+    assert_eq!(bench.send("hello"), Reached::Agent);
+    bench.core.leave().await;
+    assert_eq!(bench.killed(&agent).await, SWARMEDS_OWN);
 }
 
 #[tokio::test]

@@ -364,7 +364,11 @@ export const NOTICE_KINDS: [kind: NoticeKind, label: string, hint: string][] = [
         "Finished",
         "A session's turn ended. Not while it is snoozed or reports to another session.",
     ],
-    ["failed", "Stopped with an error", "A session's agent exited with an error."],
+    [
+        "failed",
+        "Stopped with an error",
+        "A session's agent exited with an error, or was ended from outside.",
+    ],
     [
         "worktree_moved",
         "Moved its worktree",

@@ -2,7 +2,8 @@
 //! agents. From the moment its end is heard the session has no agent any more, so that whatever is
 //! sent next starts another one and is answered. And its end is heard whatever it left behind: a
 //! server it started has its output open for as long as it runs. A message it never took in waits
-//! in the queue again, for the user to send: nothing starts an agent for it over and over.
+//! in the queue again, for the user to send: nothing starts an agent for it over and over. However
+//! it ended, by an exit code or a signal, its session stopped with an error and says so.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -11,7 +12,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use swarmed_core::agent::{AcpBackend, AgentEvent, Auth, ClaudeBackend, InAuto, RemoteState};
 use swarmed_core::{
     AgentInfo, Attached, CONTINUE_MESSAGE, Core, Delivery, Error, NewSchedule, NewTaskOptions,
-    RunKind, ScheduleRule, ScheduleTarget, SessionEvent, SessionOptions, SessionStatus, hooks,
+    NoticeKind, RunKind, ScheduleRule, ScheduleTarget, SessionEvent, SessionOptions, SessionStatus,
+    hooks,
 };
 use tokio::sync::broadcast::Receiver;
 
@@ -69,6 +71,35 @@ while IFS= read -r line; do
 done
 "#;
 
+/// An ACP agent that does the same.
+const ACP: &str = r#"#!/bin/sh
+say() { printf '%s\n' "$1"; }
+answer() { say "{\"jsonrpc\":\"2.0\",\"id\":$1,\"result\":$2}"; }
+ends() {
+    case "$1" in
+    *"$2 by signal"*) kill -KILL $$ ;;
+    *"$2 with 143"*) exit 143 ;;
+    esac
+}
+while IFS= read -r line; do
+    id=${line#*'"id":'}
+    id=${id%%[,\}]*}
+    case "$line" in
+    *'"method":"initialize"'*)
+        answer "$id" '{"protocolVersion":1,"agentCapabilities":{"loadSession":true}}'
+        ;;
+    *'"method":"session/new"'*) answer "$id" '{"sessionId":"conversation-1"}' ;;
+    *'"method":"session/load"'*) answer "$id" '{}' ;;
+    *'"method":"session/prompt"'*)
+        say '{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"conversation-1","update":{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"process '$$'"}}}}'
+        ends "$line" "die in the turn"
+        answer "$id" '{"stopReason":"end_turn"}'
+        ends "$line" "die after the turn"
+        ;;
+    esac
+done
+"#;
+
 /// When the agent ends by itself.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum When {
@@ -114,31 +145,57 @@ struct Bench {
     fx: common::Fixture,
     core: Core,
     program: PathBuf,
+    /// What its sessions run on.
+    agent: Agent,
 }
 
 impl Bench {
     async fn new() -> Self {
+        Self::on(Agent::Claude).await
+    }
+
+    async fn on(agent: Agent) -> Self {
         let fx = fixture();
-        let program = fx.repo.with_file_name("claude");
-        common::executable(&program, CLAUDE);
-        let core = core_on(&fx, &program);
+        let program = fx.repo.with_file_name("agent");
+        let script = match agent {
+            Agent::Claude => CLAUDE,
+            Agent::Acp => ACP,
+        };
+        common::executable(&program, script);
+        let mut core = core_on(&fx, &program);
+        if agent == Agent::Acp {
+            core.add_agent(acp_info(), Arc::new(acp_backend(&program)));
+        }
         core.project_add(&fx.repo, None).await.expect("test setup");
         core.task_new("demo", "one", NewTaskOptions::default(), &hooks::discard)
             .await
             .expect("test setup");
-        Self { fx, core, program }
+        Self {
+            fx,
+            core,
+            program,
+            agent,
+        }
     }
 
     fn session(&self) -> i64 {
-        let session = self
-            .core
-            .session_new("demo", "one", &SessionOptions::default());
+        let session = self.core.session_new("demo", "one", &self.agent.options());
         session.expect("test setup").id
     }
 
     /// A session whose agent has just been heard to end so, the process it had, and the stream
     /// of events right after that. Nothing is awaited in between.
     async fn dead(&self, when: When, how: How) -> (i64, String, Receiver<SessionEvent>) {
+        let (id, dead, _, bus) = self.died(when, how).await;
+        (id, dead, bus)
+    }
+
+    /// As [`Bench::dead`], with the agent's end as it was heard before the stream.
+    async fn died(
+        &self,
+        when: When,
+        how: How,
+    ) -> (i64, String, SessionEvent, Receiver<SessionEvent>) {
         let id = self.session();
         let mut bus = self.core.subscribe();
         self.core
@@ -147,13 +204,21 @@ impl Bench {
         self.core
             .session_send(id, &last_message(when, how))
             .expect("sends");
-        let (events, code) = until_exit(&mut bus, id).await;
-        assert_eq!(code, (how == How::Code).then_some(143), "{events:?}");
+        let (events, end) = until_exit(&mut bus, id).await;
+        let by = match end.event {
+            AgentEvent::Exited { code, signal, .. } => (code, signal),
+            _ => (None, None),
+        };
+        let expected = match how {
+            How::Signal => (None, Some(9)),
+            How::Code => (Some(143), None),
+        };
+        assert_eq!(by, expected, "{events:?}");
         let over = events
             .iter()
             .any(|event| matches!(event, AgentEvent::TurnDone { .. }));
         assert_eq!(over, when == When::Idle, "{events:?}");
-        (id, process(&events), bus)
+        (id, process(&events), end, bus)
     }
 
     fn status(&self, id: i64) -> SessionStatus {
@@ -168,16 +233,16 @@ fn core_on(fx: &common::Fixture, program: &Path) -> Core {
     Core::with_backend(fx.paths.clone(), Arc::new(backend)).expect("opens")
 }
 
-/// The session's events up to its agent's end, and the exit code.
-async fn until_exit(bus: &mut Receiver<SessionEvent>, id: i64) -> (Vec<AgentEvent>, Option<i32>) {
+/// The session's events up to its agent's end, and that end.
+async fn until_exit(bus: &mut Receiver<SessionEvent>, id: i64) -> (Vec<AgentEvent>, SessionEvent) {
     let mut events = vec![];
     loop {
         let published = next(bus).await;
         if published.session_id != id {
             continue;
         }
-        if let AgentEvent::Exited { code, .. } = published.event {
-            return (events, code);
+        if matches!(published.event, AgentEvent::Exited { .. }) {
+            return (events, published);
         }
         events.push(published.event);
     }
@@ -207,11 +272,44 @@ async fn an_agent_that_ended_is_not_running_from_the_moment_its_end_is_heard() {
         let (id, ..) = bench.dead(when, how).await;
         let running = bench.core.running_sessions();
         assert_eq!(running, Vec::<i64>::new(), "{when:?} {how:?}");
-        let stands = match how {
-            How::Signal => SessionStatus::Idle,
-            How::Code => SessionStatus::Errored,
-        };
-        assert_eq!(bench.status(id), stands, "{when:?} {how:?}");
+        let stands = bench.status(id);
+        assert_eq!(stands, SessionStatus::Errored, "{when:?} {how:?}");
+    }
+}
+
+/// What tells the user of an agent killed `when`, and how the session goes on from there.
+async fn killed(agent: Agent, when: When) {
+    let bench = Bench::on(agent).await;
+    let core = &bench.core;
+    let (id, dead, end, mut bus) = bench.died(when, How::Signal).await;
+    let session = core.session(id).expect("exists");
+    let stands = (session.status, session.unread);
+    assert_eq!(stands, (SessionStatus::Errored, true), "{agent:?} {when:?}");
+    let notice = core.notice_for(&end).expect("reads").map(|it| it.kind);
+    assert_eq!(notice, Some(NoticeKind::Failed), "{agent:?} {when:?}");
+    let waiting = core.session_waiting(id).expect("reads").events;
+    assert_eq!(waiting, [end.event], "{agent:?} {when:?}");
+
+    let next = match when {
+        When::Idle => core.session_message(id, "hello", &Attached::default(), Auth::default()),
+        When::InTurn | When::Asking => core.session_go_on(id, Auth::default()),
+    };
+    next.expect("starts another");
+    answered_by_another(&mut bus, id, &dead).await;
+    assert_eq!(bench.status(id), SessionStatus::Idle, "{agent:?} {when:?}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_agent_killed_in_its_turn_is_told_of_and_goes_on_when_asked() {
+    for agent in [Agent::Claude, Agent::Acp] {
+        killed(agent, When::InTurn).await;
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_agent_killed_while_idle_is_told_of_and_the_next_message_starts_another() {
+    for agent in [Agent::Claude, Agent::Acp] {
+        killed(agent, When::Idle).await;
     }
 }
 
@@ -231,9 +329,9 @@ async fn another_swarmed_can_start_the_session_from_the_moment_the_end_is_heard(
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn going_on_after_the_end_starts_another_agent() {
-    for when in [When::Idle, When::InTurn] {
+    for (when, how) in EVERY_END {
         let bench = Bench::new().await;
-        let (id, dead, mut bus) = bench.dead(when, How::Code).await;
+        let (id, dead, mut bus) = bench.dead(when, how).await;
         bench
             .core
             .session_go_on(id, Auth::default())
@@ -288,7 +386,7 @@ async fn a_permission_request_goes_with_the_agent_that_asked() {
         let bench = Bench::new().await;
         let (id, dead, mut bus) = bench.dead(When::Asking, how).await;
         let stands = bench.status(id);
-        assert_ne!(stands, SessionStatus::Waiting, "{how:?}");
+        assert_eq!(stands, SessionStatus::Errored, "{how:?}");
         let before = bench.core.session_events(id).expect("reads");
         let asked = |event: &AgentEvent| matches!(event, AgentEvent::PermissionRequest { .. });
         assert!(before.iter().any(asked), "{before:?}");
@@ -441,6 +539,16 @@ enum Agent {
     Acp,
 }
 
+impl Agent {
+    /// What a session on it is made with.
+    fn options(self) -> SessionOptions {
+        SessionOptions {
+            agent: (self == Self::Acp).then(|| acp_info().id),
+            ..SessionOptions::default()
+        }
+    }
+}
+
 /// A session on one of the agents made of [`LEAVING`], in a core of its own.
 struct Leaving {
     /// What the agent left behind. Before the folder that says what that is.
@@ -483,11 +591,7 @@ impl Leaving {
         core.task_new("demo", "one", NewTaskOptions::default(), &hooks::discard)
             .await
             .expect("test setup");
-        let options = SessionOptions {
-            agent: (agent == Agent::Acp).then(|| acp_info().id),
-            ..SessionOptions::default()
-        };
-        let session = core.session_new("demo", "one", &options);
+        let session = core.session_new("demo", "one", &agent.options());
         let id = session.expect("test setup").id;
         core.session_start(id, Auth::default()).expect("starts");
         Self {
@@ -543,7 +647,7 @@ fn acp_backend(program: &Path) -> AcpBackend {
 async fn how_it_ended(bus: &mut Receiver<SessionEvent>, id: i64) -> (Option<i32>, String) {
     loop {
         let published = next(bus).await;
-        if let AgentEvent::Exited { code, stderr } = published.event
+        if let AgentEvent::Exited { code, stderr, .. } = published.event
             && published.session_id == id
         {
             return (code, stderr);
@@ -688,11 +792,7 @@ impl Reading {
     }
 
     fn session(&self, agent: Agent) -> i64 {
-        let options = SessionOptions {
-            agent: (agent == Agent::Acp).then(|| acp_info().id),
-            ..SessionOptions::default()
-        };
-        let session = self.core.session_new("demo", "one", &options);
+        let session = self.core.session_new("demo", "one", &agent.options());
         session.expect("test setup").id
     }
 
