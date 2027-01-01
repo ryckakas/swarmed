@@ -7,7 +7,6 @@ use std::time::Duration;
 
 use swarmed_core::agent::{
     AgentEvent, Auth, BackgroundState, Effort, FakeBackend, ModelsAsking, ModelsOffered, Namer,
-    Naming,
 };
 use swarmed_core::{
     Action, Attached, BackgroundCount, CLAUDE, Core, Error, ModelInfo, ModelList, NewSchedule,
@@ -474,10 +473,6 @@ async fn a_schedule_added_elsewhere_has_front_ends_read_the_schedules_again() {
 struct OneList;
 
 impl Namer for OneList {
-    fn name(&self, _prompt: String, _model: Option<String>, _account: Option<PathBuf>) -> Naming {
-        Box::pin(async { None })
-    }
-
     fn models(&self, _account: Option<PathBuf>) -> Option<ModelsAsking> {
         let models = ["opus", "claude-fable-5-1"].map(ModelInfo::plain).to_vec();
         let offered = ModelsOffered {

@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use swarmed_core::agent::{
-    AgentBackend, AgentEvent, AgentHandle, Auth, FakeBackend, Namer, Naming, SessionSpec,
+    AgentBackend, AgentEvent, AgentHandle, Auth, FakeBackend, SessionSpec, TextKind,
 };
 use swarmed_core::{
     AccountChoice, AccountUsage, AgentInfo, Attached, CLAUDE, CONTINUE_MESSAGE, Capabilities,
@@ -322,8 +322,7 @@ async fn a_conversation_taken_in_runs_on_the_main_account_where_it_is_kept() {
 async fn a_session_whose_account_was_removed_is_refused_and_never_put_on_the_main_one() {
     let fx = fixture();
     let mut core = core_with_accounts(&fx, &["work"]).await;
-    let recorder = Recorder::default();
-    core.set_namer(Arc::new(recorder.clone()));
+    let recorder = Recorder::put_in(&mut core);
     task(&core, "one", AccountChoice::Main).await;
     let orphan = session(&core, "one", None, AccountChoice::Named("work".into()));
     // As an older Swarmed, or a hand in the database, might leave it.
@@ -355,6 +354,24 @@ struct Recorder {
 type Asked = (&'static str, Option<PathBuf>);
 
 impl Recorder {
+    /// Has a recorder asked in place of Claude Code from now on.
+    fn put_in(core: &mut Core) -> Self {
+        let recorder = Self::default();
+        let asked = recorder.clone();
+        common::writes(core, move |text, account| {
+            let (what, answer) = match text.kind {
+                TextKind::Title => ("name", "Named"),
+                TextKind::CommitMessage => ("commit", "feat: written"),
+                TextKind::PullRequest => ("pull", "feat: written"),
+                TextKind::Guide => ("guide", "{}"),
+                TextKind::SideQuestion => ("side", "An answer."),
+            };
+            asked.note(what, account);
+            common::answered(Some(answer.to_string()))
+        });
+        recorder
+    }
+
     fn note(&self, what: &'static str, account: Option<PathBuf>) {
         self.asked
             .lock()
@@ -367,23 +384,6 @@ impl Recorder {
         let asked = self.asked.lock().expect("not poisoned");
         let of = asked.iter().filter(|(asked, _)| *asked == what);
         of.map(|(_, account)| account.clone()).collect()
-    }
-}
-
-impl Namer for Recorder {
-    fn name(&self, _prompt: String, _model: Option<String>, account: Option<PathBuf>) -> Naming {
-        self.note("name", account);
-        Box::pin(async { Some("Named".to_string()) })
-    }
-
-    fn commit_message(&self, _changes: String, account: Option<PathBuf>) -> Naming {
-        self.note("commit", account);
-        Box::pin(async { Some("feat: written".to_string()) })
-    }
-
-    fn side(&self, _input: String, _model: Option<String>, account: Option<PathBuf>) -> Naming {
-        self.note("side", account);
-        Box::pin(async { Some("An answer.".to_string()) })
     }
 }
 
@@ -402,8 +402,7 @@ async fn named_on(recorder: &Recorder, count: usize) -> Vec<Option<PathBuf>> {
 async fn what_claude_code_is_asked_by_itself_runs_on_the_account_it_is_for() {
     let fx = fixture();
     let mut core = core_with_accounts(&fx, &["work"]).await;
-    let recorder = Recorder::default();
-    core.set_namer(Arc::new(recorder.clone()));
+    let recorder = Recorder::put_in(&mut core);
     core.account_set_default("demo", Some("work"))
         .expect("sets");
     let one = task(&core, "one", AccountChoice::Default).await;

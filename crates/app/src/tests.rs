@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
-use swarmed_core::agent::{AgentEvent, FakeBackend, ModelsAsking, ModelsOffered, Naming};
+use swarmed_core::agent::{AgentEvent, FakeBackend, ModelsAsking, ModelsOffered};
 use swarmed_core::{Core, Paths};
 use tauri::http::HeaderMap;
 use tauri::ipc::{CallbackFn, InvokeBody, InvokeResponse};
@@ -1361,7 +1361,9 @@ fn the_ui_can_review_pull_requests_and_start_a_task_on_one() {
         core.set_tool_dirs(vec![]);
         // Claude Code writes guides, as it does in the app: settled before `gh` is asked, and
         // never called here, since there is no `gh` to read the pull request with.
-        core.set_namer(Arc::new(swarmed_core::agent::ClaudeNamer::default()));
+        let claude = core.agents().into_iter().find(|agent| agent.id == "claude");
+        let writes = FakeBackend::writing(|_, _| Box::pin(async { None }));
+        core.add_agent(claude.expect("is there"), Arc::new(writes));
     });
     app.ok("project_add", json!({ "path": app.repo, "name": "demo" }));
     for kind in ["requested", "mine", "open"] {
@@ -2889,10 +2891,6 @@ fn the_ui_can_see_which_agents_can_be_set_up_and_choose_their_models() {
 struct ModelLister;
 
 impl swarmed_core::agent::Namer for ModelLister {
-    fn name(&self, _: String, _: Option<String>, _: Option<std::path::PathBuf>) -> Naming {
-        Box::pin(async { None })
-    }
-
     fn models(&self, _account: Option<std::path::PathBuf>) -> Option<ModelsAsking> {
         let fable = swarmed_core::ModelInfo {
             name: "Fable 5.1".to_string(),
@@ -3566,8 +3564,8 @@ fn the_ui_can_ask_a_side_question_and_keep_the_side_chat_as_a_fork() {
         json!({ "project": "demo", "task": "one", "agent": null, "how": { "model": null, "supervision": "ask", "effort": null } }),
     );
     let id = &session["id"];
-    // The scripted agent has no namer to answer Claude Code's side questions: the core says
-    // so, which it does only once the arguments were taken.
+    // There is nothing to ask the scripted agent for an answer: the core says so, which it does
+    // only once the arguments were taken.
     let earlier = json!([{ "question": "why?", "answer": "It was stale." }]);
     let asked = json!({ "id": id, "earlier": earlier, "question": "what was decided?" });
     let refused = app

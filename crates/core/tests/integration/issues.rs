@@ -18,7 +18,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use serde_json::{Value, json};
-use swarmed_core::agent::{Auth, FakeBackend, Namer, Naming};
+use swarmed_core::agent::{Answering, Auth, FakeBackend, TextAsked, TextKind};
 use swarmed_core::secrets::{MemorySecrets, SecretStore};
 use swarmed_core::{
     CHATS, Core, Error, FirstSession, Issue, IssueFilter, IssueRef, IssueSource, IssueState,
@@ -92,21 +92,10 @@ impl Gh {
 
 /// Writes every pull request the same way, and shows what it was given, so that a test can
 /// see it. It never says which issue the branch closes.
-#[derive(Debug)]
-struct Writer;
-
-impl Namer for Writer {
-    fn name(&self, _prompt: String, _model: Option<String>, _account: Option<PathBuf>) -> Naming {
-        Box::pin(async { None })
-    }
-
-    fn pull_message(&self, branch: String, _account: Option<PathBuf>) -> Naming {
-        Box::pin(async move {
-            Some(format!(
-                "feat: add notes\n\nWhy.\n\n<shown>{branch}</shown>"
-            ))
-        })
-    }
+fn written(asked: TextAsked, _account: Option<PathBuf>) -> Answering {
+    let TextAsked { kind, input, .. } = asked;
+    let pull = format!("feat: add notes\n\nWhy.\n\n<shown>{input}</shown>");
+    common::answered((kind == TextKind::PullRequest).then_some(pull))
 }
 
 async fn scene() -> (Gh, Core, common::Fixture) {
@@ -120,7 +109,7 @@ async fn scene() -> (Gh, Core, common::Fixture) {
     let backend = Arc::new(FakeBackend::default());
     let mut core = Core::with_backend(fx.paths.clone(), backend).expect("opens");
     core.set_tool_dirs(vec![gh.tools.clone()]);
-    core.set_namer(Arc::new(Writer));
+    common::writes(&mut core, written);
     core.project_add(&fx.repo, None).await.expect("adds");
     (gh, core, fx)
 }

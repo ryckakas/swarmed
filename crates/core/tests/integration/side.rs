@@ -1,14 +1,14 @@
-//! A side question about a session (`/btw`): answered by a stand-in namer for Claude Code and by
+//! A side question about a session (`/btw`): answered by a stand-in for Claude Code and by
 //! the scripted ACP agent (`fixtures/fake_acp_agent.py`) for any other, from what was said as a
 //! fork reads it, held to words, with nothing of it stored in the session; refused where it
 //! cannot be asked or answered; kept as a fork when asked; and never sent on as a message.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use swarmed_core::agent::{AcpBackend, AgentEvent, Auth, FakeBackend, InAuto, Namer, Naming};
+use swarmed_core::agent::{AcpBackend, AgentEvent, Auth, FakeBackend, InAuto, TextKind};
 use swarmed_core::{
     AgentInfo, Attached, Capabilities, Core, Error, NewTaskOptions, RemoveOptions, SessionEvent,
     SessionOptions, SessionStatus, Settings, SideTurn, hooks,
@@ -29,6 +29,26 @@ struct Answerer {
 }
 
 impl Answerer {
+    /// Has one asked in place of Claude Code from now on.
+    fn put_in(core: &mut Core) -> Self {
+        let answerer = Self::default();
+        let asked = answerer.clone();
+        common::writes(core, move |text, _account| {
+            common::answered(asked.hears(text.kind, (text.input, text.model)))
+        });
+        answerer
+    }
+
+    /// What it says when asked for a text of `kind`: the answer to a side question, and nothing
+    /// else.
+    fn hears(&self, kind: TextKind, heard: Heard) -> Option<String> {
+        if kind != TextKind::SideQuestion {
+            return None;
+        }
+        self.heard.lock().expect("not poisoned").push(heard);
+        self.answer.lock().expect("not poisoned").clone()
+    }
+
     fn answers(&self, answer: Option<&str>) {
         *self.answer.lock().expect("not poisoned") = answer.map(str::to_string);
     }
@@ -39,21 +59,6 @@ impl Answerer {
     }
 }
 
-impl Namer for Answerer {
-    fn name(&self, _prompt: String, _model: Option<String>, _account: Option<PathBuf>) -> Naming {
-        Box::pin(async { None })
-    }
-
-    fn side(&self, input: String, model: Option<String>, _account: Option<PathBuf>) -> Naming {
-        self.heard
-            .lock()
-            .expect("not poisoned")
-            .push((input, model));
-        let answer = self.answer.lock().expect("not poisoned").clone();
-        Box::pin(async move { answer })
-    }
-}
-
 /// A core with a task, the stand-in answerer, and a Claude Code session on `model` that has
 /// been started.
 async fn asking(fx: &common::Fixture, model: Option<&str>) -> (Core, Answerer, i64) {
@@ -61,8 +66,7 @@ async fn asking(fx: &common::Fixture, model: Option<&str>) -> (Core, Answerer, i
     core.task_new("demo", "one", NewTaskOptions::default(), &hooks::discard)
         .await
         .expect("test setup");
-    let answerer = Answerer::default();
-    core.set_namer(Arc::new(answerer.clone()));
+    let answerer = Answerer::put_in(&mut core);
     let options = SessionOptions {
         model: model.map(str::to_string),
         ..SessionOptions::default()
@@ -269,7 +273,7 @@ async fn a_side_question_is_refused_where_it_cannot_be_asked_or_answered() {
         );
     }
     assert_eq!(answerer.heard().len(), 2);
-    // Without a namer nothing here can answer for Claude Code.
+    // A Claude Code with nothing to ask cannot answer.
     let bare =
         Core::with_backend(fx.paths.clone(), Arc::new(FakeBackend::default())).expect("opens");
     let refused = bare.session_side_question(id, &[], "what?").await;
@@ -521,7 +525,31 @@ struct Hanging {
     dropped: Arc<AtomicUsize>,
 }
 
+/// Never answers what `held` was taken for, and keeps that as long as the answer is waited for.
+/// Without it nothing was asked that it hangs on, and there is no answer.
+async fn never_answered(held: Option<Dropped>) -> Option<String> {
+    let _held = held?;
+    std::future::pending().await
+}
+
 impl Hanging {
+    /// Has one asked in place of Claude Code from now on.
+    fn put_in(core: &mut Core) -> Self {
+        let hanging = Self::default();
+        let asked = hanging.clone();
+        common::writes(core, move |text, _account| {
+            let held = (text.kind == TextKind::SideQuestion).then(|| asked.hold());
+            Box::pin(never_answered(held))
+        });
+        hanging
+    }
+
+    /// Counts a question, and what it gives back when that is dropped.
+    fn hold(&self) -> Dropped {
+        self.asked.fetch_add(1, Ordering::SeqCst);
+        Dropped(Arc::clone(&self.dropped))
+    }
+
     /// Waits until it has been asked `count` questions.
     async fn until_asked(&self, count: usize) {
         tokio::time::timeout(Duration::from_secs(5), self.asked_at_least(count))
@@ -540,21 +568,6 @@ impl Hanging {
     }
 }
 
-impl Namer for Hanging {
-    fn name(&self, _prompt: String, _model: Option<String>, _account: Option<PathBuf>) -> Naming {
-        Box::pin(async { None })
-    }
-
-    fn side(&self, _input: String, _model: Option<String>, _account: Option<PathBuf>) -> Naming {
-        self.asked.fetch_add(1, Ordering::SeqCst);
-        let held = Dropped(Arc::clone(&self.dropped));
-        Box::pin(async move {
-            let _held = held;
-            std::future::pending::<Option<String>>().await
-        })
-    }
-}
-
 /// Whether `asked` was refused as stopped.
 fn was_stopped(asked: &Result<swarmed_core::SideAnswer, Error>) -> bool {
     matches!(asked, Err(Error::SideQuestion(why)) if why == "the side question was stopped")
@@ -563,8 +576,7 @@ fn was_stopped(asked: &Result<swarmed_core::SideAnswer, Error>) -> bool {
 /// A core whose Claude Code never answers a side question, with a session on it.
 async fn hanging(fx: &common::Fixture) -> (Core, Hanging, i64) {
     let (mut core, _answerer, id) = asking(fx, None).await;
-    let hanging = Hanging::default();
-    core.set_namer(Arc::new(hanging.clone()));
+    let hanging = Hanging::put_in(&mut core);
     (core, hanging, id)
 }
 

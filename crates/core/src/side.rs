@@ -12,13 +12,12 @@
 //! - **Asked during a turn**, it is given what is stored so far: the agent's finished words
 //!   (`TextDelta` is never stored). While the session is working or waits on a permission, the
 //!   agent is told the last turn is still under way.
-//! - **Held to words**, as a guide's writer is (`guides.rs`): Claude Code in one call with no
-//!   tools and nothing of the user's setup, which keeps nothing of it (`ClaudeNamer`), on the
-//!   session's account (`accounts.rs`); any other
-//!   agent in a conversation of its own, held to planning with every tool refused
-//!   (`asking.rs`), which it may keep in its own history as it may a name it was asked for. In
-//!   no worktree, whatever the session's supervision. Read-only tools would bring a worktree
-//!   and supervision with them.
+//! - **Held to words**, as a guide's writer is (`guides.rs`), and asked as `asking.rs` says:
+//!   Claude Code in one call with no tools and nothing of the user's setup, which keeps nothing of
+//!   it, on the session's account (`accounts.rs`); any other agent in a conversation of its own,
+//!   held to planning with every tool refused, which it may keep in its own history as it may a
+//!   name it was asked for. In no worktree, whatever the session's supervision. Read-only tools
+//!   would bring a worktree and supervision with them.
 //! - **The session's agent, on the session's model**, unless `Settings::side_models` names
 //!   another for that agent: a cheaper one trades understanding for cost. It is not reachable
 //!   through `configure` nor the command line. A session that leaves its model open runs on
@@ -45,22 +44,20 @@
 //! conversation whose own may still run, which no lock of Swarmed's (`claim_run`) covers.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tokio::sync::oneshot;
 
-use crate::agent::{
-    AgentBackend, AgentEvent, Effort, Namer, SIDE_INSTRUCTIONS, SIDE_TIMEOUT, SessionSpec,
-};
-use crate::agents::CLAUDE;
+use crate::agent::{AgentEvent, SIDE_INSTRUCTIONS, TextAsked, TextKind};
+use crate::asking::Ask;
 use crate::error::Error;
 use crate::fork::{self, Fork, MAX_CARRIED};
 use crate::sessions::{Session, SessionStatus};
 use crate::watches::tags_escaped;
-use crate::{Core, Result, asking, lock, rewind};
+use crate::{Core, Result, lock, rewind};
 
 /// One question asked on the side about a session, with its answer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -86,6 +83,9 @@ pub struct SideAnswer {
 /// The most of the side chat so far a question is given with, in characters. Its end matters
 /// most, so that is what is kept.
 const MAX_SIDE: usize = 20_000;
+
+/// How long a side question may take to be answered: a long conversation takes a while to read.
+const SIDE_TIMEOUT: Duration = Duration::from_secs(180);
 
 /// The tags of what a side question's agent is given, each value in its own.
 const CONVERSATION: &str = "conversation";
@@ -213,29 +213,6 @@ fn none_came_back() -> Error {
     ))
 }
 
-/// Whoever is to answer a side question, settled before anything is read.
-enum Asker {
-    /// Claude Code, through the namer, on the model if one is chosen, and on the account whose
-    /// directory is given, or Claude Code's own sign-in.
-    Claude(Arc<dyn Namer>, Option<String>, Option<PathBuf>),
-    /// Another agent, started as the spec says.
-    Agent(Arc<dyn AgentBackend>, Box<SessionSpec>),
-}
-
-impl Asker {
-    /// What it answers to `input`, if it answers in time: Claude Code in one call with the
-    /// input on its standard input, any other agent in a conversation of its own.
-    async fn answer(self, input: String) -> Option<String> {
-        match self {
-            Self::Claude(namer, model, account) => namer.side(input, model, account).await,
-            Self::Agent(backend, spec) => {
-                let question = format!("{SIDE_INSTRUCTIONS}\n\n{input}");
-                asking::ask(backend, *spec, question, SIDE_TIMEOUT).await
-            }
-        }
-    }
-}
-
 impl Core {
     /// Asks the agent of session `id` `question` on the side, about what was said in the
     /// session and the side chat so far (`earlier`), and returns its answer.
@@ -259,13 +236,21 @@ impl Core {
         let session = self.side_of(id)?;
         let events = self.session_events(id)?;
         let model = self.side_model(&session, &events)?;
-        let asker = self.side_asker(&session, model.clone())?;
+        // Who answers is settled before the input is put together.
+        let ask = self.asks(&session.agent, || self.session_account_dir(&session))?;
+        let ask = ask.ok_or_else(|| refused("nothing here can answer a side question"))?;
         let under_way = matches!(
             session.status,
             SessionStatus::Working | SessionStatus::Waiting
         );
-        let input = input(&events, under_way, earlier, question);
-        let answer = self.side_answered(id, asker, input).await?;
+        let asked = TextAsked {
+            kind: TextKind::SideQuestion,
+            instructions: SIDE_INSTRUCTIONS,
+            input: input(&events, under_way, earlier, question),
+            model: model.clone(),
+            limit: SIDE_TIMEOUT,
+        };
+        let answer = self.side_answered(id, ask, asked).await?;
         Ok(SideAnswer {
             answer,
             agent: session.agent,
@@ -280,13 +265,13 @@ impl Core {
         Ok(())
     }
 
-    /// What `asker` answers to `input` about session `id`, unless the question is stopped
+    /// What comes of `ask` for `asked`, a question about session `id`, unless it is stopped
     /// first: then what was asking is dropped, which ends it.
-    async fn side_answered(&self, id: i64, asker: Asker, input: String) -> Result<String> {
+    async fn side_answered(&self, id: i64, ask: Ask, asked: TextAsked) -> Result<String> {
         // Noted until it ends, however it ends.
         let mut noted = self.side_questions.begin(id);
         let answer = tokio::select! {
-            answer = asker.answer(input) => answer,
+            answer = ask(asked) => answer,
             _ = &mut noted.stopped => return Err(refused(STOPPED)),
         };
         let answer = answer.ok_or_else(none_came_back)?;
@@ -340,29 +325,6 @@ impl Core {
         let reported = || reported_model(events);
         let open = || self.agents_now().default_model(&session.agent);
         Ok(chosen.or_else(own).or_else(reported).or_else(open))
-    }
-
-    /// Who answers a side question for `session`: Claude Code through the namer, on the
-    /// session's account (`accounts.rs`), or the agent set up here, in no worktree. Refused for
-    /// an agent that is not set up, Claude Code with no namer, and a session whose account was
-    /// removed.
-    fn side_asker(&self, session: &Session, model: Option<String>) -> Result<Asker> {
-        let agent = session.agent.as_str();
-        if agent == CLAUDE {
-            let namer = self.namer.clone();
-            let namer = namer.ok_or_else(|| refused("nothing here can answer a side question"))?;
-            let account = self.session_account_dir(session)?;
-            return Ok(Asker::Claude(namer, model, account));
-        }
-        let backend = self.agents_now().backend(agent)?;
-        let spec = SessionSpec {
-            cwd: std::env::temp_dir(),
-            model,
-            effort: Some(Effort::Low),
-            env: self.key_env()?,
-            ..SessionSpec::default()
-        };
-        Ok(Asker::Agent(backend, Box::new(spec)))
     }
 }
 

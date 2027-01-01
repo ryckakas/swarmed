@@ -3536,7 +3536,7 @@ const SAMPLE_EXTRA_USAGE: Extract<AgentEvent, { type: "extra_usage" }> = {
     limit_reached: false,
 };
 
-/** A title as the core's namer might suggest it: here, the message's first words, capitalised. */
+/** A title as an agent might suggest it: here, the message's first words, capitalised. */
 export function suggestedTitle(message: string): string {
     const words = titleFrom(message).split(/\s+/).slice(0, 6).join(" ");
     return words.charAt(0).toUpperCase() + words.slice(1);

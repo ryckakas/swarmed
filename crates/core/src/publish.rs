@@ -19,9 +19,9 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use tokio::process::Command;
 
-use crate::agent::{COMMIT_INSTRUCTIONS, Effort, PULL_INSTRUCTIONS, SessionSpec, Supervision};
+use crate::agent::{COMMIT_INSTRUCTIONS, PULL_INSTRUCTIONS, TextAsked, TextKind};
 use crate::agent_setup::find_program;
-use crate::agents::CLAUDE;
+use crate::agents::DEFAULT_AGENT;
 use crate::changes::untracked;
 use crate::error::Error;
 use crate::hooks::OutputSink;
@@ -29,9 +29,8 @@ use crate::issues::{issue_for_message, titled, with_closes};
 use crate::publish_hooks::environment::config_set_back;
 use crate::publish_hooks::{HookAsked, HookRun, HookState, PublishHook};
 use crate::pulls::Pull;
-use crate::sessions::Session;
 use crate::store::{Project, Task};
-use crate::{Core, Result, asking, git};
+use crate::{Core, Result, git};
 
 /// What of a task's work has not left its worktree yet.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -121,7 +120,8 @@ fn commits_in(log: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-/// How long an agent may take to write a commit message: it has to start first.
+/// How long an agent may take to write a commit message or a pull request's text: it has to
+/// start first. Claude Code, asked in one call, keeps to less (`agent/claude.rs`).
 const ASKING_TIMEOUT: Duration = Duration::from_secs(90);
 
 /// The most of a diff a commit message is written from, in characters. A message says what a
@@ -426,10 +426,10 @@ impl Core {
     }
 
     /// A commit message for everything in a task's worktree, for the user to read and change
-    /// before anything is committed. It is written by the agent of `session`, on that
-    /// session's model, in a conversation of its own; for a session on Claude Code, or without
-    /// one, by Claude Code's smallest model, on the task's account (`accounts.rs`). Whoever
-    /// writes is shown what git says changed, and nothing is committed here.
+    /// before anything is committed. It is written by the agent of `session`, or without one by the
+    /// default agent: in a conversation of its own, on the session's model, or by Claude Code in
+    /// one call, on its smallest model and the task's account (`accounts.rs`). Whoever writes is
+    /// shown what git says changed, and nothing is committed here.
     pub async fn task_commit_message(
         &self,
         project: &str,
@@ -446,48 +446,41 @@ impl Core {
         diff.push('\n');
         diff.push_str(&new_files(worktree, &untracked(worktree).await?));
         let changes = changes_for_message(&status, &diff);
-        let writer = session.map(|id| self.session(id)).transpose()?;
-        let answer = match writer.filter(|session| session.agent != CLAUDE) {
-            Some(session) => {
-                self.ask_for_message(&session, COMMIT_INSTRUCTIONS, &changes)
-                    .await?
-            }
-            None => self.name_message(changes, &task).await?,
-        };
+        let asked = (TextKind::CommitMessage, COMMIT_INSTRUCTIONS, changes);
+        let nobody = "nothing here can write a commit message";
+        let answer = self.task_text(&task, session, asked, nobody).await?;
         let message = answer.map(|answer| message_of(&answer));
         message
             .filter(|message| !message.is_empty())
             .ok_or_else(|| refused("no commit message came back: is the agent signed in?"))
     }
 
-    /// Has Claude Code's smallest model write the message, on `task`'s account.
-    async fn name_message(&self, changes: String, task: &Task) -> Result<Option<String>> {
-        let namer = self.namer.clone();
-        let namer = namer.ok_or_else(|| refused("nothing here can write a commit message"))?;
-        let account = self.task_account_dir(task)?;
-        Ok(namer.commit_message(changes, account).await)
-    }
-
-    /// Has the agent of `session` write the message, on the session's model, in a
-    /// conversation that has nothing to do with the session's own: in no worktree, with no
-    /// tools allowed and none of Swarmed's servers.
-    async fn ask_for_message(
+    /// Has a text about the work of `task` written: by the agent of `session`, on that session's
+    /// model, or without one by the default agent on its own; on the task's account, where that
+    /// agent is asked on one. It is given the kind of text, the instructions for it and what it is
+    /// about. `None` if no text came back; refused with `nobody` where nothing here can write.
+    async fn task_text(
         &self,
-        session: &Session,
-        instructions: &str,
-        changes: &str,
+        task: &Task,
+        session: Option<i64>,
+        (kind, instructions, input): (TextKind, &'static str, String),
+        nobody: &str,
     ) -> Result<Option<String>> {
-        let backend = self.agents_now().backend(&session.agent)?;
-        let spec = SessionSpec {
-            cwd: std::env::temp_dir(),
-            model: session.model.clone(),
-            supervision: Supervision::Ask,
-            effort: Some(Effort::Low),
-            env: self.key_env()?,
-            ..SessionSpec::default()
+        let session = session.map(|id| self.session(id)).transpose()?;
+        let (agent, model) = session.map_or_else(
+            || (DEFAULT_AGENT.to_string(), None),
+            |session| (session.agent, session.model),
+        );
+        let ask = self.asks(&agent, || self.task_account_dir(task))?;
+        let ask = ask.ok_or_else(|| refused(nobody))?;
+        let asked = TextAsked {
+            kind,
+            instructions,
+            input,
+            model,
+            limit: ASKING_TIMEOUT,
         };
-        let question = format!("{instructions}\n\n<changes>\n{changes}\n</changes>");
-        Ok(asking::ask(backend, spec, question, ASKING_TIMEOUT).await)
+        Ok(ask(asked).await)
     }
 
     /// Pushes the branch a task's worktree is on to `origin`, and makes that its upstream:
@@ -541,10 +534,8 @@ impl Core {
 
     /// A title and a description for the task's pull request, written from its commits and
     /// from what the branch changes against its base, for the user to read and change before
-    /// anything is opened. Written by the agent of `session` on that session's model, in a
-    /// conversation of its own; for a session on Claude Code, or without one, by the small
-    /// model that titles sessions, on the task's account (`accounts.rs`). A repository's own
-    /// pull request template is filled in. For
+    /// anything is opened. Whoever writes the commit message writes it, in the same way
+    /// ([`Core::task_commit_message`]). A repository's own pull request template is filled in. For
     /// a task started for an issue, the writer is told so, and the description closes or names
     /// it, as [`Core::task_pull_draft`]'s does; a member's links its siblings' pull requests,
     /// as that one's does too.
@@ -571,16 +562,9 @@ impl Core {
         let template = pull_template(worktree);
         let mut branch = branch_for_message(&log, &stat, &diff, template.as_deref());
         branch.push_str(&issue_for_message(task.issue, task.tracker_issue.as_ref()));
-        let writer = session.map(|id| self.session(id)).transpose()?;
-        let answer = if let Some(session) = writer.filter(|session| session.agent != CLAUDE) {
-            self.ask_for_message(&session, PULL_INSTRUCTIONS, &branch)
-                .await?
-        } else {
-            let namer = self.namer.clone();
-            let namer = namer.ok_or_else(|| refused("nothing here can write a pull request"))?;
-            let account = self.task_account_dir(&task)?;
-            namer.pull_message(branch, account).await
-        };
+        let asked = (TextKind::PullRequest, PULL_INSTRUCTIONS, branch);
+        let nobody = "nothing here can write a pull request";
+        let answer = self.task_text(&task, session, asked, nobody).await?;
         let draft = answer.as_deref().and_then(draft_of);
         let draft = draft
             .ok_or_else(|| refused("no pull request text came back: is the agent signed in?"))?;

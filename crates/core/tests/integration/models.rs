@@ -12,7 +12,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use swarmed_core::agent::{
     AgentBackend, AgentEvent, AgentHandle, Auth, Effort, FakeBackend, ModelsAsking, ModelsOffered,
-    Namer, Naming, SessionSpec, Supervision,
+    Namer, SessionSpec, Supervision,
 };
 use swarmed_core::{
     AccountChoice, Attached, CLAUDE, Core, Error, ModelInfo, ModelList, NewTaskOptions, PeerSpawn,
@@ -559,10 +559,6 @@ impl Lister {
 }
 
 impl Namer for Lister {
-    fn name(&self, _prompt: String, _model: Option<String>, _account: Option<PathBuf>) -> Naming {
-        Box::pin(async { None })
-    }
-
     fn models(&self, account: Option<PathBuf>) -> Option<ModelsAsking> {
         let list = listed(account.is_some());
         self.asked.lock().expect("not poisoned").push(account);

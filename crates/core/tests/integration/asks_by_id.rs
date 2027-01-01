@@ -67,7 +67,6 @@ const FIRST: &str = "stays: the default agent comes first in the list";
 const PROGRAM: &str = "stays: the program's name at the start of a command line, and no agent's id";
 
 /// Why a place is still there: the issue that ends it.
-const SHORT_TEXT: &str = "until #998: asking an agent for a short text";
 const MCP_SERVERS: &str = "until #999: Claude Code's MCP servers behind `OwnConfig`";
 const SKILLS: &str = "until #1000: Claude Code's skills behind `OwnConfig`";
 const MODELS: &str = "until #1001: one source of models per agent";
@@ -87,17 +86,13 @@ const LISTED: &[(&str, usize, &str)] = &[
     ("core/src/claude_models.rs", 5, MODELS),
     ("core/src/cloud.rs", 1, CLOUD),
     ("core/src/devices/agents.rs", 1, MCP_SERVERS),
-    ("core/src/guides.rs", 1, SHORT_TEXT),
     ("core/src/lib.rs", 1, MODELS),
     ("core/src/mcp_cursor.rs", 1, SKILLS),
     ("core/src/mcp_grok.rs", 1, SKILLS),
     ("core/src/mcp_own.rs", 1, MCP_SERVERS),
     ("core/src/mcp_pool.rs", 2, MCP_SERVERS),
-    ("core/src/naming.rs", 1, SHORT_TEXT),
     ("core/src/outside.rs", 3, OUTSIDE),
     ("core/src/paths.rs", 1, ACCOUNTS),
-    ("core/src/publish.rs", 2, SHORT_TEXT),
-    ("core/src/side.rs", 1, SHORT_TEXT),
     ("core/src/skills.rs", 4, SKILLS),
 ];
 

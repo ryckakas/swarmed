@@ -82,6 +82,7 @@ mod roles;
 mod schedules;
 mod sessions;
 mod setups;
+mod short_texts;
 mod side;
 mod skills;
 mod snooze;

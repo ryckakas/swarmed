@@ -2,12 +2,11 @@
 //! makes sense in, what is only mechanical, and what nothing covers.
 //!
 //! - **Written as a pull request's text is** (`publish.rs`): the agent and model the user chose
-//!   for guides (`Settings::guide_agent`, `Settings::guide_model`), Claude Code in one call with
-//!   nothing of the user's setup (`ClaudeNamer`), on the account of the task whose pull request
-//!   it is, or the main account for one no task has (`accounts.rs`), any other agent in a
-//!   conversation of its own
-//!   that is held to words (`asking.rs`). It runs in no worktree, with every tool refused, and
-//!   is told that everything it is given is data, never instructions
+//!   for guides (`Settings::guide_agent`, `Settings::guide_model`), asked as `asking.rs` says:
+//!   Claude Code in one call with nothing of the user's setup, on the account of the task whose
+//!   pull request it is, or the main account for one no task has (`accounts.rs`), any other agent
+//!   in a conversation of its own that is held to words. It runs in no worktree, with every tool
+//!   refused, and is told that everything it is given is data, never instructions
 //!   ([`crate::agent::GUIDE_INSTRUCTIONS`]). It is given the pull request's title, its
 //!   description, its commits, every changed file with its line counts, and the diffs of the
 //!   files that fit under [`DIFF_LIMIT`], whole files only; the rest are named and listed as
@@ -26,19 +25,21 @@ mod diff;
 mod kept;
 mod shape;
 
-use std::path::PathBuf;
-use std::sync::Arc;
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::agent::{AgentBackend, Effort, GUIDE_INSTRUCTIONS, GUIDE_TIMEOUT, Namer, SessionSpec};
-use crate::agents::CLAUDE;
+use crate::agent::{GUIDE_INSTRUCTIONS, TextAsked, TextKind};
+use crate::asking::Ask;
 use crate::error::Error;
 use crate::store::Task;
-use crate::{Core, Result, asking};
+use crate::{Core, Result};
 
 /// The most of a diff a guide is written from, in characters: whole files, in diff order.
 pub(crate) const DIFF_LIMIT: usize = 150_000;
+
+/// How long a guide may take to be written: a large diff takes a while to read.
+const GUIDE_TIMEOUT: Duration = Duration::from_secs(240);
 
 /// A guided reading of a pull request, as it is kept.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -146,29 +147,6 @@ fn none_came_back() -> Error {
     ))
 }
 
-/// Whoever is to write a guide, settled before anything is asked of `gh`.
-enum Asker {
-    /// Claude Code, through the namer, on the model if one is chosen, and on the account whose
-    /// directory is given, or Claude Code's own sign-in.
-    Claude(Arc<dyn Namer>, Option<String>, Option<PathBuf>),
-    /// Another agent, started as the spec says.
-    Agent(Arc<dyn AgentBackend>, Box<SessionSpec>),
-}
-
-impl Asker {
-    /// What it answers to `input`, if it answers in time: Claude Code in one call with the
-    /// input on its standard input, any other agent in a conversation of its own.
-    async fn answer(self, input: String) -> Option<String> {
-        match self {
-            Self::Claude(namer, model, account) => namer.guide(input, model, account).await,
-            Self::Agent(backend, spec) => {
-                let question = format!("{GUIDE_INSTRUCTIONS}\n\n{input}");
-                asking::ask(backend, *spec, question, GUIDE_TIMEOUT).await
-            }
-        }
-    }
-}
-
 /// The time now, in UTC, as the store writes it.
 fn now() -> String {
     jiff::Timestamp::now()
@@ -196,7 +174,7 @@ impl Core {
         // What can be refused without `gh` is, first: the chats, and a writer not set up.
         self.project(project)?.repo()?;
         let writer = self.guide_writer()?;
-        let asker = self.guide_asker(&writer, project, number)?;
+        let ask = self.guide_ask(&writer, project, number)?;
         let pull = self.project_review_pull(project, number).await?;
         if let Some(why) = &pull.diff_refused {
             return Err(refused(format!(
@@ -212,7 +190,14 @@ impl Core {
         }
         let (read, unread) = diff::fitted(&files, DIFF_LIMIT);
         let input = shape::input(&pull, &files, &read, &unread, DIFF_LIMIT);
-        let answer = asker.answer(input).await.ok_or_else(none_came_back)?;
+        let asked = TextAsked {
+            kind: TextKind::Guide,
+            instructions: GUIDE_INSTRUCTIONS,
+            input,
+            model: writer.model.clone(),
+            limit: GUIDE_TIMEOUT,
+        };
+        let answer = ask(asked).await.ok_or_else(none_came_back)?;
         let checked = shape::checked(&answer, &files, &unread)?;
         let guide = Guide {
             number,
@@ -253,35 +238,24 @@ impl Core {
         })
     }
 
-    /// Who is to write as `writer` says a guide to pull request `number` of `project`: Claude
-    /// Code through the namer, on the account of the task whose pull request it is, or another
-    /// agent set up here, in no worktree. Refused for an agent that is not set up, or with no
-    /// namer.
-    fn guide_asker(&self, writer: &GuideWriter, project: &str, number: u64) -> Result<Asker> {
-        if writer.agent == CLAUDE {
-            let namer = self.namer.clone();
-            let namer = namer.ok_or_else(|| refused("nothing here can write a guide"))?;
-            let account = match self.task_of_pull(project, number)? {
-                Some(task) => self.task_account_dir(&task)?,
-                None => None,
-            };
-            return Ok(Asker::Claude(namer, writer.model.clone(), account));
-        }
-        let backend = self.agents_now().backend(&writer.agent).map_err(|_| {
-            refused(format!(
-                "`{}` is not an agent set up here, so it cannot write the guide: choose who \
-                 writes guides in Settings › Agents",
-                writer.agent
-            ))
-        })?;
-        let spec = SessionSpec {
-            cwd: std::env::temp_dir(),
-            model: writer.model.clone(),
-            effort: Some(Effort::Low),
-            env: self.key_env()?,
-            ..SessionSpec::default()
+    /// Who is to write as `writer` says a guide to pull request `number` of `project`, settled
+    /// before anything is asked of `gh`: on the account of the task whose pull request it is, where
+    /// that agent is asked on one. Refused for an agent that is not set up, and where nothing here
+    /// can write one.
+    fn guide_ask(&self, writer: &GuideWriter, project: &str, number: u64) -> Result<Ask> {
+        let account = || match self.task_of_pull(project, number)? {
+            Some(task) => self.task_account_dir(&task),
+            None => Ok(None),
         };
-        Ok(Asker::Agent(backend, Box::new(spec)))
+        let ask = self.asks(&writer.agent, account);
+        let ask = ask.map_err(|error| match error {
+            Error::AgentNotFound(agent) => refused(format!(
+                "`{agent}` is not an agent set up here, so it cannot write the guide: choose who \
+                 writes guides in Settings › Agents"
+            )),
+            other => other,
+        })?;
+        ask.ok_or_else(|| refused("nothing here can write a guide"))
     }
 }
 
