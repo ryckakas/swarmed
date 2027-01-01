@@ -37,12 +37,15 @@ use crate::returned::Taking;
 
 mod apps;
 mod artifacts;
+mod commands;
 mod context;
 mod models;
 mod screens;
 mod tokens;
 // Read to take in a conversation started outside Swarmed (`outside.rs`).
 pub(crate) mod transcripts;
+
+pub(crate) use self::commands::CLAUDE_COMMANDS;
 
 /// Runs sessions with the Claude Code CLI.
 #[derive(Debug, Clone)]

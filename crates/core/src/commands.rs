@@ -1,32 +1,30 @@
 //! What Swarmed does with a message that is one of an agent's own `/` commands.
 //!
-//! In a terminal, many of Claude Code's commands open a screen: `/usage`, `/status`, `/model`.
-//! Run as Swarmed runs it, Claude Code has no screen. Each command it has is therefore one of
-//! six kinds here, in one table: sent on as a message, shown as a screen whose contents
-//! Claude Code is asked for, put to the user as a question whose answer Swarmed applies, done
-//! by Swarmed itself with nothing to ask (Remote Control), a choice of Swarmed's own that the
-//! window opens (`/rewind`), or refused because Swarmed has its own way to do it. A command
-//! the table does not name is
-//! sent on: a skill, a command of the user's own, or one that only opens a screen in the
-//! terminal, which Claude Code answers itself, marked as such. A screen, a setting's
-//! questions and a refusal start no turn and record no message.
+//! In a terminal, many of an agent's commands open a screen, as `/usage`, `/status` and `/model`
+//! can. Run as Swarmed runs it, the agent has no screen. Each command is therefore one of six
+//! kinds here: sent on as a message, shown as a screen whose contents the agent is asked for, put
+//! to the user as a question whose answer Swarmed applies, done by Swarmed itself with nothing to
+//! ask (Remote Control), a choice of Swarmed's own that the window opens (`/rewind`), or refused
+//! because Swarmed has its own way to do it. A screen, a setting's questions and a refusal start no
+//! turn and record no message.
 //!
-//! What is sent on is of two halves, which the table keeps apart and the window does not. Some
-//! are prompts of Claude Code's own (`/init`, `/review`): the model reads them, with all that
-//! follows. Any other command Claude Code carries out itself and reads all that follows as part
-//! of it: `/config verbose=true`, `/mcp reconnect docs`, `/compact keep the plan`. Such a one goes
-//! alone, with nothing of Swarmed's below it ([`carried_out_itself`], `sessions/handover.rs`).
-//! `/goal` is one of these and a little more: its condition is Claude Code's, but its turn is the
-//! agent at work ([`sets_to_work`]). For most, which they are was tried with Claude Code 2.1.358.
-//! The others, such as `/import` and `/skill-doctor`, stand as sent alone, since nothing is lost if
-//! that is wrong: what was held back only comes one message later.
+//! Which kind a command is, and what else is known of an agent's commands, is in that agent's table
+//! ([`CommandTable`]). It is in a file of its own, beside how a session on the agent runs
+//! (`agent/`), and is found by the agent's id in [`TABLES`]. What is here holds for any agent. A
+//! command that the table does not name is sent on, and the answer is the agent's: a skill, a
+//! command of the user's own, or one that only opens a screen in the terminal. So is every command
+//! of an agent without a table.
 //!
-//! `/config key=value` is sent on, whatever the key, but for the one that sets Claude Code's own
-//! permission mode ([`leaves_mode_alone`]). Claude Code 2.1.333 takes it even without its screen
-//! and writes it into the user's own settings, for every session after; 2.1.348 and 2.1.358
-//! refuse it. How an agent is supervised is the session's own, so it is refused as `/permissions`
-//! and `/plan` are, whoever sends it. The whole message is looked at, on every way to the agent:
-//! what one answer to `/config`'s questions says can hold further pairs.
+//! What is sent on is of two halves, which a table keeps apart and the window does not. Some are
+//! prompts of the agent's own: the model reads them, with all that follows. Any other command the
+//! agent carries out itself and reads all that follows as part of it, as with `/compact keep the
+//! plan`. Such a one goes alone, with nothing of Swarmed's below it ([`carried_out_itself`],
+//! `sessions/handover.rs`). The turn of one may be the agent at work all the same
+//! ([`sets_to_work`]).
+//!
+//! How an agent is supervised is the session's own, so a command that would set it in the agent is
+//! refused, whoever sends it ([`leaves_mode_alone`]). The whole message is looked at, on every way
+//! to the agent: what one answer to a setting's questions says can hold further settings.
 //!
 //! The `/model` question lists the models the session's agent offers its account
 //! (`Core::models_offered`), by the names the agent gives them, each with its description; an
@@ -42,7 +40,9 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 
-use crate::agent::{AgentCommand, AgentEvent, Asked, AskedOption, Auth, Effort, ScreenKind};
+use crate::agent::{
+    AgentCommand, AgentEvent, Asked, AskedOption, Auth, CLAUDE_COMMANDS, Effort, ScreenKind,
+};
 use crate::agents::ModelList;
 use crate::error::{Error, Result};
 use crate::sessions::{Reached, Session, SessionStatus, skill_called};
@@ -80,28 +80,30 @@ pub struct SlashCommand {
 
 /// A setting a command changes, and so what Swarmed asks when the command is sent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Setting {
+pub(crate) enum Setting {
     Model,
     Effort,
-    /// Claude Code's own settings, a few of which matter when it runs without its screen.
-    Config,
+    /// The agent's own settings: those of them that matter when it runs without its screen. The
+    /// answers go to the agent as `/config key=value` ([`config_message`]): an agent whose settings
+    /// are set in another way needs more than its entries here.
+    Config(&'static [ConfigChoice]),
 }
 
-/// What is done with one of Claude Code's commands.
+/// What is done with a command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Handling {
-    /// Sent on for the model: a prompt of Claude Code's own, which the model reads together with
+pub(crate) enum Handling {
+    /// Sent on for the model: a prompt of the agent's own, which the model reads together with
     /// what follows the command.
     ForModel,
-    /// Sent on for Claude Code, which carries it out itself, takes all that follows as part of the
+    /// Sent on for the agent, which carries it out itself, takes all that follows as part of the
     /// command, and is done with it at once: its turn holds no work of the agent's.
-    ForClaudeCode,
-    /// Sent on for Claude Code as [`Handling::ForClaudeCode`] is, but it then sets the agent to
+    CarriedOutItself,
+    /// Sent on for the agent as [`Handling::CarriedOutItself`] is, but it then sets the agent to
     /// work.
     SetsToWork,
     Show(ScreenKind),
     Ask(Setting),
-    /// Remote Control turned on, or off with `off` after it: Swarmed asks Claude Code itself.
+    /// Remote Control turned on, or off with `off` after it: Swarmed asks the agent itself.
     Remote,
     /// A choice the window opens, never sent: refused anywhere else, with what to do there.
     Choice(&'static str),
@@ -109,19 +111,77 @@ enum Handling {
     Terminal(&'static str),
 }
 
-use Handling::{Ask, Choice, ForClaudeCode, ForModel, Remote, SetsToWork, Show, Terminal};
+use Handling::{Ask, CarriedOutItself, Choice, ForModel, Remote, SetsToWork, Show, Terminal};
 
-const MODE_MENU: &str = "What an agent may do without asking is chosen in the session's mode menu.";
-const FORK: &str = "A session is forked from one of its messages.";
-const REWIND: &str = "A session is taken back with Edit from here on one of its messages, or with \
-                      `swarmed session rewind`.";
+/// What is known of one agent's own commands.
+pub(crate) struct CommandTable {
+    /// Each command in the one kind it is handled as.
+    pub(crate) commands: &'static [(&'static str, Handling)],
+    /// The other names the agent takes for some of them, each with the command it stands for.
+    pub(crate) aliases: &'static [(&'static str, &'static str)],
+    /// Those Swarmed shows only in part: the agent's own screen does the rest.
+    pub(crate) shown_in_part: &'static [&'static str],
+    /// Whether the agent has screens of its own that Swarmed can open.
+    pub(crate) has_screens: bool,
+    /// Where the agent ends a command's name, and what it trims from what follows. It governs only
+    /// what comes after the slash ([`called`]).
+    pub(crate) splits_at: fn(char) -> bool,
+    /// What to do instead, for a command with this after it that the agent must not be sent. The
+    /// command is given by its own name, whichever of its names it was typed by.
+    pub(crate) never_sent: fn(&str, &str) -> Option<&'static str>,
+}
+
+/// The agents whose commands are known, by their ids.
+pub(crate) static TABLES: &[(&str, &CommandTable)] = &[(CLAUDE, &CLAUDE_COMMANDS)];
+
+/// What is known of the commands of `agent`.
+pub(crate) fn table(agent: &str) -> &'static CommandTable {
+    let found = TABLES.iter().find(|(id, _)| *id == agent);
+    found.map_or(&CommandTable::EMPTY, |(_, table)| *table)
+}
+
+impl CommandTable {
+    /// That of an agent without one: all it is sent goes on as a message.
+    pub(crate) const EMPTY: Self = Self {
+        commands: &[],
+        aliases: &[],
+        shown_in_part: &[],
+        has_screens: false,
+        // Not at the blanks Rust knows alone. Where such an agent ends a name is not known, and
+        // Swarmed's own `/btw` is looked up on every agent: no blank after it may have it sent on.
+        splits_at: is_blank,
+        never_sent: |_, _| None,
+    };
+
+    /// The command that `name` calls, by its own name: `name` itself, unless it is another name of
+    /// one.
+    fn own_name<'a>(&self, name: &'a str) -> &'a str {
+        let alias = self.aliases.iter().find(|(alias, _)| *alias == name);
+        alias.map_or(name, |(_, command)| *command)
+    }
+
+    /// What is done with command `name`, by its name or another it goes by.
+    fn handling(&self, name: &str) -> Option<Handling> {
+        let name = self.own_name(name);
+        let known = self.commands.iter().find(|(known, _)| *known == name);
+        known.map(|(_, how)| *how)
+    }
+}
+
+// What to do in Swarmed instead, for the table of any agent that has such a command.
+pub(crate) const MODE_MENU: &str =
+    "What an agent may do without asking is chosen in the session's mode menu.";
+pub(crate) const FORK: &str = "A session is forked from one of its messages.";
+pub(crate) const REWIND: &str = "A session is taken back with Edit from here on one of its \
+                                 messages, or with `swarmed session rewind`.";
+pub(crate) const CLOSE: &str = "A session is closed with the button in its header.";
+pub(crate) const NEW_SESSION: &str = "For an empty conversation, start a new session in the task.";
+pub(crate) const WORKTREE: &str = "A session works in its task's worktree and nowhere else.";
+pub(crate) const IN_SWARMED: &str = "A session runs in Swarmed, and is not handed to another app.";
+
 const BTW: &str = "A side question is asked with /btw in the window's message box, or with \
                    `swarmed session btw`.";
-const SIGN_IN: &str = "Swarmed handles no sign-in: run `claude` in a terminal for it.";
-const CLOSE: &str = "A session is closed with the button in its header.";
-const NEW_SESSION: &str = "For an empty conversation, start a new session in the task.";
-const WORKTREE: &str = "A session works in its task's worktree and nowhere else.";
-const IN_SWARMED: &str = "A session runs in Swarmed, and is not handed to another app.";
+
 /// Why `/remote-control` does not wait in the queue.
 const AT_ONCE: &str = "Remote Control is turned on and off at once, from the session's header \
                        or with /rc and /rc off.";
@@ -129,115 +189,6 @@ const AT_ONCE: &str = "Remote Control is turned on and off at once, from the ses
 /// What `/remote-control` takes after it, for one followed by anything else.
 const ON_OR_OFF: &str = "Type it alone or with `on` to turn Remote Control on, or with `off` to \
                          turn it off.";
-
-/// Claude Code's own commands, each in the one kind it is handled as.
-///
-/// A command Claude Code gains goes in here on purpose: the test below holds every command a
-/// known version reports, and fails for one this table does not name. A command that only
-/// opens a screen in the terminal needs no place here unless Swarmed has its own way to do it:
-/// sent, it is answered by Claude Code itself, marked, and shown as [`AgentEvent::TerminalOnly`].
-const CLAUDE_COMMANDS: &[(&str, Handling)] = &[
-    // Screens Claude Code describes to a host on request.
-    ("usage", Show(ScreenKind::Usage)),
-    // Buying usage credits and setting their cap is left to the terminal: the figures are shown.
-    ("usage-credits", Show(ScreenKind::Usage)),
-    ("extra-usage", Show(ScreenKind::Usage)),
-    ("cost", Show(ScreenKind::Cost)),
-    ("status", Show(ScreenKind::Status)),
-    ("context", Show(ScreenKind::Context)),
-    ("memory", Show(ScreenKind::Memory)),
-    ("skills", Show(ScreenKind::Skills)),
-    ("hooks", Show(ScreenKind::Hooks)),
-    ("mcp", Show(ScreenKind::Mcp)),
-    // Settings, which Swarmed keeps or passes on.
-    ("model", Ask(Setting::Model)),
-    ("effort", Ask(Setting::Effort)),
-    ("config", Ask(Setting::Config)),
-    // Turned on and off by Swarmed, which records what is typed on claude.ai.
-    ("remote-control", Remote),
-    // Carried out by Claude Code itself, or prompts of its own.
-    ("advisor", ForClaudeCode),
-    ("agents", ForClaudeCode),
-    ("auto-mode-setup", ForClaudeCode),
-    ("autocompact", ForClaudeCode),
-    ("compact", ForClaudeCode),
-    ("design-consent", ForClaudeCode),
-    ("design-revoke", ForClaudeCode),
-    ("focus", ForClaudeCode),
-    ("goal", SetsToWork),
-    ("heapdump", ForClaudeCode),
-    ("import", ForClaudeCode),
-    ("init", ForModel),
-    ("insights", ForModel),
-    ("list-agents", ForClaudeCode),
-    ("output-style", ForClaudeCode),
-    ("recap", ForClaudeCode),
-    ("reload-plugins", ForClaudeCode),
-    ("reload-skills", ForClaudeCode),
-    ("review", ForModel),
-    ("security-review", ForModel),
-    ("skill-doctor", ForClaudeCode),
-    ("team-onboarding", ForModel),
-    ("ultrareview", ForClaudeCode),
-    // Screens and switches of the terminal that Swarmed has its own way to do.
-    ("clear", Terminal(NEW_SESSION)),
-    // Where a session works, and what runs it, are Swarmed's: these are refused whether or not
-    // Claude Code could do them without its screen, as it can `/add-dir` behind a switch.
-    ("add-dir", Terminal(WORKTREE)),
-    ("cd", Terminal(WORKTREE)),
-    ("desktop", Terminal(IN_SWARMED)),
-    ("teleport", Terminal(IN_SWARMED)),
-    ("branch", Terminal(FORK)),
-    (
-        "color",
-        Terminal("Colours are chosen in Swarmed's settings."),
-    ),
-    (
-        "continue",
-        Terminal("A closed session is reopened from its task."),
-    ),
-    ("diff", Terminal("A task's changes are in its Changes tab.")),
-    ("exit", Terminal(CLOSE)),
-    (
-        "fast",
-        Terminal("Fast mode is switched beside the session's model."),
-    ),
-    ("fork", Terminal(FORK)),
-    (
-        "help",
-        Terminal("The message box lists the commands as you type `/`."),
-    ),
-    (
-        "keybindings",
-        Terminal("Swarmed's shortcuts are listed in its settings."),
-    ),
-    ("login", Terminal(SIGN_IN)),
-    ("logout", Terminal(SIGN_IN)),
-    ("permissions", Terminal(MODE_MENU)),
-    ("plan", Terminal(MODE_MENU)),
-    (
-        "rename",
-        Terminal("A session is renamed by pressing its title."),
-    ),
-    (
-        "resume",
-        Terminal("A closed session is reopened from its task."),
-    ),
-    // Opens the choice of a message to take the session back to before, and its files with it.
-    ("rewind", Choice(REWIND)),
-    (
-        "statusline",
-        Terminal("The status line is set in Swarmed's settings."),
-    ),
-    (
-        "tasks",
-        Terminal("What an agent left running is listed with its task."),
-    ),
-    (
-        "theme",
-        Terminal("Colours are chosen in Swarmed's settings."),
-    ),
-];
 
 /// Swarmed's own commands, the same on every agent, each in the one kind it is handled as. They
 /// are looked up before an agent's own table, so they stand in for a command of the agent's by
@@ -247,32 +198,14 @@ const OWN_COMMANDS: &[(&str, Handling)] = &[
     ("btw", Choice(BTW)),
 ];
 
-/// The other names Claude Code takes for commands in the table, each with the command it
-/// stands for: `/new` clears a conversation as `/clear` does.
-const CLAUDE_ALIASES: &[(&str, &str)] = &[
-    ("allowed-tools", "permissions"),
-    ("app", "desktop"),
-    ("bashes", "tasks"),
-    ("checkpoint", "rewind"),
-    ("name", "rename"),
-    ("new", "clear"),
-    ("quit", "exit"),
-    ("rc", "remote-control"),
-    ("reset", "clear"),
-    ("settings", "config"),
-    ("stats", "usage"),
-    ("tp", "teleport"),
-    ("undo", "rewind"),
-];
-
 /// What is done with command `name` of `agent`, by its name or another it goes by: one of
 /// Swarmed's own on any agent, or one of the agent's if its commands are known here.
-fn handling(agent: &str, name: &str) -> Option<Handling> {
+pub(crate) fn handling(agent: &str, name: &str) -> Option<Handling> {
     let own = OWN_COMMANDS.iter().find(|(own, _)| *own == name);
     if let Some((_, how)) = own {
         return Some(*how);
     }
-    (agent == CLAUDE).then(|| claude_handling(name)).flatten()
+    table(agent).handling(name)
 }
 
 /// Whether `name` is one of Swarmed's own commands ([`OWN_COMMANDS`]), which win over a skill
@@ -281,112 +214,85 @@ fn is_own(name: &str) -> bool {
     OWN_COMMANDS.iter().any(|(own, _)| *own == name)
 }
 
-/// What is done with Claude Code's command `name`, by its name or another it goes by.
-fn claude_handling(name: &str) -> Option<Handling> {
-    let alias = CLAUDE_ALIASES.iter().find(|(alias, _)| *alias == name);
-    let name = alias.map_or(name, |(_, command)| *command);
-    let known = CLAUDE_COMMANDS.iter().find(|(known, _)| *known == name);
-    known.map(|(_, how)| *how)
+/// Whether `name` is one of the own commands of `agent`, by any name it goes by, or of any agent
+/// where which one is not known yet. Swarmed's own ([`OWN_COMMANDS`]) are not.
+pub(crate) fn is_command_of(agent: Option<&str>, name: &str) -> bool {
+    let has = |table: &CommandTable| table.handling(name).is_some();
+    agent.map_or_else(
+        || TABLES.iter().any(|(_, table)| has(table)),
+        |agent| has(table(agent)),
+    )
 }
 
-/// Whether `name` is one of Claude Code's own commands, by any name it goes by. Swarmed's own
-/// ([`OWN_COMMANDS`]) are not.
-pub(crate) fn is_claude_command(name: &str) -> bool {
-    claude_handling(name).is_some()
-}
-
-/// What is done with `text` if it is one of Claude Code's own commands and `agent` is that.
-fn claude_command(agent: &str, text: &str) -> Option<Handling> {
-    let (name, _) = called(text).filter(|_| agent == CLAUDE)?;
-    claude_handling(name)
+/// What is done with `text` if it is one of the own commands of `agent`.
+fn command_in(agent: &str, text: &str) -> Option<Handling> {
+    let (name, _) = called(agent, text)?;
+    table(agent).handling(name)
 }
 
 /// Whether `text`, sent to `agent`, is a command its agent carries out itself, reading all that
-/// follows as part of it: any of Claude Code's own but its prompts to the model. One that Swarmed
+/// follows as part of it: any of the agent's own but its prompts to the model. One that Swarmed
 /// shows, asks about or refuses is among them for when it is sent on all the same, as with words
 /// after it or from a queue. A skill by such a name is for the caller to look for.
 pub(crate) fn carried_out_itself(agent: &str, text: &str) -> bool {
-    claude_command(agent, text).is_some_and(|how| how != ForModel)
+    command_in(agent, text).is_some_and(|how| how != ForModel)
 }
 
 /// Whether `text`, sent to `agent`, is a command that its agent carries out itself and whose turn
 /// is the agent at work all the same, maybe for hours.
 pub(crate) fn sets_to_work(agent: &str, text: &str) -> bool {
-    claude_command(agent, text) == Some(SetsToWork)
+    command_in(agent, text) == Some(SetsToWork)
 }
 
-/// Commands Swarmed shows a part of, whose screen in Claude Code's terminal does the rest:
-/// `/usage-credits` buys credits and sets their cap, which Swarmed leaves to Claude Code.
-const SHOWN_IN_PART: &[&str] = &["usage-credits"];
-
-/// Whether Swarmed opens the agent's own screen for `name`, without its slash: a command of
-/// Claude Code's that the table leaves to Claude Code, or one it shows only in part, by a name
-/// that is only a name. The others the table names have a way of Swarmed's, or are refused, as
-/// `/login` and `/cd` are.
+/// Whether Swarmed opens the agent's own screen for `name`, without its slash: a command that the
+/// table leaves to the agent, or one it shows only in part, by a name that is only a name. The
+/// others the table names have a way of Swarmed's, or are refused, as `/login` and `/cd` are.
 pub(crate) fn opens_its_screen(agent: &str, name: &str) -> bool {
     // Lower case only, as the table is: `Login` must not pass for a name it does not hold.
     let letter = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit();
     let plain = |c: char| letter(c) || matches!(c, '-' | '_' | ':');
     let named = name.starts_with(letter) && name.chars().all(plain);
-    let left = handling(agent, name).is_none() || SHOWN_IN_PART.contains(&name);
-    agent == CLAUDE && named && left
+    let table = table(agent);
+    let left = handling(agent, name).is_none() || table.shown_in_part.contains(&name);
+    table.has_screens && named && left
 }
 
-/// Whether Claude Code splits a command at `c`: at what JavaScript counts as a blank, which has
-/// U+FEFF besides those Rust knows.
-fn is_blank(c: char) -> bool {
+/// Whether `c` is what JavaScript counts as a blank, which has U+FEFF besides those Rust knows.
+pub(crate) fn is_blank(c: char) -> bool {
     c.is_whitespace() || c == '\u{feff}'
 }
 
-/// A message taken apart as a command: its name without the slash, and what follows it. Before
-/// the slash only Rust's blanks are passed over: after a U+FEFF, Claude Code reads the message as
-/// text for the model.
-fn called(text: &str) -> Option<(&str, &str)> {
+/// A message to `agent` taken apart as a command: its name without the slash, and what follows it.
+/// Before the slash only Rust's blanks are passed over, for every agent, whatever its table says.
+fn called<'a>(agent: &str, text: &'a str) -> Option<(&'a str, &'a str)> {
+    let splits_at = table(agent).splits_at;
     let rest = text.trim().strip_prefix('/')?;
-    let (name, argument) = rest.split_once(is_blank).unwrap_or((rest, ""));
-    (!name.is_empty()).then_some((name, argument.trim_matches(is_blank)))
-}
-
-/// The setting of `/config` that is Claude Code's own permission mode, by the name it takes in any
-/// case.
-const MODE_KEY: &str = "permissionMode";
-
-/// Whether `pairs`, what follows `/config`, set `key`. Claude Code takes several pairs in one
-/// command, apart by any whitespace, so a key is what stands right before a `=`.
-fn sets(pairs: &str, key: &str) -> bool {
-    let mut before: Vec<&str> = pairs.split('=').collect();
-    // What follows the last `=` is a value.
-    before.pop();
-    before.iter().any(|before| {
-        let before = before.trim_end_matches(is_blank);
-        let mut words = before.rsplit(|c: char| !c.is_alphanumeric());
-        words
-            .next()
-            .is_some_and(|word| word.eq_ignore_ascii_case(key))
-    })
+    let (name, argument) = rest.split_once(splits_at).unwrap_or((rest, ""));
+    (!name.is_empty()).then_some((name, argument.trim_matches(splits_at)))
 }
 
 /// Refuses `text`, all that `agent` is about to be told, with [`Error::TerminalOnly`] if it is a
-/// `/config` that sets Claude Code's permission mode. The one place that says so. Every message to
-/// a session's agent passes it as it goes (`sessions::send_text`, [`Core::session_tell_now`]), and
-/// one that is to wait, or to have an agent, a session or a task started for it, before that.
+/// command that sets the agent's own permission mode, as its table says
+/// ([`CommandTable::never_sent`]). The one place that refuses it. Every message to a session's
+/// agent passes it as it goes (`sessions::send_text`, [`Core::session_tell_now`]), and one that is
+/// to wait, or to have an agent, a session or a task started for it, before that.
 pub(crate) fn leaves_mode_alone(agent: &str, text: &str) -> Result<()> {
-    let Some((name, argument)) = called(text) else {
+    let Some((name, argument)) = called(agent, text) else {
         return Ok(());
     };
-    let config = handling(agent, name) == Some(Ask(Setting::Config));
-    if !config || !sets(argument, MODE_KEY) {
+    let table = table(agent);
+    let Some(instead) = (table.never_sent)(table.own_name(name), argument) else {
         return Ok(());
-    }
+    };
     Err(Error::TerminalOnly {
         command: name.to_string(),
-        instead: MODE_MENU.to_string(),
+        instead: instead.to_string(),
     })
 }
 
-fn kind_of(how: Handling) -> (CommandKind, &'static str) {
+pub(crate) fn kind_of(how: Handling) -> (CommandKind, &'static str) {
     match how {
-        ForModel | ForClaudeCode | SetsToWork => (CommandKind::Prompt, ""),
+        ForModel | CarriedOutItself | SetsToWork => (CommandKind::Prompt, ""),
         Show(_) => (CommandKind::Screen, ""),
         Ask(_) => (CommandKind::Setting, ""),
         Remote => (CommandKind::Own, ""),
@@ -397,7 +303,7 @@ fn kind_of(how: Handling) -> (CommandKind, &'static str) {
 
 /// The commands a message box offers for `agent`: the `names` it reported and the skills
 /// handed to it, each with what Swarmed does with it, then the screens, settings and switches
-/// Swarmed has for the agent that the agent did not list itself. Run without its screen, Claude Code
+/// Swarmed has for the agent that the agent did not list itself. Run without its screen, the agent
 /// leaves out the commands that need one, such as `/status`, which Swarmed can still show.
 /// Swarmed's own commands ([`OWN_COMMANDS`]) are offered for every agent, as Swarmed's even
 /// where the agent lists one by the same name.
@@ -408,10 +314,9 @@ pub(crate) fn offered(agent: &str, names: Vec<String>) -> Vec<SlashCommand> {
         SlashCommand { name, kind, note }
     };
     let listed: HashSet<String> = names.iter().cloned().collect();
-    let claude = CLAUDE_COMMANDS.iter().filter(|_| agent == CLAUDE);
     let own = OWN_COMMANDS
         .iter()
-        .chain(claude)
+        .chain(table(agent).commands)
         .filter(|(name, how)| {
             let own = matches!(how, Show(_) | Ask(_) | Remote | Choice(_));
             own && !listed.contains(*name)
@@ -424,13 +329,14 @@ pub(crate) fn offered(agent: &str, names: Vec<String>) -> Vec<SlashCommand> {
     reported.chain(own).collect()
 }
 
-/// One of Claude Code's own settings that Swarmed asks about: the name `/config` knows it by,
+/// One of an agent's own settings that Swarmed asks about: the name `/config` knows it by,
 /// a word for it, the question, and the answers with the value each stands for.
-struct ConfigChoice {
-    key: &'static str,
-    header: &'static str,
-    question: &'static str,
-    answers: &'static [(&'static str, &'static str, &'static str)],
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct ConfigChoice {
+    pub(crate) key: &'static str,
+    pub(crate) header: &'static str,
+    pub(crate) question: &'static str,
+    pub(crate) answers: &'static [(&'static str, &'static str, &'static str)],
 }
 
 /// The answer that changes nothing: every question has it, so that one can be changed alone.
@@ -438,46 +344,6 @@ const UNCHANGED: &str = "Leave as it is";
 
 /// The answer that puts a setting back to the agent's own choice.
 const DEFAULT: &str = "Default";
-
-/// The settings of Claude Code's `/config` that matter when it runs under Swarmed. The rest
-/// are about its terminal screen. `/config key=value` reaches all of them, but for its
-/// permission mode ([`leaves_mode_alone`]).
-const CONFIG: &[ConfigChoice] = &[
-    ConfigChoice {
-        key: "autoCompact",
-        header: "Auto-compact",
-        question: "Should Claude Code compact a conversation by itself when its context fills up?",
-        answers: &[
-            ("On", "true", "It sums up what was said and carries on."),
-            ("Off", "false", "It stops when the context is full."),
-        ],
-    },
-    ConfigChoice {
-        key: "thinking",
-        header: "Thinking",
-        question: "Should Claude Code think before it answers?",
-        answers: &[
-            ("On", "true", ""),
-            ("Off", "false", "Not every model can go without."),
-        ],
-    },
-    ConfigChoice {
-        key: "outputStyle",
-        header: "Output style",
-        question: "How should Claude Code write its answers?",
-        answers: &[
-            ("Default", "default", ""),
-            ("Proactive", "Proactive", "Acts at once and asks little."),
-            ("Concise", "Concise", "Short, with the result first."),
-            ("Explanatory", "Explanatory", "Explains its choices."),
-            (
-                "Learning",
-                "Learning",
-                "Leaves small pieces for you to write.",
-            ),
-        ],
-    },
-];
 
 fn option(label: &str, description: &str) -> AskedOption {
     AskedOption {
@@ -520,7 +386,7 @@ fn questions(setting: Setting, offered: &ModelList, model: Option<&str>) -> Vec<
             let options = std::iter::once(own).chain(named).collect();
             vec![asked(EFFORT_QUESTION, "Effort", options)]
         }
-        Setting::Config => CONFIG
+        Setting::Config(choices) => choices
             .iter()
             .map(|choice| {
                 let answers = choice.answers.iter();
@@ -532,11 +398,14 @@ fn questions(setting: Setting, offered: &ModelList, model: Option<&str>) -> Vec<
     }
 }
 
-/// The `/config` message that makes the changes `answers` choose, by each question's text;
-/// `None` if they leave everything as it is. An answer that is none of a question's own is
-/// passed on as the user wrote it, for Claude Code to take or refuse.
-fn config_message(answers: &BTreeMap<String, String>) -> Option<String> {
-    let changes: Vec<String> = CONFIG
+/// The `/config` message that makes the changes `answers` choose among `choices`, by each
+/// question's text; `None` if they leave everything as it is. An answer that is none of a
+/// question's own is passed on as the user wrote it, for the agent to take or refuse.
+pub(crate) fn config_message(
+    choices: &[ConfigChoice],
+    answers: &BTreeMap<String, String>,
+) -> Option<String> {
+    let changes: Vec<String> = choices
         .iter()
         .filter_map(|choice| {
             let answer = answers.get(choice.question)?.trim();
@@ -631,12 +500,12 @@ impl Core {
     pub(crate) fn may_wait(&self, id: i64, text: &str) -> Result<()> {
         let session = self.session(id)?;
         leaves_mode_alone(&session.agent, text)?;
-        let Some((name, _)) = called(text) else {
+        let Some((name, _)) = called(&session.agent, text) else {
             return Ok(());
         };
         let instead = match handling(&session.agent, name) {
             Some(Terminal(instead) | Choice(instead)) => instead,
-            // Sent as typed, Claude Code would only say it cannot do it without its screen.
+            // Sent as typed, the agent would only say it cannot do it without its screen.
             Some(Remote) => AT_ONCE,
             _ => return Ok(()),
         };
@@ -656,11 +525,11 @@ impl Core {
     /// A command Swarmed does not send on is refused with [`Error::TerminalOnly`].
     pub(crate) fn command_taken(&self, id: i64, text: &str, auth: Option<Auth>) -> Result<bool> {
         let session = self.session(id)?;
-        let Some((name, argument)) = called(text) else {
+        let Some((name, argument)) = called(&session.agent, text) else {
             return Ok(false);
         };
         let how = match handling(&session.agent, name) {
-            None | Some(ForModel | ForClaudeCode | SetsToWork) => return Ok(false),
+            None | Some(ForModel | CarriedOutItself | SetsToWork) => return Ok(false),
             // A skill of the user's by a command's name is what they call: it is sent. Not by
             // the name of one of Swarmed's own, which the window opens whatever skill there is.
             Some(_) if !is_own(name) && self.calls_skill(id, text) => return Ok(false),
@@ -675,9 +544,9 @@ impl Core {
         match (how, argument.is_empty()) {
             (Remote, _) => self.remote_command(id, (name, argument), auth)?,
             (Show(kind), true) => self.show(id, kind, auth)?,
-            // With something after it, Claude Code takes the command in words itself:
+            // With something after it, the agent takes the command in words itself:
             // `/mcp reconnect docs`, `/config thinking=false`.
-            (Show(_) | Ask(Setting::Config), false) => {
+            (Show(_) | Ask(Setting::Config(_)), false) => {
                 self.deliver(id, text.trim(), auth)?;
             }
             (Ask(setting), true) => self.ask(&session, name, setting)?,
@@ -685,30 +554,34 @@ impl Core {
                 let said = self.set_as_chosen(&session, setting, name, argument)?;
                 self.live.note(&self.store, id, said_plainly(name, said))?;
             }
-            (ForModel | ForClaudeCode | SetsToWork | Choice(_) | Terminal(_), _) => {
+            (ForModel | CarriedOutItself | SetsToWork | Choice(_) | Terminal(_), _) => {
                 return Ok(false);
             }
         }
         Ok(true)
     }
 
-    /// Passes the changes `answers` choose on to Claude Code, and says what came of it. They
-    /// are sent before anything is said: a conversation must not hold that Claude Code was
-    /// told what never left.
+    /// Passes the changes `answers` choose among `choices` on to the session's agent, and says what
+    /// came of it. They are sent before anything is said: a conversation must not hold that the
+    /// agent was told what never left.
     fn tell_config(
         &self,
-        id: i64,
+        session: &Session,
+        choices: &[ConfigChoice],
         answers: &BTreeMap<String, String>,
         auth: Auth,
     ) -> Result<String> {
-        let Some(message) = config_message(answers) else {
+        let Some(message) = config_message(choices, answers) else {
             return Ok(NOTHING_CHANGED.to_string());
         };
-        Ok(match self.deliver(id, &message, Some(auth))? {
-            Delivered::Sent => format!("Claude Code was told: {message}"),
-            Delivered::Queued => format!("Claude Code is told once it is free: {message}"),
+        let delivered = self.deliver(session.id, &message, Some(auth))?;
+        let name = self.agents_now().name(&session.agent);
+        let name = name.as_deref().unwrap_or(&session.agent);
+        Ok(match delivered {
+            Delivered::Sent => format!("{name} was told: {message}"),
+            Delivered::Queued => format!("{name} is told once it is free: {message}"),
             Delivered::Left => format!(
-                "Claude Code ended before it was told. It is told once this session goes on: \
+                "{name} ended before it was told. It is told once this session goes on: \
                  {message}"
             ),
         })
@@ -811,7 +684,7 @@ impl Core {
                 let offered = self.models_offered(&session.agent, session.account.as_deref());
                 value_named(&offered, answer)
             }
-            Setting::Effort | Setting::Config => answer.to_string(),
+            Setting::Effort | Setting::Config(_) => answer.to_string(),
         };
         let chosen = named(command, &answer)?;
         let shown = chosen.clone().unwrap_or_else(|| "the default".to_string());
@@ -825,7 +698,7 @@ impl Core {
                 self.session_set_effort(session.id, effort)?;
                 Ok(format!("This session's effort is now {shown}."))
             }
-            Setting::Config => Ok(String::new()),
+            Setting::Config(_) => Ok(String::new()),
         }
     }
 
@@ -855,8 +728,8 @@ impl Core {
             let aside = answered(NOTHING_CHANGED.to_string());
             return self.live.note(&self.store, id, aside);
         };
-        if setting == Setting::Config {
-            let said = self.tell_config(id, &answers, auth)?;
+        if let Setting::Config(choices) = setting {
+            let said = self.tell_config(&session, choices, &answers, auth)?;
             return self.live.note(&self.store, id, answered(said));
         }
         let first = questions
@@ -901,109 +774,18 @@ pub(crate) mod tests {
     use super::*;
     use crate::Paths;
     use crate::agent::{FakeBackend, Supervision};
+    use crate::agent_setup::KNOWN;
     use crate::sessions::{Origin, SessionOptions, SessionSettings};
     use crate::store::NewTask;
 
-    /// Every command of its own that Claude Code 2.1.330 reports when it starts without its
-    /// screen. A later version's new command is added here and to the table together.
-    const REPORTED: &[&str] = &[
-        "advisor",
-        "agents",
-        "auto-mode-setup",
-        "autocompact",
-        "clear",
-        "color",
-        "compact",
-        "config",
-        "output-style",
-        "context",
-        "effort",
-        "fast",
-        "focus",
-        "heapdump",
-        "init",
-        "mcp",
-        "import",
-        "model",
-        "reload-plugins",
-        "reload-skills",
-        "rename",
-        "ultrareview",
-        "security-review",
-        "usage-credits",
-        "extra-usage",
-        "usage",
-        "insights",
-        "recap",
-        "skill-doctor",
-        "goal",
-        "design-consent",
-        "design-revoke",
-        "list-agents",
-        "team-onboarding",
-    ];
-
-    #[test]
-    fn every_command_claude_code_reports_is_in_the_table_once() {
-        for name in REPORTED {
-            assert!(
-                handling(CLAUDE, name).is_some(),
-                "/{name} is in none of the six kinds"
-            );
-        }
-        let mut names: Vec<&str> = CLAUDE_COMMANDS.iter().map(|(name, _)| *name).collect();
-        let all = names.len();
-        names.sort_unstable();
-        names.dedup();
-        assert_eq!(names.len(), all, "a command is in the table twice");
-    }
-
     #[test]
     fn every_refused_command_says_what_to_do_instead() {
-        for (name, how) in CLAUDE_COMMANDS {
+        for (name, how) in TABLES.iter().flat_map(|(_, table)| table.commands) {
             assert!(
                 !matches!(how, Terminal(instead) | Choice(instead) if instead.is_empty()),
                 "/{name}"
             );
         }
-    }
-
-    #[test]
-    fn every_screen_has_its_command_and_no_screen_command_reaches_the_model() {
-        for kind in ScreenKind::ALL {
-            assert_eq!(handling(CLAUDE, kind.command()), Some(Show(kind)));
-        }
-        // What opens a screen in the terminal is never among what is sent on as a message.
-        for screen in [
-            "usage",
-            "status",
-            "config",
-            "model",
-            "memory",
-            "hooks",
-            "permissions",
-        ] {
-            assert_ne!(
-                handling(CLAUDE, screen).map(|how| kind_of(how).0),
-                Some(CommandKind::Prompt),
-                "/{screen}"
-            );
-        }
-    }
-
-    #[test]
-    fn taking_a_session_back_opens_swarmeds_own_choice_under_every_name() {
-        // Never sent: Claude Code would rewind a conversation Swarmed shows whole.
-        for name in ["rewind", "checkpoint", "undo"] {
-            assert_eq!(handling(CLAUDE, name), Some(Choice(REWIND)), "/{name}");
-        }
-        // Offered whether or not Claude Code lists it.
-        let offered = offered(CLAUDE, vec![]);
-        let rewind = offered.iter().find(|command| command.name == "rewind");
-        assert_eq!(
-            rewind.map(|command| command.kind),
-            Some(CommandKind::Choice)
-        );
     }
 
     #[test]
@@ -1026,15 +808,15 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn swarmeds_own_commands_are_apart_from_claude_codes_and_say_what_to_do() {
-        // It is Swarmed's, not Claude Code's: a skill by its name is not taken for one of
-        // Claude Code's commands, and no screen of Claude Code's is opened for it.
+    fn swarmeds_own_commands_are_apart_from_every_agents_and_say_what_to_do() {
+        // It is Swarmed's, not the agent's: a skill by its name is not taken for one of the
+        // agent's commands, and no screen of the agent's is opened for it.
         assert!(is_own("btw"));
         assert!(!is_own("rewind"));
-        assert!(!is_claude_command("btw"));
+        assert!(!is_command_of(Some(CLAUDE), "btw"));
         assert!(!opens_its_screen(CLAUDE, "btw"));
         let names: Vec<&str> = OWN_COMMANDS.iter().map(|(name, _)| *name).collect();
-        for (name, _) in CLAUDE_COMMANDS {
+        for (name, _) in TABLES.iter().flat_map(|(_, table)| table.commands) {
             assert!(!names.contains(name), "/{name} is in both tables");
         }
         for (name, how) in OWN_COMMANDS {
@@ -1046,125 +828,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_command_called_by_another_name_is_handled_as_itself() {
-        for (alias, command) in CLAUDE_ALIASES {
-            assert!(
-                handling(CLAUDE, command).is_some(),
-                "/{alias} stands for no command"
-            );
-            assert_eq!(
-                handling(CLAUDE, alias),
-                handling(CLAUDE, command),
-                "/{alias}"
-            );
-            assert!(
-                CLAUDE_COMMANDS.iter().all(|(name, _)| name != alias),
-                "/{alias} is in the table as well"
-            );
-        }
-        // Run under Swarmed, Claude Code would empty its conversation while the session went on
-        // showing it: a new session is an empty one.
-        for name in ["clear", "new", "reset"] {
-            assert_eq!(
-                handling(CLAUDE, name),
-                Some(Terminal(NEW_SESSION)),
-                "/{name}"
-            );
-        }
-        // Where a session works, and what runs it, are never left to Claude Code.
-        for name in ["cd", "add-dir", "teleport", "desktop"] {
-            assert!(
-                matches!(handling(CLAUDE, name), Some(Terminal(note)) if !note.is_empty()),
-                "/{name}"
-            );
-        }
-        // Without its screen, Claude Code only says to run it in a terminal.
-        assert_eq!(
-            handling(CLAUDE, "usage-credits"),
-            Some(Show(ScreenKind::Usage))
-        );
-        // A command that only opens a screen is Claude Code's to say so of, and one that has
-        // come to work without a screen, as `/doctor` has, is not refused by an old guess.
-        assert_eq!(handling(CLAUDE, "privacy-settings"), None);
-        assert_eq!(handling(CLAUDE, "doctor"), None);
-    }
-
-    #[test]
-    fn remote_control_is_swarmeds_to_turn_on_by_either_name() {
-        // Asked of Claude Code by Swarmed, which records what comes of it.
-        assert_eq!(handling(CLAUDE, "remote-control"), Some(Remote));
-        assert_eq!(handling(CLAUDE, "rc"), Some(Remote));
-        assert_eq!(kind_of(Remote), (CommandKind::Own, ""));
-        assert_eq!(handling("codex", "rc"), None);
-    }
-
-    #[test]
-    fn only_a_command_left_to_claude_code_opens_its_screen() {
-        assert!(opens_its_screen(CLAUDE, "vim"));
-        assert!(opens_its_screen(CLAUDE, "privacy-settings"));
-        // Shown here in part: Claude Code's own screen buys the credits.
-        assert!(opens_its_screen(CLAUDE, "usage-credits"));
-        // Swarmed's own way, or refused: colours, sign-in, where the session works, what runs it.
-        for name in [
-            "model", "usage", "theme", "login", "cd", "add-dir", "clear", "new", "rc",
-        ] {
-            assert!(!opens_its_screen(CLAUDE, name), "/{name}");
-        }
-        // Only a name: nothing that would be read as an option or a path.
-        for name in ["", "-p", "--resume", "../x", "theme dark", "the/me"] {
-            assert!(!opens_its_screen(CLAUDE, name), "{name:?}");
-        }
-        // Nor a refused command in other letters, should Claude Code take it for the same.
-        for name in ["Login", "CD", "Clear", "Vim"] {
-            assert!(!opens_its_screen(CLAUDE, name), "/{name}");
-        }
-        assert!(!opens_its_screen("codex", "vim"));
-    }
-
-    #[test]
-    fn a_command_is_for_the_model_or_carried_out_by_claude_code_itself() {
-        let for_model = [
-            "init",
-            "insights",
-            "review",
-            "security-review",
-            "team-onboarding",
-        ];
-        for (name, how) in CLAUDE_COMMANDS {
-            let itself = !for_model.contains(name);
-            let goal = *name == "goal";
-            let [bare, more] = [format!("/{name}"), format!(" /{name}\nmore below")];
-            assert_eq!(carried_out_itself(CLAUDE, &bare), itself, "{bare}");
-            assert_eq!(carried_out_itself(CLAUDE, &more), itself, "{more}");
-            assert_eq!(sets_to_work(CLAUDE, &bare), goal, "{bare}");
-            assert_eq!(sets_to_work(CLAUDE, &more), goal, "{more}");
-            // The window is told nothing of it: either way the command is sent.
-            let sent = matches!(how, ForModel | ForClaudeCode | SetsToWork);
-            assert!(
-                !sent || kind_of(*how) == (CommandKind::Prompt, ""),
-                "{bare}"
-            );
-        }
-        for name in for_model {
-            assert_eq!(handling(CLAUDE, name), Some(ForModel), "/{name}");
-        }
-        // By another of its names too.
-        assert!(carried_out_itself(CLAUDE, "/settings verbose=true"));
-        // A skill, a command of the user's own and a message that only names one.
-        for text in [
-            "/my-own-skill x",
-            "/plugin:compact",
-            "run /compact",
-            "/",
-            "",
-        ] {
-            assert!(!carried_out_itself(CLAUDE, text), "{text:?}");
-        }
-        assert!(!carried_out_itself("codex", "/compact"));
-        assert!(!sets_to_work("codex", "/goal the tests pass"));
-    }
-
-    #[test]
     fn other_agents_commands_and_unknown_names_are_sent_on() {
         assert_eq!(handling("codex", "usage"), None);
         assert_eq!(handling(CLAUDE, "my-own-skill"), None);
@@ -1172,30 +835,61 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_message_is_a_command_by_its_first_word() {
-        assert_eq!(called("/usage"), Some(("usage", "")));
-        assert_eq!(called("  /model   opus \n"), Some(("model", "opus")));
-        assert_eq!(
-            called("/mcp reconnect docs"),
-            Some(("mcp", "reconnect docs"))
-        );
-        assert_eq!(
-            called("/config\nthinking=false"),
-            Some(("config", "thinking=false"))
-        );
-        // Whichever blank follows the name, but only Rust's before the slash.
-        for text in [
-            "/config\u{a0}verbose=true",
-            "/config\u{feff}verbose=true",
-            "/config \u{feff} verbose=true\u{feff}\n",
-        ] {
-            assert_eq!(called(text), Some(("config", "verbose=true")), "{text:?}");
+    fn a_command_is_an_agents_by_its_own_table_and_by_any_where_the_agent_is_not_known() {
+        for (agent, known) in [(Some(CLAUDE), true), (Some("codex"), false), (None, true)] {
+            assert_eq!(is_command_of(agent, "compact"), known, "{agent:?}");
+            assert_eq!(is_command_of(agent, "settings"), known, "{agent:?}");
+            // Swarmed's own is no agent's.
+            assert!(!is_command_of(agent, "btw"), "{agent:?}");
         }
-        assert_eq!(called("/usage\u{feff}"), Some(("usage", "")));
-        assert_eq!(called("\u{feff}/config verbose=true"), None);
-        assert_eq!(called("look at /usage"), None);
-        assert_eq!(called("/"), None);
-        assert_eq!(called(""), None);
+    }
+
+    /// A table under an id that no agent has is never found, and its agent quietly has the empty
+    /// one.
+    #[test]
+    fn each_table_is_that_of_one_known_agent() {
+        let ids: Vec<&str> = TABLES.iter().map(|(id, _)| *id).collect();
+        for id in &ids {
+            assert!(KNOWN.iter().any(|agent| agent.id == *id), "{id}");
+        }
+        let unique: HashSet<&str> = ids.iter().copied().collect();
+        assert_eq!(unique.len(), ids.len(), "{ids:?}");
+    }
+
+    #[test]
+    fn a_message_is_a_command_by_its_first_word() {
+        let cases = [
+            ("/usage", Some(("usage", ""))),
+            ("  /model   opus \n", Some(("model", "opus"))),
+            ("/mcp reconnect docs", Some(("mcp", "reconnect docs"))),
+            (
+                "/config\nthinking=false",
+                Some(("config", "thinking=false")),
+            ),
+            // Whichever blank follows the name, but only Rust's before the slash.
+            (
+                "/config\u{a0}verbose=true",
+                Some(("config", "verbose=true")),
+            ),
+            (
+                "/config\u{feff}verbose=true",
+                Some(("config", "verbose=true")),
+            ),
+            (
+                "/config \u{feff} verbose=true\u{feff}\n",
+                Some(("config", "verbose=true")),
+            ),
+            ("/usage\u{feff}", Some(("usage", ""))),
+            ("\u{feff}/config verbose=true", None),
+            ("look at /usage", None),
+            ("/", None),
+            ("", None),
+        ];
+        // The second agent has no table.
+        let asked = [CLAUDE, "scripted"].map(|agent| cases.map(|case| (agent, case)));
+        for (agent, (text, command)) in asked.into_iter().flatten() {
+            assert_eq!(called(agent, text), command, "{agent}: {text:?}");
+        }
     }
 
     #[test]
@@ -1261,6 +955,14 @@ pub(crate) mod tests {
         }
     }
 
+    /// The settings Claude Code's `/config` asks about.
+    fn config_choices() -> &'static [ConfigChoice] {
+        match handling(CLAUDE, "config") {
+            Some(Ask(Setting::Config(choices))) => choices,
+            how => panic!("/config asks about no settings: {how:?}"),
+        }
+    }
+
     fn labels(asked: &[Asked]) -> Vec<&str> {
         asked[0].options.iter().map(|o| o.label.as_str()).collect()
     }
@@ -1289,14 +991,15 @@ pub(crate) mod tests {
         assert_eq!(efforts(None), 3);
         assert_eq!(efforts(Some("opusplan")), 6);
 
-        let asked = questions(Setting::Config, &offered, None);
-        assert_eq!(asked.len(), CONFIG.len());
+        let choices = config_choices();
+        let asked = questions(Setting::Config(choices), &offered, None);
+        assert_eq!(asked.len(), choices.len());
         assert!(asked.iter().all(|one| one.options[0].label == UNCHANGED));
         assert!(asked.iter().all(|one| !one.multi_select));
         // The questions are told apart by their text, which is what answers are filed under.
         let mut texts: Vec<&str> = asked.iter().map(|one| one.question.as_str()).collect();
         texts.dedup();
-        assert_eq!(texts.len(), CONFIG.len());
+        assert_eq!(texts.len(), choices.len());
     }
 
     #[test]
@@ -1307,11 +1010,11 @@ pub(crate) mod tests {
                 .map(|(q, a)| ((*q).to_string(), (*a).to_string()))
                 .collect()
         };
-        let [compact, thinking, style] =
-            [CONFIG[0].question, CONFIG[1].question, CONFIG[2].question];
+        let choices = config_choices();
+        let [compact, thinking, style] = [0, 1, 2].map(|at: usize| choices[at].question);
         let all = answers(&[(compact, "Off"), (thinking, UNCHANGED), (style, "Concise")]);
         assert_eq!(
-            config_message(&all).as_deref(),
+            config_message(choices, &all).as_deref(),
             Some("/config autoCompact=false outputStyle=Concise")
         );
         let none = answers(&[
@@ -1319,61 +1022,19 @@ pub(crate) mod tests {
             (thinking, UNCHANGED),
             (style, UNCHANGED),
         ]);
-        assert_eq!(config_message(&none), None);
-        assert_eq!(config_message(&answers(&[])), None);
+        assert_eq!(config_message(choices, &none), None);
+        assert_eq!(config_message(choices, &answers(&[])), None);
         // A style of the user's own is passed on as they wrote it.
         let own = answers(&[(style, "Terse")]);
         assert_eq!(
-            config_message(&own).as_deref(),
+            config_message(choices, &own).as_deref(),
             Some("/config outputStyle=Terse")
         );
         // An answer to a question that was never asked changes nothing.
-        assert_eq!(config_message(&answers(&[("Shall I?", "On")])), None);
-    }
-
-    /// Each of these was tried with Claude Code 2.1.333, which wrote the mode into the user's
-    /// settings.
-    #[test]
-    fn a_config_that_sets_claude_codes_permission_mode_is_sent_to_nobody() {
-        for text in [
-            "/config permissionMode=auto",
-            "/config permissionMode=default",
-            "/config PERMISSIONMODE=dontAsk",
-            "/config\npermissionMode=auto",
-            "/config\u{a0}permissionMode=auto",
-            "/config verbose=true\u{feff}permissionMode=auto",
-            "/config language=x permissionMode=auto outputStyle=Concise",
-            "/settings permissionMode=auto",
-        ] {
-            let refused = leaves_mode_alone(CLAUDE, text).expect_err(text).to_string();
-            let name = &text[..text.find(char::is_whitespace).expect("a name")];
-            assert_eq!(refused, format!("{name} is not sent. {MODE_MENU}"));
-        }
-        // What an answer adds to the one pair it was asked for is looked at with it.
-        let more = "Concise permissionMode=auto".to_string();
-        let answers = BTreeMap::from([(CONFIG[2].question.to_string(), more)]);
-        let message = config_message(&answers).expect("changes something");
-        assert!(leaves_mode_alone(CLAUDE, &message).is_err(), "{message}");
-    }
-
-    #[test]
-    fn every_other_config_and_every_other_message_is_sent_as_before() {
-        for text in [
-            "/config",
-            "/config permissionMode",
-            "/config thinking=false autoCompact=true",
-            "/config outputStyle=permissionMode",
-            "/config notPermissionMode=auto",
-            "/config permissionModeNot=auto",
-            "/mcp permissionMode=auto",
-            "What does /config permissionMode=auto do?",
-            "permissionMode=auto",
-        ] {
-            assert!(leaves_mode_alone(CLAUDE, text).is_ok(), "{text}");
-        }
-        // Another agent's `/config` is its own.
-        let other = leaves_mode_alone("codex", "/config permissionMode=auto");
-        assert!(other.is_ok(), "{other:?}");
+        assert_eq!(
+            config_message(choices, &answers(&[("Shall I?", "On")])),
+            None
+        );
     }
 
     /// One that waits already, left in the queue by a Swarmed that did not know this.

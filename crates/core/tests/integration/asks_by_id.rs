@@ -55,7 +55,7 @@ Ask what the agent can do or how it does it, never which agent it is. What is sp
 - what it can do, as a yes, a no or a value: a field of `Capabilities` (agents.rs), set in its entry in agent_setup.rs
 - how a session on it runs, and what it is asked or sent there: a method of `AgentBackend` (agent/mod.rs)
 - what Swarmed reads of its own files: a method of `OwnConfig` (own_config.rs)
-- a table that needs no running agent (usage, commands, models): a static registry by id, as `READERS` (account_usage/readers.rs) and `own_configs()` (own_config.rs) are, and as `KNOWN` (agent_setup.rs) is for how an agent is installed, signed in to and brought up to date";
+- a table that needs no running agent (usage, commands, models): a static registry by id, as `READERS` (account_usage/readers.rs), `TABLES` (commands.rs) and `own_configs()` (own_config.rs) are, and as `KNOWN` (agent_setup.rs) is for how an agent is installed, signed in to and brought up to date";
 
 /// Why a place stays, for good.
 const OUTSIDE: &str = "stays (#1004): each agent keeps the conversations started outside Swarmed \
@@ -71,7 +71,6 @@ const SHORT_TEXT: &str = "until #998: asking an agent for a short text";
 const MCP_SERVERS: &str = "until #999: Claude Code's MCP servers behind `OwnConfig`";
 const SKILLS: &str = "until #1000: Claude Code's skills behind `OwnConfig`";
 const MODELS: &str = "until #1001: one source of models per agent";
-const COMMANDS: &str = "until #1002: an agent's `/` commands as its own table";
 
 /// The places there are: the file, how many it has, and why. A file with places of two kinds is
 /// here twice.
@@ -87,7 +86,6 @@ const LISTED: &[(&str, usize, &str)] = &[
     ("core/src/builtin_mcp.rs", 2, PROGRAM),
     ("core/src/claude_models.rs", 5, MODELS),
     ("core/src/cloud.rs", 1, CLOUD),
-    ("core/src/commands.rs", 4, COMMANDS),
     ("core/src/devices/agents.rs", 1, MCP_SERVERS),
     ("core/src/guides.rs", 1, SHORT_TEXT),
     ("core/src/lib.rs", 1, MODELS),
@@ -100,7 +98,7 @@ const LISTED: &[(&str, usize, &str)] = &[
     ("core/src/paths.rs", 1, ACCOUNTS),
     ("core/src/publish.rs", 2, SHORT_TEXT),
     ("core/src/side.rs", 1, SHORT_TEXT),
-    ("core/src/skills.rs", 5, SKILLS),
+    ("core/src/skills.rs", 4, SKILLS),
 ];
 
 /// The lines of the places each file has.
