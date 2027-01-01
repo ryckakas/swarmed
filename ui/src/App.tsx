@@ -133,7 +133,10 @@ export function App() {
     );
 }
 
-/** What went wrong last, over the centre until it is dismissed. */
+/**
+ * What went wrong last, until it is dismissed: above the conversation, and on the phone above
+ * whichever screen shows.
+ */
 export function Problem() {
     const problem = useStore((state) => state.problem);
     const dismissProblem = useStore((state) => state.dismissProblem);
