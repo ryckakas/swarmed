@@ -326,8 +326,9 @@ for a session. It does not keep whoever has the device from having commands run 
   not show it. A device can turn it on, by sending `/rc`;
 - Ask holds only as far as the agent keeps to it. Grok Build goes by Claude Code's own `defaultMode`
   too: with `acceptEdits` it changes files unasked, and with `bypassPermissions` it also starts
-  sub-agents unasked. With `auto` it asks only because Swarmed tells it to, which Grok does not
-  confirm ([Supervision](docs/coding-agents.md#supervision)). And Antigravity never asks while
+  sub-agents unasked, but was still seen to ask about shell commands that change something, a
+  sub-agent's too. With `auto` it asks only because Swarmed tells it to, which Grok does not confirm
+  ([Supervision](docs/coding-agents.md#supervision)). And Antigravity never asks while
   `toolPermission` is `always-proceed` in its own settings;
 - not everything is asked about in Ask either: Claude Code and Cursor change files unasked, and
   Cursor runs what its own allowlist allows, such as `ls`.

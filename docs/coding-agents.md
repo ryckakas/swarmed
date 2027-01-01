@@ -763,21 +763,25 @@ Claude Code's settings, which it reads too, count there:
 
 - **In Ask and Plan** its own auto-review is not used, also where `permissions.defaultMode` in
   Claude Code's settings is `auto`: Swarmed tells Grok to ask each time it starts it, and as you
-  switch the session to Ask. Grok then asks about everything but what it counts as harmless itself.
-  What its own allow rules allow, and Claude Code's in `.claude/settings.json` and
-  `settings.local.json`, it still does without asking.
+  switch the session to Ask or Plan. It does so where Grok's `agents.toml` entry has
+  `GROK_AUTO_PERMISSION_MODE` at `false`, as Swarmed writes it. Grok then asks about everything but
+  what it counts as harmless itself. What its own allow rules allow, and Claude Code's in
+  `.claude/settings.json` and `settings.local.json`, it still does without asking.
 - **In Auto** its auto-review still decides where that `defaultMode` is `auto`, and Swarmed allows
   what Grok asks about. After a switch from Ask back to Auto the review stays off until the session
   is next started.
 - **Other values of `defaultMode`** hold in every mode of Swarmed's, as Grok follows them by itself.
   With `acceptEdits` it changes files unasked. With `bypassPermissions` it changes files and starts
-  sub-agents unasked. With `dontAsk` it refuses by itself what it would have asked about. With
+  sub-agents unasked, but was still seen to ask about shell commands that change something, a
+  sub-agent's too. With `dontAsk` it refuses by itself what it would have asked about. With
   `default`, or with none set, it does none of this. The setting is Claude Code's, so changing it
   also changes how Claude Code starts where you run it yourself.
 
 How Swarmed tells Grok to ask is in none of Grok's documentation, and Grok does not confirm it, so
-Swarmed cannot notice if a later version no longer does as told. It was tried with Grok Build 1.0.92
-and 1.0.122, and the other values of `defaultMode` with 1.0.122, each without a sign-in.
+Swarmed cannot notice if a later version no longer does as told. Told before the first message, Grok
+Build 1.0.92 and 1.0.122 both asked. That it also heeds this in the middle of a turn, and forgets it
+as it ends, was seen with 1.0.122 alone, and so was what the other values of `defaultMode` do. All
+of this was tried without a sign-in.
 
 Grok's effort levels are low, medium, high and xhigh; Swarmed's go to the nearest of them.
 

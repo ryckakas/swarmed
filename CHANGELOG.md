@@ -48,7 +48,7 @@ notice adds its line under Unreleased.
 - **Grok Build asks you in Ask and Plan also where Claude Code's settings have `auto` as the default
   mode.** Grok reads those settings too. With `permissions.defaultMode` at `auto` its own reviewer
   decided instead of you, and a session in Ask showed you no request. Swarmed now tells Grok to
-  ask, each time it starts it and as you switch a session to Ask. Where you set
+  ask, each time it starts it and as you switch a session to Ask or Plan. Where you set
   `GROK_AUTO_PERMISSION_MODE` to `true` for Grok, its reviewer decides as before. Other values of
   `defaultMode`, such as `acceptEdits`, still let some things through unasked: see
   [Supervision](docs/coding-agents.md#supervision).

@@ -283,9 +283,8 @@ enum Approval {
 /// who Swarmed is (`initialize_params`); and, in Ask and Plan, a notification to each process of
 /// it (`have_it_ask`). Without the last it asked nothing where `defaultMode` is `auto` in Claude
 /// Code's settings, which it reads too. Swarmed then decides each request by the session's
-/// supervision. Some calls still go through unasked: by
-/// the other values of `defaultMode`, by its own allow rules, and by Claude Code's in
-/// `settings.json` and `settings.local.json`.
+/// supervision. Some calls still go through unasked: by the other values of `defaultMode`, by
+/// its own allow rules, and by Claude Code's in `settings.json` and `settings.local.json`.
 fn agent_mode(supervision: Supervision, offered: &[String]) -> Option<&str> {
     let names: &[&str] = match supervision {
         Supervision::Ask => &["read-only", "default", "agent"],
@@ -867,11 +866,12 @@ impl Conversation {
     /// its own reviewer off. The entry's variable does not do that alone: with `defaultMode` at
     /// `auto` in Claude Code's settings, which Grok reads, it asked nothing all the same.
     ///
-    /// The notification is in no documentation of Grok's. Tried with Grok Build 1.0.92 and
-    /// 1.0.122, run without a sign-in, it holds from the next call on, in the middle of a turn
-    /// too, for its sub-agents as well. It is forgotten with the process, so each new one is
-    /// told again, also as it reopens a conversation. Grok does not answer it, so Swarmed cannot
-    /// notice if a later version no longer knows it.
+    /// The notification is in no documentation of Grok's. Sent before the first message, it was
+    /// tried with Grok Build 1.0.92 and 1.0.122, and holds for Grok's sub-agents as well. With
+    /// 1.0.122 alone it was seen that it holds from the next call on when sent in the middle of a
+    /// turn, and that it is forgotten with the process: so each new one is told again, also as it
+    /// reopens a conversation. All of that was without a sign-in. Grok does not answer it, so
+    /// Swarmed cannot notice if a later version no longer knows it.
     ///
     /// Nothing is sent before the conversation is open, as it was not tried that early: a
     /// conversation that is being reopened has its id already, and is told once it is open.
@@ -2788,6 +2788,36 @@ mod tests {
             Some(AgentEvent::PermissionRequest { request_id, .. }) => request_id.clone(),
             other => panic!("not asked: {other:?}"),
         }
+    }
+
+    #[tokio::test]
+    async fn a_conversation_wanted_for_words_only_is_told_to_ask_whatever_its_supervision() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let file = dir.path().join("told");
+        let kept_in = ("FAKE_ACP_TOLD", &*file.to_string_lossy());
+        let spec = SessionSpec {
+            cwd: std::env::temp_dir(),
+            supervision: Supervision::Bypass,
+            words_only: true,
+            ..SessionSpec::default()
+        };
+        let agent = scripted(&[(AUTO_PERMISSION, "false"), kept_in]);
+        let mut handle = agent.launch(spec, HOLD_LIMIT).expect("starts");
+        tell(&handle, AgentCommand::UserMessage("hi".into()));
+        heard_until(&mut handle, turn_done).await;
+        let told = std::fs::read_to_string(&file).expect("it was told something");
+        let message = |line: &str| serde_json::from_str::<Value>(line).expect("a message");
+        let methods: Vec<Value> = told
+            .lines()
+            .map(|line| message(line)["method"].clone())
+            .collect();
+        let wanted = [
+            "initialize",
+            "session/new",
+            PERMISSION_MODE,
+            "session/prompt",
+        ];
+        assert_eq!(methods, wanted);
     }
 
     const CURSOR: (&str, &str) = ("FAKE_ACP_CURSOR", "1");

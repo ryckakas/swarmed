@@ -2673,6 +2673,8 @@ async fn keeping_what_it_is_told(
 /// conversation was opened, what each message said, and every notification whole.
 fn told(file: &Path) -> Vec<Value> {
     let lines = std::fs::read_to_string(file).unwrap_or_default();
+    // What comes after the last line break is a line that is only half written yet.
+    let whole = lines.rsplit_once('\n').map_or("", |(whole, _)| whole);
     let part = |line: &str| {
         let message: Value = serde_json::from_str(line).expect("a message");
         match message["method"].as_str()? {
@@ -2681,7 +2683,7 @@ fn told(file: &Path) -> Vec<Value> {
             _ => message.get("id").is_none().then_some(message),
         }
     };
-    lines.lines().filter_map(part).collect()
+    whole.lines().filter_map(part).collect()
 }
 
 /// Waits until the scripted agent was told `what`.
@@ -2811,7 +2813,9 @@ async fn grok_is_told_nothing_before_its_earlier_conversation_is_open() {
         .expect("restarts");
     until_told(&file, &json!("session/resume")).await;
     supervise(&core, id, Supervision::Ask);
-    // Time for what must not be sent yet: it would then come a second time.
+    // Time for the change to be dealt with before the conversation is open: what must not be sent
+    // yet would then come a second time. If it is dealt with only later, this passes all the same
+    // and proves nothing.
     tokio::time::sleep(std::time::Duration::from_millis(200)).await;
     std::fs::write(&opens, "").expect("writes");
     core.session_send(id, "second").expect("sends");
