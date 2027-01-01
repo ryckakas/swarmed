@@ -1658,11 +1658,11 @@ stays in a window of its own for now.
   sent as a key: a character typed with it goes as text, so `@`, `[` or `{` on a layout that
   needs Option for them arrive, and Option with any other key, such as an arrow, sends that key
   alone. Swarmed's own shortcuts and anything with ⌘ held stay Swarmed's, and ⌘V types your
-  clipboard's text into it. Text composed with an input method arrives when it is done, and text
-  put in any other way, by dictation, the emoji picker or a text replacement, arrives as it
-  comes. Keys held down are let go when the screen or the window loses the keyboard, and every
-  key, finger and held button when the emulator stops or the pane goes, so that nothing stays
-  pressed on it.
+  clipboard's text into it. ⌘↩ and ⌘⌫ answer no request of the agent's from there. Text composed
+  with an input method arrives when it is done, and text put in any other way, by dictation, the
+  emoji picker or a text replacement, arrives as it comes. Keys held down are let go when the
+  screen or the window loses the keyboard, and every key, finger and held button when the
+  emulator stops or the pane goes, so that nothing stays pressed on it.
 - **Only plain ASCII text** reaches it: the emulator types as a US keyboard would, and drops
   anything else, such as `é` or an emoji, without a word. The pane says for a moment what did
   not reach it.
