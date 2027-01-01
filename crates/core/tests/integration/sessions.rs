@@ -1944,7 +1944,7 @@ async fn a_pull_request_is_written_from_the_branch_and_opens_nothing() {
 }
 
 #[tokio::test]
-async fn a_new_task_is_named_by_the_namer_and_its_session_keeps_that_title() {
+async fn a_new_task_is_named_by_its_agent_and_its_session_keeps_that_title() {
     let fx = fixture();
     let mut core = core_with_task(&fx).await;
     // Nothing to ask yet: the caller names the task itself.
