@@ -3,7 +3,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use serde_json::json;
+use serde_json::{Value, json};
 use swarmed_core::agent::{
     AcpBackend, AgentEvent, Auth, BackgroundState, Effort, FakeBackend, InAuto, PLAN_TOOL,
     Supervision, Tokens,
@@ -2190,7 +2190,7 @@ async fn grok_sub_agent_allowed(
 }
 
 /// The calls a front end knows a sub-agent's start by, with their arguments.
-fn agent_calls(events: &[AgentEvent]) -> Vec<(&str, &serde_json::Value)> {
+fn agent_calls(events: &[AgentEvent]) -> Vec<(&str, &Value)> {
     events
         .iter()
         .filter_map(|event| match event {
@@ -2644,6 +2644,181 @@ async fn never_asking_holds_for_an_agent_known_to_ask_in_auto_too() {
         let (core, mut bus, id) = known_as(&fx, InAuto::Asks, modes, Supervision::Bypass).await;
         runs_unasked(&core, &mut bus, id).await;
     }
+}
+
+/// What Grok Build's entry has to keep its own reviewer from deciding what runs unasked
+/// (`agent_setup.rs`).
+const REVIEWER_OFF: (&str, &str) = ("GROK_AUTO_PERMISSION_MODE", "false");
+
+/// What sets Grok Build to ask: always with both of its fields. Grok does not answer it.
+fn to_ask() -> Value {
+    let params = json!({ "sessionId": "acp-1", "yolo_mode": false, "auto_mode": false });
+    json!({ "jsonrpc": "2.0", "method": "_x.ai/yolo_mode_changed", "params": params })
+}
+
+/// A core with the scripted agent, which has these settings and keeps what it is told in the
+/// file that is returned (`told`).
+async fn keeping_what_it_is_told(
+    fx: &common::Fixture,
+    env: &[(&str, &str)],
+) -> (Core, std::path::PathBuf) {
+    let file = fx.paths.data_dir.join("told");
+    let name = file.to_string_lossy();
+    let kept_in = ("FAKE_ACP_TOLD", name.as_ref());
+    let env: Vec<(&str, &str)> = env.iter().copied().chain([kept_in]).collect();
+    (core_with(fx, scripted_agent(&env)).await, file)
+}
+
+/// What the scripted agent was told, in the order it came, over all its starts: how its
+/// conversation was opened, what each message said, and every notification whole.
+fn told(file: &Path) -> Vec<Value> {
+    let lines = std::fs::read_to_string(file).unwrap_or_default();
+    let part = |line: &str| {
+        let message: Value = serde_json::from_str(line).expect("a message");
+        match message["method"].as_str()? {
+            "session/prompt" => Some(message["params"]["prompt"][0]["text"].clone()),
+            "session/new" | "session/resume" | "session/load" => Some(message["method"].clone()),
+            _ => message.get("id").is_none().then_some(message),
+        }
+    };
+    lines.lines().filter_map(part).collect()
+}
+
+/// Waits until the scripted agent was told `what`.
+async fn until_told(file: &Path, what: &Value) {
+    for _ in 0..500 {
+        if told(file).contains(what) {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    panic!("it was never told {what}");
+}
+
+/// What an agent with this variable, if any, is told of a session under `supervision` up to
+/// the end of its first turn.
+async fn told_at_first(variable: Option<(&str, &str)>, supervision: Supervision) -> Vec<Value> {
+    let fx = fixture();
+    let (core, file) = keeping_what_it_is_told(&fx, variable.as_slice()).await;
+    let mut bus = core.subscribe();
+    let id = started(&core, supervision);
+    core.session_send(id, "hello").expect("sends");
+    turn(&mut bus, id).await;
+    told(&file)
+}
+
+fn supervise(core: &Core, id: i64, supervision: Supervision) {
+    let settings = SessionSettings {
+        supervision,
+        ..SessionSettings::default()
+    };
+    core.session_configure(id, &settings).expect("configures");
+}
+
+/// Without it, with `defaultMode` at `auto` in Claude Code's settings, Grok asked nothing.
+#[tokio::test]
+async fn grok_is_told_to_ask_before_the_first_message_in_ask_and_in_plan() {
+    for supervision in [Supervision::Ask, Supervision::Plan] {
+        let heard = told_at_first(Some(REVIEWER_OFF), supervision).await;
+        let wanted = [json!("session/new"), to_ask(), json!("hello")];
+        assert_eq!(heard, wanted, "{supervision:?}");
+    }
+}
+
+#[tokio::test]
+async fn grok_is_not_told_to_ask_in_auto_or_bypass() {
+    for supervision in [Supervision::Auto, Supervision::Bypass] {
+        let heard = told_at_first(Some(REVIEWER_OFF), supervision).await;
+        let wanted = [json!("session/new"), json!("hello")];
+        assert_eq!(heard, wanted, "{supervision:?}");
+    }
+}
+
+/// No other agent has the variable, and a user who wants Grok's reviewer sets it to `true`.
+#[tokio::test]
+async fn an_agent_whose_entry_does_not_turn_its_reviewer_off_is_not_told_to_ask() {
+    let (name, _) = REVIEWER_OFF;
+    let on = Some((name, "true"));
+    for (variable, supervision) in [
+        (None, Supervision::Ask),
+        (None, Supervision::Plan),
+        (on, Supervision::Ask),
+        (on, Supervision::Plan),
+    ] {
+        let heard = told_at_first(variable, supervision).await;
+        let wanted = [json!("session/new"), json!("hello")];
+        assert_eq!(heard, wanted, "{variable:?} {supervision:?}");
+    }
+}
+
+/// Grok forgets it as its process ends.
+#[tokio::test]
+async fn grok_is_told_to_ask_again_as_its_conversation_is_reopened() {
+    let load_only = ("FAKE_ACP_LOAD_ONLY", "1");
+    for (env, reopened) in [
+        (vec![REVIEWER_OFF], "session/resume"),
+        (vec![REVIEWER_OFF, load_only], "session/load"),
+    ] {
+        let fx = fixture();
+        let (core, file) = keeping_what_it_is_told(&fx, &env).await;
+        let mut bus = core.subscribe();
+        turn_after_restart(&core, &mut bus).await;
+        let first = [json!("session/new"), to_ask(), json!("first")];
+        let second = [json!(reopened), to_ask(), json!("second")];
+        assert_eq!(told(&file), [first, second].concat());
+    }
+}
+
+#[tokio::test]
+async fn grok_is_told_to_ask_as_its_session_goes_from_auto_to_ask() {
+    let fx = fixture();
+    let (core, file) = keeping_what_it_is_told(&fx, &[REVIEWER_OFF]).await;
+    let mut bus = core.subscribe();
+    let id = started(&core, Supervision::Auto);
+    for (supervision, message) in [
+        (Supervision::Auto, "in auto"),
+        (Supervision::Ask, "in ask"),
+        (Supervision::Auto, "in auto again"),
+    ] {
+        supervise(&core, id, supervision);
+        core.session_send(id, message).expect("sends");
+        turn(&mut bus, id).await;
+    }
+    let wanted = [
+        json!("session/new"),
+        json!("in auto"),
+        to_ask(),
+        json!("in ask"),
+        json!("in auto again"),
+    ];
+    assert_eq!(told(&file), wanted);
+}
+
+#[tokio::test]
+async fn grok_is_told_nothing_before_its_earlier_conversation_is_open() {
+    let fx = fixture();
+    let opens = fx.paths.data_dir.join("opens");
+    let when = ("FAKE_ACP_REOPEN_WHEN", &*opens.to_string_lossy());
+    let (core, file) = keeping_what_it_is_told(&fx, &[REVIEWER_OFF, when]).await;
+    let mut bus = core.subscribe();
+    let id = started(&core, Supervision::Auto);
+    core.session_send(id, "first").expect("sends");
+    turn(&mut bus, id).await;
+    core.session_stop(id);
+    while !matches!(next(&mut bus).await.event, AgentEvent::Exited { .. }) {}
+
+    core.session_start(id, Auth::Subscription)
+        .expect("restarts");
+    until_told(&file, &json!("session/resume")).await;
+    supervise(&core, id, Supervision::Ask);
+    // Time for what must not be sent yet: it would then come a second time.
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    std::fs::write(&opens, "").expect("writes");
+    core.session_send(id, "second").expect("sends");
+    turn(&mut bus, id).await;
+    let first = [json!("session/new"), json!("first")];
+    let second = [json!("session/resume"), to_ask(), json!("second")];
+    assert_eq!(told(&file), [&first[..], &second[..]].concat());
 }
 
 #[tokio::test]

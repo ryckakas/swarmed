@@ -78,6 +78,10 @@ Set FAKE_ACP_MUTE_OPTIONS=a,b never to answer setting the options by these ids.
 Set FAKE_ACP_ANSWER=<text> to answer any plain text with that text instead of an echo, with
 `{mode}` in it standing for the mode it was put into, and FAKE_ACP_HEARD=<file> to have every
 prompt's text added to that file.
+Set FAKE_ACP_TOLD=<file> to have every line it is sent added to that file, as it came and in
+the order they came.
+Set FAKE_ACP_REOPEN_WHEN=<file> to answer session/resume and session/load only once that file is
+there, and to read nothing until then.
 Set FAKE_ACP_TITLE_COMMAND=1 to title a shell call with the command itself, as some agents do.
 Set FAKE_ACP_PERMISSION_INPUT=missing, null or empty to omit the already reported arguments
 from the permission request, or context to update only the working directory.
@@ -113,6 +117,8 @@ MODE = [{"id": "mode", "currentValue": MODES[0],
 TITLE_COMMAND = os.environ.get("FAKE_ACP_TITLE_COMMAND") == "1"
 ANSWER = os.environ.get("FAKE_ACP_ANSWER")
 HEARD = os.environ.get("FAKE_ACP_HEARD")
+TOLD = os.environ.get("FAKE_ACP_TOLD")
+REOPEN_WHEN = os.environ.get("FAKE_ACP_REOPEN_WHEN")
 STAY = os.environ.get("FAKE_ACP_STAY")
 # What an agent with an effort of its own says of it when a conversation opens.
 EFFORT = [{"id": "reasoning_effort", "currentValue": "medium",
@@ -938,6 +944,8 @@ def open_session(request_id, method, params):
         options = cursor_options() if CURSOR else [
             {"id": "model", "currentValue": "fake/default"}] + EFFORT + MODE
         return send({"id": request_id, "result": {"sessionId": "acp-1", "configOptions": options}})
+    while REOPEN_WHEN and not os.path.exists(REOPEN_WHEN):
+        time.sleep(0.01)
     if method == "session/load":
         # A real agent replays the conversation before it answers.
         replay(params["sessionId"])
@@ -947,6 +955,9 @@ def open_session(request_id, method, params):
 
 
 for line in sys.stdin:
+    if TOLD:
+        with open(TOLD, "a") as told:
+            told.write(line)
     message = json.loads(line)
     method, request_id = message.get("method"), message.get("id")
     params = message.get("params", {})

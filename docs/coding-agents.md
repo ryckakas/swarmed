@@ -33,10 +33,11 @@ whenever the agents in Settings change.
 Grok Build's installer puts `grok` in `~/.grok/bin` and links it into `~/.local/bin`. Its
 `agents.toml` entry gets the arguments above, so that it does not update itself when Swarmed
 starts it and keeps one process per session even with its leader mode on, and
-`GROK_AUTO_PERMISSION_MODE = "false"` in its `env` (see [Supervision](#supervision)). An entry
-you wrote by hand gets that variable once Grok is installed or refreshed from Settings → Agents
-or `swarmed agent`, and a value you set there yourself is kept: set to `true`, Grok's own
-reviewer decides, and Swarmed's Ask no longer holds it back. It runs only on the sign-in
+`GROK_AUTO_PERMISSION_MODE = "false"` in its `env`, which also has Swarmed tell Grok to ask in
+Ask and Plan (see [Supervision](#supervision)). An entry you wrote by hand gets that variable once
+Grok is installed or refreshed from Settings → Agents or `swarmed agent`, and a value you set
+there yourself is kept: set to `true`, Swarmed tells it nothing, Grok's own reviewer decides, and
+Swarmed's Ask no longer holds it back. Grok runs only on the sign-in
 `grok login` makes: its ACP runs on that sign-in alone, and Swarmed holds no credential to give
 it, so an xAI API key is not enough. A session started before you signed in says so. Grok also
 runs Claude Code's hooks and reads `CLAUDE.md` and its rules by itself, as part of its Claude
@@ -756,12 +757,29 @@ agent, and Auto on these:
 On Claude Code, Codex and Cursor, Auto can be chosen from a device too. Cursor asks about the same
 there as in Ask: file edits, and what its own allowlist allows, go through unasked in both.
 
-Grok Build has no modes. Swarmed starts it in its ask mode, by `GROK_AUTO_PERMISSION_MODE` in its
-`agents.toml` entry, so it asks about everything that is not read-only, and Swarmed answers by
-the session's supervision: Ask and Plan show you every request, Auto and Bypass allow it unasked.
-Grok's own auto-review is not used. What its own allow rules allow, and Claude Code's in
-`.claude/settings.json` and `settings.local.json`, which it reads itself, it still does without
-asking. Its effort levels are low, medium, high and xhigh; Swarmed's go to the nearest of them.
+Grok Build has no modes. Swarmed answers what it asks by the session's supervision: Ask and Plan
+show you every request, Auto and Bypass allow it unasked. Whether it asks is Grok's to decide, and
+Claude Code's settings, which it reads too, count there:
+
+- **In Ask and Plan** its own auto-review is not used, also where `permissions.defaultMode` in
+  Claude Code's settings is `auto`: Swarmed tells Grok to ask each time it starts it, and as you
+  switch the session to Ask. Grok then asks about everything but what it counts as harmless itself.
+  What its own allow rules allow, and Claude Code's in `.claude/settings.json` and
+  `settings.local.json`, it still does without asking.
+- **In Auto** its auto-review still decides where that `defaultMode` is `auto`, and Swarmed allows
+  what Grok asks about. After a switch from Ask back to Auto the review stays off until the session
+  is next started.
+- **Other values of `defaultMode`** hold in every mode of Swarmed's, as Grok follows them by itself.
+  With `acceptEdits` it changes files unasked. With `bypassPermissions` it changes files and starts
+  sub-agents unasked. With `dontAsk` it refuses by itself what it would have asked about. With
+  `default`, or with none set, it does none of this. The setting is Claude Code's, so changing it
+  also changes how Claude Code starts where you run it yourself.
+
+How Swarmed tells Grok to ask is in none of Grok's documentation, and Grok does not confirm it, so
+Swarmed cannot notice if a later version no longer does as told. It was tried with Grok Build 1.0.92
+and 1.0.122, and the other values of `defaultMode` with 1.0.122, each without a sign-in.
+
+Grok's effort levels are low, medium, high and xhigh; Swarmed's go to the nearest of them.
 
 Cursor has three modes: `agent`, `plan` and `ask`.
 

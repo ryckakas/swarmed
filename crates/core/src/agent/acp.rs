@@ -86,6 +86,10 @@ const SESSION_NOTICE: &str = "_x.ai/session_notification";
 const CREATE_PLAN: &str = "cursor/create_plan";
 /// What Cursor names its call that makes a plan, among that call's arguments.
 const PLAN_CALL: &str = "createPlan";
+/// The variable an agent's entry turns Grok Build's own reviewer off with ([`OwnReviewer`]).
+const AUTO_PERMISSION: &str = "GROK_AUTO_PERMISSION_MODE";
+/// The notification that sets Grok Build to ask its client (`have_it_ask`).
+const PERMISSION_MODE: &str = "_x.ai/yolo_mode_changed";
 /// What an agent is told when its plan was approved and it ended its turn without carrying
 /// it out (`carry_out_plan`).
 const CARRY_OUT: &str = "The plan is approved. Carry it out now.";
@@ -186,6 +190,32 @@ impl AcpBackend {
     }
 }
 
+/// Whether the agent's own reviewer may decide what runs unasked, as its entry says. Only Grok
+/// Build's entry says so, by [`AUTO_PERMISSION`], and the user can change it there: so it tells
+/// which agent `have_it_ask` is for, and never the agent's id.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OwnReviewer {
+    /// The entry turns it off, in any of the usual words for that.
+    Off,
+    /// The entry leaves it on, or says nothing of it, as every other agent's does.
+    NotOff,
+}
+
+impl OwnReviewer {
+    fn of(env: &[(String, String)]) -> Self {
+        let off = |value: &str| {
+            let words = ["false", "0", "off", "no"];
+            words.iter().any(|word| value.eq_ignore_ascii_case(word))
+        };
+        // The last one counts where a name comes twice, as in the agent's environment.
+        let set = env.iter().rev().find(|(name, _)| name == AUTO_PERMISSION);
+        match set {
+            Some((_, value)) if off(value) => Self::Off,
+            _ => Self::NotOff,
+        }
+    }
+}
+
 /// The requests Swarmed makes, remembered by id until the agent answers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Call {
@@ -248,11 +278,14 @@ enum Approval {
 /// The mode is not all an agent goes by. Antigravity's own settings decide too: with
 /// `toolPermission` at `always-proceed` there, it never asks, whatever its mode.
 ///
-/// Grok Build has no modes. Swarmed starts it in ask mode, by `GROK_AUTO_PERMISSION_MODE=false`
-/// in its environment (`agent_setup.rs`) and by not saying who it is (`initialize_params`), so
-/// that it asks rather than leave it to its own reviewer, and decides each request by the
-/// session's supervision. Its own allow rules, and Claude Code's in `settings.json` and
-/// `settings.local.json`, which it reads too, still let some calls through unasked.
+/// Grok Build has no modes. Three things have it ask rather than leave it to its own reviewer:
+/// `GROK_AUTO_PERMISSION_MODE=false` in its environment (`agent_setup.rs`); that it is not told
+/// who Swarmed is (`initialize_params`); and, in Ask and Plan, a notification to each process of
+/// it (`have_it_ask`). Without the last it asked nothing where `defaultMode` is `auto` in Claude
+/// Code's settings, which it reads too. Swarmed then decides each request by the session's
+/// supervision. Some calls still go through unasked: by
+/// the other values of `defaultMode`, by its own allow rules, and by Claude Code's in
+/// `settings.json` and `settings.local.json`.
 fn agent_mode(supervision: Supervision, offered: &[String]) -> Option<&str> {
     let names: &[&str] = match supervision {
         Supervision::Ask => &["read-only", "default", "agent"],
@@ -483,6 +516,8 @@ struct Conversation {
     default_model: Option<String>,
     /// See [`AcpBackend::in_auto`].
     in_auto: InAuto,
+    /// See [`OwnReviewer`].
+    own_reviewer: OwnReviewer,
 }
 
 impl Conversation {
@@ -526,6 +561,7 @@ impl Conversation {
             options: Value::Null,
             default_model,
             in_auto: backend.in_auto,
+            own_reviewer: OwnReviewer::of(&backend.env),
         }
     }
 
@@ -814,12 +850,42 @@ impl Conversation {
     }
 
     /// Puts the agent into the mode of its own that matches the session's supervision, if it
-    /// has modes and one of them matches. An agent without modes is supervised from here alone.
+    /// has modes and one of them matches. An agent without modes is supervised from here alone,
+    /// by what it asks: Grok Build, which has none, is told to ask where the user is to see it.
     async fn set_mode(&mut self) {
-        let mode = agent_mode(self.supervision(), &self.modes).map(String::from);
+        let supervision = self.supervision();
+        let mode = agent_mode(supervision, &self.modes).map(String::from);
         if let Some(mode) = mode {
             self.set_config(Call::SetOption, "mode", &mode).await;
         }
+        if matches!(supervision, Supervision::Ask | Supervision::Plan) {
+            self.have_it_ask().await;
+        }
+    }
+
+    /// Sets Grok Build to ask its client, whatever mode it was started in, where its entry turns
+    /// its own reviewer off. The entry's variable does not do that alone: with `defaultMode` at
+    /// `auto` in Claude Code's settings, which Grok reads, it asked nothing all the same.
+    ///
+    /// The notification is in no documentation of Grok's. Tried with Grok Build 1.0.92 and
+    /// 1.0.122, run without a sign-in, it holds from the next call on, in the middle of a turn
+    /// too, for its sub-agents as well. It is forgotten with the process, so each new one is
+    /// told again, also as it reopens a conversation. Grok does not answer it, so Swarmed cannot
+    /// notice if a later version no longer knows it.
+    ///
+    /// Nothing is sent before the conversation is open, as it was not tried that early: a
+    /// conversation that is being reopened has its id already, and is told once it is open.
+    async fn have_it_ask(&mut self) {
+        let opening = self.calls.values().any(|call| *call == Call::OpenSession);
+        if opening || self.own_reviewer == OwnReviewer::NotOff {
+            return;
+        }
+        let Some(session_id) = self.session_id.as_deref() else {
+            return;
+        };
+        let params = json!({ "sessionId": session_id, "yolo_mode": false, "auto_mode": false });
+        self.write(&json!({ "jsonrpc": "2.0", "method": PERMISSION_MODE, "params": params }))
+            .await;
     }
 
     /// The supervision the agent is held to: the session's, but planning for one that is
@@ -1786,8 +1852,8 @@ fn initialize_params() -> Value {
             },
         },
         // No `clientInfo`, on purpose: Grok Build hands every call of a client that says who
-        // it is to its own auto-review, which decides commands without asking, and asks in its
-        // ask mode only a client that does not (tried with Grok Build 1.0.92).
+        // it is to its own auto-review, which decides commands without asking (tried with Grok
+        // Build 1.0.92). Not saying so is not enough to be asked: see `have_it_ask`.
     })
 }
 
@@ -2358,6 +2424,35 @@ mod tests {
         assert_eq!(meta["subagents"], json!(true));
         // Cursor's models by their plain names, with effort and fast as options of their own.
         assert_eq!(meta["parameterizedModelPicker"], json!(true));
+    }
+
+    /// Whether an entry that sets [`AUTO_PERMISSION`] to `value` turns Grok's reviewer off.
+    fn reviewer_at(value: &str) -> OwnReviewer {
+        OwnReviewer::of(&[(AUTO_PERMISSION.to_string(), value.to_string())])
+    }
+
+    #[test]
+    fn what_swarmed_starts_grok_with_turns_its_own_reviewer_off() {
+        let grok = crate::agent_setup::known("grok").expect("known");
+        let env: Vec<(String, String)> = grok
+            .env
+            .iter()
+            .map(|(name, value)| ((*name).to_string(), (*value).to_string()))
+            .collect();
+        assert_eq!(OwnReviewer::of(&env), OwnReviewer::Off, "{env:?}");
+    }
+
+    #[test]
+    fn grok_s_reviewer_is_off_only_where_its_entry_says_so() {
+        for off in ["false", "False", "0", "off", "OFF", "no"] {
+            assert_eq!(reviewer_at(off), OwnReviewer::Off, "{off}");
+        }
+        for other in ["true", "1", "on", "yes", "", "ask"] {
+            assert_eq!(reviewer_at(other), OwnReviewer::NotOff, "{other}");
+        }
+        assert_eq!(OwnReviewer::of(&[]), OwnReviewer::NotOff);
+        let another = [("GROK_LOG".to_string(), "false".to_string())];
+        assert_eq!(OwnReviewer::of(&another), OwnReviewer::NotOff);
     }
 
     #[test]
