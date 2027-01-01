@@ -243,7 +243,7 @@ open class ShowsThePage(
     ): OnePage {
         val known = KnownHost(id, "Studio", HostColour.Blue, Stands.Paired, profile)
         val network = MutableStateFlow(Network.There(1))
-        val bridge = Bridge("0.1.0", network, { DateFormat.is24HourFormat(app) })
+        val bridge = Bridge("0.1.0", network, { DateFormat.is24HourFormat(app) }, app.shares)
         val page = HostPage(over(known, host), pageFiles.of(known), bridge)
         tell("WebView ${WebViewCompat.getCurrentWebViewPackage(app)?.versionName}")
         val follows = scope.launch { page.ui.follow(link, files) }

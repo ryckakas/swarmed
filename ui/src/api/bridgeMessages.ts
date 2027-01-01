@@ -71,7 +71,15 @@ export type PageSays =
     /** The user pressed Try again. No ask says so: the page makes the same ones by itself. */
     | { type: "try" }
     /** These sessions wait for the user, and no other does. */
-    | { type: "waiting"; sessions: readonly number[] };
+    | { type: "waiting"; sessions: readonly number[] }
+    /** The page knows what to do with what another app shared. */
+    | { type: "shares" }
+    /** The user chose where this share goes, `share-content` answers. */
+    | { type: "share-take"; share: number }
+    /** All of it is there, or the user does not want it: the app deletes it. */
+    | { type: "share-placed" | "share-dropped"; share: number }
+    /** Neither of the two: the app keeps it. */
+    | { type: "share-later"; share: number };
 
 /** What the app says to the page. */
 export type AppSays =
@@ -107,7 +115,17 @@ export type AppSays =
     /** The user pressed the notice of this session, and wants to see it. */
     | { type: "open"; session: number }
     /** A newer UI of the host's is there, which the page gets once it is loaded again. */
-    | { type: "ui"; fingerprint: string };
+    | { type: "ui"; fingerprint: string }
+    | ShareSaid;
+
+/** What the app says of something that another app shared, by its number. */
+export type ShareSaid =
+    /** It waits for a place. With `again` it may be somewhere already. */
+    | { type: "share"; share: number; text: boolean; images: number; again: boolean }
+    /** What is in it; each of the `images` is an address of the page's own, good once. */
+    | { type: "share-content"; share: number; text: string | null; images: string[] }
+    /** It is no more, or not for this page. */
+    | { type: "share-gone"; share: number };
 
 /** Something the app said of ask `id` that the page cannot read. */
 export interface Unread {
@@ -158,6 +176,9 @@ const OF_THE_PAGE: ReadonlyMap<unknown, (said: Fields) => AppSays | null> = new 
     ["view-failed", readViewFailed],
     ["open", readOpen],
     ["ui", readUi],
+    ["share", readShare],
+    ["share-content", readContent],
+    ["share-gone", ({ share }): AppSays | null => (isId(share) ? gone(share) : null)],
 ]);
 
 /** What the app says with `text`, a message's data; `null` for what is to be passed over. */
@@ -257,7 +278,36 @@ function readOpen({ session }: Fields): AppSays | null {
     return isId(session) ? { type: "open", session } : null;
 }
 
-/** The page counts its asks from 1, and the host its sessions. */
+function readShare({ share, text, images, again }: Fields): AppSays | null {
+    const isWhole = typeof text === "boolean" && typeof again === "boolean";
+    return isId(share) && isWhole && Number.isSafeInteger(images) && Number(images) >= 0
+        ? { type: "share", share, text, images: Number(images), again }
+        : null;
+}
+
+/**
+ * One whose rest is broken counts as gone, as the page waits for it. An image is loaded from the
+ * address as it is given here, so it is none but the app's own door for that.
+ */
+function readContent({ share, text = null, images }: Fields): AppSays | null {
+    if (!isId(share)) {
+        return null;
+    }
+    const isText = text === null || typeof text === "string";
+    return isText && Array.isArray(images) && images.every(isSharedImage)
+        ? { type: "share-content", share, text, images }
+        : gone(share);
+}
+
+function gone(share: number): AppSays {
+    return { type: "share-gone", share };
+}
+
+function isSharedImage(address: unknown): address is string {
+    return typeof address === "string" && /^\/share\/[a-z0-9]+$/.test(address);
+}
+
+/** The page counts its asks from 1, the host its sessions, and the app what was shared. */
 function isId(id: unknown): id is number {
     return Number.isSafeInteger(id) && Number(id) > 0;
 }

@@ -52,6 +52,10 @@ import dev.kauneckas.swarmed.hosts.RemovedHost
 import dev.kauneckas.swarmed.page.DraftsDisk
 import dev.kauneckas.swarmed.page.HostPage
 import dev.kauneckas.swarmed.page.KeptDrafts
+import dev.kauneckas.swarmed.share.LeadsToShare
+import dev.kauneckas.swarmed.share.ShareLine
+import dev.kauneckas.swarmed.share.Shares
+import dev.kauneckas.swarmed.share.leads
 
 /** How high the strip is: all of it can be pressed. Larger text makes it higher. */
 private val STRIP = 48.dp
@@ -70,6 +74,8 @@ private val LINE = 1.2.em
 
 /** What the app has to say above a page, beside whose it is. */
 private class Lines(
+    /** Where what another app shared can be put or dropped, or null if nothing of that waits. */
+    val share: LeadsToShare?,
     /** The hosts that may still list the phone, though the user unpaired it. */
     val mayList: List<RemovedHost>,
     /** Of this phone, and of what became of the text that they typed on the page that is shown. */
@@ -82,7 +88,7 @@ private class Lines(
         val onKnown: () -> Unit,
     )
 
-    val areNone: Boolean get() = toRead.isEmpty() && mayList.isEmpty()
+    val areNone: Boolean get() = share == null && toRead.isEmpty() && mayList.isEmpty()
 }
 
 /**
@@ -93,8 +99,8 @@ private class Lines(
  *   page's own colour and leads to the list of hosts. The name is that of the [shown] page's own host,
  *   whatever else is known by then, and without such a page the strip is empty: the page that waits
  *   keeps its size by it.
- * - **Lines that wait for the user's OK.** They go beneath the strip, and away while the room is
- *   [SHORT]: there somebody types, and the page needs what there is.
+ * - **Lines that wait for the user's OK,** and one while a share waits. They go beneath the strip, and
+ *   away while the room is [SHORT]: there somebody types, and the page needs what there is.
  *
  * Without either there is nothing at all. What changes the height of it moves the page, for which
  * [Touches][dev.kauneckas.swarmed.page.Touches] looks out.
@@ -102,6 +108,7 @@ private class Lines(
 @Composable
 internal fun AbovePage(
     running: Running,
+    shares: Shares,
     shown: HostPage?,
     around: Color,
     isSeen: Boolean,
@@ -109,7 +116,7 @@ internal fun AbovePage(
     val all by running.hosts.all.collectAsState()
     val host = shown?.itsHost(all)
     val hasStrip = (all.map { it.id } + listOfNotNull(host?.id)).distinct().size > 1
-    val lines = running.linesOver(shown)
+    val lines = running.linesOver(shown, shares)
     if (!hasStrip && lines.areNone) return
     val name = host?.takeIf { hasStrip }?.let { shownHostName(it.name) }
     // Behind the app's own screen it is there for nobody. As it comes TalkBack says whose page it is.
@@ -141,7 +148,10 @@ private fun HostPage.itsHost(all: List<KnownHost>): KnownHost =
     }
 
 @Composable
-private fun Running.linesOver(shown: HostPage?): Lines {
+private fun Running.linesOver(
+    shown: HostPage?,
+    shares: Shares,
+): Lines {
     val anew by pages.openedAnew.collectAsState()
     val isAnew = anew != null && anew == shown?.id
     val switch = lock.switch
@@ -154,6 +164,7 @@ private fun Running.linesOver(shown: HostPage?): Lines {
             Lines.ToRead(R.string.line_opened_anew, pages::knowsOpenedAnew).takeIf { isAnew },
         )
     return Lines(
+        shares.leads(shown?.share),
         hosts.removed.mayList(),
         ofPhone +
             shown
@@ -304,6 +315,9 @@ private fun LinesAbove(
     val scroll = rememberScrollState()
     Column {
         Column(Modifier.weight(1f, fill = false).verticalScroll(scroll)) {
+            if (lines.share != null) {
+                ShareLine(lines.share, LocalContentColor.current, isSeen)
+            }
             if (lines.mayList.isNotEmpty()) {
                 Line(
                     lines.mayList.inWords(),
@@ -320,8 +334,9 @@ private fun LinesAbove(
     }
 }
 
+/** Some words of the app's own, with what can be pressed at their [end]. */
 @Composable
-private fun Line(
+internal fun Line(
     text: String,
     modifier: Modifier,
     end: @Composable RowScope.() -> Unit,

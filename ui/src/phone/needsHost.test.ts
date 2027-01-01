@@ -65,6 +65,10 @@ const NEED_NO_HOST: Record<string, [number, string]> = {
         "clears the field, or is a result, which is off by itself where the Mac has to reopen it first",
     ],
     "./SessionRow.tsx": [1, "opens a conversation"],
+    "./ShareSheet.tsx": [
+        6,
+        "chooses the message for what another app shared, or drops it: all of it is kept in here",
+    ],
     "./Sheet.tsx": [2, "closes the sheet, or is a row of one, which has its own"],
     "./Tidy.tsx": [1, "is each row of a `Sheet`, which has its own"],
     "./TaskList.tsx": [

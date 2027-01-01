@@ -1,4 +1,4 @@
-import { type ReactNode, useContext, useState } from "react";
+import { type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import { api } from "../api";
 import { AnswerGone } from "../api/client";
 import type { Session } from "../api/types";
@@ -12,23 +12,28 @@ import { SafePresses } from "../components/SafePresses";
 import { Skeleton } from "../components/Skeleton";
 import { TaskIcon } from "../components/TreeParts";
 import { note } from "../components/useNewTask";
+import type { PastedImage, PhotoInMaking } from "../images";
 import type { KeptPlace } from "../keptDrafts";
 import { useKeptNotes } from "../keptNotes";
 import { draftWithout } from "../lostMessages";
 import { type NewStarted, startHeld } from "../phoneNew";
 import { agentName, iconForAgent } from "../providerIcons";
+import { isMaking } from "../sending";
 import { useStore } from "../store";
 import { findSession } from "../tree";
 import { useWords } from "../useWords";
 import { capitalized, type Words as StyleWords } from "../wording";
+import { PhotosSaid } from "./AddPhotos";
 import { useInFront } from "./inFront";
 import { keepFocus } from "./keepFocus";
 import { Menu } from "./Menu";
+import { newPlace, photoMaker } from "./makePhotos";
 import { AgentSheet, SettingsSheet, WhereSheet } from "./NewSheet";
 import { kindOf, newSays, placeSaid } from "./newPlaces";
 import { settingsLine } from "./newSettings";
 import { OnceRead } from "./Opening";
 import { PlaceIcon } from "./PlaceIcon";
+import { takenOff } from "./photos";
 import { ScreenHead } from "./ScreenHead";
 import { pressStart } from "./startNew";
 import { useMovedBy } from "./useHold";
@@ -162,6 +167,10 @@ function useStands({ creating, started }: Now, kept: string[]): Stands {
 function Words({ now, says }: { now: Now; says: string }) {
     const { place, words, creating } = now;
     const { files, images } = words;
+    const photos = useMemo(() => newPlace(place), [place]);
+    // Whatever came to stand beside the photos, as words with photos of their own do.
+    // biome-ignore lint/correctness/useExhaustiveDependencies: looked at again as the images change
+    useEffect(() => photoMaker.refit(photos), [photos, images]);
     const { editNewWords, linkIssue, linkPull } = useStore.getState();
     const own = place.task === undefined;
     const issue = useStore((state) => (own && state.newTaskIssues[place.home]) || null);
@@ -179,17 +188,19 @@ function Words({ now, says }: { now: Now; says: string }) {
             <FileChips
                 files={files}
                 images={images}
+                making={words.making}
                 {...(still
                     ? {}
                     : {
                           onRemove: (file: string) =>
                               editNewWords(place, { files: files.filter((one) => one !== file) }),
-                          onRemoveImage: (image: (typeof images)[number]) =>
-                              editNewWords(place, {
-                                  images: images.filter((one) => one !== image),
-                              }),
+                          onRemoveImage: (image: PastedImage) =>
+                              editNewWords(place, takenOff(words, image)),
+                          onRemoveMaking: (photo: PhotoInMaking) =>
+                              editNewWords(place, takenOff(words, photo)),
                       })}
             />
+            <PhotosSaid draft={words} />
             <textarea
                 className="phone-new-words"
                 aria-label={says}
@@ -385,7 +396,10 @@ function isAgain({ started, words }: Now): boolean {
     return again && draftWithout(words, started.words) !== null;
 }
 
-/** Starts it. Off while a start is under way here, or is not known to have come to anything. */
+/**
+ * Starts it. Off while a start is under way here, or is not known to have come to anything, and while
+ * photos are made for it.
+ */
 function Start({ now: { place, setup, words }, children }: { now: Now; children: string }) {
     const held = useStore((state) => startHeld(state, place));
     return (
@@ -393,7 +407,7 @@ function Start({ now: { place, setup, words }, children }: { now: Now; children:
             <button
                 type="button"
                 className="button button-primary phone-new-start"
-                disabled={held || words.text.trim() === ""}
+                disabled={held || isMaking(words) || words.text.trim() === ""}
                 onMouseDown={keepFocus}
                 onClick={() => pressStart(place, setup)}
             >

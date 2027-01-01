@@ -12,13 +12,9 @@ import androidx.webkit.ProfileStore
 import androidx.webkit.WebViewFeature
 import dev.kauneckas.swarmed.SwarmedApp
 import dev.kauneckas.swarmed.hosts.AndroidKeySafe
-import dev.kauneckas.swarmed.hosts.CodeOfNobody
-import dev.kauneckas.swarmed.hosts.Hosts
 import dev.kauneckas.swarmed.hosts.KnownHost
 import dev.kauneckas.swarmed.hosts.NOBODY
-import dev.kauneckas.swarmed.hosts.Ready
-import dev.kauneckas.swarmed.hosts.Saved
-import dev.kauneckas.swarmed.hosts.loadedRust
+import dev.kauneckas.swarmed.hosts.pairsWithNobody
 import dev.kauneckas.swarmed.hosts.soon
 import dev.kauneckas.swarmed.page.Draft
 import dev.kauneckas.swarmed.page.DraftsFile
@@ -26,8 +22,6 @@ import dev.kauneckas.swarmed.page.PageFiles
 import dev.kauneckas.swarmed.page.onMain
 import dev.kauneckas.swarmed.page.tell
 import dev.kauneckas.swarmed.page.until
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.first
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.io.File
@@ -76,7 +70,7 @@ class NoticesToLookAtTest {
         val notices = NoticesOfNobody(app)
         notices.mayCome()
         soon {
-            val hosts = pairs()
+            val hosts = app.pairsWithNobody()
             val token = library.knows(instance)
             val keys = library.keysOf(instance)
             val address = PushAddress("https://push.example/nobody", keys.pubKey, keys.auth)
@@ -98,20 +92,6 @@ class NoticesToLookAtTest {
     }
 
     private fun argument(name: String) = InstrumentationRegistry.getArguments().getString(name)
-
-    /** The app itself, which nobody else may be paired with. */
-    private suspend fun pairs(): Hosts {
-        val hosts =
-            app.running
-                .filterNotNull()
-                .first()
-                .hosts
-        val attempt = (hosts.ready(CodeOfNobody(app.loadedRust())) as Ready.Go).attempt
-        check(hosts.all.value.all { it.id == NOBODY }) { "the app is paired with somebody's host" }
-        attempt.numberCame("Studio")
-        check(attempt.paired() is Saved.Yes) { "the phone is not paired" }
-        return hosts
-    }
 
     /** By Android, which keeps to it in every later process of the app. */
     private fun asksGoogleForNothing() {

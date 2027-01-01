@@ -7,7 +7,10 @@
 // photo can come late, but never to another message, nor bring back a draft that is gone.
 
 import { api } from "../api";
+import type { Project } from "../api/types";
+import { CHATS } from "../chats";
 import { imageSource, type OtherFormat, type PhotoInMaking } from "../images";
+import { type NewPlace, placeKey, wordsAt } from "../phoneNew";
 import { type Draft, NO_DRAFT } from "../sending";
 import { useStore } from "../store";
 import { findSession } from "../tree";
@@ -49,6 +52,27 @@ export function sessionPlace(id: number): DraftPlace {
         change: (change) => useStore.getState().editDraft(id, change),
         onChange: (listener) => useStore.subscribe(listener),
     };
+}
+
+/** New's box for what is started at `place`. */
+export function newPlace(place: NewPlace): DraftPlace {
+    return {
+        key: `new ${placeKey(place)}`,
+        read: () => {
+            const state = useStore.getState();
+            return isThere(state.projects, place) ? wordsAt(state, place) : null;
+        },
+        change: (change) => useStore.getState().editNewWords(place, change),
+        onChange: (listener) => useStore.subscribe(listener),
+    };
+}
+
+/** Whether something can be started at `place` still. A chat always can. */
+function isThere(projects: Project[], { home, task }: NewPlace): boolean {
+    const tasks = projects.find(({ name }) => name === home)?.tasks;
+    return task === undefined
+        ? home === CHATS || tasks !== undefined
+        : (tasks?.some(({ id }) => id === task) ?? false);
 }
 
 /** The most bytes the call may hold that a message's images go in. */

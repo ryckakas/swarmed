@@ -10,14 +10,15 @@ const PRESS = { method: "POST", headers: NAMED, body: "{}" };
 const BRINGS = "Unsent text that stays when Android ends the app";
 const VIEWS = "Agents' views and MCP apps";
 const NOTICES = "Notices on a locked phone";
+const SHARE = "Sharing from other apps";
 /** All that brings the user something, by the names of the offers. */
-const ALL = ["views", "photos", "drafts", "notices"];
+const ALL = ["views", "photos", "drafts", "notices", "share"];
 
 /** A page in an app that answers by `script`. */
 function inApp(script?: Script) {
     const app = new TestApp(script);
-    const { page, show, opened } = testPage();
-    return { app, show, opened, transport: bridgeTransport(app, page) };
+    const { page, show, opened, doors } = testPage();
+    return { app, show, opened, doors, transport: bridgeTransport(app, page) };
 }
 
 /** Lets everything happen that waits for nothing but its turn. */
@@ -750,6 +751,117 @@ describe("a notice that was pressed", () => {
     });
 });
 
+describe("what other apps shared", () => {
+    const SHARES = { hello: { ...HELLO, offers: ["share"] } };
+    const WAITS = { type: "share", share: 3, text: true, images: 2, again: false };
+    const SHARE_3 = { id: 3, hasText: true, images: 2, again: false };
+    const CONTENT = { type: "share-content", share: 3, text: "roses", images: ["/share/a1"] };
+
+    /** The page's end of an app that takes in what others share, and all it is asked for. */
+    async function sharing(script: Script = SHARES) {
+        const one = await greeted(script);
+        const shares = one.transport.app?.shares;
+        if (shares === undefined) {
+            throw new Error("the page is in no app");
+        }
+        const said = () => one.app.told.filter(({ type }) => type.startsWith("share-"));
+        return { ...one, shares, said };
+    }
+
+    it("is something the page says it knows, before it says that it is drawn", async () => {
+        const { app, transport } = inApp({ hello: null });
+        transport.app?.layers(1);
+        app.says({ ...HELLO, offers: ["share"] });
+        expect(app.told.map(({ type }) => type)).toEqual(["hello", "newer", "shares", "layers"]);
+    });
+
+    it("is not spoken of to an app that takes none in", async () => {
+        const { app } = await greeted({ hello: { ...HELLO, offers: ALL.slice(0, 4) } });
+        expect(app.toldOf("shares")).toEqual([]);
+    });
+
+    it("is told once somebody listens, and until it was answered", async () => {
+        const { app, shares } = await sharing();
+        app.says(WAITS);
+        const first = vi.fn();
+        shares.onShare(first)();
+        const second = vi.fn();
+        shares.onShare(second);
+        expect([first.mock.calls, second.mock.calls]).toEqual([[[SHARE_3]], [[SHARE_3]]]);
+        shares.later(3);
+        const third = vi.fn();
+        shares.onShare(third);
+        expect(third).not.toHaveBeenCalled();
+        app.says({ ...WAITS, again: true });
+        expect(third).toHaveBeenCalledExactlyOnceWith({ ...SHARE_3, again: true });
+        expect(first).toHaveBeenCalledOnce();
+    });
+
+    it("is gone for all who listen, but not for another that is", async () => {
+        const { app, shares } = await sharing();
+        const heard = vi.fn();
+        shares.onShare(heard);
+        app.says(WAITS);
+        app.says({ type: "share-gone", share: 2 });
+        expect(heard.mock.calls).toEqual([[SHARE_3]]);
+        app.says({ type: "share-gone", share: 3 });
+        expect(heard.mock.calls).toEqual([[SHARE_3], [null]]);
+    });
+
+    it("is given to whoever takes it", async () => {
+        const { app, shares, said } = await sharing();
+        app.says(WAITS);
+        const taken = shares.take(3);
+        expect(said()).toEqual([{ type: "share-take", share: 3 }]);
+        app.says({ ...CONTENT, share: 2 });
+        app.says(CONTENT);
+        expect(await taken).toEqual({ text: "roses", images: ["/share/a1"] });
+    });
+
+    it("is nothing to who takes it as it goes, or puts it off, or takes it twice", async () => {
+        const { app, shares, said } = await sharing();
+        app.says(WAITS);
+        const gone = shares.take(3);
+        app.says({ type: "share-gone", share: 3 });
+        expect(await gone).toBeNull();
+        const off = shares.take(3);
+        shares.later(3);
+        expect(await off).toBeNull();
+        const [first, second] = [shares.take(3), shares.take(3)];
+        expect(await first).toBeNull();
+        app.says(CONTENT);
+        expect(await second).toMatchObject({ text: "roses" });
+        expect(said().map(({ type }) => type)).toEqual([
+            "share-take",
+            "share-take",
+            "share-later",
+            "share-take",
+            "share-take",
+        ]);
+    });
+
+    it("has images at the app's own door, one of which may be one nobody can read", async () => {
+        const { doors, shares } = await sharing();
+        doors.set("/share/a1", () => new Response("a JPEG"));
+        doors.set("/share/b2", () => new Response(null, { status: 422 }));
+        expect(await (await shares.image("/share/a1"))?.text()).toBe("a JPEG");
+        expect(await shares.image("/share/b2")).toBeNull();
+        await expect(shares.image("/share/c3")).rejects.toBeInstanceOf(Error);
+    });
+
+    it("ends with what became of it", async () => {
+        const { shares, said } = await sharing();
+        shares.placed(3);
+        shares.dropped(4);
+        shares.later(5);
+        expect(said()).toEqual([
+            { type: "share-placed", share: 3 },
+            { type: "share-dropped", share: 4 },
+            { type: "share-later", share: 5 },
+        ]);
+    });
+});
+
 describe("a newer UI", () => {
     const newer = { type: "ui", fingerprint: FINGERPRINT };
 
@@ -814,13 +926,17 @@ describe("what the app is beside the link", () => {
     });
 
     it.each([
-        [["views"], ["Photos in a message", BRINGS, NOTICES]],
-        [["photos"], [VIEWS, BRINGS, NOTICES]],
+        [["views"], ["Photos in a message", BRINGS, NOTICES, SHARE]],
+        [["photos"], [VIEWS, BRINGS, NOTICES, SHARE]],
         [
             ["photos", "drafts"],
-            [VIEWS, NOTICES],
+            [VIEWS, NOTICES, SHARE],
         ],
-        [["photos", "drafts", "views"], [NOTICES]],
+        [
+            ["photos", "drafts", "views"],
+            [NOTICES, SHARE],
+        ],
+        [["photos", "drafts", "views", "notices"], [SHARE]],
         [[...ALL, "wings"], []],
     ])("with %j to offer is told what a newer one would bring", async (offers, newer) => {
         const { app } = await greeted({ hello: { ...HELLO, offers } });

@@ -54,9 +54,11 @@
 //!   is what a phone or a host out there says. It goes when its number does.
 //! - **What both sides decide by themselves is held together by a table of cases,** in `cases/`, which
 //!   the tests of both read. Unlike an example it is no message, and it changes with what they decide.
-//!   There is one: `origins.json` has the origins that an MCP app may have declared, letter by letter
-//!   as its `Connection-Allowlist` names them, and which of these the phone app opens a way to. `most`
-//!   is how many one app has at most.
+//!   `origins.json` has the origins that an MCP app may have declared, letter by letter as its
+//!   `Connection-Allowlist` names them, and which of these the phone app opens a way to. `most` is how
+//!   many one app has at most. `shared-text.json` has what is left of a text that came with a
+//!   `swarmed://` link, or that another app shared with the phone app: `most` is its longest in
+//!   characters, `line_ends` are what becomes one, and `dropped` are all that nobody would see.
 
 mod address;
 mod answer;

@@ -111,6 +111,11 @@ const BY_PAGE: Record<string, PageSays> = {
     "page-draft-gone": { type: "draft", place: "1/message/12" },
     "page-waiting": { type: "waiting", sessions: [12, 15] },
     "page-waiting-none": { type: "waiting", sessions: [] },
+    "page-shares": { type: "shares" },
+    "page-share-take": { type: "share-take", share: 3 },
+    "page-share-placed": { type: "share-placed", share: 3 },
+    "page-share-dropped": { type: "share-dropped", share: 3 },
+    "page-share-later": { type: "share-later", share: 3 },
 };
 
 const HISTORY = { events: [{ type: "text", text: "All 27 tests pass. 🌹" }], upto: 3481 };
@@ -157,6 +162,9 @@ const HELLO = {
     drafts: [],
 } satisfies AppSays;
 
+/** Where the page loads an image from that another app shared. */
+const IMAGE = "/share/k3v9x0q7w2m5t8b1n4c6d0f2g";
+
 const BY_APP: Record<string, AppSays> = {
     "app-hello": HELLO,
     "app-hello-without-a-number": { ...HELLO, picked: null },
@@ -190,6 +198,26 @@ const BY_APP: Record<string, AppSays> = {
         offers: ["drafts", "look", "notices", "own-screen", "photos", "views"],
         clock: 24,
     },
+    "app-hello-with-share": {
+        ...HELLO,
+        offers: ["drafts", "look", "notices", "own-screen", "photos", "share", "views"],
+        clock: 24,
+    },
+    "app-share": { type: "share", share: 3, text: true, images: 2, again: false },
+    "app-share-again": { type: "share", share: 3, text: false, images: 1, again: true },
+    "app-share-content": {
+        type: "share-content",
+        share: 3,
+        text: "Water the roses 🌹\nhttps://example.com/roses?a=1&b=2",
+        images: [IMAGE, "/share/z9y8x7w6v5u4t3s2r1q0p9o8n"],
+    },
+    "app-share-content-without-text": {
+        type: "share-content",
+        share: 3,
+        text: null,
+        images: [IMAGE],
+    },
+    "app-share-gone": { type: "share-gone", share: 3 },
     "app-answer": { type: "answer", id: 1, status: 200, headers: JSON_HEADERS },
     "app-answer-refused": { type: "answer", id: 2, status: 409, headers: JSON_HEADERS },
     "app-piece": answered(1, HISTORY),
@@ -303,6 +331,18 @@ describe("readApp", () => {
         ["a notice of no session", { type: "open" }],
         ["a notice of a session that is none", { type: "open", session: 0 }],
         ["a notice of a session in words", { type: "open", session: "12" }],
+        ["a share without its number", { type: "share", text: true, images: 0, again: false }],
+        ["a share that says not what it is", { type: "share", share: 3, images: 1, again: false }],
+        [
+            "a share of half an image",
+            { type: "share", share: 3, text: true, images: 0.5, again: false },
+        ],
+        [
+            "a share of fewer images than none",
+            { type: "share", share: 3, text: true, images: -1, again: false },
+        ],
+        ["what is in no share", { type: "share-content", share: 0, text: "a", images: [] }],
+        ["no share that is gone", { type: "share-gone" }],
         ["a choice without its word", { type: "choose" }],
         ["a choice with an empty word", { type: "choose", word: "" }],
         ["a choice whose word is a number", { type: "choose", word: 12 }],
@@ -311,6 +351,23 @@ describe("readApp", () => {
         ["a choice whose word ends in a line feed", { type: "choose", word: "k3v9\n" }],
     ])("passes over %s", (_, said) => {
         expect(read(said)).toBeNull();
+    });
+
+    it.each([
+        ["text that is none", { text: 7, images: [] }],
+        ["no images", { text: "a" }],
+        ["images in no list", { text: "a", images: IMAGE }],
+        ["an image that is no address", { text: "a", images: [7] }],
+        ["an image of the host's", { text: "a", images: [IMAGE, "/api/events"] }],
+        ["an image from elsewhere", { text: "a", images: ["https://example.com/share/a"] }],
+        ["an image a folder further up", { text: "a", images: ["/share/../api"] }],
+        ["an image with a question", { text: "a", images: [`${IMAGE}?a=1`] }],
+        ["an image with a line feed", { text: "a", images: [`${IMAGE}\n`] }],
+    ])("reads a share with %s as gone, as the page waits for it", (_, said) => {
+        expect(read({ type: "share-content", share: 3, ...said })).toEqual({
+            type: "share-gone",
+            share: 3,
+        });
     });
 
     it.each([undefined, null, 7, new ArrayBuffer(2), "", "back", "{", '{"type":"back"'])(

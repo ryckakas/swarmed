@@ -169,6 +169,12 @@ is about the document that `phone-request-view.json` in the folder above asks fo
 `app-hello-with-notices.json` is the first word of an app that also shows notices of the sessions that
 wait. To such an app alone a page says `page-waiting.json`, or `page-waiting-none.json` once none does.
 `app-open.json` has the page show the session whose notice the user pressed.
+`app-hello-with-share.json` is the first word of an app that also takes in what other apps share. To such
+an app alone a page says `page-shares.json`. `app-share.json` tells it that something waits, and
+`app-share-again.json` that this may be somewhere already. The page answers with
+`page-share-take.json`, which has the app send `app-share-content.json` or
+`app-share-content-without-text.json`, and then with `page-share-placed.json`, or else with
+`page-share-dropped.json` or `page-share-later.json`. `app-share-gone.json` ends all that.
 
 Both sides keep to these rules:
 
@@ -260,6 +266,37 @@ Both sides keep to these rules:
   it waits until it has read the sessions anew over a link, and shows that list if it is not there
   then either. If the user goes elsewhere on the page meanwhile, or types anything there, the page
   passes the `open` over.
+- **An app that offers `share` takes in text, links and images that other apps share,** and keeps them
+  until the page has put them into a message that the user is writing. Any app on the phone can start a
+  share without the user. So neither side ever says that the user shared something.
+- **`shares` says that the page knows what to do with a share.** It says so once, right after the app's
+  `hello` and before its first `layers`, and only to an app that offers `share`. The app takes a page that
+  has not said so by then for one of an older Swarmed, and tells the user that.
+- **`share` says that one waits,** by its number, and of what kind it is: whether it has a `text`, and how
+  many `images`. With `again` a page was given it before, so that it may be in a message already. It goes
+  out only while the user sees the page, once for each share, and again as the user asks for it. The page
+  then asks the user where it goes.
+- **`share-take` says that the user chose a place,** and has the app give what is in the share. Until then
+  the page has nothing of it, and the app has not looked into any image.
+- **`share-content` answers it.** `images` are paths at the page's own address, each good for one GET, for
+  this page alone and until the next `share-take`. The app draws an image anew as it is asked for, and
+  answers with a JPEG. Status 422 says that it cannot be read: the page puts in the rest, and says how many
+  are missing. After any other status it puts in nothing at all. The app gives no image any more once the
+  user has turned away from the page or the app is locked, also when they are back: the page then has to
+  say `share-take` anew.
+- **The page puts the text below what the user has typed,** and never in place of it. It sends nothing, and
+  presses nothing. Before that it looks whether the share and the place are still there.
+- **`share-placed` says that all of it is where the user wanted it.** The page says it once the images are in
+  the message and it has said the `draft` of that. The app then deletes the share.
+- **`share-dropped` says that the user does not want it,** and the app deletes it. While the user does not
+  see the page, or the app is locked, it counts as `share-later`.
+- **`share-later` says that the user turned away from it,** or that it could not be put where they wanted
+  it: the app keeps it.
+- **`share-gone` says that a share is no more, or not for this page:** the user dropped it in the app, or
+  another host is shown. It also answers a `share-take` for one that the page was not told of. The page puts
+  nothing in then, and asks nothing more about it.
+- **A `share-content` with a number and a broken rest counts as `share-gone`,** or the page would wait for it
+  for good.
 - **A body comes in pieces, up to the one that is `last`.** An ask says how many follow it, and 0 is
   no body. An answer has at least one, with an empty `text` if there is nothing to say.
 - **A piece never ends inside a character.** It may end inside a line of the events, which can be

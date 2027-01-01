@@ -21,6 +21,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.toSize
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import dev.kauneckas.swarmed.hosts.MadeUpCode
+import dev.kauneckas.swarmed.hosts.MadeUpSafe
 import dev.kauneckas.swarmed.lock.LockedPhone
 import dev.kauneckas.swarmed.notices.ScriptedPushes
 import dev.kauneckas.swarmed.page.ScriptedWeb
@@ -29,10 +30,13 @@ import dev.kauneckas.swarmed.pairing.ScriptedRust
 import dev.kauneckas.swarmed.pairing.ScriptedScanner
 import dev.kauneckas.swarmed.rust.CodeRead
 import dev.kauneckas.swarmed.rust.Loaded
+import dev.kauneckas.swarmed.share.Others
+import dev.kauneckas.swarmed.share.OthersFiles
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.robolectric.Shadows.shadowOf
+import java.io.File
 import kotlin.time.Duration
 import kotlin.time.toJavaDuration
 
@@ -61,6 +65,10 @@ class ScriptedApp(
         locks = locked::lock,
     ) {
     val google = ScriptedPushes()
+
+    /** The other app on the phone, which has images to share. */
+    internal val others by lazy { Others(File(cacheDir, "others").apply { mkdirs() }) }
+    override val shares by lazy { sharesOver(MadeUpSafe(), OthersFiles(this) { Others.open() }) }
 
     init {
         pushes = google

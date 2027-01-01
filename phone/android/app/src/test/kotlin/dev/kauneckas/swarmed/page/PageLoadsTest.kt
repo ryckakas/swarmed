@@ -246,7 +246,7 @@ class PageLoadsTest : StartsPages() {
             web.says(HELLO, "second")
             assertEquals(emptyList<String>(), web.loads.photosFor(listOf(PHOTOS)))
             val waits = web.announced("second")
-            web.loads.forgetsWord()
+            web.loads.forgetsWords()
             assertEquals("while it waits", emptyList<String>(), web.loads.photosFor(waits))
             assertEquals(listOf(PHOTOS), web.loads.photosFor(web.announced("second")))
         }

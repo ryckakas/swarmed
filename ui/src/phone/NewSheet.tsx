@@ -23,13 +23,15 @@ interface Props {
 }
 
 /** A list to choose one of. */
-interface List {
+export interface List {
     title: string;
     choices: Choice[];
-    /** The value of the one chosen. */
-    value: string;
+    /** The value of the one chosen; `null` for a list of which none is. */
+    value: string | null;
     /** What stands before a choice, by its value; none where the rows are words alone. */
     marks?: Record<string, ReactNode>;
+    /** Whether none can be chosen for now, which the sheet says itself. */
+    busy?: boolean;
     /** Whether it can be searched however short it is, as one still being read may grow. */
     searched?: boolean;
     choose(value: string): void;
@@ -178,13 +180,13 @@ function shownOf({ choices }: List, typed: string): { shown: Choice[]; many: num
 }
 
 /** What the rows of `list` stand by: a hint is a line more, and can come after its row. */
-function movedIn(list: List, typed: string): string {
+export function movedIn(list: List, typed: string): string {
     const { shown } = shownOf(list, typed);
     return shown.map(({ value, hint }) => `${value}${hint === undefined ? "" : " +"}`).join("\n");
 }
 
 /** The choices of `list`, the one chosen marked, under a field to find one with where they are many. */
-function Choices(props: { list: List; typed: string; onType(typed: string): void }) {
+export function Choices(props: { list: List; typed: string; onType(typed: string): void }) {
     const { list, typed, onType } = props;
     const { shown, many } = shownOf(list, typed);
     const searched = list.searched || list.choices.length > LONG;
@@ -200,7 +202,8 @@ function Choices(props: { list: List; typed: string; onType(typed: string): void
                             mark={list.marks?.[value]}
                             label={label}
                             {...(hint === undefined ? {} : { note: hint })}
-                            chosen={value === list.value}
+                            {...(list.value === null ? {} : { chosen: value === list.value })}
+                            busy={list.busy ?? false}
                             onPress={() => list.choose(value)}
                         />
                     ))}

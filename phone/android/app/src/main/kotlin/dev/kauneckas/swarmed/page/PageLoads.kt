@@ -1,5 +1,6 @@
 package dev.kauneckas.swarmed.page
 
+import dev.kauneckas.swarmed.share.Drawn
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -98,9 +99,18 @@ class PageLoads(
             else -> accepts
         }
 
+    /**
+     * What another app shared, by the [word] that the page has for it, or null if that is no good. It is
+     * drawn just now, which may take a while, so it is for WebView's own threads.
+     */
+    internal fun shared(word: String): Drawn? = behind.value?.images?.image(word)
+
     /** Another host is shown. */
-    internal fun forgetsWord() {
-        behind.value?.word?.goes()
+    internal fun forgetsWords() {
+        behind.value?.run {
+            word.goes()
+            images.goes()
+        }
     }
 
     /** Tells the page that the document at this [path] does not come into its frame. */
@@ -141,7 +151,7 @@ class PageLoads(
             // The frames go with the page that made them.
             frames?.close()
             frames = views()
-            forgetsWord()
+            forgetsWords()
             count.value++
         }
         return next

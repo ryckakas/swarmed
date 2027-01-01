@@ -32,8 +32,8 @@ internal class PageClient(
     /**
      * **Null has WebView ask the network itself,** and is given for one thing alone: an origin that an
      * MCP app in the page may reach, by a frame's request and never as a page. It runs on WebView's
-     * threads and may wait here for a file or a document. What it gives never waits: a few answers that
-     * did would hold up all others for good.
+     * threads and may wait here for a file, a document or an image. What it gives never waits: a few
+     * answers that did would hold up all others for good.
      */
     override fun shouldInterceptRequest(
         view: WebView,
@@ -42,10 +42,26 @@ internal class PageClient(
         val address = request.url.toString()
         val isPage = request.isForMainFrame
         return when (val door = doorFor(address, request.method)) {
-            is Door.File -> file(door.path, isPage) ?: refused()
-            is Door.View -> (if (isPage) null else document(door.path)) ?: refused(isView = true)
-            is Door.Shut -> refused(door.isViews)
-            is Door.Out -> if (!isPage && way.leadsTo(address)) null else refused()
+            is Door.File -> {
+                file(door.path, isPage) ?: refused()
+            }
+
+            is Door.Shared -> {
+                (if (isPage) null else loads.shared(door.word))?.let(::given)
+                    ?: refused()
+            }
+
+            is Door.View -> {
+                (if (isPage) null else document(door.path)) ?: refused(isView = true)
+            }
+
+            is Door.Shut -> {
+                refused(door.isViews)
+            }
+
+            is Door.Out -> {
+                if (!isPage && way.leadsTo(address)) null else refused()
+            }
         }
     }
 

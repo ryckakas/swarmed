@@ -117,6 +117,30 @@ class DoorsTest : StartsUi() {
     }
 
     @Test
+    fun `a shared image is at the page's address alone, by all that follows`() {
+        val word = "k3v9x0q7w2m5t8b1n4c6d0f2g"
+
+        fun wordOf(address: String) = (doorFor(address, "GET") as? Door.Shared)?.word
+        val words =
+            mapOf(
+                "/share/$word" to word,
+                "/share/$word?a=/b#c" to word,
+                "/share/" to "",
+                "/share/$word/" to "$word/",
+                "/share/a/../b" to "a/../b",
+            )
+        for ((written, named) in words) {
+            assertEquals(written, named, wordOf(PAGE_ADDRESS + written))
+            assertNull(written, wordOf(VIEWS_ADDRESS + written))
+            assertNull(written, wordOf("https://example.com$written"))
+            assertEquals(written, true, doorFor(PAGE_ADDRESS + written, "POST") is Door.Shut)
+        }
+        for (other in listOf("/share", "/Share/$word", "//share/$word", "/a/share/$word")) {
+            assertNull(other, wordOf(PAGE_ADDRESS + other))
+        }
+    }
+
+    @Test
     fun `nothing but GET leads to a file or a document, and none of it out of the phone`() {
         val methods =
             listOf("POST", "HEAD", "PUT", "DELETE", "OPTIONS", "PATCH", "TRACE", "get", "GET ", "")

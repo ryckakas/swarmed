@@ -436,7 +436,7 @@ class AbovePageTest : ShowsHosts() {
             shown.value = page
             compose.draw {
                 val now = shown.value
-                AbovePage(running, now, Color.White, isSeen = now != null)
+                AbovePage(running, compose.app.shares, now, Color.White, isSeen = now != null)
             }
             val isThere = left.isNotEmpty()
             assertEquals(if (isThere) listOf("Mac, Blue") else emptyList(), called())

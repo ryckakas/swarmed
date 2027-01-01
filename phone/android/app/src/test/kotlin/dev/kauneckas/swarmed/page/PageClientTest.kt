@@ -18,6 +18,8 @@ import androidx.core.net.toUri
 import dev.kauneckas.swarmed.rust.Answer
 import dev.kauneckas.swarmed.rust.Asked
 import dev.kauneckas.swarmed.rust.Request
+import dev.kauneckas.swarmed.share.Drawn
+import dev.kauneckas.swarmed.share.SharedImage
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
@@ -122,6 +124,55 @@ class PageClientTest : StartsPages() {
             assertEquals("/1122", (link.asked.single().what as Request.What.View).path)
             assertEquals("nothing is opened for it", emptyList<Set<String>>(), straight)
             assertRefused(client.asks("https://api.example.com/"))
+        }
+
+    /** A word that is asked for goes with it, so what comes is looked at in one go. */
+    @Test
+    fun `an image that another app shared comes once, to the page that has its word`() =
+        with { client, loads ->
+            client.asks("$PAGE_ADDRESS/", isPage = true)
+            assertRefused(client.asks("$PAGE_ADDRESS/share/a"))
+            loads.hears(ScriptedView.HELLO, "first") {}
+            runCurrent()
+            val calls = checkNotNull(loads.speaking.value)
+            val images = listOf<Drawn>(Drawn.Anew("a JPEG".toByteArray()), Drawn.Unread)
+            val shared = List(4) { SharedImage { images[it % 2] } }
+            val (one, broken, another) = calls.images.opens(shared) { true }
+            assertRefused(client.asks("$PAGE_ADDRESS$one", method = "POST"))
+            assertRefused(client.asks("$PAGE_ADDRESS$one", isPage = true))
+            assertRefused(client.asks("https://example.com$one"))
+            val given = checkNotNull(client.asks("$PAGE_ADDRESS$one"))
+            assertEquals(200, given.statusCode)
+            assertEquals("a JPEG", given.text())
+            assertEquals("image/jpeg", given.mimeType)
+            val headers =
+                mapOf(
+                    "Cache-Control" to "no-store",
+                    "X-Content-Type-Options" to "nosniff",
+                    "Cross-Origin-Resource-Policy" to "same-origin",
+                    HEADER to OWN_POLICY,
+                    LIST to OWN_LIST,
+                )
+            assertEquals(headers, given.responseHeaders)
+            assertRefused(client.asks("$PAGE_ADDRESS$one"))
+            val unread = checkNotNull(client.asks("$PAGE_ADDRESS$broken"))
+            assertEquals("not as a door that is shut", 422, unread.statusCode)
+            assertEquals("", unread.text())
+            client.asks("$PAGE_ADDRESS/", isPage = true)
+            assertRefused(client.asks("$PAGE_ADDRESS$another"))
+        }
+
+    @Test
+    fun `as another host is shown none of its images comes any more`() =
+        with { client, loads ->
+            client.asks("$PAGE_ADDRESS/", isPage = true)
+            loads.hears(ScriptedView.HELLO, "first") {}
+            runCurrent()
+            val calls = checkNotNull(loads.speaking.value)
+            val image = SharedImage { Drawn.Anew(ByteArray(1)) }
+            val address = calls.images.opens(listOf(image)) { true }.single()
+            loads.forgetsWords()
+            assertRefused(client.asks("$PAGE_ADDRESS$address"))
         }
 
     @Test

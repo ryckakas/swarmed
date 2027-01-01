@@ -167,7 +167,7 @@ class PageFilesTest {
         assertFalse(written)
         assertEquals("old", file.readText())
         assertEquals(listOf("a"), folder.list().orEmpty().toList())
-        assertEquals(listOf("A file of the UI could not be written: IOException"), said())
+        assertEquals(listOf("A file could not be written: IOException"), said())
     }
 
     /** What a write meets is the same as with a full disk. */

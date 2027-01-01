@@ -24,7 +24,7 @@ import { mentionsAsWords } from "../mentions";
 import { marked, startGoes } from "../onTheirWay";
 import { expandTokens, forgetTokens, tokensAgain } from "../pastes";
 import { type NewPlace, placeKey, startHeld, wordsAt } from "../phoneNew";
-import { githubRead, NO_DRAFT } from "../sending";
+import { githubRead, isMaking, NO_DRAFT } from "../sending";
 import { hookKey, useStore } from "../store";
 import { bringBack } from "../takeBack";
 import { repositoryOf, uniqueTaskName } from "../tree";
@@ -51,12 +51,12 @@ export interface NewSetup {
 
 /**
  * Starts what stands in the box of `place`, set up as `how` says: once, however often it is
- * pressed before that is there. Nothing while the box has no words.
+ * pressed before that is there. Nothing while the box has no words, or photos are made for it.
  */
 export function pressStart(place: NewPlace, how: NewSetup) {
     const state = useStore.getState();
     const words = wordsAt(state, place);
-    if (startHeld(state, place) || words.text.trim() === "") {
+    if (startHeld(state, place) || isMaking(words) || words.text.trim() === "") {
         return;
     }
     // Before anything is awaited: the next tap of the same frame finds it.

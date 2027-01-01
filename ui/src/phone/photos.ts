@@ -215,7 +215,7 @@ export function takenOff(draft: Draft, image: PastedImage | PhotoInMaking): Part
         : { images, ...without(draft.making, [image.photo.id]) };
 }
 
-function counted(count: number, one: string): string {
+export function counted(count: number, one: string): string {
     return `${count} ${one}${count === 1 ? "" : "s"}`;
 }
 

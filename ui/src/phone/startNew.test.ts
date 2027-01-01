@@ -133,6 +133,23 @@ describe("a press on New's Start", () => {
         expect(api.taskStart).not.toHaveBeenCalled();
     });
 
+    it("starts nothing while photos are made for it, and all of it once they are", async () => {
+        store().editNewWords(HOME, { making: [{ id: 1 }] });
+        pressStart(HOME, HOW);
+        await settled();
+        expect(store().creating).toEqual({});
+        expect(api.taskNameFor).not.toHaveBeenCalled();
+        const photo = { key: 1, format: "jpeg" as const, data: "AAAA" };
+        store().editNewWords(HOME, { making: undefined, images: [photo] });
+        pressStart(HOME, HOW);
+        await settled();
+        expect(api.taskStart.mock.calls[0]).toMatchObject([
+            HOME.home,
+            "fix-it",
+            { images: ["AAAA"] },
+        ]);
+    });
+
     it("starts at one place beside another", async () => {
         const slow = held<{ session: Session }>();
         api.taskStart.mockReturnValueOnce(slow.promise);

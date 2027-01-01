@@ -64,6 +64,16 @@ class HostsOfATest(
     }
 }
 
+/** Pairs the app itself with [NOBODY], which calls itself Studio. Nobody else may be paired with it. */
+suspend fun SwarmedApp.pairsWithNobody(): Hosts {
+    val hosts = running.filterNotNull().first().hosts
+    val attempt = (hosts.ready(CodeOfNobody(loadedRust())) as Ready.Go).attempt
+    check(hosts.all.value.all { it.id == NOBODY }) { "the app is paired with somebody's host" }
+    attempt.numberCame("Studio")
+    check(attempt.paired() is Saved.Yes) { "the phone is not paired" }
+    return hosts
+}
+
 /** Rust, once the app has it. */
 suspend fun SwarmedApp.loadedRust(): Rust = (rust.filterNotNull().first() as Loaded.Ready).rust
 

@@ -71,13 +71,18 @@ class HostPage internal constructor(
      */
     internal val losesText: Boolean get() = wasSeen && !ui.drafts.isInHand
 
+    private val eyes = MutableStateFlow(false)
+
     /** Whether the user sees the page now, which the screen that it is on says. */
-    @Volatile
-    internal var isSeen = false
+    internal var isSeen: Boolean
+        get() = eyes.value
         set(value) {
-            field = value
+            eyes.value = value
             if (value) wasSeen = true
         }
+
+    /** What the user wants to put here of what other apps shared. */
+    internal val share = PageShare(bridge.shares, eyes, waits, ui.drafts::settles)
 
     /** Whether the page is in no WebView any more, and what they typed there is gone with the last. */
     internal val hasLostText: Boolean get() = losesText && open.value == 0
@@ -87,8 +92,10 @@ class HostPage internal constructor(
         private set
 
     /** For a WebView that is about to show the page. */
-    fun loads() =
-        PageLoads(ui::open, way::views) { page, post -> way.page(page, ui, wishes, notices, post) }
+    fun loads(): PageLoads {
+        val between = PageCalls.Between(wishes, notices, share)
+        return PageLoads(ui::open, way::views) { page, post -> way.page(page, ui, between, post) }
+    }
 
     /** The user asked for the app's own screen on the page. One that is not seen says so for nobody. */
     internal fun leave() {

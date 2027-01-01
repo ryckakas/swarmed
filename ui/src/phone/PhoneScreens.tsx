@@ -25,7 +25,9 @@ import { useLinkLine } from "./linkSaid";
 import { FullWindowOffered } from "./Menu";
 import { useNotices } from "./notices";
 import { useOpening } from "./Opening";
+import { ShareSheet } from "./ShareSheet";
 import { SheetRoom } from "./Sheet";
+import { useShares } from "./share";
 import { Tidy } from "./Tidy";
 import { Top } from "./Top";
 import { TabBar, tabShown } from "./tabs";
@@ -68,6 +70,7 @@ export function PhoneScreens({ always }: Props) {
     useLookInApp(api.remote?.app, areDrawn);
     useSnoozeWakes();
     useNotices(api.remote?.app, pageLayers);
+    useShares(api.remote?.app, pageLayers);
     const room = useVisibleRoom();
     const line = useLinkLine();
     const [into, setInto] = useState<HTMLElement | null>(null);
@@ -115,6 +118,7 @@ export function PhoneScreens({ always }: Props) {
                                         {/* Beside what lies under a sheet, which nothing in there
                                         outlives: a row goes as the list moves. */}
                                         <Tidy />
+                                        <ShareSheet />
                                         <CloseSessionDialog />
                                     </div>
                                 </FullWindowOffered>

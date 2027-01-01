@@ -341,6 +341,7 @@ stops no phone, and an endpoint that cannot open stops no browser.
 | `list/` in the app | the list of hosts, which is the app's own screen: where in it the user is, and what they do there: go to another host, rename one, unpair one (`HostList`), beside the screens that draw it |
 | `lock/` in the app | the app's lock: says whether the app is open or locked (`AppLock`), has Android ask who holds the phone, and keeps the app's windows from sight and touch until then |
 | `notices/` in the app | has the hosts send notices that the user wants them from (`Registering`), takes what comes through Google's push service (`HearsPushes`) and has Android show it (`ShowsNotices`), and leads from a pressed notice to its session (`LeadsToSession`). While the app is closed or locked it tells a host where its notices go now, if Google changed that (`AddressJob`) |
+| `share/` in the app | takes in what other apps share (`ShareReceived`), keeps it encrypted until it is placed or dropped (`Shares`), and draws its images anew for the page that places them (`ImageDraws`) |
 | `page/` in the app | what is around [the host's page](#the-page-in-the-app): keeps the page of the shown host, and of the one before it, which waits without a link (`HostPages`), and the files of each host's UI (`PageFiles`), passes on what a page asks of its host (`Bridge`), and decides what the page gets at an address (`Doors.kt`) and where a link leads (`Links.kt`) |
 
 A phone comes over iroh alone and a browser over HTTP alone, so neither can pass as the other. What

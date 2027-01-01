@@ -7,6 +7,8 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isHeading
 import androidx.compose.ui.test.isToggleable
@@ -34,6 +36,13 @@ import dev.kauneckas.swarmed.rust.ReachFailed
 import dev.kauneckas.swarmed.rust.Side
 import dev.kauneckas.swarmed.rust.Standing
 import dev.kauneckas.swarmed.rust.Unreached
+import dev.kauneckas.swarmed.share.Missed
+import dev.kauneckas.swarmed.share.Said
+import dev.kauneckas.swarmed.share.Share
+import dev.kauneckas.swarmed.share.ShareScreen
+import dev.kauneckas.swarmed.share.ShareShows
+import dev.kauneckas.swarmed.share.Shares
+import dev.kauneckas.swarmed.share.TakingScreen
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -149,9 +158,42 @@ class ScreensFitTest {
                 compose.draw { LockScreen(says) {} }
                 assertAllInSight("locked", words)
             }
+            for ((words, shows) in ofShares) {
+                compose.draw { ShareScreen(shows, compose.app.shares, WHY) }
+                assertAllInSight("a share", words)
+            }
+            compose.draw { TakingScreen {} }
+            assertAllInSight("a share comes", "That can take up to a minute")
             compose.app.hosts.shown.value = Shown.Nobody
+            assertLineFits()
             assertListFits()
         }
+    }
+
+    /** On the first screen, which has the most below it. */
+    private fun assertLineFits() {
+        compose.activityRule.scenario.recreate()
+        compose.runOnUiThread { compose.app.shares.comes(Shares.Came("Water", emptyList())) }
+        compose.waitForIdle()
+        compose.onNode(isHeading()).assertIsDisplayed()
+        // Below the words in a short window, and above them in any other.
+        val scrolls = hasAnyAncestor(hasScrollAction())
+        for (words in listOf("Something was shared", "More")) {
+            val line = compose.onNodeWithText(words, substring = true)
+            if (scrolls.matches(line.fetchSemanticsNode())) line.performScrollTo()
+            assertTrue(words, line.isWhole())
+        }
+        for (button in compose.buttons().filter { it.text() != "More" }) {
+            assertTrue(button.text(), button.isWhole())
+        }
+        val last = compose.onNodeWithText("The host shows it when it asks", substring = true)
+        last.performScrollTo().assertIsDisplayed()
+        val shares = compose.app.shares
+        compose.runOnUiThread {
+            shares.waiting.value.first
+                ?.let { shares.drops(it.number) }
+        }
+        compose.waitForIdle()
     }
 
     private fun assertListFits() {
@@ -273,6 +315,19 @@ class ScreensFitTest {
             "Blue" to Step.Naming(ScriptedHosts.host("Studio")),
         )
 
+    /** The last words of each, with all that can be said of one. */
+    private val ofShares =
+        listOf(
+            "This is about something" to ShareShows.Lost,
+            "This is about something" to ShareShows.Over(Said(Said.Became.NotKept, OTHERS)),
+            "This is about something" to ShareShows.Over(Said(Said.Became.Nothing, OTHERS)),
+            "This is about something" to ShareShows.Over(Said(Said.Became.Kept, MISSED)),
+            "keep the first" to ShareShows.Asks(share(1), share(2)),
+            "If that was not you, drop it" to ShareShows.Waits(share(1)),
+        )
+
+    private fun share(number: Long) = Share(number, true, 20, MISSED, isAgain = true)
+
     /** The last words, and what Android said. */
     private val whileLocked =
         listOf(
@@ -288,5 +343,8 @@ class ScreensFitTest {
     private companion object {
         const val NORMAL = 1f
         const val LARGE = 2f
+        const val WHY = "Pair this phone with a host first. Then you can choose where it goes."
+        val MISSED = Missed(true, tooMany = 8, tooLarge = 8, unread = 8, hasOthers = true)
+        val OTHERS = Missed(hasOthers = true)
     }
 }

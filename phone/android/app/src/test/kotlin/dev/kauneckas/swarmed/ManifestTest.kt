@@ -73,16 +73,18 @@ class ManifestTest {
                 "$NOTICES.PushReceiver",
                 PUSHES,
                 PHOTOS,
+                SHARES,
             )
         assertEquals(expected, components().map { it.name }.toSet())
     }
 
     @Test
-    fun `no other app reaches anything but the one screen, and Google alone brings pushes`() {
+    fun `no other app reaches more than the screen and what takes shares, but for pushes`() {
         val open = components().filter { it.exported }.associate { it.name to permission(it) }
         val expected =
             mapOf(
                 MAIN to null,
+                SHARES to null,
                 // For adb and Android's own tools: no app that somebody installs gets DUMP.
                 "androidx.profileinstaller.ProfileInstallReceiver" to Manifest.permission.DUMP,
                 // Only Google Play services have it.
@@ -148,10 +150,51 @@ class ManifestTest {
         assertEquals(0, filter.countDataTypes())
     }
 
+    /** Any other kind of file would be offered to the app and turn out to be none that it takes. */
+    @Test
+    fun `the share menu offers it texts and images, one or several, and nothing else`() {
+        val filters =
+            shadowOf(app.packageManager).getIntentFiltersForActivity(ComponentName(app, SHARES))
+        val all =
+            filters.associate { filter ->
+                filter.actionsIterator().asSequence().toList() to
+                    filter.typesIterator().asSequence().toList()
+            }
+        val expected =
+            mapOf(
+                listOf(Intent.ACTION_SEND) to listOf("text/plain", "image"),
+                listOf(Intent.ACTION_SEND_MULTIPLE) to listOf("image"),
+            )
+        assertEquals(expected, all)
+        for (filter in filters) {
+            assertEquals(0, filter.countDataSchemes())
+            assertEquals(
+                listOf(Intent.CATEGORY_DEFAULT),
+                filter.categoriesIterator().asSequence().toList(),
+            )
+        }
+    }
+
+    @Test
+    fun `what takes shares is in no list of the phone's, and puts no names into the share menu`() {
+        val its = app.packageManager.getActivityInfo(ComponentName(app, SHARES), META)
+        assertEquals("a task of its own", null, its.taskAffinity)
+        val excluded = ActivityInfo.FLAG_EXCLUDE_FROM_RECENTS
+        assertEquals(excluded, its.flags and excluded)
+        for (screen in listOf(SHARES, MAIN)) {
+            val with = app.packageManager.getActivityInfo(ComponentName(app, screen), META).metaData
+            assertFalse(screen, with?.containsKey("android.app.shortcuts") ?: false)
+        }
+    }
+
     /** What a page has in it is gone with its WebView, and that with the activity it is on. */
     @Test
-    fun `the screen stays as it is, whatever changes about the phone`() {
-        val screen = app.packageManager.getActivityInfo(ComponentName(app, MAIN), 0)
+    fun `the screens stay as they are, whatever changes about the phone`() {
+        for (name in listOf(MAIN, SHARES)) assertStaysAsItIs(name)
+    }
+
+    private fun assertStaysAsItIs(name: String) {
+        val screen = app.packageManager.getActivityInfo(ComponentName(app, name), 0)
         val all =
             listOf(
                 ActivityInfo.CONFIG_COLOR_MODE,
@@ -222,6 +265,7 @@ class ManifestTest {
         const val FONT_WEIGHT = 0x10000000
         const val MAIN = "dev.kauneckas.swarmed.MainActivity"
         const val PHOTOS = "dev.kauneckas.swarmed.page.TakenPhotosProvider"
+        const val SHARES = "dev.kauneckas.swarmed.share.ShareReceived"
         const val NOTICES = "dev.kauneckas.swarmed.notices"
         const val ANDROID = "http://schemas.android.com/apk/res/android"
         const val PATHS = "android.support.FILE_PROVIDER_PATHS"

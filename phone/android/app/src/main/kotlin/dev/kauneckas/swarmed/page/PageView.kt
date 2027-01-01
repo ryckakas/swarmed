@@ -126,7 +126,7 @@ internal class PageView(
 
     private fun rests(rests: Boolean) {
         if (rests) {
-            loads.forgetsWord()
+            loads.forgetsWords()
             photos.letsGo()
             web.onPause()
             web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_WAIVED, true)

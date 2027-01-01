@@ -2057,6 +2057,15 @@ describe("New on the phone screens", () => {
         expect(store().newTaskDrafts).toEqual({ [other.name]: words("just typed\n\nolder") });
     });
 
+    it("comes up without them where they are to stay, for what comes from elsewhere", () => {
+        store().editNewWords({ home: CHATS }, words("just typed"));
+        store().chooseNew({ home: CHATS }, { role: "reviewer" });
+        store().showPhoneNew(shop, "stay");
+        expect(store()).toMatchObject({ phoneTab: "new", phoneNew: shop });
+        expect(store().newTaskDrafts).toEqual({ [CHATS]: words("just typed") });
+        expect(store().newChoices).toEqual({ [CHATS]: { ...NO_CHOICES, role: "reviewer" } });
+    });
+
     it("leaves the words of a start under way where they are", () => {
         store().showPhoneNew(shop);
         store().editNewWords(shop, words("being started"));

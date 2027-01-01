@@ -2,6 +2,7 @@ package dev.kauneckas.swarmed.lock
 
 import android.app.AlertDialog
 import android.app.Dialog
+import android.content.Intent
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
@@ -20,6 +21,8 @@ import dev.kauneckas.swarmed.ScriptedApp
 import dev.kauneckas.swarmed.ShowsHosts
 import dev.kauneckas.swarmed.app
 import dev.kauneckas.swarmed.hosts.onAndroid
+import dev.kauneckas.swarmed.share.Others
+import dev.kauneckas.swarmed.share.ShareReceived
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -31,6 +34,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
@@ -383,5 +387,38 @@ class OtherWindowsTest : ShowsHosts() {
             assertTrue(own.isSecure)
             other.pause().stop().destroy()
         }
+    }
+
+    /** The screen that takes in what another app shares, while an image comes that ends with [goesOn]. */
+    private fun takesIn(goesOn: CountDownLatch): ActivityController<ShareReceived> {
+        val others = Others(compose.activity.cacheDir)
+        val slow =
+            others.shares("slow") {
+                goesOn.await()
+                null
+            }
+        val sent = Intent(Intent.ACTION_SEND).setType("image/png")
+        sent.putExtra(Intent.EXTRA_STREAM, slow)
+        return Robolectric.buildActivity(ShareReceived::class.java, sent).setup()
+    }
+
+    /** It is behind no lock and says nothing of a host. The user would wait there with nothing to see. */
+    @Test
+    fun `the screen that takes in a share is seen while the app is closed, and opens nothing`() {
+        val window = choices().view
+        isAway()
+        val goesOn = CountDownLatch(1)
+        val takesIn = takesIn(goesOn)
+        val its = takesIn.get().window.decorView
+        assertEquals(listOf(true, false), listOf(its, window).areSeen)
+        phone.beside.isHeldUp = true
+        isBack()
+        assertEquals(LockStands.Looking, compose.app.lock.stands.value)
+        assertEquals(listOf(true, false), listOf(its, window).areSeen)
+        assertEquals("harmless", listOf(true, true), listOf(its, window).areSecure)
+        proves()
+        assertEquals(listOf(false, false), listOf(its, window).areSecure)
+        goesOn.countDown()
+        takesIn.pause().stop().destroy()
     }
 }

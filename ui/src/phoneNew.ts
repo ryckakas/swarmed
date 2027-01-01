@@ -1,7 +1,7 @@
 import type { Effort, Project, Supervision } from "./api/types";
 import { CHATS } from "./chats";
 import { CLAUDE } from "./claude";
-import { type Draft, NO_DRAFT } from "./sending";
+import { type Draft, isMaking, NO_DRAFT } from "./sending";
 
 // New on the phone screens (`phone/New.tsx`): where it starts something and what is chosen for it.
 // Kept in the store, as the tab is gone while another shows, and by place, so that one can be
@@ -116,17 +116,17 @@ export function startHeld(
 
 /**
  * Whether the words in the box of `from` go along to `to`. Not those of a start under way, nor to
- * a place where one is, which takes its words out of its box as it is there. And not those that
- * were written for an issue or a pull request of their repository, which mean nothing in another.
+ * a place where one is, which takes its words out of its box as it is there. Not while photos are
+ * made smaller for them, which are for the box they were added to (`phone/makePhotos.ts`). And not
+ * those that were written for an issue or a pull request of their repository, which mean nothing in
+ * another.
  */
 export function goesAlong(state: PhoneNewState, from: NewPlace, to: NewPlace): boolean {
     const linked =
         from.task === undefined &&
         (state.newTaskIssues[from.home] ?? state.newTaskPulls[from.home]) !== undefined;
-    return (
-        placeKey(from) !== placeKey(to) &&
-        !(startHeld(state, from) || startHeld(state, to) || linked)
-    );
+    const held = startHeld(state, from) || startHeld(state, to) || isMaking(wordsAt(state, from));
+    return placeKey(from) !== placeKey(to) && !(held || linked);
 }
 
 /** `all` with what is chosen at `place` changed by `change`; everything left open is dropped. */

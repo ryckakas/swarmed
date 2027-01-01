@@ -9,6 +9,7 @@ import dev.kauneckas.swarmed.hosts.MayAsk
 import dev.kauneckas.swarmed.hosts.Shown
 import dev.kauneckas.swarmed.hosts.Stands
 import dev.kauneckas.swarmed.madeUpBridge
+import dev.kauneckas.swarmed.madeUpShares
 import dev.kauneckas.swarmed.rust.Answer
 import dev.kauneckas.swarmed.rust.AskFailed
 import dev.kauneckas.swarmed.rust.Asked
@@ -19,6 +20,7 @@ import dev.kauneckas.swarmed.rust.Request
 import dev.kauneckas.swarmed.rust.Standing
 import dev.kauneckas.swarmed.rust.Way
 import dev.kauneckas.swarmed.rust.Welcome
+import dev.kauneckas.swarmed.share.Shares
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -85,26 +87,35 @@ class Bridged private constructor(
 ) {
     /** What all hosts of the app share. */
     private class ForAll(
-        beside: CoroutineDispatcher,
-        heap: Long,
-        copies: CoroutineDispatcher,
+        means: Bridge.Means,
+        shares: Shares?,
     ) {
         val network = MutableStateFlow<Network>(Network.There(1))
         var isIn24Hours = true
-        val bridge = madeUpBridge(beside, network, heap, copies) { isIn24Hours }
+        val bridge =
+            madeUpBridge(
+                means.beside,
+                network,
+                means,
+                shares ?: madeUpShares(means.beside),
+            ) { isIn24Hours }
     }
 
-    constructor(
+    internal constructor(
         test: TestScope,
         ui: OpenPage,
         files: HostUi,
         heap: Long = LARGE_HEAP,
         copies: CoroutineDispatcher = StandardTestDispatcher(test.testScheduler),
+        shares: Shares? = null,
     ) : this(
         test,
         ui,
         files,
-        ForAll(StandardTestDispatcher(test.testScheduler), heap, copies),
+        ForAll(
+            Bridge.Means(StandardTestDispatcher(test.testScheduler), heap, copies),
+            shares,
+        ),
         "Studio",
     )
 
@@ -128,9 +139,15 @@ class Bridged private constructor(
     val waiting = mutableListOf<Set<Long>>()
     internal val notices = PageNotices { waiting += it }
 
+    /** Whether the user has this host's page before them, or another host's. */
+    val isSeen = MutableStateFlow(true)
+    val isAway = MutableStateFlow(false)
+    internal val share =
+        PageShare(app.bridge.shares, isSeen, isAway, files.drafts::settles)
+    private val between = PageCalls.Between(wishes, notices, share)
+
     /** A page that has said nothing yet. */
-    fun loads(): ScriptedPage =
-        ScriptedPage(test) { post -> way.page(ui, files, wishes, notices, post) }
+    fun loads(): ScriptedPage = ScriptedPage(test) { post -> way.page(ui, files, between, post) }
 
     /** A page after its hello, which was answered. */
     fun opens(): ScriptedPage =

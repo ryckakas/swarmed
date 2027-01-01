@@ -34,6 +34,14 @@ import dev.kauneckas.swarmed.rust.Standing
 import dev.kauneckas.swarmed.rust.Unreached
 import dev.kauneckas.swarmed.rust.Way
 import dev.kauneckas.swarmed.rust.Welcome
+import dev.kauneckas.swarmed.share.BelowShareLine
+import dev.kauneckas.swarmed.share.Missed
+import dev.kauneckas.swarmed.share.Said
+import dev.kauneckas.swarmed.share.Share
+import dev.kauneckas.swarmed.share.ShareScreen
+import dev.kauneckas.swarmed.share.ShareShows
+import dev.kauneckas.swarmed.share.Shares
+import dev.kauneckas.swarmed.share.TakingScreen
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -98,6 +106,35 @@ class SmallPhoneTest {
         for (says in listOf(null, "Too many attempts. Use screen lock instead.")) {
             assertBegins("locked, $says") { LockScreen(says) {} }
         }
+    }
+
+    @Test
+    fun `all that is said and asked about a share`() {
+        val missed = Missed(true, tooMany = 8, tooLarge = 8, unread = 8, hasOthers = true)
+        val share = Share(1, true, 20, missed, isAgain = true)
+        val said = Said.Became.entries.flatMap { listOf(Said(it), Said(it, missed)) }
+        val all =
+            said.map { ShareShows.Over(it) } +
+                listOf(ShareShows.Lost, ShareShows.Asks(share, share), ShareShows.Waits(share))
+        for (shows in all) {
+            assertBegins("$shows") { ShareScreen(shows, compose.app.shares, why = "Because.") }
+        }
+        assertBegins("one that comes") { TakingScreen {} }
+    }
+
+    /** The line on it follows the words here, and takes no room from where they begin. */
+    @Test
+    fun `the first screen while a share waits`() {
+        compose.runOnUiThread { compose.app.shares.comes(Shares.Came("Water", emptyList())) }
+        compose.draw {
+            BelowShareLine(compose.app.shares) {
+                PairingScreen(Step.Start, compose.app.pairer, compose.app.list)
+            }
+        }
+        assertInSight("a share waits") { it != "More" }
+        val line = compose.onNodeWithText("Something was shared", substring = true)
+        line.assertIsNotDisplayed()
+        line.performScrollTo().assertIsDisplayed()
     }
 
     @Test

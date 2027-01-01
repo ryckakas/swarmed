@@ -603,6 +603,10 @@ fn shown(part: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
+    use serde::Deserialize;
+
     use super::*;
 
     fn parsed(url: &str) -> ParsedLink {
@@ -943,6 +947,71 @@ mod tests {
             text(&format!("q={bees}")).chars().count(),
             MAX_LINK_TEXT_CHARS
         );
+    }
+
+    /// What the phone app takes of a text that another app shares is held to the same table.
+    #[derive(Deserialize)]
+    struct SharedText {
+        most: usize,
+        line_ends: Vec<String>,
+        dropped: Vec<String>,
+        cases: Vec<SharedCase>,
+    }
+
+    #[derive(Deserialize)]
+    struct SharedCase {
+        what: String,
+        text: String,
+        seen: String,
+    }
+
+    fn text_of_both_sides() -> SharedText {
+        let table = include_str!("../../protocol/cases/shared-text.json");
+        serde_json::from_str(table).expect("the table is JSON")
+    }
+
+    /// Characters as the table names them: one, or the first and the last of several.
+    fn characters(named: &[String]) -> HashSet<u32> {
+        let number = |hex: &str| u32::from_str_radix(hex, 16).expect("a number");
+        let ends = |name: &String| {
+            let (first, last) = name.split_once('-').unwrap_or((name, name));
+            number(first)..=number(last)
+        };
+        named.iter().flat_map(ends).collect()
+    }
+
+    #[test]
+    fn text_is_seen_as_the_table_for_both_sides_says() {
+        let table = text_of_both_sides();
+        for case in &table.cases {
+            let seen = plain_text(&case.text).expect("it is short enough");
+            assert_eq!(seen, case.seen, "{}", case.what);
+        }
+        assert_eq!(table.most, MAX_LINK_TEXT_CHARS);
+    }
+
+    #[test]
+    fn of_all_characters_there_are_those_are_dropped_that_the_table_names() {
+        let table = text_of_both_sides();
+        let line_ends = characters(&table.line_ends);
+        let dropped = characters(&table.dropped);
+        for c in '\0'..=char::MAX {
+            let seen = plain_text(&format!("a{c}b")).expect("it is short enough");
+            let expected = between_letters(c, &line_ends, &dropped);
+            assert_eq!(seen, expected, "U+{:04X}", u32::from(c));
+        }
+    }
+
+    /// What is left of `c` between two letters.
+    fn between_letters(c: char, line_ends: &HashSet<u32>, dropped: &HashSet<u32>) -> String {
+        let number = u32::from(c);
+        if line_ends.contains(&number) {
+            "a\nb".to_string()
+        } else if dropped.contains(&number) {
+            "ab".to_string()
+        } else {
+            format!("a{c}b")
+        }
     }
 
     #[test]

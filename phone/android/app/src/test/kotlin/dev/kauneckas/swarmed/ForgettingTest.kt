@@ -113,6 +113,20 @@ class ForgettingTest : StartsApp() {
             start(app.phone).phone.assertForgotten("after the next start", shown = 2)
         }
 
+    /** It belongs to no host, and may be for another one. */
+    @Test
+    fun `what another app shared stays, whichever host is forgotten`() =
+        runTest {
+            val app = paired()
+            val shared = File(app.root, "share/1/record")
+            shared.parentFile?.mkdirs()
+            shared.writeText("sealed")
+            app.says(revoked)
+            assertEquals("sealed", shared.readText())
+            start(app.phone)
+            assertEquals("sealed", shared.readText())
+        }
+
     /** Its screen closes it only once the user has the app before them again. */
     @Test
     fun `a page that is still open after the word keeps no look again, also once paired anew`() =
