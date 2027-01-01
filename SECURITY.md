@@ -324,9 +324,12 @@ for a session. It does not keep whoever has the device from having commands run 
 - with [Remote Control](docs/coding-agents.md#remote-control-carry-on-from-your-phone) on, a
   session's mode can be changed on claude.ai by whoever is signed in there as you, and Swarmed does
   not show it. A device can turn it on, by sending `/rc`;
-- Ask holds only as far as the agent keeps to it. On Grok Build it does not hold on a Mac where
-  Claude Code's own `defaultMode` is `auto`: there it was seen to ask Swarmed nothing. And
-  Antigravity never asks while `toolPermission` is `always-proceed` in its own settings;
+- Ask holds only as far as the agent keeps to it. Grok Build goes by Claude Code's own `defaultMode`
+  too: with `acceptEdits` it changes files unasked, and with `bypassPermissions` it also starts
+  sub-agents unasked, but was still seen to ask about shell commands that change something, a
+  sub-agent's too. With `auto` it asks only because Swarmed tells it to, which Grok does not confirm
+  ([Supervision](docs/coding-agents.md#supervision)). And Antigravity never asks while
+  `toolPermission` is `always-proceed` in its own settings;
 - not everything is asked about in Ask either: Claude Code and Cursor change files unasked, and
   Cursor runs what its own allowlist allows, such as `ls`.
 

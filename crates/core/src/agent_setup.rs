@@ -53,7 +53,7 @@ pub(crate) struct Known {
     args: &'static [&'static str],
     /// The environment variables it is started with, written into its `agents.toml` entry,
     /// where the user can change them.
-    env: &'static [(&'static str, &'static str)],
+    pub(crate) env: &'static [(&'static str, &'static str)],
     /// What installs it.
     install: Install,
     /// Where the models offered for it come from.
@@ -239,8 +239,10 @@ pub(crate) const KNOWN: &[Known] = &[
         // `--no-leader` keeps one process per session, even with Grok's leader mode turned on.
         args: &["--no-auto-update", "agent", "--no-leader", "stdio"],
         env: &[
-            // Its own reviewer would otherwise decide what runs unasked, and never ask: started
-            // in ask mode, it asks Swarmed, which answers by the session's supervision.
+            // Its own reviewer would otherwise decide what runs unasked, and never ask. This
+            // holds back Grok's own auto setting, and marks an entry that is to ask: what Claude
+            // Code's settings say of that is undone in Ask and Plan by `have_it_ask` in
+            // `agent/acp.rs`.
             ("GROK_AUTO_PERMISSION_MODE", "false"),
         ],
         install: Install::Script("curl -fsSL https://x.ai/cli/install.sh | bash"),
