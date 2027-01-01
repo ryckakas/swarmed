@@ -97,21 +97,6 @@
     }
 }
 
-/* Its button is as wide as its word, and goes under the words where they would have no room. */
-.phone-top > .problem {
-    flex-wrap: wrap;
-}
-
-.phone-top > .problem > span {
-    flex: 1 1 min(100%, 10rem);
-    min-width: 0;
-    overflow-wrap: anywhere;
-}
-
-.phone-top > .problem > .button {
-    flex: none;
-}
-
 /*
  * That the Mac cannot be reached, and then that it is back (LinkLine.tsx), one laid over the other,
  * so that the room is the same for both.

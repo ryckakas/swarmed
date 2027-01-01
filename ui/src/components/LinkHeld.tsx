@@ -7,9 +7,10 @@ import { useWords } from "../useWords";
 /**
  * The notice of a `swarmed://` link that came while the user was busy (`linkHeld`): what it
  * names, with Show, which opens it exactly as it would have opened, and Dismiss. It is laid
- * over the top of the centre, where a problem shows, holding no room of its own, so it moves
- * nothing and takes no key: the user is typing. It also hands what is on screen back to the
- * user at their next key or press (`linkMoved`), in the main window, which alone opens links.
+ * over the conversation's header, below the window's other notices, holding no room of its own,
+ * so it moves nothing and takes no key: the user is typing. It also hands what is on screen back
+ * to the user at their next key or press (`linkMoved`), in the main window, which alone opens
+ * links.
  */
 export function LinkHeld() {
     useLinkMovedUntilInput();

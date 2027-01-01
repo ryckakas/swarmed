@@ -5642,9 +5642,22 @@ button.diff-author:focus-visible {
     font-size: var(--text-md);
 }
 
+/*
+ * What the window says (`App`), above the conversation. Several notices in a narrow column can be
+ * taller than the window: they scroll then, and some of the conversation stays in sight, with room
+ * for a held link over its header. Measured by the window, as the column is as high: with a share of
+ * the column, Chrome gave a notice that had all its room a scrollbar at some widths.
+ */
+.window-notices {
+    flex: none;
+    max-height: calc(100vh - 200px);
+    overflow-y: auto;
+}
+
 .problem {
     flex: none;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: var(--space-4);
@@ -5661,9 +5674,19 @@ button.diff-author:focus-visible {
 }
 
 /*
- * A link held while the user was busy (`LinkHeld`): laid over the top of the centre, just under
- * the window's problem if one shows, in room of its own of no height, so that it moves nothing
- * the user works on. Its background is solid, as it lies over the session's header.
+ * What a notice says, beside its button. Beside the browser and the device its column is narrow:
+ * the words wrap there, and the button goes under them where both have no room, never cut off.
+ */
+:is(.problem, .link-held, .usage-notice) > span:first-child {
+    flex: 1 1 min(100%, 10rem);
+    min-width: 0;
+    overflow-wrap: anywhere;
+}
+
+/*
+ * A link held while the user was busy (`LinkHeld`): laid over the top of the conversation, just
+ * under the window's notices if any show, in room of its own of no height, so that it moves
+ * nothing the user works on. Its background is solid, as it lies over the session's header.
  */
 .link-held-room {
     flex: none;
@@ -5677,6 +5700,7 @@ button.diff-author:focus-visible {
     inset-block-start: 0;
     inset-inline: var(--space-6);
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: var(--space-4);
@@ -5688,7 +5712,8 @@ button.diff-author:focus-visible {
 
 .link-held-buttons {
     display: flex;
-    flex: none;
+    flex: 0 1 auto;
+    flex-wrap: wrap;
     gap: var(--space-1);
 }
 
@@ -5696,6 +5721,7 @@ button.diff-author:focus-visible {
 .usage-notice {
     flex: none;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: var(--space-4);
@@ -5732,7 +5758,7 @@ button.diff-author:focus-visible {
    whole line would break by the letter where the sidebar leaves the page next to no room. */
 .updated-notice p {
     flex: 1 1 16rem;
-    min-width: 10rem;
+    min-width: min(100%, 10rem);
     overflow-wrap: anywhere;
 }
 
@@ -5800,14 +5826,16 @@ button.diff-author:focus-visible {
     user-select: text;
 }
 
+/* Its three buttons go under the words in a narrow column, rather than squeeze them. */
 .stylesheet-notice-head {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
 }
 
 .stylesheet-notice-text {
-    flex: 1;
+    flex: 1 1 min(100%, 16rem);
     min-width: 0;
 }
 
@@ -17392,7 +17420,11 @@ kbd {
     flex: none;
 }
 
-/* The conversation, and beside it the task's browser when that is open. */
+/*
+ * The conversation's column, and beside it the task's browser and its device while they are open,
+ * each the whole window high. What the window is dragged by and what it says stand in the column,
+ * above the conversation, so they and the panes never lie over each other.
+ */
 .main-body {
     flex: 1;
     display: flex;
@@ -17883,7 +17915,7 @@ kbd {
 .resizer.resizer-browser {
     position: relative;
     flex: none;
-    margin: calc(var(--titlebar-height) * -1) -4px 0 -3px;
+    margin: 0 -4px 0 -3px;
 }
 
 .browser-pane {
@@ -17893,7 +17925,6 @@ kbd {
     /* As wide as asked for, as long as the conversation keeps a readable width. */
     width: max(320px, min(var(--browser-width), 100% - 360px));
     min-height: 0;
-    margin-top: calc(var(--titlebar-height) * -1);
     border-left: 1px solid var(--line);
     background: var(--panel);
 }
@@ -18401,7 +18432,7 @@ span.device-badge:hover {
 .resizer.resizer-device {
     position: relative;
     flex: none;
-    margin: calc(var(--titlebar-height) * -1) -4px 0 -3px;
+    margin: 0 -4px 0 -3px;
 }
 
 /*
@@ -18414,7 +18445,6 @@ span.device-badge:hover {
     flex-direction: column;
     width: max(280px, min(var(--device-width), 100% - 360px));
     min-height: 0;
-    margin-top: calc(var(--titlebar-height) * -1);
     border-left: 1px solid var(--line);
     background: var(--panel);
 }

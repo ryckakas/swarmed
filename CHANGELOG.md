@@ -38,6 +38,13 @@ notice adds its line under Unreleased.
   was idle or that crashed counts too. `swarmed session run` and `swarmed session send` then end
   with an error. See [When an agent stops with an
   error](docs/coding-agents.md#when-an-agent-stops-with-an-error).
+- **Notices and errors at the top of the window can be read and pressed with the browser or the
+  Device pane open.** The panes lay over the end of the text and over **Dismiss**: of the usage
+  notice, of an error, and of the notices about your stylesheet and about an update. All of them
+  now stand above the conversation, beside the panes, and the panes keep their place and size when
+  one comes or goes. In a narrow conversation the text wraps, and several notices at once scroll
+  where they would take nearly the whole window. A link that came while you were typing now waits
+  below the other notices instead of over them.
 
 ## [0.4.42] - 2027-01-01
 

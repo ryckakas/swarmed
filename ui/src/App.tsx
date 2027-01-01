@@ -76,24 +76,30 @@ export function App() {
                 onResize={setSidebarWidth}
             />
             <main className="main">
-                {/* The window has no title bar; this strip is what the user drags it by. */}
-                <div className="drag-strip" data-tauri-drag-region />
-                <Problem />
-                <LinkHeld />
-                <StylesheetNotice />
-                <UpdatedNotice />
-                {load === "ready" && <UsageNotice />}
-                {load === "loading" && <Splash />}
-                {load === "ready" && (
-                    <div className="main-body" style={besideWidths}>
-                        <div className="main-column">
-                            <SessionPane />
+                <div className="main-body" style={besideWidths}>
+                    {/* What the window says stands in the conversation's column: so the panes beside
+                        it cover none of it, and stay as they are when a notice comes or goes. */}
+                    <div className="main-column">
+                        {/* The window has no title bar; this strip is what the user drags it by. */}
+                        <div className="drag-strip" data-tauri-drag-region />
+                        <div className="window-notices">
+                            <Problem />
+                            <StylesheetNotice />
+                            <UpdatedNotice />
+                            {load === "ready" && <UsageNotice />}
                         </div>
-                        <BrowserColumn width={browserShown} onResize={setBrowserWidth} />
-                        <DeviceColumn width={deviceShown} onResize={setDeviceWidth} />
+                        <LinkHeld />
+                        {load === "loading" && <Splash />}
+                        {load === "ready" && <SessionPane />}
+                        {typeof load === "object" && <LoadError message={load.error} />}
                     </div>
-                )}
-                {typeof load === "object" && <LoadError message={load.error} />}
+                    {load === "ready" && (
+                        <>
+                            <BrowserColumn width={browserShown} onResize={setBrowserWidth} />
+                            <DeviceColumn width={deviceShown} onResize={setDeviceWidth} />
+                        </>
+                    )}
+                </div>
             </main>
             <TaskPanel
                 width={Math.min(panelWidth, widestPanel(window.innerWidth, sidebarWidth))}
