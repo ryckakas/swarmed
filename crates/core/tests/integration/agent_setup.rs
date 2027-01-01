@@ -487,3 +487,39 @@ async fn an_agent_is_installed_with_homebrew_and_set_up_in_one_go() {
         .await;
     assert!(matches!(empty, Err(Error::Install { reason, .. }) if reason.contains("nowhere")));
 }
+
+#[test]
+fn opencodes_default_is_its_own_where_it_names_a_model_as_often_as_the_agents_are_read() {
+    let fx = fixture();
+    let core = core_with_tools(&fx, &fx.paths.data_dir.join("tools"));
+    let own = &fx.paths.opencode_config_dir;
+    std::fs::create_dir_all(own).expect("dir");
+    let file = own.join("opencode.json");
+    let models = ["openrouter/a/one", "openrouter/b/two"];
+    let read_again = || {
+        let setup = core.agent_configure("opencode", Some(models.map(String::from).to_vec()));
+        setup.expect("configures").default_model
+    };
+    // What a session that leaves the model open runs on, as Swarmed has read the agents: this one,
+    // and one that opens on the same files.
+    let run_on = |core: &Core| {
+        let mut agents = core.agents().into_iter();
+        let opencode = agents.find(|agent| agent.id == "opencode");
+        opencode.expect("listed").default_model
+    };
+    executable(&fx.paths.data_dir.join("tools/opencode"), "exit 0");
+    let opened = || Core::open(fx.paths.clone()).expect("opens");
+    for (config, default) in [
+        (None, Some(models[0])),
+        (Some(r#"{ "model": "anthropic/x" }"#), None),
+        (Some(r#"{ "model": " " }"#), Some(models[0])),
+    ] {
+        if let Some(config) = config {
+            std::fs::write(&file, config).expect("writes");
+        }
+        let default = default.map(String::from);
+        assert_eq!(read_again(), default, "{config:?}");
+        assert_eq!(run_on(&core), default, "{config:?}");
+        assert_eq!(run_on(&opened()), default, "{config:?}");
+    }
+}

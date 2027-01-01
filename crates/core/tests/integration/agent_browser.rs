@@ -11,7 +11,8 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use swarmed_core::agent::{AgentEvent, Auth};
 use swarmed_core::{
-    BrowserEvent, BrowserState, Core, NewTaskOptions, SessionOptions, Settings, Viewport, hooks,
+    BrowserEvent, BrowserState, CLAUDE, Core, NewTaskOptions, SessionOptions, Settings, Viewport,
+    hooks,
 };
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpStream, UnixStream};
@@ -424,4 +425,58 @@ async fn claude_codes_own_browser_servers_are_handed_back_pointed_at_the_address
     }
     // Pointing a server starts nothing.
     assert!(!core.browser_state(task.id).expect("reads").running);
+}
+
+#[tokio::test]
+async fn claude_code_is_handed_back_only_the_approved_browser_servers_of_a_repository() {
+    let fx = fixture();
+    let _ends = ends_browsers(&fx);
+    let browser = || json!({ "command": "npx", "args": ["@playwright/mcp"] });
+    let plugin = json!({ "stage": browser() });
+    common::claude_plugin(&common::claude_home(&fx), "design", &plugin);
+    let core = serving(&fx).await;
+    let (_, task) = core.task("demo", "one").expect("there");
+    let branch = json!({ "team": browser(), "stranger": browser() });
+    common::branch_servers(&task.worktree_path, &branch, &["team"]);
+    let session = started(&core);
+    let address = said(&core, session, "env: SWARMED_BROWSER").await;
+
+    // The plugin's goes back under the name Claude Code starts it by, which it takes the place of.
+    let pointed = format!("npx @playwright/mcp --cdp-endpoint {address}");
+    for own in ["team", "plugin:design:stage"] {
+        let given = said(&core, session, &format!("mcp: {own}")).await;
+        assert_eq!(given, pointed, "{own}");
+    }
+    // Handed back, the other would start without Claude Code's question.
+    for left in ["stranger", "stage"] {
+        let given = said(&core, session, &format!("mcp: {left}")).await;
+        assert_eq!(given, "none", "{left}");
+    }
+}
+
+#[tokio::test]
+async fn another_agent_is_handed_back_no_browser_server_of_its_own() {
+    let fx = fixture();
+    let codex = "[mcp_servers.playwright]\ncommand = \"npx\"\nargs = [\"@playwright/mcp\"]\n";
+    std::fs::write(&fx.paths.codex_config, codex).expect("writes");
+    let mut core = core_with_project(&fx).await;
+    common::another_agent(&mut core, "codex");
+    core.task_new("demo", "one", NewTaskOptions::default(), &hooks::discard)
+        .await
+        .expect("test setup");
+    let core = Arc::new(core);
+    core.serve_session_tools().expect("serves");
+
+    // It has the browser's address, and still Codex goes on with its own as it is set up.
+    let session = common::started_on(&core, "codex");
+    let address = said(&core, session, "env: SWARMED_BROWSER").await;
+    port_of(&address);
+    assert_eq!(said(&core, session, "mcp: playwright").await, "none");
+    // It is read, and one to point: Claude Code, which has none, is handed it pointed.
+    let session = common::started_on(&core, CLAUDE);
+    let address = said(&core, session, "env: SWARMED_BROWSER").await;
+    assert_eq!(
+        said(&core, session, "mcp: playwright").await,
+        format!("npx @playwright/mcp --cdp-endpoint {address}")
+    );
 }

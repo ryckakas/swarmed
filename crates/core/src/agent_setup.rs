@@ -156,6 +156,7 @@ pub(crate) const KNOWN: &[Known] = &[
             in_auto: InAuto::Asks,
             effort: true,
             compact_window: true,
+            reports_servers: true,
             ..Capabilities::NONE
         },
         sign_in: "To sign in, run `claude` in a terminal once and follow /login. Swarmed uses \
@@ -621,7 +622,7 @@ impl Core {
     fn setup_of(&self, agent: &Known, config: &Table) -> AgentSetup {
         let entry = config.get(agent.id).and_then(Value::as_table);
         let models = models_listed(config, agent.id);
-        let first_is_default = picks_first(agent.id, &self.paths.opencode_config_dir);
+        let first_is_default = picks_first(agent.id, &self.paths);
         let installed = find_program(agent.program, &self.tool_dirs);
         AgentSetup {
             id: agent.id.to_string(),
@@ -732,7 +733,7 @@ impl Core {
     /// `models`, as `agent` offers them, with the default the user chose in `config` still first.
     fn default_kept(&self, agent: &Known, config: &Table, models: Vec<String>) -> Vec<String> {
         let chosen = models_listed(config, agent.id).into_iter().next();
-        let ours = picks_first(agent.id, &self.paths.opencode_config_dir);
+        let ours = picks_first(agent.id, &self.paths);
         match chosen.filter(|_| ours) {
             Some(chosen) => put_first(models, &chosen),
             None => models,
@@ -783,7 +784,7 @@ impl Core {
             agent: agent.name.to_string(),
             reason,
         };
-        if !picks_first(agent.id, &self.paths.opencode_config_dir) {
+        if !picks_first(agent.id, &self.paths) {
             return Err(refused(
                 "a session that picks no model runs on its own default, which is not Swarmed's \
                  to choose"
@@ -865,13 +866,12 @@ impl Core {
             .agents
             .write()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        let path = self.paths.agents_config();
-        let problems = Agents::reload(&mut agents, &path, &self.paths.opencode_config_dir)?;
+        let problems = Agents::reload(&mut agents, &self.paths)?;
         if problems.is_empty() {
             return Ok(());
         }
         Err(Error::Config {
-            path,
+            path: self.paths.agents_config(),
             message: problems.join(" "),
         })
     }
@@ -936,6 +936,7 @@ mod tests {
             effort: false,
             fast: false,
             compact_window: false,
+            reports_servers: false,
         };
         let claude = Capabilities {
             hears_mid_turn: true,
@@ -951,6 +952,7 @@ mod tests {
             effort: true,
             fast: false,
             compact_window: true,
+            reports_servers: true,
         };
         let codex = Capabilities {
             in_auto: InAuto::Asks,
@@ -1008,6 +1010,7 @@ mod tests {
                 "effort": true,
                 "fast": false,
                 "compact_window": true,
+                "reports_servers": true,
             })
         );
         let by_hand = told("goose");

@@ -45,14 +45,13 @@ use serde_json::Value;
 
 use super::{DeviceIds, DevicePlatform, DeviceState};
 use super::{records, servers};
-use crate::Core;
-use crate::agents::CLAUDE;
 use crate::error::{Error, Result};
 use crate::mcp::McpServer;
-use crate::paths::ClaudeDirs;
+use crate::own_config::Where;
 use crate::sessions::Session;
 use crate::settings::{AndroidDisplay, Settings};
 use crate::store::Task;
+use crate::{Core, mcp_pool};
 
 /// The variable an agent and its processes find the task's simulator's UDID in.
 pub(crate) const IOS_ENV: &str = "SWARMED_IOS_DEVICE";
@@ -250,12 +249,14 @@ fn platform_asked(arguments: &Value) -> Result<DevicePlatform> {
 
 impl Core {
     /// What the agent of `session`, in `task`, is told of the task's devices, with the
-    /// simulator servers among `servers` pointed at its simulator once it is made. For Claude
-    /// Code, its own such servers, read from its files in `claude`, are added to `servers`,
-    /// pointed, to take the place of its own. `None` for a chat, which has no device.
+    /// simulator servers among `servers` pointed at its simulator once it is made. Of an agent
+    /// that takes back servers of its own (`mcp_pool::hand_back`), as Claude Code does, its
+    /// simulator servers are added to `servers`, pointed, to take the place of those it has; one
+    /// of a name `servers` has already, the browser's step's among them, is left. `None` for a
+    /// chat, which has no device.
     pub(crate) fn devices_for_agent(
         &self,
-        (session, claude): (&Session, &ClaudeDirs),
+        (session, at): (&Session, Where<'_>),
         (task, settings): (&Task, &Settings),
         servers: &mut Vec<McpServer>,
     ) -> Option<AgentDevices> {
@@ -263,11 +264,11 @@ impl Core {
             return None;
         }
         let ids = self.device_ids(task.id);
-        let udid = ids.ios.as_deref();
-        if let Some(udid) = udid.filter(|_| session.agent == CLAUDE) {
-            self.claude_code_simulator_servers(claude, task, udid, servers);
-        }
-        let pointed = udid.map_or_else(Vec::new, |udid| servers::point_all(servers, udid));
+        let pointed = ids.ios.as_deref().map_or_else(Vec::new, |udid| {
+            let acts_there = |server: &McpServer| servers::pointed(server, udid).is_some();
+            mcp_pool::hand_back(&session.agent, at, acts_there, servers);
+            servers::point_all(servers, udid)
+        });
         Some(AgentDevices {
             picked: picked(settings),
             ids,
@@ -287,26 +288,6 @@ impl Core {
             settings.android_display
         };
         display == AndroidDisplay::Window
-    }
-
-    /// Adds to `servers` Claude Code's own servers for a session in `task` that would be given
-    /// the simulator `udid`, read from its files in `claude`: those it starts without asking
-    /// and its plugins'. One of a name `servers` has already, the browser's step's among them,
-    /// is left.
-    fn claude_code_simulator_servers(
-        &self,
-        claude: &ClaudeDirs,
-        task: &Task,
-        udid: &str,
-        servers: &mut Vec<McpServer>,
-    ) {
-        let own = self.claude_code_own_servers(claude, task);
-        let taken = |server: &McpServer| servers.iter().any(|known| known.name == server.name);
-        let own: Vec<McpServer> = own
-            .into_iter()
-            .filter(|server| servers::pointed(server, udid).is_some() && !taken(server))
-            .collect();
-        servers.extend(own);
     }
 
     /// `show_browser` with `device`, called by session `from`'s agent: starts the task's device

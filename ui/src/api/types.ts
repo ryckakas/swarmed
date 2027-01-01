@@ -2502,7 +2502,10 @@ export interface TaskNaming {
 /** An MCP server as the settings show it. Secrets are named, never shown. */
 export interface McpServerView {
     name: string;
-    /** `swarmed` for one set up here, `claude` for one of Claude Code's own. */
+    /**
+     * Whose it is: `swarmed` for one set up here, and the agent's id (`claude`, `codex`) for one
+     * of an agent's own.
+     */
     origin: string;
     /** `stdio` for a command, `http` for an address, empty if Swarmed cannot tell. */
     kind: string;
@@ -2510,7 +2513,11 @@ export interface McpServerView {
     target: string;
     secrets: string[];
     enabled: boolean;
-    /** What Claude Code last said of it, such as `connected`; `null` if it has not. */
+    /**
+     * What the agent last said of it, such as `connected`, if it is one that says
+     * (`Capabilities.reports_servers`), and of one set up here Claude Code; `null` if nothing was
+     * said.
+     */
     status: string | null;
 }
 
@@ -3709,6 +3716,11 @@ export interface Capabilities {
     fast: boolean;
     /** Whether its sessions can be given a size to compact at (`Session.compact_window`). */
     compact_window: boolean;
+    /**
+     * Whether it tells, as a session on it starts, what became of every server it has, its own
+     * among them, which the list of servers then shows (`McpServerView.status`).
+     */
+    reports_servers: boolean;
 }
 
 /** Which side of a usage window is stated: how much is used, or how much remains. */

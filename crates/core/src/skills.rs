@@ -35,7 +35,7 @@ use crate::commands::{self, CommandKind};
 use crate::error::{Error, Result};
 use crate::front_matter::{front_matter, without_front_matter};
 use crate::lenient::{self, Problems};
-use crate::own_config::{own_config, own_configs};
+use crate::own_config::{Where, own_config, own_configs};
 use crate::paths::{self, ClaudeDirs, Paths};
 use crate::{Core, Session, whole_file};
 
@@ -166,21 +166,18 @@ fn repo_skills(worktree: &Path) -> Vec<Skill> {
 }
 
 /// Whether `agent` reads the skills of `origin` by itself, so that it need not be offered them.
-/// Claude Code reads its own and its plugins'; another agent, what its `OwnConfig` says, or
-/// the rule most follow when Swarmed reads none of its files.
+/// That is what its `OwnConfig` says, or the rule most follow when Swarmed reads none of its
+/// files.
 fn reads_itself(agent: &str, origin: &str) -> bool {
-    if agent == CLAUDE {
-        return matches!(origin, CLAUDE | PLUGINS | REPO_CLAUDE);
-    }
     own_config(agent).map_or_else(
         || reads_by_default(agent, origin),
         |config| config.reads_skills(origin),
     )
 }
 
-/// Whether `agent`, any but Claude Code, reads the skills of `origin` by itself unless its
-/// `OwnConfig` says otherwise: its own, and those of the folders several agents share, the
-/// user's and the repository's. Codex and OpenCode do.
+/// Whether `agent` reads the skills of `origin` by itself unless its `OwnConfig` says otherwise:
+/// its own, and those of the folders several agents share, the user's and the repository's.
+/// Codex and OpenCode do.
 pub(crate) fn reads_by_default(agent: &str, origin: &str) -> bool {
     match origin {
         PLUGINS | REPO_CLAUDE => false,
@@ -190,13 +187,15 @@ pub(crate) fn reads_by_default(agent: &str, origin: &str) -> bool {
 }
 
 impl Paths {
-    /// Where each agent keeps its skills, by whose they are: Claude Code's, in its files in
-    /// `claude`, then each of those whose own files Swarmed reads (`own_config.rs`). The
-    /// folder several agents read, in the user's home, goes last, by `agents`.
+    /// Where each agent whose own files Swarmed reads (`own_config.rs`) keeps its skills, by whose
+    /// they are, Claude Code's in its files in `claude`. The folder several agents read, in the
+    /// user's home, goes last, by `agents`.
     fn skill_folders(&self, claude: &ClaudeDirs) -> Vec<(&'static str, PathBuf)> {
-        let mut folders = vec![(CLAUDE, claude.home.join("skills"))];
+        let mut folders = Vec::new();
         for config in own_configs() {
-            let own = config.skill_folders(self).into_iter();
+            let own = config
+                .skill_folders(Where::nowhere(self, claude))
+                .into_iter();
             folders.extend(own.map(|folder| (config.id(), folder)));
         }
         folders.push((AGENTS, self.user_home().join(".agents").join("skills")));

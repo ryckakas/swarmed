@@ -29,7 +29,7 @@
 //! - `on`: turned on, and nothing stands in its way.
 //!
 //! Registrations come from repolore's doctor, which knows every client repolore registers
-//! with, and from Swarmed's own readers of Claude Code, its plugins, Codex, OpenCode and
+//! with, and from Swarmed's own readers of the agents' configurations (`own_config.rs`) and
 //! `mcp.toml`. Swarmed runs a command only for one of repolore's doctor, found again by its
 //! key, and only for one that belongs to no folder (`removal`): a folder's would run in none.
 //! The user's own server in Claude Code or Codex is removed by its client's command, built
@@ -80,21 +80,19 @@ use serde_json::Value;
 
 use crate::agent::AgentEvent;
 use crate::agent_setup::find_program;
-use crate::agents::CLAUDE;
 use crate::error::{Error, Result};
 use crate::hooks::{self, OutputSink};
 use crate::installers::{Printed, argv_for_shell};
-use crate::mcp::{self, McpServer, McpTransport};
+use crate::mcp::{McpServer, McpTransport};
 use crate::mcp_own::quoted;
-use crate::own_config::{own_config, own_configs};
-use crate::paths::ClaudeDirs;
+use crate::own_config::{Registered, Where, own_config, own_configs};
 use crate::repolore::{
     self, Doctor, FirstLine, Home, MANAGED_ENV, MANAGER, MINIMUM, Page, Registration, Repolore,
     SERVER_PROGRAM, ServerStatus,
 };
 use crate::sessions::SessionStatus;
-use crate::store::{Store, Task};
-use crate::{Core, lock, mcp_plugins};
+use crate::store::Store;
+use crate::{Core, lock};
 
 /// The built-in repolore's name: what its tools appear under, and what operations take.
 pub const REPOLORE: &str = "repolore";
@@ -531,7 +529,6 @@ fn keyed(said: &[Registration]) -> Vec<(String, &Registration)> {
 /// The client's name, to show.
 fn client_name(client: &str) -> &str {
     match client {
-        CLAUDE => "Claude Code",
         "swarmed" => "Swarmed",
         other => own_config(other).map_or(other, |config| config.name()),
     }
@@ -544,30 +541,8 @@ fn client_name(client: &str) -> &str {
 /// repolore writes is never parsed for a name: it writes it unquoted. Anything else belongs
 /// to a folder, or is no command, and is the user's step.
 fn removal(said: &Registration) -> Option<Vec<String>> {
-    let name = said.name.as_str();
-    let argv = match (said.client.as_str(), said.scope.as_str()) {
-        (CLAUDE, "user") => owned(&["claude", "mcp", "remove", name, "--scope", "user"]),
-        (CLAUDE, "plugin") => plugin_removal(said)?,
-        (client, scope) => own_config(client)?.mcp_removal(scope, name)?,
-    };
+    let argv = own_config(&said.client)?.mcp_removal(said)?;
     remover(&argv).is_some().then_some(argv)
-}
-
-fn owned(words: &[&str]) -> Vec<String> {
-    words.iter().map(ToString::to_string).collect()
-}
-
-/// repolore's command that uninstalls the plugin bringing `said`, if it has the six words of
-/// `claude plugin uninstall <id> --scope <scope>`, for the plugin the registration is named
-/// after (`plugin:<plugin>:<server>`). Its exact shape is `remover`'s to hold.
-fn plugin_removal(said: &Registration) -> Option<Vec<String>> {
-    let argv = said.remove_command()?;
-    let [_, _, _, id, _, _] = argv.as_slice() else {
-        return None;
-    };
-    let plugin = id.split('@').next().unwrap_or_default();
-    let named = said.name.starts_with(&format!("plugin:{plugin}:"));
-    named.then_some(argv)
 }
 
 /// The program a remove command `argv` starts with, if Swarmed runs it itself: exactly
@@ -1081,37 +1056,6 @@ impl Core {
         }))
     }
 
-    /// Which repolore the agent of a session on `agent` in `task` starts with, given the
-    /// other agents' servers `shared` and the ones set up here, `own`: the built-in, one of its
-    /// own or another's, or none. A repolore of the agent's own, a repository's `.mcp.json`
-    /// one among them, or another agent's goes before the built-in, which is then taken out
-    /// of `own`: never two at once. The gate (`builtin_repolore`) reads no repository's file.
-    /// Claude Code's own configuration is read from its files in `claude`, the session's
-    /// account's.
-    pub(crate) fn repolore_use(
-        &self,
-        (agent, claude): (&str, &ClaudeDirs),
-        task: &Task,
-        shared: &[McpServer],
-        own: &mut Vec<McpServer>,
-    ) -> RepoloreUse {
-        let other = |server: &McpServer| repolore_like(server) && !is_builtin(server);
-        // Its own configuration is read only when what it is given does not tell already.
-        let has = || {
-            self.agent_own_servers(agent, task, claude)
-                .iter()
-                .any(repolore_like)
-        };
-        if shared.iter().chain(own.iter()).any(other) || has() {
-            own.retain(|server| !is_builtin(server));
-            return RepoloreUse::Elsewhere;
-        }
-        if own.iter().any(is_builtin) {
-            return RepoloreUse::Builtin;
-        }
-        RepoloreUse::None
-    }
-
     /// Has repolore refresh the built-in's index if one is due, without waiting: for a
     /// session that started with the built-in.
     pub(crate) fn repolore_refresh(&self) {
@@ -1284,29 +1228,12 @@ impl Core {
     /// the servers set up here. Claude Code's are the main account's (`accounts.rs`): no
     /// session asks.
     fn found_in_readers(&self, own: &[McpServer]) -> Vec<Found> {
-        let paths = &self.paths;
-        let claude = paths.main_claude();
+        let claude = self.paths.main_claude();
+        let nowhere = Where::nowhere(&self.paths, &claude);
         let mut found = Vec::new();
-        for (folder, server) in mcp::claude_code_servers_anywhere(&claude.config) {
-            let place = folder.as_ref().map_or_else(
-                || "Claude Code's own servers".to_string(),
-                |folder| format!("Claude Code's servers for {folder}"),
-            );
-            let scope = folder.as_ref().map_or("user", |_| "local");
-            found.extend(Found::of(CLAUDE, scope, &server, &place));
-        }
-        for server in mcp_plugins::plugin_servers(&claude.home) {
-            found.extend(Found::of(
-                CLAUDE,
-                "plugin",
-                &server,
-                "Claude Code's plugins",
-            ));
-        }
         for config in own_configs() {
-            let place = config.mcp_place();
-            let of = |server: &McpServer| Found::of(config.id(), "user", server, place);
-            found.extend(config.mcp_servers(paths).iter().filter_map(of));
+            let of = |at: Registered| Found::of(config.id(), at.scope, &at.server, &at.place);
+            found.extend(config.mcp_registered(nowhere).into_iter().filter_map(of));
         }
         let place = "the MCP servers set up in Swarmed";
         found.extend(
@@ -1314,26 +1241,6 @@ impl Core {
                 .filter_map(|server| Found::of("swarmed", "own", server, place)),
         );
         found
-    }
-
-    /// The servers `agent` has in its own configuration, which it starts by itself: Claude
-    /// Code's read from its files in `claude`, the session's account's.
-    fn agent_own_servers(&self, agent: &str, task: &Task, claude: &ClaudeDirs) -> Vec<McpServer> {
-        let paths = &self.paths;
-        match agent {
-            CLAUDE => {
-                let project = self.store().project_by_id(task.project_id).ok().flatten();
-                let repo = project.and_then(|project| project.repo().ok().map(Path::to_path_buf));
-                let repo = repo.unwrap_or_else(|| task.worktree_path.clone());
-                let worktree = &task.worktree_path;
-                // Of the repository's `.mcp.json`, only what the user approved in Claude Code:
-                // a branch's file alone does not take the built-in away.
-                let mut own = mcp::claude_code_servers_to_share(claude, &repo, worktree);
-                own.extend(mcp_plugins::plugin_servers(&claude.home));
-                own
-            }
-            other => own_config(other).map_or_else(Vec::new, |config| config.mcp_servers(paths)),
-        }
     }
 
     /// What Claude Code said of the built-in `name` as the newest session running here that
@@ -1372,6 +1279,36 @@ impl Core {
         let open = |(_, page): &mut (u64, Page)| page.alive() && page.address().is_some();
         slot.page.as_mut().is_some_and(open)
     }
+}
+
+/// Which repolore the agent of a session on `agent` starts with, given the other agents'
+/// servers `shared` and the ones set up here, `own`: the built-in, one of its own or another's,
+/// or none. A repolore of the agent's own, a repository's `.mcp.json` one among them, or another
+/// agent's goes before the built-in, which is then taken out of `own`: never two at once. The
+/// gate (`builtin_repolore`) reads no repository's file, while the agent's own configuration is
+/// read `at` where the session starts.
+pub(crate) fn repolore_use(
+    agent: &str,
+    at: Where<'_>,
+    shared: &[McpServer],
+    own: &mut Vec<McpServer>,
+) -> RepoloreUse {
+    let other = |server: &McpServer| repolore_like(server) && !is_builtin(server);
+    // Its own configuration is read only when what it is given does not tell already. Of a
+    // repository's file only what the user approved is in it: a branch's file alone does not take
+    // the built-in away.
+    let has = || {
+        let servers = own_config(agent).map_or_else(Vec::new, |config| config.mcp_servers(at));
+        servers.iter().any(repolore_like)
+    };
+    if shared.iter().chain(own.iter()).any(other) || has() {
+        own.retain(|server| !is_builtin(server));
+        return RepoloreUse::Elsewhere;
+    }
+    if own.iter().any(is_builtin) {
+        return RepoloreUse::Builtin;
+    }
+    RepoloreUse::None
 }
 
 /// Makes the built-in's `home`: a copy of the user's own setup with `copy`, else an empty

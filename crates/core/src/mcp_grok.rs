@@ -21,7 +21,7 @@ use crate::agents::CLAUDE;
 use crate::mcp::McpServer;
 use crate::mcp_codex::McpToml;
 use crate::mcp_own::McpServerView;
-use crate::own_config::OwnConfig;
+use crate::own_config::{OwnConfig, Where};
 use crate::paths::Paths;
 use crate::skills::{AGENTS, PLUGINS, REPO_AGENTS, REPO_CLAUDE};
 
@@ -53,16 +53,20 @@ impl OwnConfig for Grok {
         "Grok Build's config.toml"
     }
 
-    fn mcp_views(&self, paths: &Paths) -> Vec<McpServerView> {
-        GROK_TOML.views(&paths.grok_config)
+    fn mcp_views(&self, at: Where<'_>) -> Vec<McpServerView> {
+        GROK_TOML.views(&at.paths.grok_config)
     }
 
-    fn mcp_servers(&self, paths: &Paths) -> Vec<McpServer> {
-        GROK_TOML.servers(&paths.grok_config)
+    fn mcp_servers(&self, at: Where<'_>) -> Vec<McpServer> {
+        GROK_TOML.servers(&at.paths.grok_config)
     }
 
-    fn skill_folders(&self, paths: &Paths) -> Vec<PathBuf> {
-        let grok = paths.grok_config.parent().unwrap_or_else(|| Path::new(""));
+    fn skill_folders(&self, at: Where<'_>) -> Vec<PathBuf> {
+        let grok = at
+            .paths
+            .grok_config
+            .parent()
+            .unwrap_or_else(|| Path::new(""));
         vec![grok.join("skills")]
     }
 
@@ -90,6 +94,7 @@ mod tests {
 
     use super::*;
     use crate::mcp::McpTransport;
+    use crate::repolore::Registration;
 
     #[test]
     fn grok_servers_are_read_with_their_headers_and_shown_without_their_values() {
@@ -104,6 +109,8 @@ mod tests {
             cursor_mcp: dir.path().join("cursor/mcp.json"),
             chrome_caches: None,
         };
+        let claude = paths.main_claude();
+        let at = Where::nowhere(&paths, &claude);
         let config = r#"
 model = "grok-4.7"
 
@@ -125,7 +132,7 @@ enabled = false
         std::fs::create_dir_all(dir.path().join("grok")).expect("dir");
         std::fs::write(&paths.grok_config, config).expect("writes");
 
-        let views = Grok.mcp_views(&paths);
+        let views = Grok.mcp_views(at);
         let shown: Vec<(&str, &str, bool)> = views
             .iter()
             .map(|view| (view.name.as_str(), view.kind.as_str(), view.enabled))
@@ -141,10 +148,10 @@ enabled = false
         assert_eq!(views[0].secrets, ["Authorization"]);
         assert!(views.iter().all(|view| view.origin == "grok"));
         assert!(!format!("{views:?}").contains("sk-"));
-        let names: Vec<String> = Grok.mcp_names(&paths).into_iter().collect();
+        let names: Vec<String> = Grok.mcp_names(at).into_iter().collect();
         assert_eq!(names, ["docs", "off", "tracker"]);
 
-        let servers = Grok.mcp_servers(&paths);
+        let servers = Grok.mcp_servers(at);
         let docs = McpTransport::Http {
             url: "https://example.com/mcp".into(),
             headers: BTreeMap::from([("Authorization".into(), "Bearer sk-header".into())]),
@@ -152,8 +159,13 @@ enabled = false
         assert_eq!(servers.len(), 2);
         assert_eq!(servers[0].transport, docs);
         assert!(!format!("{servers:?}").contains("sk-"));
-        assert_eq!(Grok.skill_folders(&paths), [dir.path().join("grok/skills")]);
-        assert_eq!(Grok.mcp_removal("user", "docs"), None);
+        assert_eq!(Grok.skill_folders(at), [dir.path().join("grok/skills")]);
+        let said = Registration {
+            scope: "user".into(),
+            name: "docs".into(),
+            ..Registration::default()
+        };
+        assert_eq!(Grok.mcp_removal(&said), None);
     }
 
     #[test]

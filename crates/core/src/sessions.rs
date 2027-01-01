@@ -25,7 +25,7 @@ use crate::agents::DEFAULT_AGENT;
 use crate::apps;
 use crate::background::{self, BackgroundCount};
 use crate::browser::{self, AgentBrowser};
-use crate::builtin_mcp::RepoloreUse;
+use crate::builtin_mcp::{self, RepoloreUse};
 use crate::chats;
 use crate::checkpoints;
 use crate::commands::SlashCommand;
@@ -42,6 +42,7 @@ use crate::groups;
 use crate::marks::{Mark, MarkColour};
 use crate::mcp::{McpServer, McpTransport};
 use crate::memories;
+use crate::own_config::Where;
 use crate::paths::{ClaudeDirs, Paths};
 use crate::queue::{self, Queues};
 use crate::rewind;
@@ -55,8 +56,8 @@ use crate::toolserver::{
     take_views,
 };
 use crate::{
-    Core, PullFix, Scheduled, Watched, elsewhere, git, lock, outside, parents, peers, publish,
-    remote, returned, roles, snooze, views,
+    Core, PullFix, Scheduled, Watched, elsewhere, git, lock, mcp_pool, outside, parents, peers,
+    publish, remote, returned, roles, snooze, views,
 };
 
 mod handover;
@@ -1707,19 +1708,26 @@ impl Core {
         // account's directory for an account's login, else `~/.claude` (`accounts.rs`).
         let claude = self.paths.claude_dirs_started(&auth);
         let settings = self.settings()?;
-        let mut mcp_servers = self.mcp_servers_for(&session.agent, &task, &claude)?;
+        let repo = self.repo_or_worktree(&task)?;
+        // The same for everything that reads an agent's own files for this start.
+        let at = Where {
+            paths: &self.paths,
+            repo: &repo,
+            worktree: &task.worktree_path,
+            claude: &claude,
+        };
+        let mut mcp_servers = self.mcp_servers_for(&session.agent, at)?;
         let mut own = self.own_mcp_servers()?;
         // Before any is left out by name, so that every other repolore is seen.
-        let repolore = self.repolore_use((&session.agent, &claude), &task, &mcp_servers, &mut own);
+        let repolore = builtin_mcp::repolore_use(&session.agent, at, &mcp_servers, &mut own);
         // One set up here goes before another agent's of the same name.
         mcp_servers.retain(|shared| own.iter().all(|server| server.name != shared.name));
         mcp_servers.extend(own);
         // The user's own browser servers act on the task's browser, through the session's
         // address, which its agent and what it runs also find in a variable.
-        let browser = self.browser_for_agent((&session, &claude), &task, &mut mcp_servers);
+        let browser = self.browser_for_agent((&session, at), &task, &mut mcp_servers);
         // Its simulator servers use the task's simulator, once it is made.
-        let devices =
-            self.devices_for_agent((&session, &claude), (&task, &settings), &mut mcp_servers);
+        let devices = self.devices_for_agent((&session, at), (&task, &settings), &mut mcp_servers);
         mcp_servers.extend(self.own_tools(session.id, spool));
         let endpoint = browser.as_ref().map(|browser| browser.endpoint.as_str());
         // The variables name the devices the servers and the guidance do: one reading of them.
@@ -1979,24 +1987,20 @@ impl Core {
 
     /// The MCP servers of the other agents that a session on `agent` lacks: see `mcp_pool`.
     /// Each agent's are read from its own configuration now, so one added there since is in;
-    /// Claude Code's from its files in `claude`, the session's account's for its own sessions.
-    fn mcp_servers_for(
-        &self,
-        agent: &str,
-        task: &Task,
-        claude: &ClaudeDirs,
-    ) -> Result<Vec<McpServer>> {
+    /// Claude Code's from its files in `at`, the session's account's for its own sessions.
+    fn mcp_servers_for(&self, agent: &str, at: Where<'_>) -> Result<Vec<McpServer>> {
         if !self.agents_now().gets_shared_mcp_servers(agent)? {
             return Ok(vec![]);
         }
-        // A chat has no repository: its folder stands in for one.
-        let repo = self
-            .store()
-            .project_by_id(task.project_id)?
-            .and_then(|project| project.repo().ok().map(Path::to_path_buf));
-        let repo = repo.unwrap_or_else(|| task.worktree_path.clone());
-        let paths = &self.paths;
-        Ok(paths.shared_mcp_servers(agent, (&repo, &task.worktree_path), claude))
+        Ok(mcp_pool::shared_mcp_servers(agent, at))
+    }
+
+    /// The repository `task` is in, for what an agent keeps by folder. A chat and a group have
+    /// none: the folder they work in stands in for it.
+    fn repo_or_worktree(&self, task: &Task) -> Result<PathBuf> {
+        let project = self.store().project_by_id(task.project_id)?;
+        let repo = project.and_then(|project| project.repo().ok().map(Path::to_path_buf));
+        Ok(repo.unwrap_or_else(|| task.worktree_path.clone()))
     }
 
     /// Gives a session a title of the user's choosing.

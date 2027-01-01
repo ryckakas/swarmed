@@ -16,16 +16,14 @@ use crate::agent::{AcpBackend, AgentBackend, ClaudeBackend, InAuto};
 use crate::agent_setup::{self, defaults_to_first_listed};
 use crate::error::{Error, Result};
 use crate::lenient::{self, Problems};
-use crate::mcp_opencode::opencode_model;
+use crate::own_config::own_config;
+use crate::paths::Paths;
 
 /// The id of the agent every installation has.
 pub const CLAUDE: &str = "claude";
 
 /// The id of the agent a session runs on unless another is chosen.
 pub const DEFAULT_AGENT: &str = CLAUDE;
-
-/// The id OpenCode is set up under.
-const OPENCODE: &str = "opencode";
 
 /// One model an agent offers, as a menu lists it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -170,6 +168,10 @@ pub struct Capabilities {
     pub fast: bool,
     /// Whether its sessions can be given a size to compact at (`compacting.rs`).
     pub compact_window: bool,
+    /// Whether it tells, as a session on it starts, what became of every server it has, its own
+    /// among them: the list of servers then shows that, and the ones only it knows of
+    /// (`mcp_own.rs`). What an ACP agent's start lists is only what Swarmed passed it.
+    pub reports_servers: bool,
 }
 
 impl Capabilities {
@@ -188,6 +190,7 @@ impl Capabilities {
         effort: false,
         fast: false,
         compact_window: false,
+        reports_servers: false,
     };
 
     /// Whether it is never given a variable of this name.
@@ -255,10 +258,12 @@ struct AgentConfig {
 }
 
 /// Whether a session on agent `id` that leaves the model open runs on the first model its
-/// entry lists (`defaults_to_first_listed`), with `opencode` OpenCode's configuration
-/// directory: a model named there is OpenCode's default, and Swarmed picks none.
-pub(crate) fn picks_first(id: &str, opencode: &Path) -> bool {
-    defaults_to_first_listed(id) && !(id == OPENCODE && opencode_model(opencode).is_some())
+/// entry lists (`defaults_to_first_listed`). Not where the agent's own configuration names a
+/// model ([`OwnConfig::model_named`](crate::own_config::OwnConfig::model_named)): that is its
+/// default, and Swarmed picks none.
+pub(crate) fn picks_first(id: &str, paths: &Paths) -> bool {
+    let named = || own_config(id).and_then(|config| config.model_named(paths));
+    defaults_to_first_listed(id) && named().is_none()
 }
 
 /// The agents by id, each with the backend that runs it.
@@ -344,28 +349,28 @@ impl Agents {
         Self(BTreeMap::from([(CLAUDE.to_string(), agent)]))
     }
 
-    /// Claude Code plus the ACP agents in `agents.toml`, if that file exists. `opencode` is
-    /// OpenCode's configuration directory. What of the file cannot be understood is left out
-    /// (`problems_in` says what): it never keeps Swarmed from starting.
-    pub(crate) fn load(config: &Path, opencode: &Path) -> Result<Self> {
+    /// Claude Code plus the ACP agents in `agents.toml`, if that file exists. What of the file
+    /// cannot be understood is left out (`problems_in` says what): it never keeps Swarmed from
+    /// starting.
+    pub(crate) fn load(paths: &Paths) -> Result<Self> {
         let mut agents = Self::only_claude(Arc::new(ClaudeBackend::default()));
-        agents.reload(config, opencode)?;
+        agents.reload(paths)?;
         Ok(agents)
     }
 
     /// Reads `agents.toml` again: the agents it listed before are replaced by the ones it lists
     /// now. Claude Code and agents registered directly stay as they are. An entry that cannot
     /// be read is left out, and a file that is not TOML leaves everything as it was; what that
-    /// was is returned, said for the user. OpenCode's own configuration, in `opencode`, is read
-    /// with it: a model the user chose there is OpenCode's default, and Swarmed picks none.
-    pub(crate) fn reload(&mut self, config: &Path, opencode: &Path) -> Result<Problems> {
-        let text = lenient::read_if_there(config)?.unwrap_or_default();
+    /// was is returned, said for the user. The agents' own configurations are read with it, for
+    /// the model one of them names ([`picks_first`]).
+    pub(crate) fn reload(&mut self, paths: &Paths) -> Result<Problems> {
+        let text = lenient::read_if_there(&paths.agents_config())?.unwrap_or_default();
         let Some((entries, problems)) = entries_in(&text) else {
             return Ok(problems_in_text(&text));
         };
         self.0.retain(|_, agent| !agent.from_file);
         for (id, entry) in entries {
-            let first_listed = picks_first(&id, opencode);
+            let first_listed = picks_first(&id, paths);
             self.add(id, entry, first_listed);
         }
         Ok(problems)
@@ -501,12 +506,13 @@ mod tests {
     use super::*;
     use crate::agent::{AgentCommand, AgentEvent, SessionSpec, Supervision};
     use crate::agent_setup::KNOWN;
+    use crate::own_config::tests::paths_in;
 
     fn load(toml: &str) -> Result<Agents> {
         let dir = tempfile::tempdir()?;
-        let path = dir.path().join("agents.toml");
-        std::fs::write(&path, toml)?;
-        Agents::load(&path, dir.path())
+        let paths = paths_in(dir.path());
+        std::fs::write(paths.agents_config(), toml)?;
+        Agents::load(&paths)
     }
 
     #[test]
@@ -639,21 +645,22 @@ OPENCODE_CONFIG = "/tmp/x"
     #[test]
     fn a_model_named_in_opencodes_own_configuration_stays_its_default() {
         let dir = tempfile::tempdir().expect("folder");
-        let path = dir.path().join("agents.toml");
+        let paths = paths_in(dir.path());
         std::fs::write(
-            &path,
+            paths.agents_config(),
             "[opencode]\ncommand = \"opencode\"\nmodels = [\"openrouter/a/one\"]\n",
         )
         .expect("writes");
         let default_model = |agents: &Agents| agents.default_model("opencode");
 
-        let mut agents = Agents::load(&path, dir.path()).expect("loads");
+        let mut agents = Agents::load(&paths).expect("loads");
         assert_eq!(default_model(&agents), Some("openrouter/a/one".to_string()));
 
         // The user chose a model there: it is OpenCode's default, and Swarmed picks none.
         let own = "{ // mine\n \"model\": \"anthropic/claude\" }";
-        std::fs::write(dir.path().join("opencode.jsonc"), own).expect("writes");
-        agents.reload(&path, dir.path()).expect("reloads");
+        std::fs::create_dir(&paths.opencode_config_dir).expect("folder");
+        std::fs::write(paths.opencode_config_dir.join("opencode.jsonc"), own).expect("writes");
+        agents.reload(&paths).expect("reloads");
         assert_eq!(default_model(&agents), None);
     }
 
@@ -678,11 +685,7 @@ OPENCODE_CONFIG = "/tmp/x"
 
     #[test]
     fn a_missing_file_means_only_claude_and_what_cannot_be_read_costs_only_itself() {
-        let missing = Agents::load(
-            Path::new("/nonexistent/agents.toml"),
-            Path::new("/nonexistent"),
-        )
-        .expect("loads");
+        let missing = Agents::load(&paths_in(Path::new("/nonexistent"))).expect("loads");
         assert_eq!(missing.infos().len(), 1);
 
         // A misspelt entry, a redefined Claude Code and a key from a newer Swarmed: the rest
@@ -718,20 +721,15 @@ OPENCODE_CONFIG = "/tmp/x"
     #[test]
     fn a_file_that_is_not_toml_leaves_the_agents_as_they_were() {
         let dir = tempfile::tempdir().expect("temp dir");
-        let path = dir.path().join("agents.toml");
+        let paths = paths_in(dir.path());
+        let path = paths.agents_config();
         std::fs::write(&path, "[a]\ncommand = \"a\"\n").expect("writes");
-        let mut agents = Agents::load(&path, dir.path()).expect("loads");
+        let mut agents = Agents::load(&paths).expect("loads");
         std::fs::write(&path, "[a\ncommand = \"a\"\n").expect("writes");
-        let problems = agents.reload(&path, dir.path()).expect("reloads");
+        let problems = agents.reload(&paths).expect("reloads");
         assert!(problems[0].contains("not TOML (line 1"), "{problems:?}");
         assert_eq!(agents.infos().len(), 2);
         // Opened that way, Swarmed starts with Claude Code alone.
-        assert_eq!(
-            Agents::load(&path, dir.path())
-                .expect("loads")
-                .infos()
-                .len(),
-            1
-        );
+        assert_eq!(Agents::load(&paths).expect("loads").infos().len(), 1);
     }
 }

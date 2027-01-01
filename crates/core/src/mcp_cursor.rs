@@ -38,8 +38,7 @@ use crate::agents::CLAUDE;
 use crate::mcp::{McpServer, McpTransport};
 use crate::mcp_opencode::plain_json;
 use crate::mcp_own::{McpServerView, quoted};
-use crate::own_config::OwnConfig;
-use crate::paths::Paths;
+use crate::own_config::{OwnConfig, Where};
 use crate::skills::{AGENTS, REPO_AGENTS, REPO_CLAUDE};
 use crate::{mcp_codex, mcp_grok};
 
@@ -62,16 +61,20 @@ impl OwnConfig for Cursor {
         "Cursor's mcp.json"
     }
 
-    fn mcp_views(&self, paths: &Paths) -> Vec<McpServerView> {
-        cursor_views(&paths.cursor_mcp)
+    fn mcp_views(&self, at: Where<'_>) -> Vec<McpServerView> {
+        cursor_views(&at.paths.cursor_mcp)
     }
 
-    fn mcp_servers(&self, paths: &Paths) -> Vec<McpServer> {
-        cursor_servers(&paths.cursor_mcp)
+    fn mcp_servers(&self, at: Where<'_>) -> Vec<McpServer> {
+        cursor_servers(&at.paths.cursor_mcp)
     }
 
-    fn skill_folders(&self, paths: &Paths) -> Vec<PathBuf> {
-        let cursor = paths.cursor_mcp.parent().unwrap_or_else(|| Path::new(""));
+    fn skill_folders(&self, at: Where<'_>) -> Vec<PathBuf> {
+        let cursor = at
+            .paths
+            .cursor_mcp
+            .parent()
+            .unwrap_or_else(|| Path::new(""));
         vec![cursor.join("skills")]
     }
 
@@ -269,6 +272,8 @@ fn secret_names(entry: &Map<String, Value>) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::paths::Paths;
+    use crate::repolore::Registration;
 
     fn paths(dir: &Path) -> Paths {
         Paths {
@@ -293,6 +298,8 @@ mod tests {
     fn every_server_is_shown_as_written_and_never_with_its_values() {
         let dir = tempfile::tempdir().expect("temp dir");
         let paths = paths(dir.path());
+        let claude = paths.main_claude();
+        let at = Where::nowhere(&paths, &claude);
         write(
             &paths,
             &serde_json::json!({ "mcpServers": {
@@ -307,7 +314,7 @@ mod tests {
                 "broken": 7,
             }}),
         );
-        let views = Cursor.mcp_views(&paths);
+        let views = Cursor.mcp_views(at);
         let shown: Vec<(&str, &str, &str)> = views
             .iter()
             .map(|view| (view.name.as_str(), view.kind.as_str(), view.target.as_str()))
@@ -335,7 +342,7 @@ mod tests {
                 .all(|view| view.enabled && view.origin == "cursor")
         );
         assert!(!format!("{views:?}").contains("sk-"));
-        let names: Vec<String> = Cursor.mcp_names(&paths).into_iter().collect();
+        let names: Vec<String> = Cursor.mcp_names(at).into_iter().collect();
         assert_eq!(names, ["broken", "docs", "events", "odd", "tracker"]);
     }
 
@@ -343,6 +350,8 @@ mod tests {
     fn a_program_and_an_address_without_a_type_are_handed_on_and_the_rest_are_not() {
         let dir = tempfile::tempdir().expect("temp dir");
         let paths = paths(dir.path());
+        let claude = paths.main_claude();
+        let at = Where::nowhere(&paths, &claude);
         write(
             &paths,
             &serde_json::json!({ "mcpServers": {
@@ -359,7 +368,7 @@ mod tests {
                 "broken": "not a server",
             }}),
         );
-        let servers = Cursor.mcp_servers(&paths);
+        let servers = Cursor.mcp_servers(at);
         let docs = McpTransport::Http {
             url: "https://example.com/mcp".into(),
             headers: BTreeMap::from([("X-Key".into(), "sk-header".into())]),
@@ -374,11 +383,13 @@ mod tests {
         assert_eq!(servers[0].transport, docs);
         assert_eq!(servers[1].transport, tracker);
         assert!(!format!("{servers:?}").contains("sk-"));
-        assert_eq!(Cursor.mcp_removal("user", "docs"), None);
-        assert_eq!(
-            Cursor.skill_folders(&paths),
-            [dir.path().join("cursor/skills")]
-        );
+        let said = Registration {
+            scope: "user".into(),
+            name: "docs".into(),
+            ..Registration::default()
+        };
+        assert_eq!(Cursor.mcp_removal(&said), None);
+        assert_eq!(Cursor.skill_folders(at), [dir.path().join("cursor/skills")]);
     }
 
     #[test]
@@ -412,6 +423,8 @@ mod tests {
         let home = std::env::var("HOME").unwrap_or_default();
         let dir = tempfile::tempdir().expect("temp dir");
         let paths = paths(dir.path());
+        let claude = paths.main_claude();
+        let at = Where::nowhere(&paths, &claude);
         write(
             &paths,
             &serde_json::json!({ "mcpServers": {
@@ -428,12 +441,12 @@ mod tests {
             }}),
         );
         let views: Vec<String> = Cursor
-            .mcp_views(&paths)
+            .mcp_views(at)
             .into_iter()
             .map(|view| view.name)
             .collect();
         assert_eq!(views, ["docs", "folder", "from-file", "unset"]);
-        let servers = Cursor.mcp_servers(&paths);
+        let servers = Cursor.mcp_servers(at);
         let filled_in = McpTransport::Http {
             url: "https://example.com/mcp".into(),
             headers: BTreeMap::from([("Home".into(), home)]),
@@ -446,7 +459,9 @@ mod tests {
     fn a_file_with_comments_is_read_and_one_that_is_not_json_is_no_servers() {
         let dir = tempfile::tempdir().expect("temp dir");
         let paths = paths(dir.path());
-        assert_eq!(Cursor.mcp_views(&paths), vec![]);
+        let claude = paths.main_claude();
+        let at = Where::nowhere(&paths, &claude);
+        assert_eq!(Cursor.mcp_views(at), vec![]);
         std::fs::create_dir_all(dir.path().join("cursor")).expect("dir");
         let commented = r#"{
   // Cursor reads JSON with comments.
@@ -455,12 +470,12 @@ mod tests {
   },
 }"#;
         std::fs::write(&paths.cursor_mcp, commented).expect("writes");
-        let servers = Cursor.mcp_servers(&paths);
+        let servers = Cursor.mcp_servers(at);
         let names: Vec<&str> = servers.iter().map(|server| server.name.as_str()).collect();
         assert_eq!(names, ["docs"]);
         std::fs::write(&paths.cursor_mcp, "{ not json").expect("writes");
-        assert_eq!(Cursor.mcp_views(&paths), vec![]);
-        assert_eq!(Cursor.mcp_servers(&paths), vec![]);
+        assert_eq!(Cursor.mcp_views(at), vec![]);
+        assert_eq!(Cursor.mcp_servers(at), vec![]);
     }
 
     #[test]

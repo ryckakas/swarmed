@@ -18,7 +18,7 @@ use std::collections::BTreeMap;
 
 use crate::mcp::{McpServer, McpTransport};
 use crate::mcp_own::{McpServerView, quoted};
-use crate::own_config::OwnConfig;
+use crate::own_config::{OwnConfig, Where};
 use crate::paths::Paths;
 
 /// What a front end knows OpenCode's servers by.
@@ -40,16 +40,16 @@ impl OwnConfig for OpenCode {
         "OpenCode's configuration"
     }
 
-    fn mcp_views(&self, paths: &Paths) -> Vec<McpServerView> {
-        opencode_views(&paths.opencode_config_dir)
+    fn mcp_views(&self, at: Where<'_>) -> Vec<McpServerView> {
+        opencode_views(&at.paths.opencode_config_dir)
     }
 
-    fn mcp_servers(&self, paths: &Paths) -> Vec<McpServer> {
-        opencode_servers(&paths.opencode_config_dir)
+    fn mcp_servers(&self, at: Where<'_>) -> Vec<McpServer> {
+        opencode_servers(&at.paths.opencode_config_dir)
     }
 
-    fn skill_folders(&self, paths: &Paths) -> Vec<PathBuf> {
-        let dir = &paths.opencode_config_dir;
+    fn skill_folders(&self, at: Where<'_>) -> Vec<PathBuf> {
+        let dir = &at.paths.opencode_config_dir;
         vec![dir.join("skill"), dir.join("skills")]
     }
 
@@ -65,6 +65,13 @@ impl OwnConfig for OpenCode {
             (None, None) => false,
         };
         held.then_some(file)
+    }
+
+    /// Without one OpenCode runs on the newest model it knows of.
+    fn model_named(&self, paths: &Paths) -> Option<String> {
+        let config = config(&paths.opencode_config_dir);
+        let model = config.get("model").and_then(Value::as_str)?.trim();
+        (!model.is_empty()).then(|| model.to_string())
     }
 }
 
@@ -86,14 +93,6 @@ pub(crate) fn opencode_servers(dir: &Path) -> Vec<McpServer> {
     let mut servers: Vec<McpServer> = servers.iter().filter_map(server).collect();
     servers.sort_by(|a, b| a.name.cmp(&b.name));
     servers
-}
-
-/// The model the configuration in `dir` has OpenCode run on when it is given none, if it
-/// names one. Without one OpenCode runs on the newest model it knows of.
-pub(crate) fn opencode_model(dir: &Path) -> Option<String> {
-    let config = config(dir);
-    let model = config.get("model").and_then(Value::as_str)?.trim();
-    (!model.is_empty()).then(|| model.to_string())
 }
 
 /// The configuration in `dir`, or nothing if there is none or it cannot be read.

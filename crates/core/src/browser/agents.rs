@@ -18,10 +18,9 @@ use super::address::{self, endpoint};
 use super::hold::HOLD_LIMIT;
 use super::servers::pointed;
 use super::{Browser, BrowserEvent, BrowserState, BrowserTab, input};
-use crate::agents::CLAUDE;
 use crate::error::Result;
 use crate::mcp::McpServer;
-use crate::paths::ClaudeDirs;
+use crate::own_config::Where;
 use crate::sessions::Session;
 use crate::settings::BrowserSites;
 use crate::store::Task;
@@ -115,50 +114,23 @@ impl Core {
     }
 
     /// What the agent of `session`, in `task`, is given of the task's browser: its address,
-    /// and the browser servers among `servers` pointed at it. For Claude Code, its own browser
-    /// servers, read from its files in `claude`, are added to `servers`, pointed, to take the
-    /// place of its own.
+    /// and the browser servers among `servers` pointed at it. Of an agent that takes back servers
+    /// of its own (`mcp_pool::hand_back`), as Claude Code does, its browser servers are added to
+    /// `servers`, pointed, to take the place of those it has.
     pub(crate) fn browser_for_agent(
         &self,
-        (session, claude): (&Session, &ClaudeDirs),
+        (session, at): (&Session, Where<'_>),
         task: &Task,
         servers: &mut Vec<McpServer>,
     ) -> Option<AgentBrowser> {
         let endpoint = self.browser_address(session.id, task.id)?;
-        if session.agent == CLAUDE {
-            let own = self.claude_code_own_servers(claude, task);
-            let taken = |server: &McpServer| servers.iter().any(|known| known.name == server.name);
-            let own: Vec<McpServer> = own
-                .into_iter()
-                .filter(|server| pointed(server, &endpoint).is_some() && !taken(server))
-                .collect();
-            servers.extend(own);
-        }
+        let acts_there = |server: &McpServer| pointed(server, &endpoint).is_some();
+        mcp_pool::hand_back(&session.agent, at, acts_there, servers);
         let names = point_all(servers, &endpoint);
         Some(AgentBrowser {
             endpoint,
             pointed: names,
         })
-    }
-
-    /// Claude Code's own servers for a session in `task`, by the names it gives them: those it
-    /// starts without asking (the user's, approved ones of the repository's) and its plugins',
-    /// read from its files in `claude`, those of the Claude Code the session starts
-    /// (`accounts.rs`). The task's devices hand theirs over from these too
-    /// (`devices/agents.rs`).
-    pub(crate) fn claude_code_own_servers(
-        &self,
-        claude: &ClaudeDirs,
-        task: &Task,
-    ) -> Vec<McpServer> {
-        let repo = self
-            .store()
-            .project_by_id(task.project_id)
-            .ok()
-            .flatten()
-            .and_then(|project| project.repo().ok().map(std::path::Path::to_path_buf));
-        let repo = repo.unwrap_or_else(|| task.worktree_path.clone());
-        mcp_pool::claude_code_own_servers(claude, &repo, &task.worktree_path)
     }
 
     /// `show_browser`, called by session `from`'s agent: opens the task's browser for the user,

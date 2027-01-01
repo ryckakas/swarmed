@@ -1,10 +1,10 @@
 //! MCP servers the user sets up in Swarmed itself, for every agent it runs.
 //!
-//! Claude Code has its own list of servers, which Swarmed reads and never writes. This is a
-//! second list, kept in `mcp.toml` in the data directory, for servers the user wants in their
-//! Swarmed sessions whichever agent runs them. A server's secrets, the values of environment
-//! variables for a program or of headers for an address, are kept in the system's keychain:
-//! the file only names them, and nothing here returns, prints or logs a value.
+//! Each agent has its own list of servers, which Swarmed reads and never writes
+//! (`own_config.rs`). This is one more, kept in `mcp.toml` in the data directory, for servers the
+//! user wants in their Swarmed sessions whichever agent runs them. A server's secrets, the values
+//! of environment variables for a program or of headers for an address, are kept in the system's
+//! keychain: the file only names them, and nothing here returns, prints or logs a value.
 //!
 //! Swarmed's built-in servers join this list when the user turns one on and nothing stands in
 //! its way (`builtin_mcp.rs`): one set up here under a built-in's name, or with its program,
@@ -21,8 +21,8 @@ use crate::agents::CLAUDE;
 use crate::builtin_mcp::REPOLORE;
 use crate::error::{Error, Result};
 use crate::lenient::{self, Problems};
-use crate::mcp::{self, McpServer, McpTransport};
-use crate::own_config::own_configs;
+use crate::mcp::{McpServer, McpTransport};
+use crate::own_config::{OwnConfig, Where, own_configs};
 use crate::toolserver::SERVER_NAME;
 use crate::whole_file;
 
@@ -53,8 +53,8 @@ type OwnServers = BTreeMap<String, OwnServer>;
 pub struct McpServerView {
     /// The name its tools appear under.
     pub name: String,
-    /// Whose it is: `swarmed` for one set up here, `claude` for one of Claude Code's own, and
-    /// another agent's id (`codex`, `opencode`) for one of that agent's own.
+    /// Whose it is: `swarmed` for one set up here, and the agent's id (`claude`, `codex`) for one
+    /// of an agent's own.
     pub origin: String,
     /// `stdio` for a program, `http` for an address, empty if Swarmed cannot tell.
     pub kind: String,
@@ -64,8 +64,8 @@ pub struct McpServerView {
     pub secrets: Vec<String>,
     /// Whether sessions are given it.
     pub enabled: bool,
-    /// What Claude Code last said of it, such as `connected` or `failed`, if it has. Other
-    /// agents do not say.
+    /// What the agent last said of it, such as `connected` or `failed`, if it is one that says
+    /// (`Capabilities::reports_servers`), and of one set up here Claude Code.
     pub status: Option<String>,
 }
 
@@ -213,6 +213,12 @@ impl OwnServer {
     }
 }
 
+/// The names no server set up here may have: the words the list has said whose a server is by
+/// since it was there ([`McpServerView::origin`]). `claude` is reserved as that word, which is
+/// also Claude Code's id. What is compared with it here is a server's name and never an agent, so
+/// another agent's id is no reason to add one.
+const RESERVED: [&str; 2] = [SERVER_NAME, "claude"];
+
 /// What a front end handed over, as an entry; an error says what is wrong with it.
 fn entry_from(input: &McpServerInput) -> Result<OwnServer> {
     let name = input.name.trim();
@@ -221,7 +227,7 @@ fn entry_from(input: &McpServerInput) -> Result<OwnServer> {
             "a server's name is made of letters, digits, - and _",
         ));
     }
-    if name == SERVER_NAME || name == CLAUDE {
+    if RESERVED.contains(&name) {
         return Err(invalid(format!("`{name}` is a name Swarmed uses itself")));
     }
     let mut program = words(&input.command).into_iter();
@@ -248,11 +254,14 @@ fn entry_from(input: &McpServerInput) -> Result<OwnServer> {
 }
 
 impl Core {
-    /// Every MCP server Swarmed knows of: the ones set up here first, then Claude Code's own,
-    /// each with what Claude Code last said of it. Secrets are named, never shown.
+    /// Every MCP server Swarmed knows of: the ones set up here first, then each agent's own, those
+    /// of an agent that tells what became of them with what it last said of each. Secrets are
+    /// named, never shown. The agents' configurations are the ones no session asks for, Claude
+    /// Code's the main account's (`accounts.rs`).
     pub fn mcp_servers(&self) -> Result<Vec<McpServerView>> {
-        let status = self.mcp_statuses()?;
         let own = read(&self.paths.mcp_config())?;
+        // Every agent is given the ones set up here. Shown is what became of them in Claude Code.
+        let status = self.mcp_statuses(CLAUDE)?;
         let mut views: Vec<McpServerView> = own
             .iter()
             .map(|(name, server)| McpServerView {
@@ -265,17 +274,17 @@ impl Core {
                 status: status.get(name).cloned(),
             })
             .collect();
-        let builtin_on = self.store().builtin_mcp_row(REPOLORE)?.0;
-        views.extend(self.claude_views(&status, &own, builtin_on));
+        let claude = self.paths.main_claude();
+        let nowhere = Where::nowhere(&self.paths, &claude);
         for config in own_configs() {
-            views.extend(config.mcp_views(&self.paths));
+            views.extend(self.views_of(*config, nowhere, &own)?);
         }
         Ok(views)
     }
 
-    /// What Claude Code said of each server when one of its sessions last started.
-    fn mcp_statuses(&self) -> Result<BTreeMap<String, String>> {
-        let init = self.store().latest_init(None, CLAUDE)?;
+    /// What agent `agent` said of each server when one of its sessions last started.
+    fn mcp_statuses(&self, agent: &str) -> Result<BTreeMap<String, String>> {
+        let init = self.store().latest_init(None, agent)?;
         let Some(AgentEvent::Init { mcp_servers, .. }) = init else {
             return Ok(BTreeMap::new());
         };
@@ -283,34 +292,41 @@ impl Core {
         Ok(mcp_servers.into_iter().map(pair).collect())
     }
 
-    /// Claude Code's own servers: those in its configuration, with what Swarmed can read of
-    /// them, and those it only reported, such as connectors of the user's Claude account.
-    /// While the built-in repolore is turned on (`builtin_on`), a `repolore` it only reported
-    /// is that one, which is shown with the built-ins. Its configuration is the main
-    /// account's (`accounts.rs`): no session asks for this list.
-    fn claude_views(
+    /// An agent's own servers: those in its configuration, with what Swarmed can read of them;
+    /// and of one that tells what became of its servers (`Capabilities::reports_servers`), what it
+    /// said of each, and those it only reported, such as connectors of the user's Claude account.
+    /// While the built-in repolore is turned on, a `repolore` it only reported is that one, which
+    /// is shown with the built-ins; and one of the name of a server set up here, `own`, is listed
+    /// there alone.
+    fn views_of(
         &self,
-        status: &BTreeMap<String, String>,
+        config: &dyn OwnConfig,
+        at: Where<'_>,
         own: &OwnServers,
-        builtin_on: bool,
-    ) -> Vec<McpServerView> {
-        let nowhere = Path::new("");
-        let configured = mcp::claude_code_servers(&self.paths.claude_config, nowhere, nowhere);
-        let mut views: BTreeMap<String, McpServerView> = BTreeMap::new();
-        for server in configured {
-            let (kind, target, secrets) = described(&server.transport);
-            let view = claude_view(&server.name, kind, target, secrets, status);
-            views.insert(server.name, view);
+    ) -> Result<Vec<McpServerView>> {
+        let configured = config.mcp_views(at);
+        let can = self.agents_now().capabilities(config.id());
+        if !can.reports_servers {
+            return Ok(configured);
         }
-        // What Claude Code was given of another agent's is listed under that agent.
+        let status = self.mcp_statuses(config.id())?;
+        let builtin_on = self.store().builtin_mcp_row(REPOLORE)?.0;
+        let mut views: BTreeMap<String, McpServerView> = BTreeMap::new();
+        for mut view in configured {
+            view.status = status.get(&view.name).cloned();
+            views.insert(view.name.clone(), view);
+        }
+        // What it was given of another agent's is listed under that agent. Its own names are not
+        // among these: one that only it reported may share its name with one of its plugins'.
         let others: BTreeSet<String> = own_configs()
             .iter()
-            .flat_map(|config| config.mcp_names(&self.paths))
+            .filter(|other| other.id() != config.id())
+            .flat_map(|other| other.mcp_names(at))
             .collect();
-        let shared = |name: &String| others.contains(name);
         let builtin = |name: &String| builtin_on && name == REPOLORE;
-        for name in status.keys().filter(|name| !shared(name) && !builtin(name)) {
-            let reported = || claude_view(name, "", String::new(), Vec::new(), status);
+        let elsewhere = |name: &String| others.contains(name) || builtin(name);
+        for (name, said) in status.iter().filter(|(name, _)| !elsewhere(name)) {
+            let reported = || reported_view(config.id(), name, said);
             views.entry(name.clone()).or_insert_with(reported);
         }
         // Swarmed's own tools and the servers set up here are listed where they belong.
@@ -318,7 +334,7 @@ impl Core {
         let mut views: Vec<McpServerView> = views.into_values().collect();
         // The ones that work first, then by name, which they already are in.
         views.sort_by_key(|view| usability(view.status.as_deref()));
-        views
+        Ok(views)
     }
 
     /// Adds a server, or replaces the one of that name. A secret given a value has it stored;
@@ -421,20 +437,6 @@ fn transport_of(server: OwnServer, secrets: BTreeMap<String, String>) -> Option<
     })
 }
 
-/// A server's kind, where it points, and the names of what it is given, for showing.
-fn described(transport: &McpTransport) -> (&'static str, String, Vec<String>) {
-    match transport {
-        McpTransport::Stdio { command, args, env } => {
-            let line = std::iter::once(command).chain(args);
-            let line = line.map(|word| quoted(word)).collect::<Vec<_>>();
-            ("stdio", line.join(" "), env.keys().cloned().collect())
-        }
-        McpTransport::Http { url, headers } => {
-            ("http", url.clone(), headers.keys().cloned().collect())
-        }
-    }
-}
-
 /// Where a server stands in the list by what was last said of it: usable ones first, then
 /// those not seen in any session yet, then those that failed or want signing in.
 fn usability(status: Option<&str>) -> u8 {
@@ -445,21 +447,16 @@ fn usability(status: Option<&str>) -> u8 {
     }
 }
 
-fn claude_view(
-    name: &str,
-    kind: &str,
-    target: String,
-    secrets: Vec<String>,
-    status: &BTreeMap<String, String>,
-) -> McpServerView {
+/// A server that `agent` only reported, and `said` something of: how it is reached is not known.
+fn reported_view(agent: &str, name: &str, said: &str) -> McpServerView {
     McpServerView {
         name: name.to_string(),
-        origin: CLAUDE.to_string(),
-        kind: kind.to_string(),
-        target,
-        secrets,
+        origin: agent.to_string(),
+        kind: String::new(),
+        target: String::new(),
+        secrets: Vec::new(),
         enabled: true,
-        status: status.get(name).cloned(),
+        status: Some(said.to_string()),
     }
 }
 

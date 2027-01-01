@@ -9,7 +9,8 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use swarmed_core::agent::{AgentEvent, Auth, FakeBackend};
 use swarmed_core::{
-    BuiltinMcpView, BuiltinState, CheckKind, Core, NewTaskOptions, REPOLORE, SessionOptions, hooks,
+    AccountChoice, BuiltinMcpView, BuiltinRegistration, BuiltinState, CLAUDE, CheckKind, Core,
+    McpServerInput, NewTaskOptions, REPOLORE, SessionOptions, hooks,
 };
 
 use crate::common::{self, fixture, turn};
@@ -750,6 +751,137 @@ async fn registered_again(stand: &Stand, core: &Core, given: i64) {
     assert_eq!(restarted.sessions, []);
     assert!(!core.running_sessions().contains(&third));
     assert!(core.running_sessions().contains(&given));
+}
+
+/// A stand whose built-in repolore is installed and free of registrations, as repolore says it.
+fn installed() -> Stand {
+    let stand = Stand::new();
+    stand.install("repolore", REPOLORE_SCRIPT);
+    stand.install("repolore-mcp", "#!/bin/sh\nexit 0\n");
+    stand.write("version", "repolore 0.5.1\n");
+    stand.write("doctor-builtin.json", &doctor(&[], &stand.home(), false));
+    stand
+}
+
+#[tokio::test]
+async fn a_repolore_is_found_in_every_agents_configuration_with_where_it_is_to_be_taken_out() {
+    let stand = installed();
+    let core = stand.core().await;
+    let paths = &stand.fx.paths;
+    let lore = || json!({ "lore": { "command": "repolore-mcp" }, "docs": { "command": "docs" } });
+    let claude = json!({
+        "mcpServers": lore(),
+        "projects": { "/a": { "mcpServers": lore() }, "/b": { "mcpServers": lore() } },
+    });
+    std::fs::write(&paths.claude_config, claude.to_string()).expect("test setup");
+    common::claude_plugin(&common::claude_home(&stand.fx), "search", &lore());
+    let table = "[mcp_servers.lore]\ncommand = \"repolore-mcp\"\n";
+    std::fs::write(&paths.codex_config, table).expect("test setup");
+    std::fs::create_dir_all(paths.grok_config.parent().expect("a folder")).expect("test setup");
+    std::fs::write(&paths.grok_config, table).expect("test setup");
+    let own = McpServerInput {
+        name: "lore".into(),
+        command: "repolore-mcp".into(),
+        enabled: true,
+        ..McpServerInput::default()
+    };
+    core.mcp_save(&own).expect("saves");
+
+    let found = status(&core).await.registrations;
+    let shown: Vec<[&str; 4]> = found
+        .iter()
+        .map(|found| {
+            let step = found.step.as_deref().unwrap_or_default();
+            [&found.key, &found.client, &found.scope, step]
+        })
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            [
+                "claude:user:lore",
+                "Claude Code",
+                "user",
+                "Remove `lore` from Claude Code's own servers."
+            ],
+            [
+                "claude:local:lore",
+                "Claude Code",
+                "local",
+                "Remove `lore` from Claude Code's servers for /a."
+            ],
+            [
+                "claude:local:lore:2",
+                "Claude Code",
+                "local",
+                "Remove `lore` from Claude Code's servers for /b."
+            ],
+            [
+                "claude:plugin:lore",
+                "Claude Code",
+                "plugin",
+                "Remove `lore` from Claude Code's plugins."
+            ],
+            [
+                "codex:user:lore",
+                "Codex",
+                "user",
+                "Remove `lore` from Codex's config.toml."
+            ],
+            [
+                "grok:user:lore",
+                "Grok Build",
+                "user",
+                "Remove `lore` from Grok Build's config.toml."
+            ],
+            [
+                "swarmed:own:lore",
+                "Swarmed",
+                "own",
+                "Remove `lore` from the MCP servers set up in Swarmed."
+            ],
+        ]
+    );
+    // Only found by Swarmed's own readers: each is the user's to take out.
+    let runs = |found: &BuiltinRegistration| found.runs_here || found.command.is_some();
+    assert!(!found.iter().any(runs), "{found:?}");
+}
+
+/// Claude Code starts a plugin's server beside one of the user's of the same name, so that one is
+/// seen too. The gate reads no account's files: only the session's start can tell.
+#[tokio::test]
+async fn a_repolore_of_a_plugin_is_seen_behind_a_server_of_the_users_by_its_name() {
+    let stand = installed();
+    let core = stand.core().await;
+    let account = stand.tools.join("claude-work");
+    core.account_add("work", CLAUDE, &account).expect("adds");
+    let options = NewTaskOptions {
+        account: AccountChoice::Named("work".into()),
+        ..NewTaskOptions::default()
+    };
+    core.task_new("demo", "one", options, &hooks::discard)
+        .await
+        .expect("test setup");
+    let on = core.builtin_mcp_turn_on(REPOLORE, false).await;
+    assert_eq!(on.expect("turns on").state, BuiltinState::On);
+
+    // The user's own `lore` is another program: the built-in stands in nobody's way.
+    std::fs::create_dir_all(&account).expect("test setup");
+    let own = json!({ "mcpServers": { "lore": { "command": "folk-tales" } } });
+    std::fs::write(account.join(".claude.json"), own.to_string()).expect("test setup");
+    let before = started(&core);
+    let program = stand.tools.join("repolore-mcp");
+    let given = said(&core, before, "mcp: repolore").await;
+    assert_eq!(given, program.to_string_lossy());
+
+    let plugin = json!({ "lore": { "command": "repolore-mcp" } });
+    common::claude_plugin(&account, "search", &plugin);
+    let session = started(&core);
+    assert_eq!(said(&core, session, "mcp: repolore").await, "none");
+    let view = status(&core).await;
+    assert_eq!(view.state, BuiltinState::On);
+    let held: Vec<i64> = view.sessions.iter().map(|held| held.id).collect();
+    assert_eq!(held, [session]);
 }
 
 /// Opens the built-in's page as the window does, on a thread of its own, and waits until the

@@ -30,9 +30,14 @@ to agents, sessions, roles or Swarmed's own tools keeps to.
   and still listed. The list only gets shorter.
 - **What Swarmed reads of an agent's own files** is one `OwnConfig` per agent
   (`own_config.rs`), such as whether the user turned its own updates off (`holds_updates`); how it
-  speaks is detected from what it says (`agent/acp.rs`), never looked up by id. Claude Code's are
+  speaks is detected from what it says (`agent/acp.rs`), never looked up by id. Whoever asks says
+  what for (`Where`): the repository, the worktree, and the files of the account. Claude Code's are
   read from the session's account's directory (`ClaudeDirs`, `accounts.rs`); only what no session
   asks for reads the main account's.
+- **What an agent has is not what it may be handed.** A repository's file can hold a server the
+  user never approved. It counts as had (`mcp_names`), so that no other takes its name; it is never
+  given to another agent (`mcp_servers`) nor back to its own (`mcp_handed_back`), where it would
+  start without being asked about. A new use of an agent's servers asks the method that is for it.
 - **Guidance has one way in** (`Core::guidance`, `SessionSpec::append_system_prompt`): Claude
   Code takes it as its system prompt, an ACP agent with its first message after each start.
 - **A short text outside every session is asked for through `Core::asks` alone** (`asking.rs`): a

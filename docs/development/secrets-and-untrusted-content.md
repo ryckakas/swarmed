@@ -17,8 +17,10 @@ untrue updates it. These are the rules that keep the promises.
   in the keychain: a front end sets one and never reads it. Claude Code gets its servers in a file
   only the user can read (`run/agents/<session>/`), never on its command line, where `ps` shows
   them. Nothing is written into an agent's own files.
-- **A repository's `.mcp.json` is the branch author's, not the user's**: other agents get its
-  servers only once the user approved them in Claude Code (`claude_code_servers_to_share`).
+- **A repository's `.mcp.json` is the branch author's, not the user's**: a server in it is handed
+  to an agent only once the user approved it in Claude Code (`claude_code_servers_to_share`). That
+  goes for the other agents (`OwnConfig::mcp_servers`) and for Claude Code itself
+  (`OwnConfig::mcp_handed_back`), which would start one handed back to it without asking.
 - **The phone app's host key** (`phone_app.rs` in the core) is in a file only the user can read, and
   set back to that as it is read: never logged, shown or handed to an agent, and its `Debug` prints
   nothing of it. The host ID, its public half, leaves this Mac for the relays and in a pairing code
