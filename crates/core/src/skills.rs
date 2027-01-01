@@ -313,18 +313,17 @@ impl Paths {
     }
 
     /// What the skill `/name` calls says it is for, only when that is certain: one skill can
-    /// answer to the name, or all that can say the same. A name that is also one of Claude
-    /// Code's own commands is never certain, nor one no skill has. Names are matched whole, so
-    /// a plugin's `plugin:name` is never taken for another skill called `name`. Claude Code's
-    /// files are those in `claude`.
+    /// answer to the name, or all that can say the same. A name that is also one of the agent's
+    /// own commands, or of any agent's when which is not known yet, is never certain, nor one no
+    /// skill has. Names are matched whole, so a plugin's `plugin:name` is never taken for another
+    /// skill called `name`. Claude Code's files are those in `claude`.
     pub(crate) fn skill_description(
         &self,
         (agent, worktree): (Option<&str>, Option<&Path>),
         name: &str,
         claude: &ClaudeDirs,
     ) -> Option<String> {
-        let claude_may_answer = agent.is_none_or(|agent| agent == CLAUDE);
-        if claude_may_answer && commands::is_claude_command(name) {
+        if commands::is_command_of(agent, name) {
             return None;
         }
         let answering = self.answering((agent, worktree), name, claude);

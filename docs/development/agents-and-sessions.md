@@ -19,9 +19,9 @@ to agents, sessions, roles or Swarmed's own tools keeps to.
     (`agent/mod.rs`);
   - what Swarmed reads of its own files: a method of `OwnConfig` (`own_config.rs`);
   - a table that needs no running agent (usage, commands, models): a static registry by id, as
-    `READERS` (`account_usage/readers.rs`) and `own_configs()` (`own_config.rs`) are. `KNOWN`
-    (`agent_setup.rs`) is one more, for how an agent is installed, signed in to and brought up to
-    date.
+    `READERS` (`account_usage/readers.rs`), `TABLES` (`commands.rs`) and `own_configs()`
+    (`own_config.rs`) are. `KNOWN` (`agent_setup.rs`) is one more, for how an agent is installed,
+    signed in to and brought up to date.
 
   With a `Core` at hand, ask `agents_now().capabilities(id)`; without one,
   `agent_setup::capabilities(id)`, which says the same. The agent taken where none is named is
@@ -40,8 +40,9 @@ to agents, sessions, roles or Swarmed's own tools keeps to.
   worktree, a skill's text, a change of role or parent) goes to the agent only.
 - **A command that Claude Code carries out itself goes alone,** such as `/config verbose=true` or
   `/compact`: it reads all that follows as part of the command. What would have been added waits
-  for the next message to the model. Each command in the table in `commands.rs` says which it is,
-  and `Turn::of` (`sessions/handover.rs`) is what every way to an agent asks.
+  for the next message to the model. Each command in the agent's table says which it is (Claude
+  Code's is in `agent/claude/commands.rs`), and `Turn::of` (`sessions/handover.rs`) is what every
+  way to an agent asks.
 - **Whatever Swarmed starts** (hooks, stacks, the status command, agents) gets the `PATH` of the
   user's shell (`shellenv.rs`).
 - **Sub-agents are only events** (`AgentEvent::Sub`, read in `subagents.ts`): no table or row
