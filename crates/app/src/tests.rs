@@ -2886,33 +2886,30 @@ fn the_ui_can_see_which_agents_can_be_set_up_and_choose_their_models() {
     );
 }
 
-/// Answers only which models Claude Code offers: the same short list on every account.
-#[derive(Debug)]
-struct ModelLister;
-
-impl swarmed_core::agent::Namer for ModelLister {
-    fn models(&self, _account: Option<std::path::PathBuf>) -> Option<ModelsAsking> {
-        let fable = swarmed_core::ModelInfo {
-            name: "Fable 5.1".to_string(),
-            pinned: true,
-            ..swarmed_core::ModelInfo::plain("claude-fable-5-1")
-        };
-        let list = swarmed_core::ModelList {
-            default: None,
-            models: vec![fable],
-        };
-        let offered = ModelsOffered {
-            list,
-            version: Some("2.1.348".to_string()),
-        };
-        Some(Box::pin(async move { Ok(offered) }))
-    }
+/// What Claude Code answers when asked which models it offers: one short list.
+fn short_list() -> ModelsAsking {
+    let fable = swarmed_core::ModelInfo {
+        name: "Fable 5.1".to_string(),
+        pinned: true,
+        ..swarmed_core::ModelInfo::plain("claude-fable-5-1")
+    };
+    let list = swarmed_core::ModelList {
+        default: None,
+        models: vec![fable],
+    };
+    let offered = ModelsOffered {
+        list,
+        version: Some("2.1.348".to_string()),
+    };
+    Box::pin(async move { Ok(offered) })
 }
 
 #[test]
 fn the_ui_can_read_again_which_models_claude_code_offers_an_account() {
     let app = app_built("https://127.0.0.1:9/latest.json", |core| {
-        core.set_namer(Arc::new(ModelLister));
+        let claude = core.agents().into_iter().find(|agent| agent.id == "claude");
+        let lists = FakeBackend::listing(|_account| short_list());
+        core.add_agent(claude.expect("is there"), Arc::new(lists));
     });
     // Until a list is read, the four aliases.
     let agents = app.ok("agents", json!({}));

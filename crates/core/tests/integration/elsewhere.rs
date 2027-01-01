@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use swarmed_core::agent::{
-    AgentEvent, Auth, BackgroundState, Effort, FakeBackend, ModelsAsking, ModelsOffered, Namer,
+    AgentEvent, Auth, BackgroundState, Effort, FakeBackend, ModelsAsking, ModelsOffered,
 };
 use swarmed_core::{
     Action, Attached, BackgroundCount, CLAUDE, Core, Error, ModelInfo, ModelList, NewSchedule,
@@ -468,22 +468,17 @@ async fn a_schedule_added_elsewhere_has_front_ends_read_the_schedules_again() {
     assert_eq!(here.schedules().expect("lists").len(), 1);
 }
 
-/// A Claude Code that offers an alias and a pinned version, without being started.
-#[derive(Debug)]
-struct OneList;
-
-impl Namer for OneList {
-    fn models(&self, _account: Option<PathBuf>) -> Option<ModelsAsking> {
-        let models = ["opus", "claude-fable-5-1"].map(ModelInfo::plain).to_vec();
-        let offered = ModelsOffered {
-            list: ModelList {
-                default: None,
-                models,
-            },
-            version: Some("2.1.348".to_string()),
-        };
-        Some(Box::pin(async move { Ok(offered) }))
-    }
+/// What a Claude Code answers that offers an alias and a pinned version, without being started.
+fn one_list() -> ModelsAsking {
+    let models = ["opus", "claude-fable-5-1"].map(ModelInfo::plain).to_vec();
+    let offered = ModelsOffered {
+        list: ModelList {
+            default: None,
+            models,
+        },
+        version: Some("2.1.348".to_string()),
+    };
+    Box::pin(async move { Ok(offered) })
 }
 
 fn models_changed(event: &SessionEvent) -> bool {
@@ -495,7 +490,7 @@ fn models_changed(event: &SessionEvent) -> bool {
 async fn claude_code_s_models_kept_or_forgotten_elsewhere_have_front_ends_read_the_agents_again() {
     let fx = fixture();
     let (here, mut there) = two_cores(&fx).await;
-    there.set_namer(Arc::new(OneList));
+    common::lists(&mut there, |_account| one_list());
     let dir = fx.paths.data_dir.parent().expect("has a folder");
     there
         .account_add("work", CLAUDE, &dir.join("claude-work"))

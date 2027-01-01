@@ -166,7 +166,7 @@ pub use account_usage::{
 pub use accounts::{Account, AccountChoice, MAIN_ACCOUNT};
 pub use action_runs::ActionRun;
 pub use actions::Action;
-use agent::{AgentBackend, ClaudeNamer, Namer};
+use agent::AgentBackend;
 pub use agent_setup::{AgentSetup, openrouter_models};
 pub use agent_upkeep::{
     AgentUpkeep, UpdateMethod, UpkeepHeld, UpkeepLook, UpkeepOutcome, UpkeepWhy,
@@ -358,8 +358,6 @@ pub struct Core {
     /// Where programs such as agents and their installers are looked for.
     tool_dirs: agent_setup::ToolDirs,
     live: Arc<Live>,
-    /// What asks Claude Code which models it offers an account, if anything does.
-    namer: Option<Arc<dyn Namer>>,
     /// Whether new tasks and sessions are named by their agents, where the user's settings allow
     /// it. Naming starts something outside this process that nobody asked for by hand, so it is
     /// off until `open` says so, as the keychain and the trackers are. It is for titles alone: what
@@ -457,7 +455,6 @@ impl Core {
     pub fn open(paths: Paths) -> Result<Self> {
         let agents = Agents::load(&paths)?;
         let mut core = Self::with_agents(paths, agents)?;
-        core.set_namer(Arc::new(ClaudeNamer::default()));
         core.set_names_sessions();
         core.secrets = secrets::platform_store();
         core.trackers = trackers::Trackers::new(secrets::keychain(), &core.paths.data_dir);
@@ -479,7 +476,6 @@ impl Core {
             agents: RwLock::new(agents),
             tool_dirs: agent_setup::ToolDirs::default(),
             live: Arc::default(),
-            namer: None,
             names_sessions: false,
             // Nothing outside this process until `open` says where keys really live.
             secrets: Box::new(MemorySecrets::default()),
@@ -552,11 +548,6 @@ impl Core {
         self.agents
             .get_mut()
             .unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// Has `namer` asked which models Claude Code offers an account (`claude_models.rs`).
-    pub fn set_namer(&mut self, namer: Arc<dyn Namer>) {
-        self.namer = Some(namer);
     }
 
     /// Lets new tasks and sessions be named by the agents they run on, where the user's settings

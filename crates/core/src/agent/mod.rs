@@ -24,10 +24,10 @@ use tokio::sync::mpsc;
 use tokio::task::AbortHandle;
 
 pub use self::acp::AcpBackend;
+pub use self::claude::ClaudeBackend;
 pub(crate) use self::claude::hook_said;
 pub(crate) use self::claude::transcripts;
 pub(crate) use self::claude::{CLAUDE_COMMANDS, KEPT_FROM_CLAUDE, kept_from_claude};
-pub use self::claude::{ClaudeBackend, ClaudeNamer};
 pub(crate) use self::claude::{apply_auth, inherited, temporary_folder};
 pub use self::fake::FakeBackend;
 use crate::agents::ModelList;
@@ -1683,8 +1683,8 @@ impl fmt::Debug for TextWay {
     }
 }
 
-/// What Claude Code said it offers an account ([`Namer::models`]), and which Claude Code said
-/// it.
+/// What Claude Code said it offers an account ([`AgentBackend::models`]), and which Claude Code
+/// said it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModelsOffered {
     /// The models, as its `/model` picker lists them for the account.
@@ -1693,8 +1693,8 @@ pub struct ModelsOffered {
     pub version: Option<String>,
 }
 
-/// What [`Namer::models`] returns: the models offered, or why they could not be read, in words
-/// for the user.
+/// What [`AgentBackend::models`] returns: the models offered, or why they could not be read, in
+/// words for the user.
 pub type ModelsAsking =
     Pin<Box<dyn Future<Output = std::result::Result<ModelsOffered, String>> + Send>>;
 
@@ -1735,18 +1735,6 @@ pub struct Earlier {
     pub cost_before: Option<f64>,
 }
 
-/// Something that can ask Claude Code which models it offers an account (`claude_models.rs`).
-pub trait Namer: fmt::Debug + Send + Sync {
-    /// The models Claude Code offers the account whose configuration directory is `account`,
-    /// Claude Code's own sign-in for `None`, as its `/model` picker lists them, read from
-    /// Claude Code itself without calling a model (`agent/claude/models.rs`). `None` from a
-    /// namer that cannot ask.
-    fn models(&self, account: Option<PathBuf>) -> Option<ModelsAsking> {
-        drop(account);
-        None
-    }
-}
-
 /// Something that can run agent sessions.
 pub trait AgentBackend: fmt::Debug + Send + Sync {
     /// Starts a session. Must be called from within a tokio runtime.
@@ -1756,6 +1744,15 @@ pub trait AgentBackend: fmt::Debug + Send + Sync {
     /// cannot be asked is refused before anything is read for it.
     fn text_way(&self) -> TextWay {
         TextWay::InConversation
+    }
+
+    /// The models the agent offers the account whose configuration directory is `account`, its own
+    /// sign-in for `None`, as Claude Code's `/model` picker lists them, read from the agent itself
+    /// without calling a model (`agent/claude/models.rs`, kept by `claude_models.rs`). `None` from
+    /// an agent that cannot be asked this way, as by default.
+    fn models(&self, account: Option<PathBuf>) -> Option<ModelsAsking> {
+        drop(account);
+        None
     }
 
     /// The configured environment for a separate account reader, such as a custom Codex home, and

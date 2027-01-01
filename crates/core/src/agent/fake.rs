@@ -10,8 +10,8 @@ use tokio::sync::mpsc;
 
 use super::{
     AgentBackend, AgentCommand, AgentEvent, AgentHandle, Answering, Auth, BackgroundState, Effort,
-    PLAN_TOOL, RemoteState, ScreenKind, ScreenRow, ScreenSection, SessionSpec, Supervision,
-    TextAsked, TextWay, UsageLimit,
+    ModelsAsking, PLAN_TOOL, RemoteState, ScreenKind, ScreenRow, ScreenSection, SessionSpec,
+    Supervision, TextAsked, TextWay, UsageLimit,
 };
 use crate::apps::AppCsp;
 use crate::error::Result;
@@ -127,11 +127,14 @@ fn run_by(server: &crate::mcp::McpServer) -> String {
 /// unless it was given an API key, which Remote Control does not take.
 ///
 /// There is nothing to ask it for a short text, unless it is told what to write
-/// ([`FakeBackend::writing`]).
+/// ([`FakeBackend::writing`]). Nor can it be asked which models it offers, unless it is told what
+/// to list ([`FakeBackend::listing`]): it stands in for Claude Code in the tests, and none of them
+/// may start the `claude` of the machine it runs on.
 #[derive(Debug, Default)]
 pub struct FakeBackend {
     sessions: AtomicU64,
     writes: Option<Writes>,
+    lists: Option<Lists>,
 }
 
 /// What a [`FakeBackend`] comes up with for a short text, given what is asked and the directory of
@@ -142,6 +145,17 @@ struct Writes(Arc<dyn Fn(TextAsked, Option<PathBuf>) -> Answering + Send + Sync>
 impl fmt::Debug for Writes {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Writes").finish_non_exhaustive()
+    }
+}
+
+/// Which models a [`FakeBackend`] says it offers, given the directory of the account it is asked
+/// on.
+#[derive(Clone)]
+struct Lists(Arc<dyn Fn(Option<PathBuf>) -> ModelsAsking + Send + Sync>);
+
+impl fmt::Debug for Lists {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Lists").finish_non_exhaustive()
     }
 }
 
@@ -157,6 +171,18 @@ impl FakeBackend {
             ..Self::default()
         }
     }
+
+    /// One that is asked which models it offers as Claude Code is, and answers with what `answers`
+    /// makes of the directory of the account it is asked on.
+    #[must_use]
+    pub fn listing(
+        answers: impl Fn(Option<PathBuf>) -> ModelsAsking + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            lists: Some(Lists(Arc::new(answers))),
+            ..Self::default()
+        }
+    }
 }
 
 impl AgentBackend for FakeBackend {
@@ -167,6 +193,11 @@ impl AgentBackend for FakeBackend {
             }
             None => TextWay::Nothing,
         }
+    }
+
+    fn models(&self, account: Option<PathBuf>) -> Option<ModelsAsking> {
+        let Lists(answers) = self.lists.as_ref()?;
+        Some(answers(account))
     }
 
     /// `echo`, as a stand-in for a screen: it prints the command it was opened on, and ends.

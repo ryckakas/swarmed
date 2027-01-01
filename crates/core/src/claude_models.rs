@@ -1,7 +1,7 @@
 //! Claude Code's models, kept per account: what each account's `/model` picker offers, read
-//! from Claude Code itself (`agent/claude/models.rs`, through [`Namer::models`]), so that every
-//! model it offers can be chosen, pinned versions such as `claude-fable-5-1` among them, and an
-//! organisation's `availableModels` is followed.
+//! from Claude Code itself (`agent/claude/models.rs`, through [`AgentBackend::models`]), so that
+//! every model it offers can be chosen, pinned versions such as `claude-fable-5-1` among them, and
+//! an organisation's `availableModels` is followed.
 //!
 //! - **Kept per account** in the `claude_models` table (`store.rs`): the list as JSON
 //!   ([`ModelList`]), the Claude Code version that gave it, and when; `''` is the main account.
@@ -38,7 +38,7 @@ use std::sync::{Arc, Mutex};
 use rusqlite::{OptionalExtension, params};
 
 use crate::account_usage::seconds_now;
-use crate::agent::{AgentEvent, Auth, ModelsOffered, Namer};
+use crate::agent::{AgentBackend, AgentEvent, Auth, ModelsOffered};
 use crate::agents::{AgentInfo, CLAUDE, ModelList, claude_fallback};
 use crate::error::{Error, Result};
 use crate::sessions::Live;
@@ -154,8 +154,10 @@ impl Core {
     /// What [`Core::claude_models_refresh`] does, asked for by hand or not (`agent_upkeep.rs`).
     pub(crate) async fn claude_models_read(&self, account: Option<&str>) -> Result<ModelList> {
         let dir = self.claude_account_dir(account)?;
-        let asking = self.namer.as_ref().and_then(|namer| namer.models(dir));
-        let asking = asking
+        // Out of the agents' lock before it is asked, which takes a while.
+        let backend = self.agents_now().backend(CLAUDE)?;
+        let asking = backend
+            .models(dir)
             .ok_or_else(|| Error::ModelsUnread("nothing here can ask Claude Code".to_string()))?;
         let offered = asking.await.map_err(Error::ModelsUnread)?;
         keep_and_tell(&self.store, &self.live, account, &offered)?;
@@ -240,11 +242,12 @@ impl Core {
 
     /// What the run of a session on `agent` and `account`, signed in as `auth`, needs to have
     /// its account's models read again when it reports a new Claude Code ([`heard`]): only for
-    /// a session on Claude Code on a subscription sign-in, the main one or an account's, where
-    /// something can ask.
+    /// a session on Claude Code on a subscription sign-in, the main one or an account's. Its own
+    /// `backend` is asked.
     pub(crate) fn reread_for(
         &self,
         (agent, account): (String, Option<String>),
+        backend: &Arc<dyn AgentBackend>,
         auth: &Auth,
     ) -> Option<Reread> {
         if agent != CLAUDE {
@@ -258,7 +261,7 @@ impl Core {
         // An account's sign-in is its directory's: without one, the session is on the main.
         let account = dir.as_ref().and(account);
         Some(Reread {
-            namer: Arc::clone(self.namer.as_ref()?),
+            backend: Arc::clone(backend),
             account,
             dir,
             settings: self.paths.settings(),
@@ -269,8 +272,8 @@ impl Core {
 /// What a session's run needs to have its account's models read again ([`heard`]).
 #[derive(Debug, Clone)]
 pub(crate) struct Reread {
-    /// What asks Claude Code.
-    namer: Arc<dyn Namer>,
+    /// The Claude Code the session runs on, which is asked.
+    backend: Arc<dyn AgentBackend>,
     /// The account, by name; `None` for the main account.
     account: Option<String>,
     /// Its directory, which Claude Code is started with.
@@ -324,7 +327,7 @@ pub(crate) fn heard(
 /// lets another ask for that account.
 async fn read_again(reread: Reread, store: Arc<Mutex<Store>>, live: Arc<Live>) {
     let account = reread.account.as_deref();
-    let asked = match reread.namer.models(reread.dir.clone()) {
+    let asked = match reread.backend.models(reread.dir.clone()) {
         Some(asking) => asking.await.ok(),
         None => None,
     };

@@ -1663,7 +1663,7 @@ impl Core {
             repolore,
             devices,
         } = self.worked_out(session, task, &spool, auth)?;
-        let reread = self.reread_for(on, &spec.auth);
+        let reread = self.reread_for(on, &backend, &spec.auth);
         let shared = Shared {
             store: Arc::clone(&self.store),
             live: Arc::clone(&self.live),

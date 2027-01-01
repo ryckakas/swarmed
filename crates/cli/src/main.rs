@@ -2088,7 +2088,7 @@ mod tests {
     use std::sync::Mutex;
 
     use swarmed_core::ModelList;
-    use swarmed_core::agent::{ModelsAsking, ModelsOffered, Namer};
+    use swarmed_core::agent::{ModelsAsking, ModelsOffered};
 
     use super::*;
 
@@ -2361,8 +2361,8 @@ mod tests {
     #[derive(Debug, Clone, Default)]
     struct Lister(Arc<Mutex<Vec<Option<PathBuf>>>>);
 
-    impl Namer for Lister {
-        fn models(&self, account: Option<PathBuf>) -> Option<ModelsAsking> {
+    impl Lister {
+        fn answer(&self, account: Option<PathBuf>) -> ModelsAsking {
             self.0.lock().expect("not poisoned").push(account);
             let model = |value: &str, name: &str, efforts: Option<&[&str]>| ModelInfo {
                 name: name.to_string(),
@@ -2381,7 +2381,7 @@ mod tests {
             };
             let version = None;
             let offered = ModelsOffered { list, version };
-            Some(Box::pin(std::future::ready(Ok(offered))))
+            Box::pin(std::future::ready(Ok(offered)))
         }
     }
 
@@ -2392,7 +2392,10 @@ mod tests {
         std::fs::create_dir(&tools).expect("test setup");
         let mut core = testing::core_on(root);
         core.set_tool_dirs(vec![tools]);
-        core.set_namer(Arc::new(lister.clone()));
+        let claude = core.agents().into_iter().find(|agent| agent.id == CLAUDE);
+        let lister = lister.clone();
+        let lists = FakeBackend::listing(move |account| lister.answer(account));
+        core.add_agent(claude.expect("always there"), Arc::new(lists));
         core.account_add("work", CLAUDE, &root.join("work"))
             .expect("adds");
         core

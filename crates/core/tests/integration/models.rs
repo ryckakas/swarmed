@@ -12,7 +12,7 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use swarmed_core::agent::{
     AgentBackend, AgentEvent, AgentHandle, Auth, Effort, FakeBackend, ModelsAsking, ModelsOffered,
-    Namer, SessionSpec, Supervision,
+    SessionSpec, Supervision,
 };
 use swarmed_core::{
     AccountChoice, AgentInfo, Attached, CLAUDE, Core, Error, ModelInfo, ModelList, NewTaskOptions,
@@ -557,10 +557,14 @@ impl Lister {
         until(|| self.asked().len() >= count).await;
         self.asked()
     }
-}
 
-impl Namer for Lister {
-    fn models(&self, account: Option<PathBuf>) -> Option<ModelsAsking> {
+    /// What the scripted agent is given to answer as this does.
+    fn answers(&self) -> impl Fn(Option<PathBuf>) -> ModelsAsking + Send + Sync + 'static {
+        let lister = self.clone();
+        move |account| lister.answer(account)
+    }
+
+    fn answer(&self, account: Option<PathBuf>) -> ModelsAsking {
         let list = listed(account.is_some());
         self.asked.lock().expect("not poisoned").push(account);
         let version = self.version.lock().expect("not poisoned").clone();
@@ -572,7 +576,7 @@ impl Namer for Lister {
                 version: Some(version),
             })
         };
-        Some(Box::pin(async move { answer }))
+        Box::pin(async move { answer })
     }
 }
 
@@ -604,7 +608,7 @@ fn dir_of(fx: &common::Fixture, name: &str) -> PathBuf {
 async fn core_with_accounts(fx: &common::Fixture, lister: &Lister) -> Core {
     let mut core = core_with_project(fx).await;
     core.set_stays();
-    core.set_namer(Arc::new(lister.clone()));
+    common::lists(&mut core, lister.answers());
     core.account_add("work", CLAUDE, &dir_of(fx, "work"))
         .expect("adds");
     for (name, account) in [("one", AccountChoice::Main), ("w", AccountChoice::Default)] {
@@ -638,7 +642,7 @@ async fn claude_code_offers_its_four_aliases_until_a_list_is_read_and_when_askin
 
     let lister = Lister::default();
     *lister.version.lock().expect("not poisoned") = "2.1.348".to_string();
-    core.set_namer(Arc::new(lister.clone()));
+    common::lists(&mut core, lister.answers());
     let read = core.claude_models_refresh(None).await.expect("reads");
     assert_eq!(values(&read), ["opus", "fable", "claude-fable-5-1"]);
     let claude = core.agents().into_iter().find(|agent| agent.id == CLAUDE);
@@ -751,7 +755,8 @@ async fn a_role_s_default_model_is_passed_over_on_an_account_that_does_not_offer
     );
 }
 
-/// The scripted agent, saying it is the Claude Code version `version` held as it started.
+/// The scripted agent, saying it is the Claude Code version `version` held as it started. It is
+/// asked for its models as the scripted agent is.
 #[derive(Debug, Default)]
 struct Versioned {
     agent: FakeBackend,
@@ -770,6 +775,10 @@ impl AgentBackend for Versioned {
         let passing = tokio::spawn(with_version(agent, events, version));
         handle.tasks.push(passing.abort_handle());
         Ok(handle)
+    }
+
+    fn models(&self, account: Option<PathBuf>) -> Option<ModelsAsking> {
+        self.agent.models(account)
     }
 }
 
@@ -813,17 +822,16 @@ async fn turn_on(
 async fn a_new_claude_code_has_its_account_s_models_read_again_once() {
     let fx = fixture();
     let version: Arc<Mutex<String>> = Arc::default();
-    let backend = Versioned {
-        version: Arc::clone(&version),
-        ..Versioned::default()
-    };
-    let mut core = Core::with_backend(fx.paths.clone(), Arc::new(backend)).expect("opens");
-    core.project_add(&fx.repo, None).await.expect("test setup");
     let lister = Lister {
         version: Arc::clone(&version),
         ..Lister::default()
     };
-    core.set_namer(Arc::new(lister.clone()));
+    let backend = Versioned {
+        agent: FakeBackend::listing(lister.answers()),
+        version: Arc::clone(&version),
+    };
+    let core = Core::with_backend(fx.paths.clone(), Arc::new(backend)).expect("opens");
+    core.project_add(&fx.repo, None).await.expect("test setup");
     core.account_add("work", CLAUDE, &dir_of(&fx, "work"))
         .expect("adds");
     for name in ["one", "w"] {
@@ -916,7 +924,7 @@ async fn removing_an_account_forgets_its_models_and_only_models_are_kept() {
     let lister = Lister::default();
     *lister.version.lock().expect("not poisoned") = "2.1.348".to_string();
     let mut core = core_with_project(&fx).await;
-    core.set_namer(Arc::new(lister.clone()));
+    common::lists(&mut core, lister.answers());
     core.account_add("work", CLAUDE, &dir_of(&fx, "work"))
         .expect("adds");
     core.claude_models_refresh(None).await.expect("reads");
@@ -1001,7 +1009,7 @@ fn claude_in(core: &Core) -> AgentInfo {
 async fn a_kept_list_that_cannot_be_read_is_none_and_one_with_more_in_it_is_read() {
     let fx = fixture();
     let mut core = core_with_project(&fx).await;
-    core.set_namer(Arc::new(Lister::default()));
+    common::lists(&mut core, Lister::default().answers());
     core.claude_models_refresh(None).await.expect("reads");
     for unread in [
         "",
@@ -1041,7 +1049,7 @@ async fn why_claude_code_s_models_could_not_be_read_is_said_whether_it_is_found_
     assert_eq!(core.models_offered(CLAUDE, None), aliases());
 
     let lister = Lister::default();
-    core.set_namer(Arc::new(lister.clone()));
+    common::lists(&mut core, lister.answers());
     let read = core.claude_models_refresh(None).await.expect("reads");
     assert_eq!(read, listed(false));
     lister.failing.store(true, Ordering::SeqCst);
@@ -1136,7 +1144,11 @@ async fn a_session_on_the_inherited_environment_has_no_models_read() {
     let version: Arc<Mutex<String>> = Arc::default();
     let mut core = core_with_version(&fx, &version).await;
     let lister = Lister::default();
-    core.set_namer(Arc::new(lister.clone()));
+    let backend = Versioned {
+        agent: FakeBackend::listing(lister.answers()),
+        version: Arc::clone(&version),
+    };
+    core.add_agent(claude_in(&core), Arc::new(backend));
     // What it is offered is not an account's: nobody knows which sign-in it runs on.
     let main = ("one", AccountChoice::Main);
     let newer = (&*version, "2.1.348");
