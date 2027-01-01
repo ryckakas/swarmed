@@ -623,14 +623,4 @@ fn told(description: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_long_description_is_cut_for_the_list() {
-        assert_eq!(told("short"), "short");
-        let cut = told(&"x".repeat(500));
-        assert_eq!(cut.chars().count(), TOLD_CHARS);
-        assert!(cut.ends_with('…'));
-    }
-}
+mod tests;
