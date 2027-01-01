@@ -67,7 +67,6 @@ const FIRST: &str = "stays: the default agent comes first in the list";
 const PROGRAM: &str = "stays: the program's name at the start of a command line, and no agent's id";
 
 /// Why a place is still there: the issue that ends it.
-const SKILLS: &str = "until #1000: Claude Code's skills behind `OwnConfig`";
 const MODELS: &str = "until #1001: one source of models per agent";
 
 /// The places there are: the file, how many it has, and why. A file with places of two kinds is
@@ -82,11 +81,8 @@ const LISTED: &[(&str, usize, &str)] = &[
     ("core/src/claude_models.rs", 5, MODELS),
     ("core/src/cloud.rs", 1, CLOUD),
     ("core/src/lib.rs", 1, MODELS),
-    ("core/src/mcp_cursor.rs", 1, SKILLS),
-    ("core/src/mcp_grok.rs", 1, SKILLS),
     ("core/src/outside.rs", 3, OUTSIDE),
     ("core/src/paths.rs", 1, ACCOUNTS),
-    ("core/src/skills.rs", 2, SKILLS),
 ];
 
 /// The lines of the places each file has.
@@ -729,9 +725,9 @@ fn more_places_than_listed_fail_as_fewer_do_and_so_does_a_listed_file_that_is_go
     let listed = [
         ("core/src/even.rs", 1, MODELS),
         ("core/src/even.rs", 2, PROGRAM),
-        ("core/src/fewer.rs", 2, SKILLS),
-        ("core/src/gone.rs", 1, SKILLS),
-        ("core/src/more.rs", 1, SKILLS),
+        ("core/src/fewer.rs", 2, ACCOUNTS),
+        ("core/src/gone.rs", 1, ACCOUNTS),
+        ("core/src/more.rs", 1, ACCOUNTS),
     ];
     let wrong = differences(&places, &listed);
     let expected = [

@@ -34,13 +34,12 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value};
 
-use crate::agents::CLAUDE;
 use crate::mcp::{McpServer, McpTransport};
 use crate::mcp_opencode::plain_json;
 use crate::mcp_own::{McpServerView, quoted};
 use crate::own_config::{OwnConfig, Where};
 use crate::skills::{AGENTS, REPO_AGENTS, REPO_CLAUDE};
-use crate::{mcp_codex, mcp_grok};
+use crate::{mcp_claude, mcp_codex, mcp_grok};
 
 /// What a front end knows Cursor's servers and skills by.
 pub(crate) const ORIGIN: &str = "cursor";
@@ -81,12 +80,11 @@ impl OwnConfig for Cursor {
     /// Its own, and Claude Code's, Codex's, Grok Build's and the shared folders', the user's
     /// and the repository's: it looks in all of them. Not Claude Code's plugins'.
     fn reads_skills(&self, origin: &str) -> bool {
-        let (codex, grok) = (mcp_codex::ORIGIN, mcp_grok::ORIGIN);
         [
             ORIGIN,
-            CLAUDE,
-            codex,
-            grok,
+            mcp_claude::ORIGIN,
+            mcp_codex::ORIGIN,
+            mcp_grok::ORIGIN,
             REPO_CLAUDE,
             AGENTS,
             REPO_AGENTS,

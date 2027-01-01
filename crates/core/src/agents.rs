@@ -172,6 +172,10 @@ pub struct Capabilities {
     /// among them: the list of servers then shows that, and the ones only it knows of
     /// (`mcp_own.rs`). What an ACP agent's start lists is only what Swarmed passed it.
     pub reports_servers: bool,
+    /// Whether it answers to the skills it has by itself: a message that calls one as `/name` goes
+    /// to it as it was typed, and it picks among those of one name. Any other agent takes no skill
+    /// by name, so Swarmed hands it what the skill says in the message's place (`skills.rs`).
+    pub answers_to_own_skills: bool,
 }
 
 impl Capabilities {
@@ -191,6 +195,7 @@ impl Capabilities {
         fast: false,
         compact_window: false,
         reports_servers: false,
+        answers_to_own_skills: false,
     };
 
     /// Whether it is never given a variable of this name.

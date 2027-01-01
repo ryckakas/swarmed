@@ -603,3 +603,22 @@ async fn a_skill_call_is_named_with_its_description_only_when_one_skill_answers_
     }
     assert!(named(&asked), "{:?}", asked.lock().expect("not poisoned"));
 }
+
+#[tokio::test]
+async fn a_name_no_skill_has_or_two_of_its_own_differ_on_is_named_as_a_command() {
+    let fx = fixture();
+    let mut core = core_with_skills(&fx).await;
+    let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
+    let last_asked = || asked.lock().expect("not poisoned").pop().expect("asked");
+    common::names(&mut core, "A title", &asked);
+    let task_named =
+        |prompt: &'static str| core.task_name_for("demo", prompt, None, &AccountChoice::Default);
+
+    task_named("/nope 1").await.expect("asks");
+    assert!(last_asked().starts_with("The user calls the command `nope`."));
+    // Claude Code has the user's `both-have` and the repository's, and picks one by itself.
+    let own = fx.repo.join(".claude/skills");
+    skill(&own, "both-have", "The repository's copy.");
+    task_named("/both-have 2").await.expect("asks");
+    assert!(last_asked().starts_with("The user calls the command `both-have`."));
+}

@@ -31,6 +31,13 @@ use crate::paths::Paths;
 use crate::repolore::Registration;
 use crate::skills::{PLUGINS, REPO_CLAUDE};
 
+/// What a front end knows Claude Code's servers and skills by. It is defined by the agent's id,
+/// since `skill_folders` in `skills.rs` takes an agent's id as the origin of its skills.
+///
+/// It is compared with the origin of a skill or a server, never with an agent: what one can do is
+/// asked of its `Capabilities`. The test `asks_by_id.rs` cannot see a comparison with it.
+pub(crate) const ORIGIN: &str = CLAUDE;
+
 /// Claude Code, whose servers and skills are in the files of an account, in its plugins and in
 /// the repository it works in.
 pub(crate) struct ClaudeCode;
@@ -127,7 +134,7 @@ impl OwnConfig for ClaudeCode {
     /// Its own, its plugins' and the repository's in the folder it reads; not those of the
     /// folders several agents share.
     fn reads_skills(&self, origin: &str) -> bool {
-        origin == self.id() || matches!(origin, PLUGINS | REPO_CLAUDE)
+        matches!(origin, ORIGIN | PLUGINS | REPO_CLAUDE)
     }
 
     /// Its `settings.json`, if the `env` there turns updates off: Claude Code sets those variables
@@ -170,7 +177,7 @@ fn view_of(server: McpServer) -> McpServerView {
     };
     McpServerView {
         name: server.name,
-        origin: CLAUDE.to_string(),
+        origin: ORIGIN.to_string(),
         kind: kind.to_string(),
         target,
         secrets,

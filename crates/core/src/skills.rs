@@ -11,6 +11,11 @@
 //! beside its code, in `.claude/skills` or `.agents/skills`: those go with the task, so a
 //! session is offered the ones of its own worktree that its agent would not read by itself.
 //!
+//! A message calls a skill by beginning with `/name`. An agent that answers to its own skills
+//! (`Capabilities::answers_to_own_skills`), as Claude Code does, is sent a call of one of them as
+//! it was typed. For a skill that an agent is offered, and on any other agent for its own too,
+//! what the skill says goes in the message's place ([`Paths::skill_called`]).
+//!
 //! An agent starts another session on a skill by naming it in `skill` of `spawn_session` or
 //! `start_task`, and Swarmed makes the new session's message call it ([`calling`]). Told in the
 //! prompt instead, a skill the user keeps for themselves (`disable-model-invocation`) stopped
@@ -30,7 +35,7 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::agents::CLAUDE;
+use crate::agent_setup;
 use crate::commands::{self, CommandKind};
 use crate::error::{Error, Result};
 use crate::front_matter::{front_matter, without_front_matter};
@@ -175,6 +180,12 @@ fn reads_itself(agent: &str, origin: &str) -> bool {
     )
 }
 
+/// Whether `agent` answers to the skills it has by itself, so that it is sent a message that calls
+/// one as it was typed.
+fn answers_to_own(agent: &str) -> bool {
+    agent_setup::capabilities(agent).answers_to_own_skills
+}
+
 /// Whether `agent` reads the skills of `origin` by itself unless its `OwnConfig` says otherwise:
 /// its own, and those of the folders several agents share, the user's and the repository's.
 /// Codex and OpenCode do.
@@ -287,10 +298,10 @@ impl Paths {
     }
 
     /// The skills a message to `agent` can call as `/name` with Swarmed handing over what
-    /// the skill says. Claude Code answers to its own skills by itself, so for it these are
-    /// the ones it is offered; no other agent takes a skill by name, so for them they are
-    /// their own and the offered ones alike, their own first. Claude Code's files are those in
-    /// `claude`.
+    /// the skill says. For an agent that answers to its own skills by itself, as Claude Code
+    /// does, these are the ones it is offered; no other agent takes a skill by name, so for them
+    /// they are their own and the offered ones alike, their own first. Claude Code's files are
+    /// those in `claude`.
     pub(crate) fn skills_by_name(
         &self,
         agent: &str,
@@ -298,7 +309,7 @@ impl Paths {
         claude: &ClaudeDirs,
     ) -> Vec<Skill> {
         let offered = self.skills_offered(agent, worktree, claude);
-        if agent == CLAUDE {
+        if answers_to_own(agent) {
             return offered;
         }
         let own = self.skills_with(worktree, claude);
@@ -353,7 +364,7 @@ impl Paths {
             let found = callable.into_iter().find(|skill| skill.name == name);
             found.into_iter().collect::<Vec<_>>()
         };
-        // Claude Code picks among its own by itself, and is handed the others.
+        // An agent that answers to its own picks among them by itself, and is handed the others.
         let own = |agent: &str| -> Vec<Skill> {
             named()
                 .filter(|skill| reads_itself(agent, &skill.origin))
@@ -361,9 +372,9 @@ impl Paths {
         };
         match agent {
             None => named().collect(),
-            Some(CLAUDE) => Some(own(CLAUDE))
+            Some(agent) if answers_to_own(agent) => Some(own(agent))
                 .filter(|own| !own.is_empty())
-                .unwrap_or_else(|| handed(CLAUDE)),
+                .unwrap_or_else(|| handed(agent)),
             Some(agent) => handed(agent),
         }
     }
@@ -623,14 +634,4 @@ fn told(description: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_long_description_is_cut_for_the_list() {
-        assert_eq!(told("short"), "short");
-        let cut = told(&"x".repeat(500));
-        assert_eq!(cut.chars().count(), TOLD_CHARS);
-        assert!(cut.ends_with('…'));
-    }
-}
+mod tests;

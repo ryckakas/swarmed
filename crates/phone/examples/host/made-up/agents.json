@@ -65,7 +65,8 @@
       "effort": true,
       "fast": false,
       "compact_window": true,
-      "reports_servers": true
+      "reports_servers": true,
+      "answers_to_own_skills": true
     },
     "usage": {
       "shows": "used",
@@ -95,7 +96,8 @@
       "effort": true,
       "fast": true,
       "compact_window": false,
-      "reports_servers": false
+      "reports_servers": false,
+      "answers_to_own_skills": false
     },
     "usage": null
   }

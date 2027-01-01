@@ -3721,6 +3721,11 @@ export interface Capabilities {
      * among them, which the list of servers then shows (`McpServerView.status`).
      */
     reports_servers: boolean;
+    /**
+     * Whether it answers to the skills it has by itself: a message that calls one as `/name` goes
+     * to it as it was typed. Any other agent is handed what the skill says in the message's place.
+     */
+    answers_to_own_skills: boolean;
 }
 
 /** Which side of a usage window is stated: how much is used, or how much remains. */
