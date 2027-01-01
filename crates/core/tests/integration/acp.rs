@@ -1901,6 +1901,18 @@ async fn until_asked(bus: &mut Receiver<SessionEvent>, id: i64) -> (Vec<AgentEve
     }
 }
 
+/// The status the next answer to a permission request leaves the session in. It is read from the
+/// event: what the agent does next may have changed the session's row by then.
+async fn status_once_answered(bus: &mut Receiver<SessionEvent>, id: i64) -> Option<SessionStatus> {
+    loop {
+        let published = next(bus).await;
+        let answer = matches!(published.event, AgentEvent::PermissionAnswered { .. });
+        if published.session_id == id && answer {
+            return published.status;
+        }
+    }
+}
+
 #[tokio::test]
 async fn a_sub_agent_the_protocol_announces_is_kept_apart_and_asks_through_its_starter() {
     use swarmed_core::agent::BackgroundState::{Completed, Running};
@@ -2340,6 +2352,43 @@ async fn a_grok_sub_agent_hangs_from_its_call_works_on_after_the_turn_and_hands_
         "{own:?}"
     );
     assert_eq!(unread, Some(true));
+}
+
+#[tokio::test]
+async fn a_grok_sub_agent_that_asks_after_the_turn_is_named_and_its_session_waits_then_works() {
+    let (_fx, core, mut bus, id, _) =
+        grok_sub_agent_allowed(&[("FAKE_ACP_GROK_ASK_LATE", "1")]).await;
+    let first = turn(&mut bus, id).await;
+    assert_eq!(own_words(&first), ["ROOT_DONE"]);
+
+    let (_, asked) = until_asked(&mut bus, id).await;
+    let AgentEvent::PermissionRequest {
+        request_id,
+        description,
+        ..
+    } = asked
+    else {
+        unreachable!("until_asked ends on a request");
+    };
+    assert_eq!(
+        description.as_deref(),
+        Some("Asked by the sub-agent Run the tests")
+    );
+    assert_eq!(
+        core.session(id).expect("exists").status,
+        SessionStatus::Waiting
+    );
+    core.session_allow(id, &request_id).expect("sends");
+    let answered = status_once_answered(&mut bus, id).await;
+    assert_eq!(answered, Some(SessionStatus::Working));
+
+    // Grok takes up what it handed back in a turn of its own, which leaves the session idle.
+    let own = turn(&mut bus, id).await;
+    assert_eq!(own_words(&own), ["The helper is done."]);
+    assert_eq!(
+        core.session(id).expect("exists").status,
+        SessionStatus::Idle
+    );
 }
 
 #[tokio::test]
