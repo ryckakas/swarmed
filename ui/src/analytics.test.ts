@@ -82,7 +82,7 @@ describe("seriesOf", () => {
         expect(hueOf(seriesOf(stats.slice(0, 12), ["d11"]), "m11")).toBe(hueOf(all, "m11"));
     });
 
-    it("draws no two models alike, also where some stay in use and the rest share few hues", () => {
+    it("gives each model a colour value of its own, also where the rest share few hues", () => {
         const lasting = ["opus", "fable", "sol"];
         const stats = oneADay(40).flatMap((one) => [
             ...lasting.map((model) => entry(one.day, model)),

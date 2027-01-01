@@ -84,8 +84,9 @@ export function seriesOf(stats: TurnStats[], days: string[]): Series[] {
 
 /**
  * The colour a model is drawn in, for CSS. Each model that shares a hue with newer ones goes a
- * step further from it, by turns towards the text's colour and the surface's: a fixed few shades
- * would run out, as the hues in use all the time leave the other models only some of the eight.
+ * step further from it, by turns towards the text's colour and the surface's, and never starts
+ * over, which would draw two models alike while others of the eight hues are in use all the time.
+ * About four of one hue are told apart by eye; beyond that the key and the table name them.
  */
 export function colourOf({ hue, shade }: Series): string {
     const own = `var(--series-${hue})`;
