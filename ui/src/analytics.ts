@@ -53,7 +53,8 @@ export function lastDays(today: Date, count: number): string[] {
 /**
  * The hue of each model ever counted, in the order they first appear. A new model takes the hue
  * that went unused the longest, so that the models of one time differ however many came before
- * them. Only what was counted before a model decides its hue, so it keeps it for good.
+ * them. Only what was counted before a model decides its hue, so it keeps it as long as that is
+ * stored: a deleted session and a removed repository take their turns along.
  */
 function huesOf(stats: TurnStats[]): Map<string, number> {
     const hues = new Map<string, number>();
