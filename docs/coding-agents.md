@@ -798,6 +798,13 @@ and told "Continue where you stopped.". The message says it was sent when you ch
 never passes for words you typed; what you queued meanwhile goes after its turn, as after any
 message. Like a message you write, it brings a snoozed session back.
 
+An agent that was ended from outside stopped with an error too, as did one that crashed: the system
+can end an agent when memory runs low, and so can another program. The line in the conversation then
+says so, since there is no exit code to show. It counts while the agent was idle as well: the
+session is unread and a notice tells of it, and your next message starts the agent again. An agent
+that Swarmed ends itself, as you close its session, change its effort or quit Swarmed, did not stop
+with an error.
+
 A message the agent had not begun on when it stopped is not lost: it waits first in the session's
 queue, from whoever sent it, for you to send, edit or remove, and goes by itself after the next
 turn that ends well. Sent again, it stands in the conversation twice. Swarmed does not start the

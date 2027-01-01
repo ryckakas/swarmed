@@ -1211,26 +1211,49 @@ fn supervision(auto: bool, plan: bool) -> Supervision {
 }
 
 /// How the turn ended, if `event` ends it. A turn that was stopped or failed, and an agent
-/// that exited with a failure, are errors, so that the command's exit code says so to
-/// whatever script ran it.
+/// that exited with a failure or was ended from outside, are errors, so that the command's exit
+/// code says so to whatever script ran it.
 fn ending(event: &AgentEvent) -> Option<Result<()>> {
     match event {
         AgentEvent::TurnDone { is_error: true, .. } => {
             Some(Err(anyhow!("the turn was stopped or failed")))
         }
-        AgentEvent::Exited {
-            code: Some(code), ..
-        } if *code != 0 => Some(Err(anyhow!("the agent exited with code {code}"))),
+        AgentEvent::Exited { code, signal, .. } => Some(agent_ended(*code, *signal)),
         // The last three are a command of the agent's that Swarmed answered itself: there is
         // no turn to wait for.
         AgentEvent::TurnDone { .. }
-        | AgentEvent::Exited { .. }
         | AgentEvent::Screen { .. }
         | AgentEvent::CommandAsked { .. }
         | AgentEvent::CommandAnswered { .. } => Some(Ok(())),
         _ => None,
     }
 }
+
+/// How a command ends whose agent ended with `code`, or by `signal` where Swarmed had not begun
+/// to end it.
+fn agent_ended(code: Option<i32>, signal: Option<i32>) -> Result<()> {
+    match (code, signal) {
+        (_, Some(signal)) => Err(anyhow!("the agent was {}", ended_by(signal))),
+        (None | Some(0), None) => Ok(()),
+        (Some(code), None) => Err(anyhow!("the agent exited with code {code}")),
+    }
+}
+
+/// How an agent that Swarmed did not end was ended, in the window's words (`exitNotice` in
+/// `ui/src/transcript.ts`). Any signal but these two can be the agent's own crash, which nothing
+/// outside brought about.
+fn ended_by(signal: i32) -> String {
+    match signal {
+        KILLED | ASKED_TO_END => "ended from outside, not by Swarmed".to_string(),
+        _ => format!("ended by signal {signal}, not by Swarmed"),
+    }
+}
+
+/// SIGKILL, which the system sends too where memory runs low.
+const KILLED: i32 = 9;
+
+/// SIGTERM.
+const ASKED_TO_END: i32 = 15;
 
 /// What, typed on its own line while a turn runs, sends the work the agent waits on to the
 /// background.
@@ -1447,10 +1470,7 @@ fn remote_ending(event: &AgentEvent) -> Option<Result<()>> {
             state: RemoteState::Failed,
             ..
         } => Some(Err(anyhow!("Remote Control is not on"))),
-        AgentEvent::Exited {
-            code: Some(code), ..
-        } if *code != 0 => Some(Err(anyhow!("the agent exited with code {code}"))),
-        AgentEvent::Exited { .. } => Some(Ok(())),
+        AgentEvent::Exited { code, signal, .. } => Some(agent_ended(*code, *signal)),
         _ => None,
     }
 }
@@ -1656,9 +1676,10 @@ pub(crate) fn describe(event: &AgentEvent) -> Option<String> {
             ))
         }
         AgentEvent::Exited {
-            code: Some(code),
+            code,
             stderr,
-        } if *code != 0 => Some(format!("agent exited with code {code}: {}", stderr.trim())),
+            signal,
+        } => exited(*code, *signal, stderr.trim()),
         AgentEvent::Screen {
             title,
             note,
@@ -1670,6 +1691,24 @@ pub(crate) fn describe(event: &AgentEvent) -> Option<String> {
         } => Some(asked(command, questions)),
         _ => compaction(event).or_else(|| described_by_core(event)),
     }
+}
+
+/// What is said of an agent that ended with `code`, or by `signal` where Swarmed had not begun to
+/// end it, and last said `stderr`. `None` for an ordinary end.
+fn exited(code: Option<i32>, signal: Option<i32>, stderr: &str) -> Option<String> {
+    let Some(signal) = signal else {
+        let code = code.filter(|code| *code != 0)?;
+        return Some(format!("agent exited with code {code}: {stderr}"));
+    };
+    let mut said = format!("The agent was {}.", ended_by(signal));
+    if signal == KILLED {
+        said.push_str("\nThe system can do this when memory runs low, and so can another program.");
+    }
+    if !stderr.is_empty() {
+        said.push('\n');
+        said.push_str(stderr);
+    }
+    Some(said)
 }
 
 /// The line of a compaction, or of one beginning, or `None` for any other event.
@@ -2335,20 +2374,64 @@ mod tests {
             duration_ms: None,
             tokens: None,
         };
-        let exited = |code| AgentEvent::Exited {
-            code,
-            stderr: String::new(),
-        };
         assert!(matches!(ending(&done(false)), Some(Ok(()))));
         assert!(matches!(ending(&done(true)), Some(Err(_))));
-        assert!(matches!(ending(&exited(Some(0))), Some(Ok(()))));
-        assert!(matches!(ending(&exited(None)), Some(Ok(()))));
-        let failed = ending(&exited(Some(2))).expect("ends the turn");
-        let said = failed.expect_err("an error").to_string();
-        assert_eq!(said, "the agent exited with code 2");
         // Anything else is the turn still going.
         let text = AgentEvent::Text { text: "hi".into() };
         assert!(ending(&text).is_none());
+    }
+
+    #[test]
+    fn an_agent_that_ended_with_an_error_ends_the_command_with_one_and_is_described() {
+        let ends = [
+            (Some(0), None, None, None),
+            (None, None, None, None),
+            (
+                Some(2),
+                None,
+                Some("the agent exited with code 2"),
+                Some("agent exited with code 2: why"),
+            ),
+            (
+                None,
+                Some(9),
+                Some("the agent was ended from outside, not by Swarmed"),
+                Some(
+                    "The agent was ended from outside, not by Swarmed.\nThe system can do this \
+                     when memory runs low, and so can another program.\nwhy",
+                ),
+            ),
+            (
+                None,
+                Some(15),
+                Some("the agent was ended from outside, not by Swarmed"),
+                Some("The agent was ended from outside, not by Swarmed.\nwhy"),
+            ),
+            (
+                None,
+                Some(6),
+                Some("the agent was ended by signal 6, not by Swarmed"),
+                Some("The agent was ended by signal 6, not by Swarmed.\nwhy"),
+            ),
+        ];
+        let error = |ended: Option<Result<()>>| {
+            let failed = ended.expect("ends it").err();
+            failed.map(|error| error.to_string())
+        };
+        for (code, signal, fails, described) in ends {
+            let exited = AgentEvent::Exited {
+                code,
+                stderr: " why\n".to_string(),
+                signal,
+            };
+            let (turn, remote) = (ending(&exited), remote_ending(&exited));
+            assert_eq!(error(turn).as_deref(), fails, "{exited:?}");
+            assert_eq!(error(remote).as_deref(), fails, "{exited:?}");
+            assert_eq!(describe(&exited).as_deref(), described, "{exited:?}");
+        }
+        let silent = exited(None, Some(15), "");
+        let said = "The agent was ended from outside, not by Swarmed.";
+        assert_eq!(silent.as_deref(), Some(said));
     }
 
     #[test]

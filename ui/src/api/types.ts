@@ -3374,7 +3374,16 @@ export type AgentEvent =
            */
           tokens?: Tokens;
       }
-    | { type: "exited"; code: number | null; stderr: string }
+    | {
+          type: "exited";
+          code: number | null;
+          stderr: string;
+          /**
+           * The signal that ended the process, where Swarmed had not begun to end it: that counts
+           * as an error. Absent from every other end, and from those recorded before it was kept.
+           */
+          signal?: number;
+      }
     /**
      * An interactive helper is at work in its terminal, or waits there for the user. Nothing of
      * its screen is in it; the end of its turn is a `turn_done`, its end an `exited`.

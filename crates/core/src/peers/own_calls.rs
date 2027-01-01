@@ -555,6 +555,7 @@ mod tests {
             &AgentEvent::Exited {
                 code: None,
                 stderr: String::new(),
+                signal: None,
             },
         );
         assert_eq!(calls.claim(1, &Called::Read(7), false), Claim::Unseen);

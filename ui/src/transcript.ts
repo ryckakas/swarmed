@@ -569,14 +569,39 @@ function sessionItem(
     };
 }
 
-function exitNotice(event: Extract<AgentEvent, { type: "exited" }>, key: number) {
-    if (event.code === null || event.code === 0) {
+type Exited = Extract<AgentEvent, { type: "exited" }>;
+
+function exitNotice(event: Exited, key: number) {
+    const how = exitSaid(event);
+    if (how === null) {
         return null;
     }
     const detail = event.stderr.trim();
-    const text = `The agent stopped with exit code ${event.code}.${detail ? `\n${detail}` : ""}`;
+    const text = detail ? `${how}\n${detail}` : how;
     return { kind: "notice", key, tone: "error", text, exited: true } satisfies Item;
 }
+
+/**
+ * How an agent stopped that stopped with an error, `null` for an ordinary end. The command line
+ * says a signal in the same words (`ended_by` in `crates/cli/src/session.rs`).
+ */
+function exitSaid({ code, signal }: Exited): string | null {
+    switch (signal) {
+        case undefined:
+            return code === null || code === 0 ? null : `The agent stopped with exit code ${code}.`;
+        // SIGKILL.
+        case 9:
+            return `${FROM_OUTSIDE}\nThe system can do this when memory runs low, and so can another program.`;
+        // SIGTERM.
+        case 15:
+            return FROM_OUTSIDE;
+        // Any other can be the agent's own crash, which nothing outside brought about.
+        default:
+            return `The agent was ended by signal ${signal}, not by Swarmed.`;
+    }
+}
+
+const FROM_OUTSIDE = "The agent was ended from outside, not by Swarmed.";
 
 type Permission = Extract<Item, { kind: "permission" }>;
 

@@ -464,6 +464,7 @@ impl Core {
         let exited = AgentEvent::Exited {
             code,
             stderr: String::new(),
+            signal: None,
         };
         self.live.note(&self.store, id, exited).ok();
         if let Some(word) = ended.last_word(code) {
@@ -504,6 +505,7 @@ impl Core {
             let exited = AgentEvent::Exited {
                 code: None,
                 stderr: String::new(),
+                signal: None,
             };
             self.live.note(&self.store, id, exited)?;
         }

@@ -332,7 +332,8 @@ and marks the worktrees of tasks put away.
 when the agent wants permission (`[y/N]`). Ctrl-C stops the turn, not the session. Typing `bg`
 and Enter sends a command or sub-agent that Claude Code waits on to the background, as Ctrl+B
 does in its own terminal: the turn goes on, and `task background` lists it while it runs. They
-exit non-zero when the turn is stopped or fails, so a script can tell.
+exit non-zero when the turn is stopped or fails, or the agent [stops with an
+error](coding-agents.md#when-an-agent-stops-with-an-error), so a script can tell.
 
 A session runs on Claude Code unless `--agent` names another (`swarmed agents` lists them).
 `--ask`, `--auto` and `--plan` choose how it is supervised; without one, the settings' default

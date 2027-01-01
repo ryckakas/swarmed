@@ -77,6 +77,7 @@ fn of_a_session(id: i64) -> Events {
     let exited = AgentEvent::Exited {
         code: Some(1),
         stderr: "boom".to_string(),
+        signal: None,
     };
     let moved = AgentEvent::WorktreeMoved {
         from: Some("one".to_string()),

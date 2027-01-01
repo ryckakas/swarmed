@@ -31,6 +31,13 @@ notice adds its line under Unreleased.
   `/compact` with instructions among them, and your next message to the agent brings what waited.
   **Tell now** on a waiting message while such a command runs puts it first in the queue, and it
   goes as the command is done; while the agent works on a `/goal` it is told at once, as before.
+- **An agent that was ended from outside no longer looks done.** Where the system ended an agent as
+  memory ran low, or another program did, its session stood as idle, even in the middle of a turn.
+  It now stands as stopped with an error: it is unread, a notice tells of it, and the conversation
+  says that the agent was ended from outside, not by Swarmed, with **Go on** below. An agent that
+  was idle or that crashed counts too. `swarmed session run` and `swarmed session send` then end
+  with an error. See [When an agent stops with an
+  error](docs/coding-agents.md#when-an-agent-stops-with-an-error).
 
 ## [0.4.42] - 2027-01-01
 

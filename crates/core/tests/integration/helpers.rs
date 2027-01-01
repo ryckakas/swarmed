@@ -313,7 +313,8 @@ async fn a_helper_that_ends_without_a_report_is_told_to_its_parent_and_keeps_its
         exited.event,
         AgentEvent::Exited {
             code: Some(3),
-            stderr: String::new()
+            stderr: String::new(),
+            signal: None,
         }
     );
     heard_of(&mut bus, parent.id, |event| {

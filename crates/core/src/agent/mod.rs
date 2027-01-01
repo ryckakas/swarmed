@@ -1038,6 +1038,11 @@ pub enum AgentEvent {
         code: Option<i32>,
         /// The end of what the process wrote to stderr.
         stderr: String,
+        /// The signal that ended the process, where Swarmed had not begun to end it. Such an end
+        /// counts as an error. Absent from every other end, and from those recorded before it was
+        /// kept.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        signal: Option<i32>,
     },
     /// An interactive helper (`helpers.rs`) is at work in its terminal, or waits there for the
     /// user: a permission prompt, a question, or whether to trust the folder. Recorded by the
@@ -1865,6 +1870,24 @@ mod tests {
             serde_json::from_value::<AgentEvent>(written).expect("reads"),
             update
         );
+    }
+
+    #[test]
+    fn an_end_says_the_signal_only_where_there_is_one_and_old_ones_still_read() {
+        let stored = |signal| AgentEvent::Exited {
+            code: None,
+            stderr: String::new(),
+            signal,
+        };
+        let old = r#"{"type":"exited","code":null,"stderr":""}"#;
+        let read = |text: &str| serde_json::from_str::<AgentEvent>(text).expect("reads");
+        assert_eq!(read(old), stored(None));
+        assert_eq!(serde_json::to_string(&stored(None)).expect("writes"), old);
+
+        let killed = r#"{"type":"exited","code":null,"stderr":"","signal":9}"#;
+        assert_eq!(read(killed), stored(Some(9)));
+        let written = serde_json::to_string(&stored(Some(9)));
+        assert_eq!(written.expect("writes"), killed);
     }
 
     #[test]

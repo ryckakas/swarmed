@@ -287,6 +287,22 @@ describe("toItems", () => {
         ]);
     });
 
+    it("says that the agent was ended by a signal, and offers Go on then too", () => {
+        const said = (signal: number, stderr = "") => {
+            const items = toItems([{ type: "exited", code: null, stderr, signal }]);
+            expect(items).toMatchObject([{ kind: "notice", tone: "error", exited: true }]);
+            return items.map((item) => item.kind === "notice" && item.text);
+        };
+        const fromOutside = "The agent was ended from outside, not by Swarmed.";
+        const memory = "The system can do this when memory runs low, and so can another program.";
+        expect(said(9)).toEqual([`${fromOutside}\n${memory}`]);
+        expect(said(9, " no space\n")).toEqual([`${fromOutside}\n${memory}\nno space`]);
+        expect(said(15)).toEqual([fromOutside]);
+        expect(said(15, "no space")).toEqual([`${fromOutside}\nno space`]);
+        // A crash comes from the agent itself.
+        expect(said(6)).toEqual(["The agent was ended by signal 6, not by Swarmed."]);
+    });
+
     it("says no usage report but a turn a limit refused, once, where it stopped", () => {
         const report = (status: string, raw: Record<string, unknown>): AgentEvent => ({
             type: "rate_limit",

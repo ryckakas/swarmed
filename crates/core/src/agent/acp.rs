@@ -1681,6 +1681,7 @@ async fn drive(
         return session.emit(AgentEvent::Exited {
             code: Some(1),
             stderr: reason,
+            signal: None,
         });
     }
     if session.recorded() {

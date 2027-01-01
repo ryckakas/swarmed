@@ -1145,7 +1145,8 @@ async fn an_agent_that_carries_on_after_it_was_stopped_is_killed() {
         ended.event,
         AgentEvent::Exited {
             code: None,
-            stderr: String::new()
+            stderr: String::new(),
+            signal: None,
         }
     );
     assert_eq!(ended.status, Some(SessionStatus::Idle));

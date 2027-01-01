@@ -1,8 +1,8 @@
 //! Going on with a session whose agent stopped with an error (#643).
 //!
-//! An agent that exits with an error (an overloaded API, a crash) leaves its session
-//! `errored` and the work where it stopped. The user can have it carry on without writing
-//! anything: its agent is started again, continuing its conversation, and sent
+//! An agent that exits with an error (an overloaded API, a crash) or is ended from outside leaves
+//! its session `errored` and the work where it stopped. The user can have it carry on without
+//! writing anything: its agent is started again, continuing its conversation, and sent
 //! [`CONTINUE_MESSAGE`], as the continuation after a usage limit sends it (`continuation.rs`).
 //!
 //! - **Never as typed.** The message is recorded with `after_error`

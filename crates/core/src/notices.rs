@@ -737,6 +737,7 @@ mod tests {
         let exited = || AgentEvent::Exited {
             code: Some(1),
             stderr: "boom".to_string(),
+            signal: None,
         };
         let failed = event(Some(SessionStatus::Errored), exited());
         assert_eq!(
