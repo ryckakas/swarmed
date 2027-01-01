@@ -17,8 +17,8 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::agents::CLAUDE;
 use crate::mcp::McpServer;
+use crate::mcp_claude;
 use crate::mcp_codex::McpToml;
 use crate::mcp_own::McpServerView;
 use crate::own_config::{OwnConfig, Where};
@@ -75,7 +75,7 @@ impl OwnConfig for Grok {
     fn reads_skills(&self, origin: &str) -> bool {
         matches!(
             origin,
-            ORIGIN | CLAUDE | PLUGINS | REPO_CLAUDE | AGENTS | REPO_AGENTS
+            ORIGIN | mcp_claude::ORIGIN | PLUGINS | REPO_CLAUDE | AGENTS | REPO_AGENTS
         )
     }
 
