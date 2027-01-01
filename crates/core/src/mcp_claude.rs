@@ -31,9 +31,11 @@ use crate::paths::Paths;
 use crate::repolore::Registration;
 use crate::skills::{PLUGINS, REPO_CLAUDE};
 
-/// What a front end knows Claude Code's servers and skills by. It is the agent's id, and not a word
-/// of its own, since `skill_folders` in `skills.rs` takes an agent's id as the origin of its
-/// skills.
+/// What a front end knows Claude Code's servers and skills by. It is defined by the agent's id,
+/// since `skill_folders` in `skills.rs` takes an agent's id as the origin of its skills.
+///
+/// It is compared with the origin of a skill or a server, never with an agent: what one can do is
+/// asked of its `Capabilities`. The test `asks_by_id.rs` cannot see a comparison with it.
 pub(crate) const ORIGIN: &str = CLAUDE;
 
 /// Claude Code, whose servers and skills are in the files of an account, in its plugins and in

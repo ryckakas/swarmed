@@ -1578,7 +1578,8 @@ impl Core {
             _ => vec![],
         };
         // The skills Swarmed hands over when called by name: the ones shared with this agent,
-        // and for an agent that reports no commands of its own, its own skills as well.
+        // and for an agent that does not answer to its own (`Capabilities::answers_to_own_skills`),
+        // its own skills as well.
         let worktree = match session {
             Some(id) => self.worktree_of_session(id),
             None => None,

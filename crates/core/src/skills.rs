@@ -6,15 +6,15 @@
 //! through Swarmed's tool server when the agent asks for one. Nothing is copied into an
 //! agent's own folders, and those are never written to.
 //!
-//! A message calls a skill by beginning with `/name`. An agent that answers to its own skills
-//! (`Capabilities::answers_to_own_skills`), as Claude Code does, is sent a call of one of them as
-//! it was typed. For a skill that an agent is offered, and on any other agent for its own too,
-//! what the skill says goes in the message's place ([`Paths::skill_called`]).
-//!
 //! Two more places hold skills. The plugins installed in Claude Code bring their own, which
 //! Claude Code reads by itself and other agents are offered. And a repository can keep skills
 //! beside its code, in `.claude/skills` or `.agents/skills`: those go with the task, so a
 //! session is offered the ones of its own worktree that its agent would not read by itself.
+//!
+//! A message calls a skill by beginning with `/name`. An agent that answers to its own skills
+//! (`Capabilities::answers_to_own_skills`), as Claude Code does, is sent a call of one of them as
+//! it was typed. For a skill that an agent is offered, and on any other agent for its own too,
+//! what the skill says goes in the message's place ([`Paths::skill_called`]).
 //!
 //! An agent starts another session on a skill by naming it in `skill` of `spawn_session` or
 //! `start_task`, and Swarmed makes the new session's message call it ([`calling`]). Told in the
