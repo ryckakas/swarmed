@@ -2374,7 +2374,7 @@ impl Core {
         // Read first: the store is let go before the loop, which records in it.
         let ids = self.store().session_ids(task_id)?;
         for id in ids {
-            self.live.queues.clear(id);
+            self.live.forget_waiting(id);
             self.forget_session_files(id);
             // Its sessions are in no list any more: none is to be started again for it.
             self.remote_control_closing(id)?;
@@ -2575,7 +2575,7 @@ impl Core {
         self.helper_closing(id, by);
         self.terminal_close(id);
         self.action_runs_end(id);
-        self.live.queues.clear(id);
+        self.live.forget_waiting(id);
         self.store().session_close(id, by)?;
         self.live.note(&self.store, id, AgentEvent::Closed)
     }
@@ -2604,7 +2604,7 @@ impl Core {
         self.helper_forget(id);
         self.terminal_close(id);
         self.action_runs_end(id);
-        self.live.queues.clear(id);
+        self.live.forget_waiting(id);
         // Views the agent showed and nobody has read yet. Gone already is as good as removed.
         match std::fs::remove_dir_all(self.paths.view_spool(id)) {
             Err(error) if error.kind() != std::io::ErrorKind::NotFound => return Err(error.into()),

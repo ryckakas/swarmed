@@ -56,7 +56,7 @@ use crate::commands::leaves_mode_alone;
 use crate::error::{Error, Result};
 use crate::github_mentions::{addresses_in, fresh_list};
 use crate::paths::Paths;
-use crate::sessions::{Live, Origin, Reached, Told, Turn, in_a_command, send_text, skill_called};
+use crate::sessions::{Live, Origin, Reached, Told, Turn, in_a_command, send_text};
 use crate::store::Store;
 use crate::terminal::Terminals;
 use crate::{Core, PullFix, Scheduled, Watched, lock};
@@ -1256,11 +1256,10 @@ impl Core {
         let mut origin = taken.origin();
         let filled = origin.told(&text).to_string();
         let may_go = leaves_mode_alone(&session.agent, &filled);
-        let turn = Turn::of(&self.store, &self.paths, (id, &session.agent), &filled);
+        // A skill the agent would not know by name is told as what it says, like any message
+        // that calls one; what is recorded is what was typed.
+        let (turn, called) = Turn::of(&self.store, &self.paths, (id, &session.agent), &filled);
         let (sent, held_back) = if turn == Turn::Model {
-            // A skill the agent would not know by name is told as what it says, like any message
-            // that calls one; what is recorded is what was typed.
-            let called = skill_called(&self.store, &self.paths, id, &filled);
             (origin.with_along(called.unwrap_or(filled)), None)
         } else {
             (filled, origin.along.take())

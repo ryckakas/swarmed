@@ -135,7 +135,7 @@ async fn a_screen_command_with_words_after_it_and_a_skill_are_sent_as_typed() {
 }
 
 /// Has the session's terminal print `term-` and `number`, and waits until it is done.
-async fn prints(core: &Core, id: i64, number: u32) {
+pub(crate) async fn prints(core: &Core, id: i64, number: u32) {
     let mut output = core.subscribe_terminals();
     core.terminal_open(id, 80, 24).expect("opens");
     // The sum shows the command ran: its text alone is echoed by the terminal too.
@@ -146,7 +146,7 @@ async fn prints(core: &Core, id: i64, number: u32) {
 }
 
 /// What the agent was sent with the turn that ends next, as it says it back.
-async fn sent(bus: &mut Receiver<swarmed_core::SessionEvent>, id: i64) -> String {
+pub(crate) async fn sent(bus: &mut Receiver<swarmed_core::SessionEvent>, id: i64) -> String {
     let events = turn(bus, id).await;
     let reply = events.iter().find_map(|event| match event {
         AgentEvent::Text { text } => text.strip_prefix("echo: "),

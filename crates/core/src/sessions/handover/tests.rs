@@ -812,11 +812,21 @@ fn what_is_over_without_a_turns_end_does_not_make_a_commands_turn_the_models() {
         from: None,
         left_changes: false,
     };
+    let rewound = AgentEvent::Rewound {
+        to: 1,
+        files: false,
+        resume_at: None,
+        commits_since: None,
+    };
+    let started_anew = AgentEvent::CopyStartedAnew {
+        conversation: "gone".into(),
+    };
     let turn = |text: &str| match text {
         COMMAND => Turn::Command,
         _ => Turn::Model,
     };
-    for mark in [EXITED, AgentEvent::Forked { from: 7 }, taken_in] {
+    let forked = AgentEvent::Forked { from: 7 };
+    for mark in [EXITED, forked, taken_in, started_anew, rewound] {
         let events = [said("one"), mark.clone(), said(COMMAND), DONE];
         let brought = Brought::by(&events, turn);
         let something: Vec<usize> = (0..4).filter(|at| brought.something(*at)).collect();
@@ -968,6 +978,58 @@ async fn a_message_edited_into_a_command_leaves_what_it_had_along_to_the_next_on
     assert_eq!(agent.is_sent().await, COMMAND);
     bench.turn_ends(&agent).await;
     carries_all(&bench.told(&mut agent, "three").await, "three");
+    assert_eq!(bench.told(&mut agent, "four").await, "four");
+}
+
+#[tokio::test]
+async fn a_command_stopped_on_its_way_leaves_what_it_had_along_to_the_next_message_once() {
+    let (mut bench, agent) = edited_into_a_command().await;
+    let held = bench.hold();
+    let sent = bench.has(Core::session_send_queued);
+    bench.heard(|event| is_message(event, COMMAND)).await;
+    bench.core.session_stop(bench.id);
+    drop(held);
+    assert!(matches!(came(sent).await, Err(Error::AgentStopped(_))));
+    assert_eq!(bench.waiting(), [(COMMAND.to_string(), None)]);
+    agent.says(STOPPED);
+    bench.heard(exited).await;
+
+    let mut next = bench.start();
+    bench.core.session_send_queued(bench.id).expect("sends");
+    assert_eq!(next.is_sent().await, COMMAND);
+    bench.turn_ends(&next).await;
+    carries_all(&bench.told(&mut next, "three").await, "three");
+    assert_eq!(bench.told(&mut next, "four").await, "four");
+}
+
+#[tokio::test]
+async fn what_was_held_back_goes_with_the_queue_of_a_session_that_is_closed() {
+    let (mut bench, mut agent) = edited_into_a_command().await;
+    bench.core.session_send_queued(bench.id).expect("sends");
+    assert_eq!(agent.is_sent().await, COMMAND);
+    bench.turn_ends(&agent).await;
+    let held_back = || lock(&bench.core.live.handovers.held_back).len();
+    assert_eq!(held_back(), 1);
+    bench.core.session_close(bench.id, false).expect("closes");
+    assert_eq!(held_back(), 0);
+}
+
+#[tokio::test]
+async fn a_skill_named_like_a_command_is_told_with_what_its_call_had_along() {
+    let (mut bench, mut agent) = edited_into_a_command().await;
+    let saved = bench.core.skill_save("config", "Say less.", "Cut it down.");
+    saved.expect("saves");
+    assert_eq!(bench.send("three"), Reached::Agent);
+    assert_eq!(agent.is_sent().await, "three");
+    let told = bench.core.session_tell_now(bench.id, bench.first_waiting());
+    told.expect("tells");
+    let sent = agent.is_sent().await;
+    carries_all(
+        &sent,
+        "The user calls the skill `config`. Follow what it says:",
+    );
+    assert!(sent.contains("Cut it down."), "{sent}");
+    bench.turn_ends(&agent).await;
     assert_eq!(bench.told(&mut agent, "four").await, "four");
 }
 

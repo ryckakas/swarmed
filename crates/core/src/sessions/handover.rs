@@ -109,15 +109,22 @@ pub(crate) enum Turn {
 }
 
 impl Turn {
-    /// The turn that `told`, what the agent of session `id` is told of a message, starts there. A
-    /// skill by a command's name is what the message calls: that is for the model.
+    /// The turn that `told`, what the agent of session `id` is told of a message, starts there,
+    /// and what the agent is sent in its place if it calls a skill that it would not know by name.
     pub(crate) fn of(
         store: &Mutex<Store>,
         paths: &Paths,
         (id, agent): (i64, &str),
         told: &str,
-    ) -> Self {
-        if !carried_out_itself(agent, told) || skill_called(store, paths, id, told).is_some() {
+    ) -> (Self, Option<String>) {
+        let called = skill_called(store, paths, id, told);
+        (Self::by(agent, told, called.is_some()), called)
+    }
+
+    /// The turn that `told` starts, by whether it `calls_skill`. A skill by a command's name is
+    /// what the message calls: that is for the model.
+    fn by(agent: &str, told: &str, calls_skill: bool) -> Self {
+        if calls_skill || !carried_out_itself(agent, told) {
             Self::Model
         } else if sets_to_work(agent, told) {
             Self::Goal
@@ -139,16 +146,36 @@ pub(crate) struct Brought {
 }
 
 impl Brought {
+    /// Looks through `events`, what was recorded of session `id`, whose agent is `agent`. The
+    /// skills are read from disk, so each command is looked for among them only once.
+    fn of(
+        store: &Mutex<Store>,
+        paths: &Paths,
+        (id, agent): (i64, &str),
+        events: &[AgentEvent],
+    ) -> Self {
+        let mut looked_for: HashMap<String, bool> = HashMap::new();
+        let mut is_skill = |command: &str| {
+            let looked = looked_for.entry(command.to_string());
+            *looked.or_insert_with(|| skill_called(store, paths, id, command).is_some())
+        };
+        Self::by(events, |text| {
+            let command = text.split(char::is_whitespace).next().unwrap_or_default();
+            let calls_skill = carried_out_itself(agent, text) && is_skill(command);
+            Turn::by(agent, text, calls_skill)
+        })
+    }
+
     /// Looks through `events`, `turn` saying whose turn a message starts by its text as recorded.
-    pub(crate) fn by(events: &[AgentEvent], turn: impl Fn(&str) -> Turn) -> Self {
+    pub(crate) fn by(events: &[AgentEvent], mut turn: impl FnMut(&str) -> Turn) -> Self {
         let mut brought = Self::default();
         for (at, event) in events.iter().enumerate() {
-            brought.event(at, event, &turn);
+            brought.event(at, event, &mut turn);
         }
         brought
     }
 
-    fn event(&mut self, at: usize, event: &AgentEvent, turn: impl Fn(&str) -> Turn) {
+    fn event(&mut self, at: usize, event: &AgentEvent, turn: impl FnOnce(&str) -> Turn) {
         match event {
             AgentEvent::UserMessage { text, .. } => self.message(at, turn(text)),
             AgentEvent::TurnDone { .. } => self.turn_over(at),
@@ -295,8 +322,17 @@ impl Live {
     /// Keeps `along`, what was to go along with a command that went to session `id`'s agent alone,
     /// for the next message to its model that starts a turn.
     pub(crate) fn hold_back(&self, id: i64, along: Option<String>) {
-        let mut held_back = lock(&self.handovers.held_back);
-        held_back.entry(id).or_default().extend(along);
+        if let Some(along) = along {
+            let mut held_back = lock(&self.handovers.held_back);
+            held_back.entry(id).or_default().push(along);
+        }
+    }
+
+    /// Forgets what waits for the agent of session `id`, which is closed or gone: its queue, and
+    /// what was held back for its model.
+    pub(super) fn forget_waiting(&self, id: i64) {
+        self.queues.clear(id);
+        self.take_held_back(id);
     }
 
     /// Takes what was held back for the model of session `id`, oldest first.
@@ -374,8 +410,8 @@ pub(crate) fn in_a_command(store: &Mutex<Store>, paths: &Paths, id: i64) -> Resu
         let store = lock(store);
         (store.session_by_id(id)?.agent, store.events(id)?)
     };
-    let turn = |text: &str| Turn::of(store, paths, (id, &agent), text);
-    Ok(Brought::by(&events, turn).under_way == Some(Turn::Command))
+    let brought = Brought::of(store, paths, (id, &agent), &events);
+    Ok(brought.under_way == Some(Turn::Command))
 }
 
 /// Starts a turn with `text` in a running session: records the message, then hands it to the
@@ -403,21 +439,21 @@ pub(crate) fn send_text(
     let told = origin.told(text);
     let agent = lock(store).session_by_id(id)?.agent;
     leaves_mode_alone(&agent, told)?;
-    let turn = |told: &str| Turn::of(store, paths, (id, &agent), told);
-    let for_model = turn(told) == Turn::Model;
     // A message that calls a skill the agent would not know by name is sent with what the
     // skill says. Worked out before anything is recorded; what is recorded is what was typed.
-    let called = skill_called(store, paths, id, told);
+    let (turn, called) = Turn::of(store, paths, (id, &agent), told);
     let (way, before) = recorded(store, live, id, text, &origin)?;
     // From here on it is recorded: nothing that fails may keep it from getting somewhere.
-    let (sent, along) = if for_model {
-        let history = (&*before, &Brought::by(&before, turn));
-        let said = (called.as_deref().unwrap_or(told), origin.along.clone());
-        with_what_is_untold(store, live, (terminals, paths), id, said, history)
+    let waited = origin.along.clone();
+    let ((sent, along), held_back) = if turn == Turn::Model {
+        let brought = Brought::of(store, paths, (id, &agent), &before);
+        let said = (called.as_deref().unwrap_or(told), waited);
+        let with = (terminals, paths);
+        let sent = with_what_is_untold(store, live, with, id, said, (&before, &brought));
+        (sent, None)
     } else {
         worktree_noted(store, live, id);
-        live.hold_back(id, origin.along.clone());
-        (told.to_string(), None)
+        ((told.to_string(), None), waited)
     };
     let message = Told {
         sent,
@@ -431,7 +467,7 @@ pub(crate) fn send_text(
         .count();
     // The worktree as it stands before the agent can write to it.
     checkpoints::before_message((store, live, paths), id, (number, text));
-    handed_over(store, way, message)
+    handed_over(store, way, message, held_back)
 }
 
 /// What the agent of session `id` is sent for `said`, a message to its model: that, and below it all
@@ -541,8 +577,14 @@ fn told_along(
 }
 
 /// Hands `message`, recorded and on its `way`, to where it goes by what became of the run it was
-/// recorded for.
-fn handed_over(store: &Mutex<Store>, way: OnItsWay<'_>, message: Told) -> Result<Reached> {
+/// recorded for. `held_back`, what it had along and goes without, is kept for the next message,
+/// but not where the user stopped the agent: then whoever sent it still has it with all of that.
+fn handed_over(
+    store: &Mutex<Store>,
+    way: OnItsWay<'_>,
+    message: Told,
+    held_back: Option<String>,
+) -> Result<Reached> {
     let (live, id, run) = (way.live, way.id, way.run);
     let handover = live.handover(id);
     let _held = lock(&handover);
@@ -552,24 +594,23 @@ fn handed_over(store: &Mutex<Store>, way: OnItsWay<'_>, message: Told) -> Result
         // Of a turn that never was. Not where another agent is in one, whose it may be.
         live.checkpoints.forget(id);
     }
-    match fate {
-        Fate::Runs(commands) => {
-            live.sent(id, &message.sent);
-            // Held until it is noted, so that whatever the agent says to it is taken in after.
-            let mut runs = lock(&live.handovers.runs);
-            let sent = AgentCommand::UserMessage(message.sent.clone());
-            if commands.send(sent).is_ok() {
-                runs.entry(run).or_default().untaken.push(message);
-                return Ok(Reached::Agent);
-            }
-            // An agent that takes no more has ended, and its end is still to come: that finds
-            // nothing of this one, which waits already.
+    if matches!(fate, Fate::Stopped) {
+        live.end_leftover_turn(store, id);
+        return Err(Error::AgentStopped(id));
+    }
+    // Before the command goes: the message after it may be sent as soon as its turn is over.
+    live.hold_back(id, held_back);
+    if let Fate::Runs(commands) = fate {
+        live.sent(id, &message.sent);
+        // Held until it is noted, so that whatever the agent says to it is taken in after.
+        let mut runs = lock(&live.handovers.runs);
+        let sent = AgentCommand::UserMessage(message.sent.clone());
+        if commands.send(sent).is_ok() {
+            runs.entry(run).or_default().untaken.push(message);
+            return Ok(Reached::Agent);
         }
-        Fate::Ended => {}
-        Fate::Stopped => {
-            live.end_leftover_turn(store, id);
-            return Err(Error::AgentStopped(id));
-        }
+        // An agent that takes no more has ended, and its end is still to come: that finds
+        // nothing of this one, which waits already.
     }
     queue::waits_too(store, live, id, message, run);
     Ok(Reached::Queue)
