@@ -2,7 +2,7 @@
 //! that account, with an organisation's `availableModels` applied, pinned versions such as
 //! `claude-fable-5-1` among them.
 //!
-//! Claude Code is started briefly in its stream-json mode, as [`super::ClaudeNamer`] starts it
+//! Claude Code is started briefly in its stream-json mode, as [`super::ClaudeBackend`] starts it
 //! for a title, on the account it is asked for (`CLAUDE_CONFIG_DIR`, `apply_auth`), in the
 //! system's temporary folder, on the user's shell's `PATH`, saying nothing on stderr that
 //! anyone reads. Unlike a title's call, its settings are read, since `availableModels` is one

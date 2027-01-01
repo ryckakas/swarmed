@@ -19,9 +19,10 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use tokio::process::Command;
 
-use crate::agent::{COMMIT_INSTRUCTIONS, Effort, PULL_INSTRUCTIONS, SessionSpec, Supervision};
+use crate::agent::{Answering, COMMIT_INSTRUCTIONS, PULL_INSTRUCTIONS, TextAsked, TextKind};
 use crate::agent_setup::find_program;
-use crate::agents::CLAUDE;
+use crate::agents::DEFAULT_AGENT;
+use crate::asking::Ask;
 use crate::changes::untracked;
 use crate::error::Error;
 use crate::hooks::OutputSink;
@@ -29,9 +30,8 @@ use crate::issues::{issue_for_message, titled, with_closes};
 use crate::publish_hooks::environment::config_set_back;
 use crate::publish_hooks::{HookAsked, HookRun, HookState, PublishHook};
 use crate::pulls::Pull;
-use crate::sessions::Session;
 use crate::store::{Project, Task};
-use crate::{Core, Result, asking, git};
+use crate::{Core, Result, git};
 
 /// What of a task's work has not left its worktree yet.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -121,7 +121,8 @@ fn commits_in(log: &str) -> Vec<(String, String)> {
         .collect()
 }
 
-/// How long an agent may take to write a commit message: it has to start first.
+/// How long an agent may take to write a commit message or a pull request's text: it has to
+/// start first. Claude Code, asked in one call, keeps to less (`agent/claude.rs`).
 const ASKING_TIMEOUT: Duration = Duration::from_secs(90);
 
 /// The most of a diff a commit message is written from, in characters. A message says what a
@@ -446,48 +447,39 @@ impl Core {
         diff.push('\n');
         diff.push_str(&new_files(worktree, &untracked(worktree).await?));
         let changes = changes_for_message(&status, &diff);
-        let writer = session.map(|id| self.session(id)).transpose()?;
-        let answer = match writer.filter(|session| session.agent != CLAUDE) {
-            Some(session) => {
-                self.ask_for_message(&session, COMMIT_INSTRUCTIONS, &changes)
-                    .await?
-            }
-            None => self.name_message(changes, &task).await?,
-        };
+        let write = self.task_writer(&task, session)?;
+        let write = write.ok_or_else(|| refused("nothing here can write a commit message"))?;
+        let answer = write(TextKind::CommitMessage, COMMIT_INSTRUCTIONS, changes).await;
         let message = answer.map(|answer| message_of(&answer));
         message
             .filter(|message| !message.is_empty())
             .ok_or_else(|| refused("no commit message came back: is the agent signed in?"))
     }
 
-    /// Has Claude Code's smallest model write the message, on `task`'s account.
-    async fn name_message(&self, changes: String, task: &Task) -> Result<Option<String>> {
-        let namer = self.namer.clone();
-        let namer = namer.ok_or_else(|| refused("nothing here can write a commit message"))?;
-        let account = self.task_account_dir(task)?;
-        Ok(namer.commit_message(changes, account).await)
-    }
-
-    /// Has the agent of `session` write the message, on the session's model, in a
-    /// conversation that has nothing to do with the session's own: in no worktree, with no
-    /// tools allowed and none of Swarmed's servers.
-    async fn ask_for_message(
+    /// Who writes a text about the work of `task`, settled: the agent of `session`, on that
+    /// session's model, or without one the default agent on its own; on the task's account, where
+    /// that agent is asked on one. It takes the kind of text, the instructions for it and what it
+    /// is about. `None` if nothing here can write.
+    fn task_writer(
         &self,
-        session: &Session,
-        instructions: &str,
-        changes: &str,
-    ) -> Result<Option<String>> {
-        let backend = self.agents_now().backend(&session.agent)?;
-        let spec = SessionSpec {
-            cwd: std::env::temp_dir(),
-            model: session.model.clone(),
-            supervision: Supervision::Ask,
-            effort: Some(Effort::Low),
-            env: self.key_env()?,
-            ..SessionSpec::default()
+        task: &Task,
+        session: Option<i64>,
+    ) -> Result<Option<impl FnOnce(TextKind, &'static str, String) -> Answering + use<>>> {
+        let session = session.map(|id| self.session(id)).transpose()?;
+        let (agent, model) = session.map_or_else(
+            || (DEFAULT_AGENT.to_string(), None),
+            |session| (session.agent, session.model),
+        );
+        let ask = self.asks(&agent, || self.task_account_dir(task))?;
+        let asked = move |kind, instructions, input| TextAsked {
+            kind,
+            instructions,
+            input,
+            model,
+            limit: ASKING_TIMEOUT,
         };
-        let question = format!("{instructions}\n\n<changes>\n{changes}\n</changes>");
-        Ok(asking::ask(backend, spec, question, ASKING_TIMEOUT).await)
+        let write = |ask: Ask| move |kind, told, input| ask(asked(kind, told, input));
+        Ok(ask.map(write))
     }
 
     /// Pushes the branch a task's worktree is on to `origin`, and makes that its upstream:
@@ -571,16 +563,9 @@ impl Core {
         let template = pull_template(worktree);
         let mut branch = branch_for_message(&log, &stat, &diff, template.as_deref());
         branch.push_str(&issue_for_message(task.issue, task.tracker_issue.as_ref()));
-        let writer = session.map(|id| self.session(id)).transpose()?;
-        let answer = if let Some(session) = writer.filter(|session| session.agent != CLAUDE) {
-            self.ask_for_message(&session, PULL_INSTRUCTIONS, &branch)
-                .await?
-        } else {
-            let namer = self.namer.clone();
-            let namer = namer.ok_or_else(|| refused("nothing here can write a pull request"))?;
-            let account = self.task_account_dir(&task)?;
-            namer.pull_message(branch, account).await
-        };
+        let write = self.task_writer(&task, session)?;
+        let write = write.ok_or_else(|| refused("nothing here can write a pull request"))?;
+        let answer = write(TextKind::PullRequest, PULL_INSTRUCTIONS, branch).await;
         let draft = answer.as_deref().and_then(draft_of);
         let draft = draft
             .ok_or_else(|| refused("no pull request text came back: is the agent signed in?"))?;

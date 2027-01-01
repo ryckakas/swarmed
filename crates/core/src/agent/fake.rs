@@ -1,14 +1,17 @@
 //! A scripted agent for tests and for working on a front end without spending tokens.
 
+use std::fmt;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde_json::json;
 use tokio::sync::mpsc;
 
 use super::{
-    AgentBackend, AgentCommand, AgentEvent, AgentHandle, Auth, BackgroundState, Effort, PLAN_TOOL,
-    RemoteState, ScreenKind, ScreenRow, ScreenSection, SessionSpec, Supervision, UsageLimit,
+    AgentBackend, AgentCommand, AgentEvent, AgentHandle, Answering, Auth, BackgroundState, Effort,
+    PLAN_TOOL, RemoteState, ScreenKind, ScreenRow, ScreenSection, SessionSpec, Supervision,
+    TextAsked, TextWay, UsageLimit,
 };
 use crate::apps::AppCsp;
 use crate::error::Result;
@@ -122,12 +125,50 @@ fn run_by(server: &crate::mcp::McpServer) -> String {
 ///
 /// Like Claude Code, it says each message back as it takes it in, and turns Remote Control on
 /// unless it was given an API key, which Remote Control does not take.
+///
+/// There is nothing to ask it for a short text, unless it is told what to write
+/// ([`FakeBackend::writing`]).
 #[derive(Debug, Default)]
 pub struct FakeBackend {
     sessions: AtomicU64,
+    writes: Option<Writes>,
+}
+
+/// What a [`FakeBackend`] comes up with for a short text, given what is asked and the directory of
+/// the account it is asked on.
+#[derive(Clone)]
+struct Writes(Arc<dyn Fn(TextAsked, Option<PathBuf>) -> Answering + Send + Sync>);
+
+impl fmt::Debug for Writes {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Writes").finish_non_exhaustive()
+    }
+}
+
+impl FakeBackend {
+    /// One that is asked for a short text as Claude Code is, in a call of its own, and answers with
+    /// what `answers` makes of it and of the directory of the account it is asked on.
+    #[must_use]
+    pub fn writing(
+        answers: impl Fn(TextAsked, Option<PathBuf>) -> Answering + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            writes: Some(Writes(Arc::new(answers))),
+            ..Self::default()
+        }
+    }
 }
 
 impl AgentBackend for FakeBackend {
+    fn text_way(&self) -> TextWay {
+        match self.writes.clone() {
+            Some(Writes(answers)) => {
+                TextWay::OwnCall(Box::new(move |asked, account| answers(asked, account)))
+            }
+            None => TextWay::Nothing,
+        }
+    }
+
     /// `echo`, as a stand-in for a screen: it prints the command it was opened on, and ends.
     fn interactive(&self) -> Option<PathBuf> {
         Some(PathBuf::from("/bin/echo"))

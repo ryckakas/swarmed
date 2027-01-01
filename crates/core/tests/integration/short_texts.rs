@@ -9,8 +9,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use swarmed_core::agent::{
-    AgentBackend, AgentCommand, AgentEvent, AgentHandle, Auth, Effort, FakeBackend, Namer, Naming,
-    SessionSpec, Supervision,
+    AgentBackend, AgentCommand, AgentEvent, AgentHandle, Answering, Auth, Effort, FakeBackend,
+    SessionSpec, Supervision, TextKind,
 };
 use swarmed_core::secrets::SecretEnv;
 use swarmed_core::{
@@ -137,11 +137,21 @@ impl StandIn {
             answers,
             asked: Arc::default(),
         };
-        core.set_namer(Arc::new(stand_in.clone()));
+        let asked = stand_in.clone();
+        common::writes(core, move |text, account| {
+            let kind = match text.kind {
+                TextKind::Title => Kind::Title,
+                TextKind::CommitMessage => Kind::CommitMessage,
+                TextKind::PullRequest => Kind::PullRequest,
+                TextKind::Guide => Kind::Guide,
+                TextKind::SideQuestion => Kind::SideQuestion,
+            };
+            asked.answer(kind, text.input, account)
+        });
         stand_in
     }
 
-    fn answer(&self, kind: Kind, input: String, account: Option<PathBuf>) -> Naming {
+    fn answer(&self, kind: Kind, input: String, account: Option<PathBuf>) -> Answering {
         note(&self.asked, (kind, input, account));
         let answer = self.answers.then(|| answer_for(kind).to_string());
         Box::pin(async move { answer })
@@ -150,28 +160,6 @@ impl StandIn {
     /// What it was asked since the last time.
     fn asked(&self) -> Vec<Asked> {
         noted(&self.asked)
-    }
-}
-
-impl Namer for StandIn {
-    fn name(&self, prompt: String, _model: Option<String>, account: Option<PathBuf>) -> Naming {
-        self.answer(Kind::Title, prompt, account)
-    }
-
-    fn commit_message(&self, changes: String, account: Option<PathBuf>) -> Naming {
-        self.answer(Kind::CommitMessage, changes, account)
-    }
-
-    fn pull_message(&self, branch: String, account: Option<PathBuf>) -> Naming {
-        self.answer(Kind::PullRequest, branch, account)
-    }
-
-    fn guide(&self, pull: String, _model: Option<String>, account: Option<PathBuf>) -> Naming {
-        self.answer(Kind::Guide, pull, account)
-    }
-
-    fn side(&self, input: String, _model: Option<String>, account: Option<PathBuf>) -> Naming {
-        self.answer(Kind::SideQuestion, input, account)
     }
 }
 
@@ -595,6 +583,124 @@ async fn a_new_tasks_name_on_an_account_that_is_not_there_is_refused_whichever_a
     }
     assert_eq!(scene.claude.asked(), []);
     assert!(scene.other.started().is_empty(), "another agent was asked");
+}
+
+/// A text Claude Code's own call was asked for: its kind, the model and how long it may take.
+type Handed = (TextKind, Option<String>, Duration);
+
+/// Has Claude Code's own call answer from now on, and what it is handed over kept in what comes
+/// back.
+fn keeps_what_is_handed_over(core: &mut Core) -> Arc<Mutex<Vec<Handed>>> {
+    let handed = Arc::default();
+    let keeps = Arc::clone(&handed);
+    common::writes(core, move |text, _account| {
+        note(&keeps, (text.kind, text.model, text.limit));
+        let answer = match text.kind {
+            TextKind::Guide => GUIDE_ANSWER,
+            _ => ANSWER,
+        };
+        common::answered(Some(answer.to_string()))
+    });
+    handed
+}
+
+/// What is kept in `list` once there is something, or nothing if that takes too long.
+async fn soon<T>(list: &Mutex<Vec<T>>) -> Vec<T> {
+    let mut there = noted(list);
+    for _ in 0..200 {
+        if !there.is_empty() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+        there = noted(list);
+    }
+    there
+}
+
+#[tokio::test]
+async fn each_kind_is_handed_over_with_its_model_and_the_time_it_may_take() {
+    let mut scene = scene(true).await;
+    let handed = keeps_what_is_handed_over(&mut scene.core);
+    let chosen = Settings {
+        naming_models: [(CLAUDE.to_string(), "small".to_string())].into(),
+        guide_model: "wide".to_string(),
+        ..scene.core.settings().expect("reads")
+    };
+    scene.core.set_settings(&chosen).expect("saves");
+
+    let expected = |kind| match kind {
+        Kind::Title => (TextKind::Title, "small", 12),
+        Kind::CommitMessage => (TextKind::CommitMessage, "large", 90),
+        Kind::PullRequest => (TextKind::PullRequest, "large", 90),
+        Kind::Guide => (TextKind::Guide, "wide", 240),
+        Kind::SideQuestion => (TextKind::SideQuestion, "large", 180),
+    };
+    let on = |(kind, model, limit): (TextKind, &str, u64)| {
+        (kind, Some(model.to_string()), Duration::from_secs(limit))
+    };
+    for kind in KINDS {
+        ask(&scene.core, kind, scene.on_claude)
+            .await
+            .expect("answers");
+        assert_eq!(noted(&handed), [on(expected(kind))]);
+    }
+
+    // Nobody waits for a session's title, so it may take longer than a new task's.
+    let core = &scene.core;
+    core.session_start(scene.on_claude, Auth::Subscription)
+        .expect("starts");
+    core.session_send(scene.on_claude, "tidy the parser")
+        .expect("sends");
+    assert_eq!(soon(&handed).await, [on((TextKind::Title, "small", 30))]);
+
+    // Without a session no model is chosen.
+    core.task_commit_message("demo", "one", None)
+        .await
+        .expect("writes");
+    let open = (TextKind::CommitMessage, None, Duration::from_secs(90));
+    assert_eq!(noted(&handed), [open]);
+}
+
+/// The title of session `id` after its first message, `message`, and long enough for another to
+/// have come, were one asked for.
+async fn title_after(core: &Core, id: i64, message: &str) -> String {
+    core.session_start(id, Auth::Subscription).expect("starts");
+    core.session_send(id, message).expect("sends");
+    tokio::time::sleep(Duration::from_millis(150)).await;
+    core.session(id).expect("exists").title
+}
+
+#[tokio::test]
+async fn a_core_that_was_not_told_to_name_names_nothing_and_still_writes_what_is_asked_for() {
+    let scene = scene(true).await;
+    let asked: Arc<Mutex<Vec<TextKind>>> = Arc::default();
+    let keeps = Arc::clone(&asked);
+    let claude = FakeBackend::writing(move |text, _account| {
+        note(&keeps, text.kind);
+        common::answered(Some(ANSWER.to_string()))
+    });
+    let mut core = Core::with_backend(scene.fx.paths.clone(), Arc::new(claude)).expect("opens");
+    let mut infos = scene.core.agents().into_iter();
+    let info = infos.find(|info| info.id == OTHER).expect("is there");
+    core.add_agent(info, Arc::new(scene.other.clone()));
+    assert!(core.settings().expect("reads").auto_title);
+
+    for id in [scene.on_claude, scene.on_other] {
+        assert_eq!(ask(&core, Kind::Title, id).await.expect("asks"), None);
+        assert_eq!(
+            title_after(&core, id, "tidy the lexer").await,
+            "tidy the lexer"
+        );
+    }
+    assert_eq!(noted(&asked), []);
+    assert_eq!(scene.other.started().len(), 1, "its own run and no other");
+
+    for id in [scene.on_claude, scene.on_other] {
+        let text = ask(&core, Kind::CommitMessage, id).await;
+        assert_eq!(text.expect("writes").as_deref(), Some(ANSWER));
+    }
+    assert_eq!(noted(&asked), [TextKind::CommitMessage]);
+    assert_eq!(scene.other.started().len(), 1);
 }
 
 /// Waits until `other` was started `count` times since it was last asked, or gives up.

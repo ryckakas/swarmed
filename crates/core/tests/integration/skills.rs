@@ -11,7 +11,7 @@ use swarmed_core::{
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 
-use crate::common::{self, AskedNamer, core_with_project, fixture, turn};
+use crate::common::{self, core_with_project, fixture, turn};
 
 /// Writes a skill called `name` into `folder`, the way an agent keeps one.
 fn skill(folder: &Path, name: &str, description: &str) {
@@ -560,10 +560,7 @@ async fn a_skill_call_is_named_with_its_description_only_when_one_skill_answers_
     let mut core = core_with_skills(&fx).await;
     let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
     let last_asked = || asked.lock().expect("not poisoned").pop().expect("asked");
-    core.set_namer(Arc::new(AskedNamer {
-        answer: "A title",
-        asked: Arc::clone(&asked),
-    }));
+    common::names(&mut core, "A title", &asked);
     let task_named =
         |prompt: &'static str| core.task_name_for("demo", prompt, None, &AccountChoice::Default);
 

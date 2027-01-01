@@ -4,12 +4,12 @@
 //! to write it from, and removed with the repository.
 
 use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
-use swarmed_core::agent::{Namer, Naming};
+use swarmed_core::agent::TextKind;
 use swarmed_core::{CHATS, Core, Error, Guide, LineRange, NewTaskOptions, Settings, hooks};
 
+use crate::common;
 use crate::reviews::{Gh, scene};
 
 /// The diff the window's tests read too: a rename, a new, a deleted and a binary file, a
@@ -28,6 +28,25 @@ struct Writer {
 }
 
 impl Writer {
+    /// Has one asked in place of Claude Code from now on.
+    fn put_in(core: &mut Core) -> Self {
+        let writer = Self::default();
+        let asked = writer.clone();
+        common::writes(core, move |text, _account| {
+            common::answered(asked.hears(text.kind, (text.input, text.model)))
+        });
+        writer
+    }
+
+    /// What it writes when asked for a text of `kind`: a guide, and nothing else.
+    fn hears(&self, kind: TextKind, heard: Heard) -> Option<String> {
+        if kind != TextKind::Guide {
+            return None;
+        }
+        self.heard.lock().expect("not poisoned").push(heard);
+        self.answer.lock().expect("not poisoned").clone()
+    }
+
     fn answers(&self, answer: Option<&str>) {
         *self.answer.lock().expect("not poisoned") = answer.map(str::to_string);
     }
@@ -38,24 +57,11 @@ impl Writer {
     }
 }
 
-impl Namer for Writer {
-    fn name(&self, _prompt: String, _model: Option<String>, _account: Option<PathBuf>) -> Naming {
-        Box::pin(async { None })
-    }
-
-    fn guide(&self, pull: String, model: Option<String>, _account: Option<PathBuf>) -> Naming {
-        self.heard.lock().expect("not poisoned").push((pull, model));
-        let answer = self.answer.lock().expect("not poisoned").clone();
-        Box::pin(async move { answer })
-    }
-}
-
 /// A core with the stand-in `gh` serving `diff` for pull request 12, and the writer.
-async fn writing(diff: &str) -> (Gh, Core, Writer, crate::common::Fixture) {
+async fn writing(diff: &str) -> (Gh, Core, Writer, common::Fixture) {
     let (gh, mut core, fx) = scene().await;
     gh.says("diff.txt", diff);
-    let writer = Writer::default();
-    core.set_namer(Arc::new(writer.clone()));
+    let writer = Writer::put_in(&mut core);
     (gh, core, writer, fx)
 }
 

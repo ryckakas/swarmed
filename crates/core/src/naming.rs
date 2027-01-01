@@ -4,10 +4,10 @@
 //! renamed once an agent works in them. So the name is asked for before the task exists, from
 //! whoever titles sessions, and one answer serves as both.
 //!
-//! Whoever names is the agent the task or session runs on, with its own login: Claude Code in
-//! one short call with nothing of the user's setup (`ClaudeNamer`), on the session's account,
+//! Whoever names is the agent the task or session runs on, with its own login (`asking.rs`):
+//! Claude Code in one short call with nothing of the user's setup, on the session's account,
 //! or for a new task on the account it is to be made on (`accounts.rs`), any other agent in a
-//! conversation of its own that is held to words (`asking.rs`), which that agent may keep in
+//! conversation of its own that is held to words, which that agent may keep in
 //! its own history. The model is the one the user chose for that agent's naming
 //! (`Settings::naming_models`), or else the agent's default, as a session that leaves the
 //! model open gets it: no model is assumed to be there. Claude Code's is the one it comes
@@ -21,9 +21,8 @@ use serde::Serialize;
 
 use crate::Core;
 use crate::accounts::AccountChoice;
-use crate::agent::{Effort, NAMING_INSTRUCTIONS, Naming, SessionSpec};
-use crate::agents::{CLAUDE, DEFAULT_AGENT};
-use crate::asking;
+use crate::agent::{Answering, NAMING_INSTRUCTIONS, TextAsked, TextKind};
+use crate::agents::DEFAULT_AGENT;
 use crate::error::Result;
 use crate::paths::ClaudeDirs;
 use crate::sessions::title_of;
@@ -117,11 +116,6 @@ fn unique(name: &str, taken: &[String]) -> String {
         .unwrap_or_else(|| name.to_string())
 }
 
-/// What `naming` answers, if it does within `limit`.
-async fn within(limit: Duration, naming: Naming) -> Option<String> {
-    tokio::time::timeout(limit, naming).await.ok().flatten()
-}
-
 impl Core {
     /// What the namer is asked to name for `message`, sent to `agent` working in `worktree`
     /// where those are known: the message itself, or for a message that calls a skill or
@@ -143,36 +137,28 @@ impl Core {
 
     /// `agent`'s answer to naming `asked` within `limit`, on the model chosen for its naming
     /// or else its default, and for Claude Code on the account whose directory is `account`
-    /// (`accounts.rs`). `None` if the user has naming switched off or nothing here names.
-    /// It borrows nothing, so that it can be awaited after the caller has gone on.
-    ///
-    /// The limit is kept here and not by the caller: an agent asked through `asking::ask` is
-    /// ended for certain only by that, and one whose answer is merely no longer waited for
-    /// would stay.
+    /// (`accounts.rs`). `None` if the user has naming switched off, this core does not name
+    /// ([`Core::set_names_sessions`]) or nothing here names. It borrows nothing, so that it can be
+    /// awaited after the caller has gone on.
     pub(crate) fn naming(
         &self,
         agent: &str,
         asked: String,
         limit: Duration,
         account: Option<PathBuf>,
-    ) -> Option<Naming> {
+    ) -> Option<Answering> {
         let settings = self.settings().ok()?;
-        let namer = self.namer.clone().filter(|_| settings.auto_title)?;
-        let model = settings.naming_models.get(agent).cloned();
-        if agent == CLAUDE {
-            let naming = namer.name(asked, model, account);
-            return Some(Box::pin(within(limit, naming)));
+        if !(self.names_sessions && settings.auto_title) {
+            return None;
         }
-        let backend = self.agents_now().backend(agent).ok()?;
-        let spec = SessionSpec {
-            cwd: std::env::temp_dir(),
-            model,
-            effort: Some(Effort::Low),
-            env: self.key_env().ok()?,
-            ..SessionSpec::default()
-        };
-        let question = format!("{NAMING_INSTRUCTIONS}\n\n<request>\n{asked}\n</request>");
-        Some(Box::pin(asking::ask(backend, spec, question, limit)))
+        let ask = self.asks(agent, || Ok(account)).ok().flatten()?;
+        Some(ask(TextAsked {
+            kind: TextKind::Title,
+            instructions: NAMING_INSTRUCTIONS,
+            input: asked,
+            model: settings.naming_models.get(agent).cloned(),
+            limit,
+        }))
     }
 
     /// A name for a task in `project` that starts with `prompt` on `agent` (`None` is Claude
@@ -224,7 +210,21 @@ impl Core {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::Arc;
+
     use super::*;
+    use crate::agent::FakeBackend;
+    use crate::own_config::tests::paths_in;
+
+    #[test]
+    fn a_core_names_once_it_is_opened_as_the_app_opens_it_and_not_on_a_stand_in() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let opened = Core::open(paths_in(dir.path())).expect("opens");
+        assert!(opened.names_sessions);
+        let fake = Arc::new(FakeBackend::default());
+        let bare = Core::with_backend(paths_in(dir.path()), fake).expect("opens");
+        assert!(!bare.names_sessions);
+    }
 
     #[test]
     fn a_title_becomes_a_few_lower_case_words_joined_by_dashes() {

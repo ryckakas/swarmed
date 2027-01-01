@@ -1,11 +1,10 @@
 //! Session lifecycle against the scripted fake agent.
 
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use swarmed_core::agent::{
     AgentBackend, AgentCommand, AgentEvent, AgentHandle, Auth, BackgroundState, Effort,
-    FakeBackend, Namer, Naming, PLAN_TOOL, SessionSpec, Supervision,
+    FakeBackend, PLAN_TOOL, SessionSpec, Supervision, TextAsked, TextKind,
 };
 use swarmed_core::{
     AccountChoice, AccountUsage, AgentInfo, Attached, BackgroundCount, Capabilities, Core, Error,
@@ -14,7 +13,7 @@ use swarmed_core::{
 };
 use tokio::sync::broadcast::Receiver;
 
-use crate::common::{self, AskedNamer, core_with_project, fixture, git, next, turn};
+use crate::common::{self, core_with_project, fixture, git, next, turn};
 
 async fn core_with_task(fx: &common::Fixture) -> Core {
     let core = core_with_project(fx).await;
@@ -387,28 +386,25 @@ async fn two_sessions_run_side_by_side() {
     );
 }
 
-/// Names every conversation the same, after a moment, as a model would.
-#[derive(Debug)]
-struct FixedNamer(&'static str);
-
-impl Namer for FixedNamer {
-    fn name(&self, _prompt: String, _model: Option<String>, _account: Option<PathBuf>) -> Naming {
-        let title = self.0.to_string();
-        Box::pin(async move {
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-            Some(title)
+/// Has Claude Code name every conversation `title` from now on, and write messages that show what
+/// it was given.
+fn claude_writes(core: &mut Core, title: &'static str) {
+    common::writes(core, move |TextAsked { kind, input, .. }, _account| {
+        common::answered(match kind {
+            TextKind::Title => return Box::pin(after_a_moment(title)),
+            TextKind::CommitMessage => Some(format!("```\nfeat: written\n\n{input}\n```")),
+            TextKind::PullRequest => {
+                Some(format!("# feat: add notes\n\n**Adds notes.**\n\n{input}"))
+            }
+            TextKind::Guide | TextKind::SideQuestion => None,
         })
-    }
+    });
+}
 
-    fn commit_message(&self, changes: String, _account: Option<PathBuf>) -> Naming {
-        // What it was shown, so that a test can see it.
-        Box::pin(async move { Some(format!("```\nfeat: written\n\n{changes}\n```")) })
-    }
-
-    fn pull_message(&self, branch: String, _account: Option<PathBuf>) -> Naming {
-        // What it was shown, so that a test can see it.
-        Box::pin(async move { Some(format!("# feat: add notes\n\n**Adds notes.**\n\n{branch}")) })
-    }
+/// `title`, as long after it was asked for as a model would take at least.
+async fn after_a_moment(title: &str) -> Option<String> {
+    tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    Some(title.to_string())
 }
 
 #[tokio::test]
@@ -634,7 +630,7 @@ async fn renamed(bus: &mut Receiver<SessionEvent>) -> String {
 async fn a_session_is_named_after_its_first_message_and_can_be_renamed() {
     let fx = fixture();
     let mut core = core_with_task(&fx).await;
-    core.set_namer(Arc::new(FixedNamer("\"Greeting the agent\"")));
+    claude_writes(&mut core, "\"Greeting the agent\"");
     let mut bus = core.subscribe();
     let session = started_session(&core);
 
@@ -814,7 +810,7 @@ fn core_again(fx: &common::Fixture) -> Core {
 async fn a_title_chosen_before_the_suggestion_arrives_is_kept_and_naming_can_be_off() {
     let fx = fixture();
     let mut core = core_with_task(&fx).await;
-    core.set_namer(Arc::new(FixedNamer("Suggested")));
+    claude_writes(&mut core, "Suggested");
     let mut bus = core.subscribe();
     let session = started_session(&core);
     core.session_send(session.id, "hello").expect("sends");
@@ -1885,7 +1881,7 @@ async fn a_commit_message_is_written_from_what_changed_and_commits_nothing() {
     std::fs::write(worktree.join("notes.txt"), "one\n").expect("writes");
     assert!(core.task_commit_message("demo", "one", None).await.is_err());
 
-    core.set_namer(Arc::new(FixedNamer("unused")));
+    claude_writes(&mut core, "unused");
     let message = core
         .task_commit_message("demo", "one", None)
         .await
@@ -1905,7 +1901,7 @@ async fn a_commit_message_is_written_from_what_changed_and_commits_nothing() {
 async fn a_pull_request_is_written_from_the_branch_and_opens_nothing() {
     let fx = fixture();
     let mut core = core_with_task(&fx).await;
-    core.set_namer(Arc::new(FixedNamer("unused")));
+    claude_writes(&mut core, "unused");
     let worktree = core.task("demo", "one").expect("exists").1.worktree_path;
     // A branch with no commits of its own has nothing to describe.
     let nothing = core.task_pull_message("demo", "one", None).await;
@@ -1959,7 +1955,7 @@ async fn a_new_task_is_named_by_the_namer_and_its_session_keeps_that_title() {
         None
     );
 
-    core.set_namer(Arc::new(FixedNamer("\"Fix Login Redirect\"")));
+    claude_writes(&mut core, "\"Fix Login Redirect\"");
     let naming = core
         .task_name_for(
             "demo",
@@ -2019,18 +2015,6 @@ async fn a_new_task_is_named_by_the_namer_and_its_session_keeps_that_title() {
             .await,
         Err(Error::ProjectNotFound(_))
     ));
-}
-
-/// Names every conversation after the model it was asked to think on, as Claude Code's namer
-/// is asked.
-#[derive(Debug)]
-struct ModelNamer;
-
-impl Namer for ModelNamer {
-    fn name(&self, _prompt: String, model: Option<String>, _account: Option<PathBuf>) -> Naming {
-        let model = model.unwrap_or_else(|| "its default".to_string());
-        Box::pin(async move { Some(format!("Claude on {model}")) })
-    }
 }
 
 /// An agent that answers every message with the model it was started on, and keeps what it
@@ -2098,7 +2082,11 @@ async fn title_once_named(core: &Core, id: i64, from_prompt: &str) -> String {
 async fn each_agent_names_its_own_tasks_and_sessions_on_the_model_chosen_for_its_naming() {
     let fx = fixture();
     let mut core = core_with_task(&fx).await;
-    core.set_namer(Arc::new(ModelNamer));
+    // Claude Code names every conversation after the model it was asked to think on.
+    common::writes(&mut core, |asked, _account| {
+        let model = asked.model.unwrap_or_else(|| "its default".to_string());
+        common::answered(Some(format!("Claude on {model}")))
+    });
     let titler = Titler::default();
     let asked = Arc::clone(&titler.asked);
     let info = AgentInfo {
@@ -2209,10 +2197,7 @@ async fn a_message_that_calls_a_skill_is_named_after_what_the_skill_is_for() {
     let asked = Arc::new(std::sync::Mutex::new(Vec::new()));
     let last_asked = || asked.lock().expect("not poisoned").pop().expect("asked");
     // Given a skill call as typed, a model without tools answers with a stand-in for one.
-    core.set_namer(Arc::new(AskedNamer {
-        answer: "<invoke_skill_or_bash_placeholder>",
-        asked: Arc::clone(&asked),
-    }));
+    common::names(&mut core, "<invoke_skill_or_bash_placeholder>", &asked);
     let naming = core
         .task_name_for("demo", "/triage 123", None, &AccountChoice::Default)
         .await
@@ -2229,17 +2214,14 @@ async fn a_message_that_calls_a_skill_is_named_after_what_the_skill_is_for() {
     let session = started_session(&core);
     core.session_send(session.id, "/triage 456").expect("sends");
     turn(&mut bus, session.id).await;
-    // Renamed by hand once the namer's answer could have arrived: had it been taken, its
-    // title would have come first, and after this one the namer leaves the title alone.
+    // Renamed by hand once the answer could have arrived: had it been taken, its title would
+    // have come first, and after this one the title is left alone.
     core.session_rename(session.id, "Mine").expect("renames");
     assert_eq!(renamed(&mut bus).await, "Mine");
     assert!(last_asked().contains("skill `triage`"));
 
     // A command Swarmed knows nothing of is named by its name and what follows.
-    core.set_namer(Arc::new(AskedNamer {
-        answer: "Triage Bug 789",
-        asked: Arc::clone(&asked),
-    }));
+    common::names(&mut core, "Triage Bug 789", &asked);
     let other = core
         .session_new("demo", "one", &SessionOptions::default())
         .expect("creates");

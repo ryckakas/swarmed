@@ -6,8 +6,8 @@ use std::process::Command;
 use std::sync::Arc;
 use std::time::Duration;
 
-use swarmed_core::agent::{AgentEvent, FakeBackend, Namer, Naming};
-use swarmed_core::{ChromeCaches, Core, Paths, SessionEvent};
+use swarmed_core::agent::{AgentEvent, Answering, FakeBackend, TextAsked, TextKind};
+use swarmed_core::{CLAUDE, ChromeCaches, Core, Paths, SessionEvent};
 use tempfile::TempDir;
 use tokio::sync::broadcast::Receiver;
 
@@ -126,20 +126,34 @@ pub async fn turn(bus: &mut Receiver<SessionEvent>, session_id: i64) -> Vec<Agen
     }
 }
 
-/// Answers every request to name a conversation with the same words, and keeps what it was
-/// asked to name.
-#[derive(Debug)]
-pub struct AskedNamer {
-    pub answer: &'static str,
-    pub asked: Arc<std::sync::Mutex<Vec<String>>>,
+/// Has `answers` come up with every short text Claude Code is asked for from now on, given what is
+/// asked and the directory of the account it is asked on; and has new tasks and sessions named.
+pub fn writes(
+    core: &mut Core,
+    answers: impl Fn(TextAsked, Option<PathBuf>) -> Answering + Send + Sync + 'static,
+) {
+    let claude = core.agents().into_iter().find(|agent| agent.id == CLAUDE);
+    let backend = Arc::new(FakeBackend::writing(answers));
+    core.add_agent(claude.expect("always there"), backend);
+    core.set_names_sessions();
 }
 
-impl Namer for AskedNamer {
-    fn name(&self, prompt: String, _model: Option<String>, _account: Option<PathBuf>) -> Naming {
-        self.asked.lock().expect("not poisoned").push(prompt);
-        let answer = self.answer.to_string();
-        Box::pin(async move { Some(answer) })
-    }
+/// The answer `text` to a request for a short text, or that none came back.
+pub fn answered(text: Option<String>) -> Answering {
+    Box::pin(std::future::ready(text))
+}
+
+/// Has Claude Code answer every request to name a conversation with `answer` from now on, and keeps
+/// what it was asked to name in `asked`.
+pub fn names(core: &mut Core, answer: &'static str, asked: &Arc<std::sync::Mutex<Vec<String>>>) {
+    let asked = Arc::clone(asked);
+    writes(core, move |text, _account| {
+        let named = (text.kind == TextKind::Title).then(|| {
+            asked.lock().expect("not poisoned").push(text.input);
+            answer.to_string()
+        });
+        answered(named)
+    });
 }
 
 /// Waits until `folder` holds `count` entries at most, as the deletions moved out of the

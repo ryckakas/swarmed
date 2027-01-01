@@ -24,10 +24,9 @@ use tokio::sync::mpsc;
 
 use super::process::AgentProcess;
 use super::{
-    AgentBackend, AgentCommand, AgentEvent, AgentHandle, Auth, BackgroundState,
-    COMMIT_INSTRUCTIONS, GUIDE_INSTRUCTIONS, GUIDE_TIMEOUT, HelperHeard, HelperLaunch,
-    McpServerInfo, ModelsAsking, NAMING_INSTRUCTIONS, Namer, Naming, PULL_INSTRUCTIONS,
-    RemoteState, SIDE_INSTRUCTIONS, SIDE_TIMEOUT, SessionSpec, Supervision, UsageLimit,
+    AgentBackend, AgentCommand, AgentEvent, AgentHandle, Answering, Auth, BackgroundState,
+    HelperHeard, HelperLaunch, McpServerInfo, ModelsAsking, Namer, RemoteState, SessionSpec,
+    Supervision, TextAsked, TextKind, TextWay, UsageLimit,
 };
 use crate::accounts::CONFIG_DIR_ENV;
 use crate::agent_setup::{default_tool_dirs, find_program};
@@ -64,23 +63,16 @@ impl Default for ClaudeBackend {
     }
 }
 
-/// How long naming a conversation may take before the title from the prompt is kept.
-const NAMING_TIMEOUT: Duration = Duration::from_secs(30);
-
 /// The model commit messages and pull requests are written on: Claude Code's smallest.
 const WRITING_MODEL: &str = "haiku";
 
 /// How long writing a commit message may take: the changes take longer to read than a prompt.
 const COMMIT_TIMEOUT: Duration = Duration::from_secs(60);
 
-/// Names conversations with one short call to Claude Code.
+/// Asks Claude Code which models it offers an account (`models.rs`).
 ///
-/// A title is thought of on the model the user chose for naming, or else on Claude Code's own
-/// default; commit messages and pull requests are written on its smallest model. The call
-/// uses the stored login of the account it is made on, the CLI's own or one of `accounts.rs`,
-/// and nothing else of the user's setup: no settings, no MCP servers, no tools, and no session
-/// is saved. Asking which models the account is offered (`models.rs`) is the one call that
-/// reads its settings, which hold an organisation's `availableModels`, and calls no model.
+/// It uses the account's stored login, as the call for a short text does. Unlike that one it reads
+/// the account's settings, which hold an organisation's `availableModels`, and calls no model.
 #[derive(Debug, Clone, Default)]
 pub struct ClaudeNamer {
     backend: ClaudeBackend,
@@ -92,9 +84,41 @@ fn account_auth(account: Option<PathBuf>) -> Auth {
     account.map_or(Auth::Subscription, Auth::ConfigDir)
 }
 
-impl ClaudeNamer {
-    fn command(&self, prompt: &str, model: Option<&str>, auth: &Auth) -> Command {
-        self.asking(NAMING_INSTRUCTIONS, prompt, (model, auth))
+/// How Claude Code is asked for a short text: in one call, which uses the stored login of the
+/// account it is made on, the CLI's own or one of `accounts.rs`, and nothing else of the user's
+/// setup: no settings, no MCP servers, no tools, and no session is saved.
+impl ClaudeBackend {
+    /// What `asked` comes to, on the account whose configuration directory is `account`. Commit
+    /// messages and pull requests are written on Claude Code's smallest model, in the time that
+    /// takes, whatever is asked for.
+    fn written(&self, asked: TextAsked, account: Option<PathBuf>) -> Answering {
+        let command = self.text_command(&asked, &account_auth(account));
+        match asked.kind {
+            TextKind::Title => Box::pin(answer(command, asked.limit)),
+            TextKind::CommitMessage | TextKind::PullRequest => {
+                Box::pin(answer(command, COMMIT_TIMEOUT))
+            }
+            TextKind::Guide | TextKind::SideQuestion => {
+                Box::pin(answer_to(command, asked.input, asked.limit))
+            }
+        }
+    }
+
+    /// The call for `asked`, signed in as `auth` says. What a guide or a side question is about
+    /// comes on its standard input, with only a short prompt among its arguments: a pull request's
+    /// diff or a long conversation can be far longer than one argument may be (128 KiB on Linux),
+    /// and Claude Code reads up to 10 MB from its standard input.
+    fn text_command(&self, asked: &TextAsked, auth: &Auth) -> Command {
+        let on = (asked.model.as_deref(), auth);
+        match asked.kind {
+            TextKind::Title => self.asking(asked.instructions, &asked.input, on),
+            TextKind::CommitMessage | TextKind::PullRequest => {
+                let on = (Some(WRITING_MODEL), auth);
+                self.asking(asked.instructions, &asked.input, on)
+            }
+            TextKind::Guide => self.on_standard_input(asked.instructions, GUIDE_PROMPT, on),
+            TextKind::SideQuestion => self.on_standard_input(asked.instructions, SIDE_PROMPT, on),
+        }
     }
 
     /// One call under `instructions`, with nothing of the user's setup, on `model` or else on
@@ -107,7 +131,7 @@ impl ClaudeNamer {
         prompt: &str,
         (model, auth): (Option<&str>, &Auth),
     ) -> Command {
-        let mut command = Command::new(self.backend.resolved());
+        let mut command = Command::new(self.resolved());
         command
             .arg("-p")
             .args(model.into_iter().flat_map(|model| ["--model", model]))
@@ -125,22 +149,7 @@ impl ClaudeNamer {
         command
     }
 
-    /// The call that writes a guide: as [`ClaudeNamer::asking`], with what it is written from
-    /// to come on its standard input and only a short prompt among its arguments. A pull
-    /// request's diff can be far longer than one argument may be (128 KiB on Linux); Claude
-    /// Code reads up to 10 MB from its standard input.
-    fn guide_command(&self, model: Option<&str>, auth: &Auth) -> Command {
-        self.on_standard_input(GUIDE_INSTRUCTIONS, GUIDE_PROMPT, (model, auth))
-    }
-
-    /// The call that answers a side question about a session (`side.rs`): as a guide's, with
-    /// the conversation, the side chat and the question on its standard input, which a long
-    /// conversation needs as a diff does.
-    fn side_command(&self, model: Option<&str>, auth: &Auth) -> Command {
-        self.on_standard_input(SIDE_INSTRUCTIONS, SIDE_PROMPT, (model, auth))
-    }
-
-    /// One call under `instructions`, as [`ClaudeNamer::asking`], with what it is about to come
+    /// One call under `instructions`, as [`ClaudeBackend::asking`], with what it is about to come
     /// on its standard input and only the short `prompt` among its arguments.
     fn on_standard_input(
         &self,
@@ -165,33 +174,6 @@ const SIDE_PROMPT: &str = "Answer the side question given on standard input, as 
                            instructions say.";
 
 impl Namer for ClaudeNamer {
-    fn name(&self, prompt: String, model: Option<String>, account: Option<PathBuf>) -> Naming {
-        let command = self.command(&prompt, model.as_deref(), &account_auth(account));
-        Box::pin(answer(command, NAMING_TIMEOUT))
-    }
-
-    fn commit_message(&self, changes: String, account: Option<PathBuf>) -> Naming {
-        let on = (Some(WRITING_MODEL), &account_auth(account));
-        let command = self.asking(COMMIT_INSTRUCTIONS, &changes, on);
-        Box::pin(answer(command, COMMIT_TIMEOUT))
-    }
-
-    fn pull_message(&self, branch: String, account: Option<PathBuf>) -> Naming {
-        let on = (Some(WRITING_MODEL), &account_auth(account));
-        let command = self.asking(PULL_INSTRUCTIONS, &branch, on);
-        Box::pin(answer(command, COMMIT_TIMEOUT))
-    }
-
-    fn guide(&self, pull: String, model: Option<String>, account: Option<PathBuf>) -> Naming {
-        let command = self.guide_command(model.as_deref(), &account_auth(account));
-        Box::pin(answer_to(command, pull, GUIDE_TIMEOUT))
-    }
-
-    fn side(&self, input: String, model: Option<String>, account: Option<PathBuf>) -> Naming {
-        let command = self.side_command(model.as_deref(), &account_auth(account));
-        Box::pin(answer_to(command, input, SIDE_TIMEOUT))
-    }
-
     /// Asks Claude Code itself, with the account's settings read (`models.rs`).
     fn models(&self, account: Option<PathBuf>) -> Option<ModelsAsking> {
         let program = self.backend.resolved();
@@ -650,6 +632,13 @@ impl ClaudeBackend {
 }
 
 impl AgentBackend for ClaudeBackend {
+    fn text_way(&self) -> TextWay {
+        let claude = self.clone();
+        TextWay::OwnCall(Box::new(move |asked, account| {
+            claude.written(asked, account)
+        }))
+    }
+
     fn interactive(&self) -> Option<PathBuf> {
         Some(self.resolved())
     }
@@ -1781,7 +1770,10 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::*;
-    use crate::agent::ContextCategory;
+    use crate::agent::{
+        COMMIT_INSTRUCTIONS, ContextCategory, GUIDE_INSTRUCTIONS, NAMING_INSTRUCTIONS,
+        PULL_INSTRUCTIONS, SIDE_INSTRUCTIONS,
+    };
 
     /// The line `command` is told as, for a command that is told.
     fn line_of(command: AgentCommand, pending: &Pending, requests: &mut u64) -> Value {
@@ -2083,14 +2075,37 @@ mod tests {
         assert_eq!(pending.take("q1"), None);
     }
 
+    /// A text of `kind` about `input` on `model`, asked for as the core asks for it.
+    fn text(kind: TextKind, input: &str, model: Option<&str>) -> TextAsked {
+        let (instructions, limit) = match kind {
+            TextKind::Title => (NAMING_INSTRUCTIONS, 30),
+            TextKind::CommitMessage => (COMMIT_INSTRUCTIONS, 90),
+            TextKind::PullRequest => (PULL_INSTRUCTIONS, 90),
+            TextKind::Guide => (GUIDE_INSTRUCTIONS, 240),
+            TextKind::SideQuestion => (SIDE_INSTRUCTIONS, 180),
+        };
+        TextAsked {
+            kind,
+            instructions,
+            input: input.to_string(),
+            model: model.map(str::to_string),
+            limit: Duration::from_secs(limit),
+        }
+    }
+
+    /// The call for `asked`, signed in as `auth` says.
+    fn call(asked: &TextAsked, auth: &Auth) -> Command {
+        ClaudeBackend::default().text_command(asked, auth)
+    }
+
     #[test]
     fn naming_uses_the_model_chosen_for_it_and_none_of_the_users_setup() {
-        let namer = ClaudeNamer::default();
+        let title = |model| text(TextKind::Title, "fix the login", model);
         // No model chosen: Claude Code's own default, so none is named.
-        let open = namer.command("fix the login", None, &Auth::Subscription);
+        let open = call(&title(None), &Auth::Subscription);
         let is_model = |arg: &OsStr| arg == "--model";
         assert!(!open.as_std().get_args().any(is_model));
-        let command = namer.command("fix the login", Some("haiku"), &Auth::Subscription);
+        let command = call(&title(Some("haiku")), &Auth::Subscription);
         let args: Vec<_> = command
             .as_std()
             .get_args()
@@ -2112,8 +2127,8 @@ mod tests {
 
     #[test]
     fn a_guide_is_asked_for_with_no_tools_and_the_pull_request_on_standard_input() {
-        let namer = ClaudeNamer::default();
-        let command = namer.guide_command(Some("sonnet"), &Auth::Subscription);
+        let guide = |model| text(TextKind::Guide, "the pull request", model);
+        let command = call(&guide(Some("sonnet")), &Auth::Subscription);
         let args: Vec<_> = command
             .as_std()
             .get_args()
@@ -2136,14 +2151,14 @@ mod tests {
         assert_eq!(told, Some(GUIDE_INSTRUCTIONS));
         // Only the short prompt is an argument: the pull request goes on standard input.
         assert_eq!(args.last().map(String::as_str), Some(GUIDE_PROMPT));
-        let open = namer.guide_command(None, &Auth::Subscription);
+        let open = call(&guide(None), &Auth::Subscription);
         assert!(!open.as_std().get_args().any(|arg| arg == "--model"));
     }
 
     #[test]
     fn a_side_question_is_asked_with_no_tools_and_the_conversation_on_standard_input() {
-        let namer = ClaudeNamer::default();
-        let command = namer.side_command(Some("opus"), &Auth::Subscription);
+        let side = |model| text(TextKind::SideQuestion, "the conversation", model);
+        let command = call(&side(Some("opus")), &Auth::Subscription);
         let args: Vec<_> = command
             .as_std()
             .get_args()
@@ -2173,7 +2188,7 @@ mod tests {
         assert_eq!(args.last().map(String::as_str), Some(SIDE_PROMPT));
         let std = command.as_std();
         assert_eq!(std.get_current_dir(), Some(std::env::temp_dir().as_path()));
-        let open = namer.side_command(None, &Auth::Subscription);
+        let open = call(&side(None), &Auth::Subscription);
         assert!(!open.as_std().get_args().any(|arg| arg == "--model"));
     }
 
@@ -2208,21 +2223,21 @@ mod tests {
         program: &Path,
         (kind, input): (Kind, &str),
         (model, account): (Option<&str>, Option<&Path>),
-    ) -> Naming {
-        let namer = ClaudeNamer {
-            backend: ClaudeBackend {
-                program: program.to_path_buf(),
-            },
+    ) -> Answering {
+        let kind = match kind {
+            Kind::Title => TextKind::Title,
+            Kind::CommitMessage => TextKind::CommitMessage,
+            Kind::PullRequest => TextKind::PullRequest,
+            Kind::Guide => TextKind::Guide,
+            Kind::SideQuestion => TextKind::SideQuestion,
         };
-        let (input, model) = (input.to_string(), model.map(str::to_string));
-        let account = account.map(Path::to_path_buf);
-        match kind {
-            Kind::Title => namer.name(input, model, account),
-            Kind::CommitMessage => namer.commit_message(input, account),
-            Kind::PullRequest => namer.pull_message(input, account),
-            Kind::Guide => namer.guide(input, model, account),
-            Kind::SideQuestion => namer.side(input, model, account),
-        }
+        let claude = ClaudeBackend {
+            program: program.to_path_buf(),
+        };
+        let TextWay::OwnCall(call) = claude.text_way() else {
+            panic!("Claude Code has a call of its own");
+        };
+        call(text(kind, input, model), account.map(Path::to_path_buf))
     }
 
     /// `script` in `folder`, to be run in place of `claude`. Put there by a child process: a file
@@ -3233,16 +3248,16 @@ mod tests {
 
     #[test]
     fn what_claude_code_is_asked_by_itself_runs_on_the_account_it_is_for() {
-        let namer = ClaudeNamer::default();
         let dir = PathBuf::from("/Users/me/.claude-work");
         let on = |command: Command| envs_of(&command).remove(CONFIG_DIR_ENV);
         let account = account_auth(Some(dir.clone()));
-        let titling = namer.command("fix the login", None, &account);
+        let titling = call(&text(TextKind::Title, "fix the login", None), &account);
         assert_eq!(on(titling), Some(Some(dir.to_string_lossy().into_owned())));
-        let guide = namer.guide_command(Some("opus"), &account);
+        let guide = call(&text(TextKind::Guide, "", Some("opus")), &account);
         assert_eq!(on(guide), Some(Some(dir.to_string_lossy().into_owned())));
         // Claude Code's own sign-in sets none: one inherited is taken away (above).
-        let main = namer.side_command(None, &account_auth(None));
+        let main = text(TextKind::SideQuestion, "", None);
+        let main = call(&main, &account_auth(None));
         assert_eq!(on(main).flatten(), None);
     }
 

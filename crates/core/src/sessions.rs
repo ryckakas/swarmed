@@ -17,7 +17,7 @@ use tokio::task::AbortHandle;
 use crate::account_usage::{UsageHeard, seconds_now};
 use crate::accounts::{AccountChoice, claude_dirs_in};
 use crate::agent::{
-    AgentBackend, AgentCommand, AgentEvent, Auth, BackgroundState, Effort, Naming, PLAN_TOOL,
+    AgentBackend, AgentCommand, AgentEvent, Answering, Auth, BackgroundState, Effort, PLAN_TOOL,
     SessionSpec, Supervision,
 };
 use crate::agent_upkeep::reading::listed;
@@ -1426,7 +1426,7 @@ fn rename(store: &Mutex<Store>, live: &Live, id: i64, title: String) -> Result<(
 /// Waits for `naming`, the answer to naming the session's first message, and uses it, unless
 /// it is no title or the session was renamed in the meantime.
 async fn name_session(
-    naming: Naming,
+    naming: Answering,
     store: Arc<Mutex<Store>>,
     live: Arc<Live>,
     (id, prompt): (i64, String),

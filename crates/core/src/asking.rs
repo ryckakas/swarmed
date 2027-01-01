@@ -1,13 +1,22 @@
-//! One question to an agent, outside every session: a conversation of its own that Swarmed
-//! does not keep, for the small things an agent can write for the user.
+//! One question to an agent, outside every session, for the small things an agent can write for
+//! the user. Its backend says how it is asked ([`AgentBackend::text_way`]): in one call of its
+//! own, on an account, or in a conversation of its own that Swarmed does not keep, with the
+//! user's keys ([`Core::asks`]).
 
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::sync::mpsc::UnboundedReceiver;
 use tokio::task::AbortHandle;
 
-use crate::agent::{AgentBackend, AgentCommand, AgentEvent, SessionSpec, Supervision};
+use crate::Core;
+use crate::agent::{
+    AgentBackend, AgentCommand, AgentEvent, Answering, Effort, SessionSpec, Supervision, TextAsked,
+    TextKind, TextWay,
+};
+use crate::error::Result;
+use crate::secrets::SecretEnv;
 
 /// What the agent is told when it wants to use a tool: it was asked for words only.
 const NO_TOOLS: &str = "Answer from what you were given, without using tools.";
@@ -57,7 +66,7 @@ impl Drop for Ending {
 /// to words whatever `spec` says of supervision: put into the mode of its own that plans or
 /// only reads, and refused every tool it asks for. An agent with modes none of which holds it
 /// back would run tools without asking; it is not started, and there is no answer.
-pub(crate) async fn ask(
+async fn ask(
     backend: Arc<dyn AgentBackend>,
     spec: SessionSpec,
     question: String,
@@ -80,9 +89,75 @@ pub(crate) async fn ask(
     answer.ok().flatten()
 }
 
+/// All a conversation is sent for `asked`. What the text is about is in a tag, so that it is
+/// told apart from the instructions.
+fn question(asked: &TextAsked) -> String {
+    let TextAsked {
+        instructions,
+        input,
+        ..
+    } = asked;
+    let tagged = |tag: &str| format!("{instructions}\n\n<{tag}>\n{input}\n</{tag}>");
+    match asked.kind {
+        TextKind::Title => tagged("request"),
+        TextKind::CommitMessage | TextKind::PullRequest => tagged("changes"),
+        // It comes in tags of its own, one for each of its parts.
+        TextKind::Guide | TextKind::SideQuestion => format!("{instructions}\n\n{input}"),
+    }
+}
+
+/// What `backend` answers to `asked` in a conversation of its own, with `keys` in its
+/// environment and in no worktree.
+fn in_conversation(backend: Arc<dyn AgentBackend>, keys: SecretEnv, asked: TextAsked) -> Answering {
+    let question = question(&asked);
+    let spec = SessionSpec {
+        cwd: std::env::temp_dir(),
+        model: asked.model,
+        effort: Some(Effort::Low),
+        env: keys,
+        ..SessionSpec::default()
+    };
+    Box::pin(ask(backend, spec, question, asked.limit))
+}
+
+/// Whoever is asked for a short text, settled: what is left is to ask. It borrows nothing, so
+/// that it can be awaited after the caller has gone on.
+pub(crate) type Ask = Box<dyn FnOnce(TextAsked) -> Answering + Send>;
+
+impl Core {
+    /// Settles how `agent` is asked for a short text, before anything is read for it. `None` if
+    /// there is nothing to ask, which each caller says in its own words. Refused for an agent that
+    /// is not set up here.
+    ///
+    /// `account` looks up the configuration directory of the account it is for. Only an agent with
+    /// a call of its own is asked on one, so only then is it looked up, and one that was removed
+    /// refused; the keys are read for a conversation alone.
+    pub(crate) fn asks(
+        &self,
+        agent: &str,
+        account: impl FnOnce() -> Result<Option<PathBuf>>,
+    ) -> Result<Option<Ask>> {
+        // A statement of its own, which lets go of the agents: the account and the keys take other
+        // locks, and the keychain may wait for the user.
+        let backend = self.agents_now().backend(agent)?;
+        let ask: Ask = match backend.text_way() {
+            TextWay::Nothing => return Ok(None),
+            TextWay::OwnCall(call) => {
+                let account = account()?;
+                Box::new(move |asked| call(asked, account))
+            }
+            TextWay::InConversation => {
+                let keys = self.key_env()?;
+                Box::new(move |asked| in_conversation(backend, keys, asked))
+            }
+        };
+        Ok(Some(ask))
+    }
+}
+
 #[cfg(test)]
 mod tests {
-    use std::path::{Path, PathBuf};
+    use std::path::Path;
     use std::process::Command;
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -92,12 +167,12 @@ mod tests {
 
     use super::*;
     use crate::accounts::AccountChoice;
-    use crate::agent::{AgentHandle, FakeBackend, Namer, Naming};
+    use crate::agent::{AgentHandle, FakeBackend};
     use crate::agents::{AgentInfo, CLAUDE, Capabilities};
-    use crate::error::{Error, Result};
+    use crate::error::Error;
+    use crate::lock;
     use crate::secrets::SecretStore;
     use crate::sessions::SessionOptions;
-    use crate::{Core, lock};
 
     /// Says so when it is dropped: when the task that holds it has ended.
     struct Ended(Arc<AtomicBool>);
@@ -160,6 +235,24 @@ mod tests {
         assert!(gone.is_err(), "the silent agent answered");
         tokio::time::sleep(Duration::from_millis(50)).await;
         assert!(ended.load(Ordering::SeqCst));
+    }
+
+    #[tokio::test]
+    async fn a_conversation_for_a_text_gets_the_time_that_is_asked_and_no_more() {
+        let silent = Silent::default();
+        let ended = Arc::clone(&silent.ended);
+        let asked = TextAsked {
+            kind: TextKind::Title,
+            instructions: "Name this.",
+            input: "fix the login".to_string(),
+            model: None,
+            limit: Duration::from_millis(50),
+        };
+        let answer = in_conversation(Arc::new(silent), SecretEnv::default(), asked);
+        let answer = tokio::time::timeout(Duration::from_secs(10), answer).await;
+        assert_eq!(answer.expect("gives up by itself"), None);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(ended.load(Ordering::SeqCst), "the agent is still there");
     }
 
     /// An agent that asks to use a tool before it answers, and keeps all it is told.
@@ -266,33 +359,14 @@ mod tests {
     impl StandIn {
         /// Has one asked in place of Claude Code from now on, which answers all it is asked.
         fn put_in(core: &mut Core) {
-            core.set_namer(Arc::new(Self));
+            let claude = core.agents().into_iter().find(|agent| agent.id == CLAUDE);
+            let writes = Arc::new(FakeBackend::writing(Self::answer));
+            core.add_agent(claude.expect("is there"), writes);
+            core.set_names_sessions();
         }
 
-        fn answer() -> Naming {
+        fn answer(_: TextAsked, _: Option<PathBuf>) -> Answering {
             Box::pin(std::future::ready(Some("Written".to_string())))
-        }
-    }
-
-    impl Namer for StandIn {
-        fn name(&self, _: String, _: Option<String>, _: Option<PathBuf>) -> Naming {
-            Self::answer()
-        }
-
-        fn commit_message(&self, _: String, _: Option<PathBuf>) -> Naming {
-            Self::answer()
-        }
-
-        fn pull_message(&self, _: String, _: Option<PathBuf>) -> Naming {
-            Self::answer()
-        }
-
-        fn guide(&self, _: String, _: Option<String>, _: Option<PathBuf>) -> Naming {
-            Self::answer()
-        }
-
-        fn side(&self, _: String, _: Option<String>, _: Option<PathBuf>) -> Naming {
-            Self::answer()
         }
     }
 
