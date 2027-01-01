@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
+import claude from "../../crates/core/src/agent/claude.rs?raw";
 import agentSetup from "../../crates/core/src/agent_setup.rs?raw";
+import agents from "../../crates/core/src/agents.rs?raw";
+import { createMockApi } from "./api/mock";
+import { CLAUDE } from "./claude";
 import { agentName, iconForAgent, iconForKey, knownAgent, knownAgents } from "./providerIcons";
 
 describe("provider marks", () => {
@@ -45,49 +49,113 @@ describe("agentName", () => {
     });
 });
 
-describe("knownAgent", () => {
-    it("knows Cursor takes an effort, a fast mode and plan mode, and no compact window", () => {
-        expect(knownAgent("cursor")).toEqual({
-            name: "Cursor",
-            icon: "other",
-            effort: true,
-            fast: true,
-            plan: true,
-            asksInAuto: true,
-            compactWindow: false,
-        });
-    });
+/** The one match of `pattern` in `source`, by its groups; fails where there is none. */
+function read(source: string, pattern: RegExp, what: string): string[] {
+    const found = pattern.exec(source);
+    if (found === null) {
+        throw new Error(`the core's ${what} is not written as this test reads it`);
+    }
+    return found.slice(1);
+}
 
-    it("has every agent the core can install, each marked as there", () => {
-        // Each entry of the core's table: its id, and the two marks this one mirrors.
-        const entry =
-            /^ {4}Known \{\n {8}id: (CLAUDE|"[a-z]+"),$[\s\S]*?^ {8}plans: (true|false),$[\s\S]*?^ {8}in_auto: InAuto::(Asks|AsksNothing),$/gm;
-        const [, table = ""] = agentSetup.split("const KNOWN: &[Known] = &[\n");
-        const [entries = ""] = table.split("\n];");
-        const core = [...entries.matchAll(entry)].map(([, id = "", plans, asks]) => ({
-            id: id === "CLAUDE" ? "claude" : id.replaceAll('"', ""),
-            plan: plans === "true",
-            asksInAuto: asks === "Asks",
-        }));
-        expect(core).toHaveLength(entries.split("    Known {\n").length - 1);
-        expect(core.length).toBeGreaterThan(5);
-        for (const { id, ...marks } of core) {
-            expect({ id, ...knownAgent(id) }).toMatchObject({ id, ...marks });
+const [kept = ""] = read(
+    claude,
+    /^pub\(crate\) const KEPT_FROM_CLAUDE: &\[&str\] = &(\[.*\]);$/m,
+    "KEPT_FROM_CLAUDE",
+);
+
+/** What a value of the core's table is as a front end is told it. */
+const TOLD: Record<string, unknown> = {
+    true: true,
+    false: false,
+    "&[]": [],
+    KEPT_FROM_CLAUDE: JSON.parse(kept),
+    "InAuto::Asks": "asks",
+    "InAuto::AsksNothing": "asks_nothing",
+};
+
+/** The fields written in a `Capabilities { … }` of the core, over `rest` where it names that. */
+function capabilities(written: string, rest: object): object {
+    const told: Record<string, unknown> = {};
+    const lines = written.split("\n").map((line) => line.trim());
+    for (const line of lines.filter((one) => one !== "" && !one.startsWith("//"))) {
+        if (line === "..Capabilities::NONE") {
+            Object.assign(told, { ...rest, ...told });
+            continue;
         }
-        const ids = core.map(({ id }) => id);
-        expect(knownAgents().toSorted()).toEqual(ids.toSorted());
-    });
+        const [field = "", value = ""] = read(line, /^(\w+): (.+),$/, `line "${line}"`);
+        if (!Object.hasOwn(TOLD, value)) {
+            throw new Error(`this test does not know the core's ${value}, of ${field}`);
+        }
+        told[field] = TOLD[value];
+    }
+    return told;
+}
 
-    it("gives a compact window to Claude Code alone", () => {
-        const ids = ["claude", "codex", "opencode", "antigravity", "grok", "cursor"];
-        expect(ids.filter((id) => knownAgent(id)?.compactWindow)).toEqual(["claude"]);
+const [none = ""] = read(
+    agents,
+    /^ {4}pub\(crate\) const NONE: Self = Self \{\n([\s\S]*?)^ {4}\};$/m,
+    "Capabilities::NONE",
+);
+/** What an agent can do that the user set up by hand. */
+const NONE = capabilities(none, {});
+
+/** Each entry of the core's table of known agents: its id, its name and what it can do. */
+function coreAgents() {
+    const [table = ""] = read(
+        agentSetup,
+        /^pub\(crate\) const KNOWN: &\[Known\] = &\[\n([\s\S]*?)^\];$/m,
+        "table of known agents",
+    );
+    return table
+        .split(/^ {4}Known \{\n/m)
+        .slice(1)
+        .map((entry) => {
+            const [id = ""] = read(entry, /^ {8}id: (CLAUDE|"[a-z]+"),$/m, "id of an agent");
+            const [name = ""] = read(entry, /^ {8}name: "(.+)",$/m, `name of ${id}`);
+            const [can = ""] = read(
+                entry,
+                /^ {8}capabilities: Capabilities \{\n([\s\S]*?)^ {8}\},$/m,
+                `capabilities of ${id}`,
+            );
+            return {
+                id: id === "CLAUDE" ? CLAUDE : id.replaceAll('"', ""),
+                name,
+                capabilities: capabilities(can, NONE),
+            };
+        });
+}
+
+describe("the agents the core can install", () => {
+    const core = coreAgents();
+    const ids = core.map(({ id }) => id);
+
+    it("are all known here, each by the core's name for it and with a mark, and no other is", () => {
+        expect(core.length).toBeGreaterThan(5);
+        expect(knownAgents().toSorted()).toEqual(ids.toSorted());
+        for (const { id, name } of core) {
+            expect({ id, ...knownAgent(id) }).toEqual({ id, name, icon: expect.any(String) });
+        }
         expect(knownAgent("goose")).toBeUndefined();
     });
 
-    it("gives plan mode only to the agents that ask for their plan to be approved", () => {
-        const planning = ["claude", "codex", "opencode", "antigravity", "grok", "cursor"].filter(
-            (id) => knownAgent(id)?.plan,
+    it("can do in the sample what the core's table says, and any other agent nothing", async () => {
+        const sample = (await createMockApi().agents()).map((agent) => ({
+            id: agent.id,
+            capabilities: agent.capabilities,
+        }));
+        const known = sample.filter(({ id }) => ids.includes(id));
+        expect(known.toSorted(byId)).toStrictEqual(
+            core
+                .map((agent) => ({ id: agent.id, capabilities: agent.capabilities }))
+                .toSorted(byId),
         );
-        expect(planning).toEqual(["claude", "cursor"]);
+        const others = sample.filter(({ id }) => !ids.includes(id));
+        expect(others.map(({ id }) => id)).toEqual(["goose", "qwen", "kimi"]);
+        for (const agent of others) {
+            expect(agent).toStrictEqual({ id: agent.id, capabilities: NONE });
+        }
     });
 });
+
+const byId = (one: { id: string }, other: { id: string }) => one.id.localeCompare(other.id);

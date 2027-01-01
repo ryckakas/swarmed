@@ -12,7 +12,47 @@
 // account not read before then lists the main account's. Once an update by itself had them read
 // again (`mockUpkeep.ts`), the main account's hold one alias more.
 
-import type { AgentInfo, Effort, ModelInfo, ModelList, UsageShown } from "./types";
+import type { AgentInfo, Capabilities, Effort, ModelInfo, ModelList, UsageShown } from "./types";
+
+/** What an agent can do of which nothing is known, as one set up by hand. */
+const NOTHING_KNOWN: Capabilities = {
+    hears_mid_turn: false,
+    sends_to_background: false,
+    remote_control: false,
+    resumes_at_message: false,
+    judges_in_auto: false,
+    own_sign_in: false,
+    opening_takes_command: false,
+    never_given: [],
+    plans: false,
+    in_auto: "asks_nothing",
+    effort: false,
+    fast: false,
+    compact_window: false,
+};
+
+/** What each known agent can do, as the core's table has it (`agent_setup.rs`). */
+const CAPABILITIES: Record<string, Capabilities> = {
+    claude: {
+        hears_mid_turn: true,
+        sends_to_background: true,
+        remote_control: true,
+        resumes_at_message: true,
+        judges_in_auto: true,
+        own_sign_in: true,
+        opening_takes_command: true,
+        never_given: ["ANTHROPIC_", "CLAUDE"],
+        plans: true,
+        in_auto: "asks",
+        effort: true,
+        fast: false,
+        compact_window: true,
+    },
+    codex: { ...NOTHING_KNOWN, in_auto: "asks", effort: true, fast: true },
+    antigravity: { ...NOTHING_KNOWN, effort: true },
+    grok: { ...NOTHING_KNOWN, effort: true },
+    cursor: { ...NOTHING_KNOWN, plans: true, in_auto: "asks", effort: true, fast: true },
+};
 
 /** Cursor's models: dozens, enough for its list in the settings to start folded. */
 export const CURSOR_MODELS = [
@@ -68,7 +108,7 @@ export function plainModel(value: string): ModelInfo {
     return { value, name: value, description: null, resolved: null, pinned: false, efforts: null };
 }
 
-/** An agent with no usage reader, which neither hears mid-turn nor sends to the background. */
+/** An agent with no usage reader, which can do what the core says of its id. */
 export function plainAgent(
     id: string,
     name: string,
@@ -82,8 +122,7 @@ export function plainAgent(
         default_model,
         model_default: null,
         account_models: {},
-        hears_mid_turn: false,
-        sends_to_background: false,
+        capabilities: CAPABILITIES[id] ?? NOTHING_KNOWN,
         usage: null,
     };
 }
@@ -224,14 +263,10 @@ export class MockClaudeModels {
     /** Claude Code as the agents list has it, with the models of each of `accounts`. */
     agent(accounts: string[], usage: UsageShown): AgentInfo {
         return {
-            id: "claude",
-            name: "Claude Code",
+            ...plainAgent("claude", "Claude Code", [], null),
             models: this.main.models,
-            default_model: null,
             model_default: this.main.default,
             account_models: Object.fromEntries(accounts.map((name) => [name, this.of(name)])),
-            hears_mid_turn: true,
-            sends_to_background: true,
             usage,
         };
     }

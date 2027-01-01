@@ -172,7 +172,7 @@ pub use agent_upkeep::{
     follow_agent_upkeep,
 };
 use agents::Agents;
-pub use agents::{AgentInfo, CLAUDE, DEFAULT_AGENT, ModelInfo, ModelList};
+pub use agents::{AgentInfo, CLAUDE, Capabilities, DEFAULT_AGENT, ModelInfo, ModelList};
 pub use analytics::TurnStats;
 pub use attach::{ATTACHED_FILES, Attached, with_files};
 pub use background::{BackgroundCount, BackgroundOutput, BackgroundTask};

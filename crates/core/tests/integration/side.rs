@@ -10,8 +10,8 @@ use std::time::Duration;
 
 use swarmed_core::agent::{AcpBackend, AgentEvent, Auth, FakeBackend, InAuto, Namer, Naming};
 use swarmed_core::{
-    AgentInfo, Attached, Core, Error, NewTaskOptions, RemoveOptions, SessionEvent, SessionOptions,
-    SessionStatus, Settings, SideTurn, hooks,
+    AgentInfo, Attached, Capabilities, Core, Error, NewTaskOptions, RemoveOptions, SessionEvent,
+    SessionOptions, SessionStatus, Settings, SideTurn, hooks,
 };
 use tokio::sync::broadcast::Receiver;
 
@@ -384,8 +384,7 @@ async fn on_the_scripted_agent(fx: &common::Fixture, backend: AcpBackend) -> (Co
         model_default: None,
         account_models: std::collections::BTreeMap::new(),
         default_model: None,
-        hears_mid_turn: false,
-        sends_to_background: false,
+        capabilities: Capabilities::default(),
         usage: None,
     };
     core.add_agent(info, Arc::new(backend));

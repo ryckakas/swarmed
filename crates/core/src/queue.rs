@@ -1220,7 +1220,7 @@ impl Core {
 
     /// Tells a waiting message to the session's agent now, in the middle of its turn, without
     /// stopping it: for an agent that takes a message into the turn under way, at its next
-    /// step (`AgentInfo::hears_mid_turn`). It is recorded where the agent says it heard it,
+    /// step (`Capabilities::hears_mid_turn`). It is recorded where the agent says it heard it,
     /// and an open request stays open. An agent between turns gets it as any message. A
     /// message no longer waiting is left alone.
     ///
@@ -1233,7 +1233,8 @@ impl Core {
     /// tool under way, answered in the same turn, and an open `can_use_tool` request stays open.
     pub fn session_tell_now(&self, id: i64, message: u64) -> Result<()> {
         let session = self.session(id)?;
-        if !self.agents_now().hears_mid_turn(&session.agent) {
+        let can = self.agents_now().capabilities(&session.agent);
+        if !can.hears_mid_turn {
             return Err(Error::HearsNoMessageMidTurn(session.agent));
         }
         // Held throughout: no turn's end sends from the queue meanwhile.

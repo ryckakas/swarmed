@@ -139,7 +139,9 @@ export function NewTask({ projects }: { projects: Project[] }) {
     const [pickedSupervision, setSupervision] = useState<Supervision | null>(null);
     const wanted = pickedSupervision ?? defaultSupervision ?? "auto";
     const [agentId, setAgentId] = useState(CLAUDE);
-    const supervision = supervisionTaken(wanted, agentId, remoteWindow());
+    const agents = useAgents();
+    const agent = agents.find((candidate) => candidate.id === agentId);
+    const supervision = supervisionTaken(wanted, agent, remoteWindow());
     const [model, setModel] = useState("");
     const [effort, setEffort] = useState<Effort | null>(null);
     const [fast, setFast] = useState(false);
@@ -153,7 +155,6 @@ export function NewTask({ projects }: { projects: Project[] }) {
     const held = roleHolds(role, roles, roleDefaults, agentId);
     // More agents to run the same prompt on, each in a task of its own.
     const [variants, setVariants] = useState<Variant[]>([]);
-    const agents = useAgents();
     // A task starts with a message to its agent: a screen or a setting has no session yet.
     const commands = sentOn(useSlashCommands(null));
 
@@ -194,6 +195,10 @@ export function NewTask({ projects }: { projects: Project[] }) {
         model: kept,
         takes,
     } = mindOf({ agents, agentId, model }, accounts, home, account);
+    const first = {
+        ...setupFor({ agents, agentId, model: kept }, supervision, effort, fast, takes),
+        role,
+    };
     // How each other agent's task is set up: as the first, on the account it runs on.
     const how = { wanted, effort, role, agents, account: runsOn };
     const noted = useLinkedMind(
@@ -220,7 +225,7 @@ export function NewTask({ projects }: { projects: Project[] }) {
         from,
         environment: environmentChoice(environments.names, environment),
         account,
-        first: { ...setupFor(agentId, kept, supervision, effort, fast, takes), role },
+        first,
         variants,
         how,
     });
@@ -248,7 +253,7 @@ export function NewTask({ projects }: { projects: Project[] }) {
                     branch: from,
                     environment: environmentChoice(environments.names, environment),
                     account,
-                    setup: { ...setupFor(agentId, kept, supervision, effort, fast, takes), role },
+                    setup: first,
                 },
             );
             // The pull requests and issues it names are read first: the core lists them from that.
@@ -344,12 +349,12 @@ export function NewTask({ projects }: { projects: Project[] }) {
                         )}
                         <ModePicker
                             value={held ?? supervision}
-                            agentId={agentId}
+                            agent={agent}
                             onChange={setSupervision}
                             held={heldSaid(role, held, words, (mode) => SUPERVISION_LABELS[mode])}
                         />
                         <AgentPicker agents={agents} agentId={agentId} onAgent={chooseAgent} />
-                        {takesFast(agentId) && <FastToggle on={fast} onChange={setFast} />}
+                        {takesFast(agent) && <FastToggle on={fast} onChange={setFast} />}
                         <RoleMenu value={role} onChange={setRole} />
                         <VariantPicker
                             offered={variantsOffered(branch, pull)}
@@ -610,8 +615,9 @@ function variantSetup(variant: Variant, how: VariantsHow): SessionSetup {
     const agent = how.agents.find((candidate) => candidate.id === variant.agent);
     const mind = mindOn(agent, how.account, variant.model);
     const { wanted, effort } = how;
-    const supervision = supervisionTaken(wanted, variant.agent, remoteWindow());
-    const setup = setupFor(variant.agent, mind.model, supervision, effort, false, mind.takes);
+    const supervision = supervisionTaken(wanted, agent, remoteWindow());
+    const chosen = { agents: how.agents, agentId: variant.agent, model: mind.model };
+    const setup = setupFor(chosen, supervision, effort, false, mind.takes);
     return { ...setup, role: how.role };
 }
 
@@ -879,11 +885,12 @@ export interface AgentPickersProps {
 
 /** The agent menu, shown only when there is a choice, and the models of the chosen agent. */
 export function AgentPickers(props: AgentPickersProps) {
+    const agent = props.agents.find((candidate) => candidate.id === props.agentId);
     return (
         <>
             <AgentPicker agents={props.agents} agentId={props.agentId} onAgent={props.onAgent} />
             <MindPickers {...props} />
-            {takesFast(props.agentId) && <FastToggle on={props.fast} onChange={props.onFast} />}
+            {takesFast(agent) && <FastToggle on={props.fast} onChange={props.onFast} />}
         </>
     );
 }
@@ -925,7 +932,7 @@ function MindPickers(props: Omit<AgentPickersProps, "onAgent" | "fast" | "onFast
                 choices={modelChoices(agent, account, model || null, words)}
                 className="model-picker"
             />
-            {takesEffort(agentId) && (
+            {takesEffort(agent) && (
                 <EffortPicker
                     value={effortTaken(takes, effort)}
                     applied={usual}

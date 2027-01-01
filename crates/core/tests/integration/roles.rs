@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use swarmed_core::agent::{AgentEvent, Auth, FakeBackend, PLAN_TOOL, Supervision};
 use swarmed_core::{
-    AgentInfo, Attached, Core, Error, MAX_DEPTH, NewTaskOptions, PeerTask, RoleDefault, Session,
-    SessionOptions, SessionSettings, hooks,
+    AgentInfo, Attached, Capabilities, Core, Error, MAX_DEPTH, NewTaskOptions, PeerTask,
+    RoleDefault, Session, SessionOptions, SessionSettings, hooks,
 };
 
 use crate::common::{self, core_with_project, fixture, next, turn};
@@ -571,8 +571,7 @@ async fn a_reviewer_on_an_agent_other_than_claude_code_starts_in_plan_mode() {
         model_default: None,
         account_models: std::collections::BTreeMap::new(),
         default_model: None,
-        hears_mid_turn: false,
-        sends_to_background: false,
+        capabilities: Capabilities::default(),
         usage: None,
     };
     core.add_agent(codex, Arc::new(FakeBackend::default()));
@@ -634,8 +633,7 @@ async fn a_reviewer_moved_to_another_agent_before_it_begins_is_held_as_on_that_o
         model_default: None,
         account_models: std::collections::BTreeMap::new(),
         default_model: None,
-        hears_mid_turn: false,
-        sends_to_background: false,
+        capabilities: Capabilities::default(),
         usage: None,
     };
     core.add_agent(codex, Arc::new(FakeBackend::default()));

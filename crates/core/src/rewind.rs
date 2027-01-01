@@ -1,10 +1,11 @@
 //! Taking a session back to before one of its messages, its files too if the user asks (#364).
 //!
 //! What follows the message stays stored: costs and search still count it, and front ends show
-//! it folded. An [`AgentEvent::Rewound`] says it no longer counts. Claude Code resumes its own
-//! record of the conversation at the last message before that one; any other agent, and Claude
-//! Code where no such point was recorded, starts a new conversation and is told what was said
-//! up to there with the next message, as a fork's agent is.
+//! it folded. An [`AgentEvent::Rewound`] says it no longer counts. An agent that can
+//! (`Capabilities::resumes_at_message`), as Claude Code, resumes its own record of the
+//! conversation at the last message before that one; any other, and one that can where no such
+//! point was recorded, starts a new conversation and is told what was said up to there with the
+//! next message, as a fork's agent is.
 //!
 //! The files go back to the checkpoint taken before the message (`checkpoints.rs`), after the
 //! worktree as it is now has been kept, so that they can be put back. Nothing is tried that
@@ -36,7 +37,7 @@ use crate::error::{Error, Result};
 use crate::sessions::{Live, Session, is_busy_status};
 use crate::store::Store;
 use crate::store::Task;
-use crate::{CLAUDE, Core, groups, lock};
+use crate::{Core, groups, lock};
 
 /// The places in `events` of the parts that rewinds dropped: from the message each took the
 /// session back to before, up to the rewind itself.
@@ -401,7 +402,9 @@ impl Core {
             ))
         })?;
         let conversation = session.agent_session_id.as_deref();
-        let resume_at = (session.agent == CLAUDE)
+        let can = self.agents_now().capabilities(&session.agent);
+        let resume_at = can
+            .resumes_at_message
             .then(|| resume_point(&events, at, conversation))
             .flatten();
         Ok(Plan {

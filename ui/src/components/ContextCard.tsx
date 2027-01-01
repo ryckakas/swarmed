@@ -16,7 +16,7 @@ import {
 } from "../statusline";
 import { useStore } from "../store";
 import { useWords } from "../useWords";
-import { takesCompactWindow } from "./options";
+import { takesCompactWindow, useAgent } from "./options";
 import { Segmented } from "./Segmented";
 import { Skeleton } from "./Skeleton";
 import { UsageSections } from "./UsageSections";
@@ -50,6 +50,7 @@ interface Props {
  */
 export function ContextCard({ session, events, usage, place, at, usageShows, onDone }: Props) {
     const words = useWords();
+    const agent = useAgent(session.agent);
     const percent = contextPercent(usage);
     const parts = contextBreakdown(usage);
     const compacts = compactsSaid(usage);
@@ -84,7 +85,7 @@ export function ContextCard({ session, events, usage, place, at, usageShows, onD
                     </div>
                 ))}
             </dl>
-            {takesCompactWindow(session.agent) && <CompactAt session={session} />}
+            {takesCompactWindow(agent) && <CompactAt session={session} />}
             <CompactNow session={session} events={events} onDone={onDone} />
             {usageShows !== undefined && (
                 <UsageSections

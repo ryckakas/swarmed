@@ -56,13 +56,14 @@ use super::{
     Live, Origin, Told, moved_note, moved_since, role_terms, skill_called, worktree_noted,
 };
 use crate::agent::{AgentCommand, AgentEvent};
+use crate::agent_setup::capabilities;
 use crate::commands::{carried_out_itself, leaves_mode_alone, sets_to_work};
 use crate::error::{Error, Result};
 use crate::git::Head;
 use crate::paths::Paths;
 use crate::store::Store;
 use crate::terminal::Terminals;
-use crate::{CLAUDE, checkpoints, fork, lock, parents, queue, roles};
+use crate::{checkpoints, fork, lock, parents, queue, roles};
 
 /// Where a message that was sent has got to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -288,12 +289,17 @@ impl Live {
     }
 
     /// Takes in what `event` of run number `run`, one of `agent`'s, says of the messages sent to it:
-    /// that it took them in, if it shows a turn. That a conversation of Claude Code's opened shows
-    /// one too where the message whose turn it is, the first, is a command: Claude Code may never say
-    /// it back, and one done twice may cost money or undo itself.
+    /// that it took them in, if it shows a turn. That a conversation opened shows one too, on an
+    /// agent of which that is known (`Capabilities::opening_takes_command`), where the message
+    /// whose turn it is, the first, is a command: Claude Code may never say it back, and one
+    /// done twice may cost money or undo itself.
+    ///
+    /// Who calls it has no `Core` at hand, so it goes by the table of known agents
+    /// (`agent_setup::capabilities`).
     pub(super) fn settles(&self, (run, agent): (u64, &str), event: &AgentEvent) {
         let turn = shows_a_turn(event);
-        let opened = agent == CLAUDE && matches!(event, AgentEvent::Init { .. });
+        let opened =
+            matches!(event, AgentEvent::Init { .. }) && capabilities(agent).opening_takes_command;
         if !turn && !opened {
             return;
         }
@@ -375,8 +381,8 @@ impl Live {
 /// What does not is what an agent says of itself between turns, and what work it left in the
 /// background in an earlier turn does. Nor that its conversation opened: an ACP agent says so
 /// before it is given anything. Claude Code says it as each turn begins, and more soon after of a
-/// message, but not always of a command, such as `/compact`: for those alone it counts
-/// ([`Live::settles`]).
+/// message, but not always of a command, such as `/compact`: for those alone it counts, and only
+/// on an agent that does so ([`Live::settles`]).
 fn shows_a_turn(event: &AgentEvent) -> bool {
     !matches!(
         event,

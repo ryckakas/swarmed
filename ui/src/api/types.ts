@@ -3649,6 +3649,25 @@ export interface AgentInfo {
      * empty for any other agent. An account not in it offers the main account's.
      */
     account_models: Record<string, ModelList>;
+    /** What it can do that not every agent can. */
+    capabilities: Capabilities;
+    /**
+     * How its account's usage is shown, if it can be read: the core has a usage reader for it;
+     * `null` for an agent without one. Known before any figure is heard, and whether or not
+     * the figures could be read.
+     */
+    usage: UsageShown | null;
+}
+
+/** What an agent does in Auto with what it does not find safe: it asks, or has it allowed. */
+export type InAuto = "asks" | "asks_nothing";
+
+/**
+ * What an agent can do that not every agent can, as the core says it of each (`Capabilities` in
+ * `agents.rs`): what is offered goes by this, and never by which agent it is. An agent set up by
+ * hand, of which nothing is known, can do none of it.
+ */
+export interface Capabilities {
     /**
      * Whether a message written while it works can be taken into the turn under way, at its
      * next step, without stopping it: Claude Code's way.
@@ -3659,12 +3678,37 @@ export interface AgentInfo {
      * so that the call returns and the turn goes on: Claude Code's Ctrl+B.
      */
     sends_to_background: boolean;
+    /** Whether its sessions can be reached from elsewhere by its own Remote Control. */
+    remote_control: boolean;
     /**
-     * How its account's usage is shown, if it can be read: the core has a usage reader for it;
-     * `null` for an agent without one. Known before any figure is heard, and whether or not
-     * the figures could be read.
+     * Whether it can resume a conversation of its own at an earlier message. Any other is told what
+     * was said up to there, in a new conversation.
      */
-    usage: UsageShown | null;
+    resumes_at_message: boolean;
+    /** Whether its Auto judges each action, so that a role that changes no files may be in it. */
+    judges_in_auto: boolean;
+    /** Whether it signs in by itself alone, and so is given none of the stored API keys. */
+    own_sign_in: boolean;
+    /** Whether a conversation of it that opens shows that it took in a command sent first. */
+    opening_takes_command: boolean;
+    /** What the names of the variables start with that it is never given. */
+    never_given: string[];
+    /**
+     * Whether its sessions can be put in plan mode: it plans without changing anything, then asks
+     * for its plan to be approved (`ExitPlanMode`) before it builds.
+     */
+    plans: boolean;
+    /**
+     * What it does in Auto. One that asks nothing has every request allowed there, so a window
+     * elsewhere does not offer it Auto (`unasked.ts`).
+     */
+    in_auto: InAuto;
+    /** Whether its sessions can be given an effort, which the core matches to its own levels. */
+    effort: boolean;
+    /** Whether it has a fast mode to ask for. */
+    fast: boolean;
+    /** Whether its sessions can be given a size to compact at (`Session.compact_window`). */
+    compact_window: boolean;
 }
 
 /** Which side of a usage window is stated: how much is used, or how much remains. */

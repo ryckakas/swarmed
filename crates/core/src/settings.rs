@@ -571,9 +571,10 @@ pub struct RoleDefault {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub effort: Option<Effort>,
     /// The supervision its sessions start in, plan mode or Auto, for a role that changes no
-    /// files (the architect, the planner and the reviewer). Auto counts only on Claude Code: on
-    /// any other agent the session starts in plan mode (`roles::holds`). Another supervision,
-    /// or one for a role that changes files, is kept and not applied.
+    /// files (the architect, the planner and the reviewer). Auto counts only on an agent that
+    /// judges each action in it, as Claude Code does: on any other the session starts in plan mode
+    /// (`roles::holds`). Another supervision, or one for a role that changes files, is kept and not
+    /// applied.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub supervision: Option<Supervision>,
 }

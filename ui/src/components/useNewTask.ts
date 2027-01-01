@@ -27,13 +27,20 @@ import { NAMING } from "./startTask";
 /** The value of the branch choice that means "create a new branch". */
 export const NEW_BRANCH = "";
 
+/** The agent and the model chosen for a session, among the `agents` there are. */
+interface Chosen {
+    agents: AgentInfo[];
+    agentId: string;
+    model: string;
+}
+
 /**
  * The account a new task picked as `account` runs on (`accountRunOn`), whose models are
  * offered, the model chosen as it runs there (`mindOn`: its default where that account does
  * not offer it), and that model's entry, whose efforts are offered.
  */
 export function mindOf(
-    chosen: { agents: AgentInfo[]; agentId: string; model: string },
+    chosen: Chosen,
     accounts: Accounts,
     home: string,
     account: AccountChoice,
@@ -49,20 +56,20 @@ export function mindOf(
  * if the model chosen takes it (`takes`, from `chosenModel`; `null` where that is not known).
  */
 export function setupFor(
-    agentId: string,
-    model: string,
+    { agents, agentId, model }: Chosen,
     supervision: Supervision,
     effort: Effort | null,
     fast = false,
     takes: ModelInfo | null = null,
 ): SessionSetup {
+    const agent = agents.find((candidate) => candidate.id === agentId);
     const claude = agentId === CLAUDE;
     return {
         agent: claude ? null : agentId,
         model: model || null,
         supervision,
-        effort: takesEffort(agentId) ? effortTaken(takes, effort) : null,
-        fast: fast && takesFast(agentId),
+        effort: takesEffort(agent) ? effortTaken(takes, effort) : null,
+        fast: fast && takesFast(agent),
     };
 }
 

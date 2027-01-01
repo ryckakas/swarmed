@@ -8,9 +8,9 @@
 //! own; a why is one line of at most [`WHY_MAX`]. The cap keeps out many keys given as a name,
 //! not all: a short one is a variable's name as well.
 //!
-//! Claude Code is never given a variable that decides how it signs in or behaves
-//! (`kept_from_claude`): its session is refused a secret of such a name, which it would be
-//! told it has and never get.
+//! An agent can be one that is never given a variable that decides how it signs in or behaves,
+//! as Claude Code is (`Capabilities::never_given`): its session is refused a secret of such a
+//! name, which it would be told it has and never get.
 //!
 //! Listing the repository's secrets is done at once, by name. Keeping one is proposed, with the
 //! variable it is kept as (`AgentEvent::ConfigProposed`'s `secret`), and kept only by
@@ -23,10 +23,9 @@
 use serde_json::Value;
 
 use super::{Asked, Change, PROPOSED, listed, no_longer_open, refused};
-use crate::agent::kept_from_claude;
 use crate::error::Error;
 use crate::secrets::is_secret_name;
-use crate::{CLAUDE, Core, Result, lock};
+use crate::{Core, Result, lock};
 
 /// The arguments a call about a secret may carry.
 const TAKEN: [&str; 4] = ["kind", "op", "name", "why"];
@@ -54,12 +53,6 @@ const BAD_WHY: &str = "`why` is one line of at most 200 characters saying what t
 /// Said to a call to remove a secret the repository does not have, without saying it back.
 const NO_SUCH: &str = "this repository has no secret of that name; list them to see which it has";
 
-/// Said to Claude Code's call to keep a secret of a name it is never given, without saying the
-/// name back.
-const KEPT_FROM_CLAUDE: &str = "Claude Code is not given variables whose names start with \
-    ANTHROPIC_ or CLAUDE, which decide how it signs in and behaves: ask for the secret under \
-    another name. Nothing of this call was kept.";
-
 /// Said to a call from a chat.
 const IN_A_CHAT: &str = "a secret belongs to a repository, and a chat has none: ask from a \
     session of a repository's task";
@@ -67,6 +60,16 @@ const IN_A_CHAT: &str = "a secret belongs to a repository, and a chat has none: 
 /// Said to a call from a group's task, whose repositories each keep their own secrets.
 const IN_A_GROUP: &str = "a secret belongs to one repository, and a group has none of its own: \
     ask from a session of one of its repositories' tasks";
+
+/// Said to a call to keep a secret of a name that `agent`, by what it is called, is never given:
+/// one that starts with one of `starts`. The name is not said back.
+fn never_given(agent: &str, starts: &[&str]) -> String {
+    let starts = starts.join(" or ");
+    format!(
+        "{agent} is not given variables whose names start with {starts}, which decide how it signs \
+         in and behaves: ask for the secret under another name. Nothing of this call was kept."
+    )
+}
 
 /// Whether an argument carries anything: one left empty, false or null, as some agents send
 /// every argument they know of, carries nothing.
@@ -167,8 +170,8 @@ impl Core {
     }
 
     /// Proposes keeping repository `project`'s secret `name`, which it has already if `known`,
-    /// for the why the call gives; what the agent is told. Refused for Claude Code under a name
-    /// it is never given.
+    /// for the why the call gives; what the agent is told. Refused under a name that the
+    /// agent is never given.
     fn propose_secret_save(
         &self,
         from: i64,
@@ -177,9 +180,7 @@ impl Core {
         known: bool,
         asked: &Asked<'_>,
     ) -> Result<String> {
-        if kept_from_claude(&name) && self.session(from)?.agent == CLAUDE {
-            return Err(refused(KEPT_FROM_CLAUDE));
-        }
+        self.refuse_never_given(from, &name)?;
         let reply = format!(
             "{PROPOSED} The user types its value into the proposal; you never see it. Once they \
              keep it, it is in `${name}` for the agents of this repository's tasks from their \
@@ -194,6 +195,19 @@ impl Core {
         };
         self.propose(from, change)?;
         Ok(reply)
+    }
+
+    /// Refuses a secret called `name` for session `from` if its agent is never given a variable of
+    /// that name.
+    fn refuse_never_given(&self, from: i64, name: &str) -> Result<()> {
+        let agent = self.session(from)?.agent;
+        let agents = self.agents_now();
+        let can = agents.capabilities(&agent);
+        if !can.never_gets(name) {
+            return Ok(());
+        }
+        let called = agents.name(&agent).unwrap_or(agent);
+        Err(refused(never_given(&called, can.never_given)))
     }
 
     /// The user's answer to a repository's secret an agent asked for, with `value`, which they
@@ -272,13 +286,14 @@ mod tests {
             "The payment tests call the test API."
         );
         // No refusal says anything of a call.
+        let never = never_given("Claude Code", &["ANTHROPIC_", "CLAUDE"]);
         for said in [
             ONLY_NAME_AND_WHY,
             BAD_NAME,
             BAD_WHY,
             NO_SUCH,
             IN_A_CHAT,
-            KEPT_FROM_CLAUDE,
+            &never,
         ] {
             assert!(!said.contains("made"), "{said}");
         }

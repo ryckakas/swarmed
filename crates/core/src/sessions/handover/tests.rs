@@ -20,7 +20,7 @@ use crate::schedules::{RunKind, Went};
 use crate::sessions::{
     Launched, Restart, SessionOptions, SessionSettings, SessionStatus, Shared, relaunch,
 };
-use crate::{Attached, Core, Delivery, NewTaskOptions, SessionEvent, hooks};
+use crate::{Attached, CLAUDE, Core, Delivery, NewTaskOptions, SessionEvent, hooks};
 
 /// Agents that say and do nothing by themselves, those started and not taken yet.
 #[derive(Debug, Default)]

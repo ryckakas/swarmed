@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { agentsNow, newestAgents } from "../agentsNow";
 import { api } from "../api";
 import type {
     AgentInfo,
@@ -17,7 +18,6 @@ import type {
     UsageShown,
 } from "../api/types";
 import { CLAUDE } from "../claude";
-import { knownAgent } from "../providerIcons";
 import { reportUnasked, useStore } from "../store";
 import { asksNothing, supervisionTaken } from "../unasked";
 import { usageShownOf } from "../usageShown";
@@ -39,11 +39,11 @@ export const SUPERVISION_LABELS: Record<Supervision, string> = {
  */
 export function supervisionName(
     supervision: Supervision,
-    agentId: string,
+    agent: AgentInfo | undefined,
     elsewhere: boolean,
 ): string {
     const name = SUPERVISION_LABELS[supervision];
-    return elsewhere && asksNothing(agentId, supervision) ? `${name} (set only on the Mac)` : name;
+    return elsewhere && asksNothing(agent, supervision) ? `${name} (set only on the Mac)` : name;
 }
 
 /** What a new session can be given. Never asking is deliberately not offered here. */
@@ -55,24 +55,25 @@ export const SUPERVISION_CHOICES: Supervision[] = ["ask", "auto", "plan"];
  */
 export function afterPlan(
     defaultSupervision: Supervision | undefined,
-    agentId: string,
+    agent: AgentInfo | undefined,
     elsewhere: boolean,
 ): Supervision {
     const usual = defaultSupervision && defaultSupervision !== "plan" ? defaultSupervision : "ask";
-    return supervisionTaken(usual, agentId, elsewhere);
+    return supervisionTaken(usual, agent, elsewhere);
 }
 
 /**
  * A session's settings with plan mode toggled, as its hotkey does: into plan mode, or out of it
- * to the way new sessions start. Every other setting stays as the session has it, since the
- * core takes what is left out as off or the agent's default.
+ * to the way new sessions start, on the session's `agent`. Every other setting stays as the
+ * session has it, since the core takes what is left out as off or the agent's default.
  */
 export function planToggled(
-    session: Pick<Session, "agent" | keyof SessionSettings>,
+    session: Pick<Session, keyof SessionSettings>,
+    agent: AgentInfo | undefined,
     defaultSupervision: Supervision | undefined,
     elsewhere: boolean,
 ): SessionSettings {
-    const { agent, model, supervision: now, effort, fast, compact_window } = session;
+    const { model, supervision: now, effort, fast, compact_window } = session;
     const supervision = now === "plan" ? afterPlan(defaultSupervision, agent, elsewhere) : "plan";
     return { model, supervision, effort, fast, compact_window };
 }
@@ -80,34 +81,28 @@ export function planToggled(
 /** The id of the agent every installation has, for the components that import it here. */
 export { CLAUDE };
 
-/**
- * Whether sessions on an agent can be given an effort, as the table of known agents says
- * (`providerIcons.ts`); the core matches the level to the nearest of the agent's own. An agent
- * set up by hand offers none.
- */
-export function takesEffort(agentId: string): boolean {
-    return knownAgent(agentId)?.effort ?? false;
+// What sessions on an agent are offered, as the core says what it can do (`Capabilities`). One set
+// up by hand can do none of it, and nothing is offered for one that is not known either: not set up
+// any more, or not read yet.
+
+/** Whether sessions on an agent can be given an effort. */
+export function takesEffort(agent: AgentInfo | undefined): boolean {
+    return agent?.capabilities.effort ?? false;
 }
 
-/** Whether an agent has a fast mode to ask for, as the table of known agents says. */
-export function takesFast(agentId: string): boolean {
-    return knownAgent(agentId)?.fast ?? false;
+/** Whether an agent has a fast mode to ask for. */
+export function takesFast(agent: AgentInfo | undefined): boolean {
+    return agent?.capabilities.fast ?? false;
 }
 
-/**
- * Whether sessions on an agent can be given a size to compact at, as the table of known agents
- * says: Claude Code alone. An agent set up by hand cannot.
- */
-export function takesCompactWindow(agentId: string): boolean {
-    return knownAgent(agentId)?.compactWindow ?? false;
+/** Whether sessions on an agent can be given a size to compact at. */
+export function takesCompactWindow(agent: AgentInfo | undefined): boolean {
+    return agent?.capabilities.compact_window ?? false;
 }
 
-/**
- * Whether sessions on an agent can be put in plan mode, as the table of known agents says: only
- * an agent whose plan the core asks to have approved is. An agent set up by hand is not.
- */
-export function takesPlan(agentId: string): boolean {
-    return knownAgent(agentId)?.plan ?? false;
+/** Whether sessions on an agent can be put in plan mode. */
+export function takesPlan(agent: AgentInfo | undefined): boolean {
+    return agent?.capabilities.plans ?? false;
 }
 
 /**
@@ -116,16 +111,16 @@ export function takesPlan(agentId: string): boolean {
  * an agent that has none (`takesPlan`), and elsewhere so is Auto for one that asks nothing in it.
  */
 export function supervisionChoices(
-    current?: Supervision,
-    agentId: string = CLAUDE,
+    current: Supervision | undefined,
+    agent: AgentInfo | undefined,
     elsewhere = false,
 ) {
-    const plans = takesPlan(agentId);
+    const plans = takesPlan(agent);
     const offered = new Set<Supervision>(
         SUPERVISION_CHOICES.filter(
             (choice) =>
                 (plans || choice !== "plan") &&
-                choice === supervisionTaken(choice, agentId, elsewhere),
+                choice === supervisionTaken(choice, agent, elsewhere),
         ),
     );
     if (current) {
@@ -133,7 +128,7 @@ export function supervisionChoices(
     }
     return [...offered].map((choice): [string, string] => [
         choice,
-        supervisionName(choice, agentId, elsewhere),
+        supervisionName(choice, agent, elsewhere),
     ]);
 }
 
@@ -157,39 +152,19 @@ export function useSlashCommands(sessionId: number | null, refreshOn?: unknown):
     return commands;
 }
 
-/** The agents as they were read last, for what is drawn anew to start with. */
-let agentsRead: AgentInfo[] = [];
-
-/** How many times the agents were asked for, and which of those times gave `agentsRead`. */
-let agentsAsked = 0;
-let agentsAnswered = 0;
-
 /**
- * Reads the agents, and returns the newest there are: one asked for before a change can answer
- * after one asked for since, with what was before. What is read is kept for the next one drawn
- * (`agentsRead`), whether or not what asked is still there.
+ * The agents sessions can run on; empty until they are read, which a window waits for before it
+ * shows anything (`readTree` in `store.ts`).
  */
-async function newestAgents(): Promise<AgentInfo[]> {
-    agentsAsked += 1;
-    const asked = agentsAsked;
-    const read = await api.agents();
-    if (asked > agentsAnswered) {
-        agentsAnswered = asked;
-        agentsRead = read;
-    }
-    return agentsRead;
-}
-
-/** The agents sessions can run on; empty until they are read. */
 export function useAgents(): AgentInfo[] {
-    const [agents, setAgents] = useState(agentsRead);
+    const [agents, setAgents] = useState(agentsNow);
     // Read again when an agent is set up or its models are changed in the settings.
     const version = useStore((state) => state.agentsVersion);
     const linkBack = useLinkBack();
     // biome-ignore lint/correctness/useExhaustiveDependencies: version and linkBack exist to trigger a re-read
     useEffect(() => {
         let current = true;
-        newestAgents()
+        newestAgents(api)
             .then((newest) => current && setAgents(newest))
             .catch(reportUnasked);
         return () => {
@@ -197,6 +172,11 @@ export function useAgents(): AgentInfo[] {
         };
     }, [version, linkBack]);
     return agents;
+}
+
+/** Agent `id`, with what it can do; `undefined` where it is not set up, and until it is read. */
+export function useAgent(id: string): AgentInfo | undefined {
+    return useAgents().find((agent) => agent.id === id);
 }
 
 /**
@@ -246,7 +226,7 @@ export function useRoles(): RoleInfo[] {
 
 /** Whether agent `id` takes a message into the turn under way; `false` until the agents are read. */
 export function useHearsMidTurn(id: string): boolean {
-    return useAgents().some((agent) => agent.id === id && agent.hears_mid_turn);
+    return useAgent(id)?.capabilities.hears_mid_turn ?? false;
 }
 
 /**
@@ -254,7 +234,7 @@ export function useHearsMidTurn(id: string): boolean {
  * agents are read.
  */
 export function useSendsToBackground(id: string): boolean {
-    return useAgents().some((agent) => agent.id === id && agent.sends_to_background);
+    return useAgent(id)?.capabilities.sends_to_background ?? false;
 }
 
 /**

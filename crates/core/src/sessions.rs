@@ -21,7 +21,7 @@ use crate::agent::{
     SessionSpec, Supervision,
 };
 use crate::agent_upkeep::reading::listed;
-use crate::agents::{CLAUDE, DEFAULT_AGENT};
+use crate::agents::DEFAULT_AGENT;
 use crate::apps;
 use crate::background::{self, BackgroundCount};
 use crate::browser::{self, AgentBrowser};
@@ -1784,13 +1784,13 @@ impl Core {
     }
 
     /// The variables the agent of `session`, which works in `task`, is started with: the stored
-    /// API keys (not for Claude Code, which has its own sign-in), what the task's environment
-    /// sets, the repository's secrets on top of that (`secrets.rs`), then which session it is,
-    /// `devices`, the ids of the task's devices already made (`devices/agents.rs`), and
-    /// `browser`, the address of the task's browser. No secret takes the place of the session
-    /// or the browser: a secret's name never starts with `SWARMED_`. The devices' take the
-    /// place of any variable or secret of their names (`ANDROID_SERIAL` is `adb`'s own), so
-    /// that nothing names another device.
+    /// API keys (not for one that has only its own sign-in, as Claude Code has), what the task's
+    /// environment sets, the repository's secrets on top of that (`secrets.rs`), then which
+    /// session it is, `devices`, the ids of the task's devices already made
+    /// (`devices/agents.rs`), and `browser`, the address of the task's browser. No secret takes
+    /// the place of the session or the browser: a secret's name never starts with `SWARMED_`.
+    /// The devices' take the place of any variable or secret of their names (`ANDROID_SERIAL` is
+    /// `adb`'s own), so that nothing names another device.
     fn agent_env(
         &self,
         session: &Session,
@@ -1798,7 +1798,8 @@ impl Core {
         browser: Option<&str>,
         devices: Option<&DeviceIds>,
     ) -> Result<SecretEnv> {
-        let mut env = if session.agent == CLAUDE {
+        let can = self.agents_now().capabilities(&session.agent);
+        let mut env = if can.own_sign_in {
             SecretEnv::default()
         } else {
             self.key_env()?
@@ -2217,10 +2218,10 @@ impl Core {
     /// Code can.
     ///
     /// A role whose supervision differs on the new agent holds the session again there
-    /// (`roles::holds`): a reviewer's Auto counts only on Claude Code, and is plan mode on any
-    /// other agent. One that holds the same on both leaves it as it is, the user's own choice
-    /// included. Its account is chosen again, as a new session's on that agent is by default
-    /// (`accounts.rs`).
+    /// (`roles::holds`): a reviewer's Auto counts only on an agent that judges each action in it,
+    /// as Claude Code does, and is plan mode on any other. One that holds the same on both
+    /// leaves it as it is, the user's own choice included. Its account is chosen again, as a new
+    /// session's on that agent is by default (`accounts.rs`).
     pub fn session_set_agent(&self, id: i64, agent: &str) -> Result<Session> {
         let session = self.session(id)?;
         if session.agent == agent {

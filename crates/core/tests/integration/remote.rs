@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use swarmed_core::agent::{AgentEvent, Auth, FakeBackend, RemoteState};
 use swarmed_core::{
-    AgentInfo, Attached, Core, Error, NewTaskOptions, RemoveOptions, SessionEvent, SessionOptions,
-    SessionStatus, hooks,
+    AgentInfo, Attached, Capabilities, Core, Error, NewTaskOptions, RemoveOptions, SessionEvent,
+    SessionOptions, SessionStatus, hooks,
 };
 use tokio::sync::broadcast::Receiver;
 
@@ -259,8 +259,7 @@ async fn closing_a_session_turns_it_off_and_other_agents_have_none() {
         model_default: None,
         account_models: std::collections::BTreeMap::new(),
         default_model: None,
-        hears_mid_turn: false,
-        sends_to_background: false,
+        capabilities: Capabilities::default(),
         usage: None,
     };
     core.add_agent(other, Arc::new(FakeBackend::default()));

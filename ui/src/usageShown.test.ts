@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { plainAgent } from "./api/mockAgents";
 import type { AgentInfo, UsageShown } from "./api/types";
 import { coinsAbout, remainingNote, sideShown, usageShownOf } from "./usageShown";
 
@@ -11,17 +12,7 @@ const used: UsageShown = {
 const remaining: UsageShown = { ...used, shows: "remaining", extra: false };
 
 function agent(id: string, usage: UsageShown | null): AgentInfo {
-    return {
-        id,
-        name: id,
-        models: [],
-        default_model: null,
-        model_default: null,
-        account_models: {},
-        hears_mid_turn: false,
-        sends_to_background: false,
-        usage,
-    };
+    return { ...plainAgent(id, id, [], null), usage };
 }
 
 describe("usageShownOf", () => {

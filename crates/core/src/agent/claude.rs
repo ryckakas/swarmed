@@ -575,8 +575,8 @@ fn artifact_guidance_at(value: &OsStr) -> Option<&'static str> {
 }
 
 /// What the names of the variables start with that are kept from Claude Code
-/// ([`kept_from_claude`]).
-const KEPT_FROM_CLAUDE: &[&str] = &["ANTHROPIC_", "CLAUDE"];
+/// ([`kept_from_claude`], `Capabilities::never_given`).
+pub(crate) const KEPT_FROM_CLAUDE: &[&str] = &["ANTHROPIC_", "CLAUDE"];
 
 /// Whether a variable of `name` is kept from Claude Code: one that decides what it signs in
 /// with or how it behaves, which stays as the chosen credentials and the user's own setup have

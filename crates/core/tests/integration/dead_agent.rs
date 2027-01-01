@@ -11,9 +11,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use swarmed_core::agent::{AcpBackend, AgentEvent, Auth, ClaudeBackend, InAuto, RemoteState};
 use swarmed_core::{
-    AgentInfo, Attached, CONTINUE_MESSAGE, Core, Delivery, Error, NewSchedule, NewTaskOptions,
-    NoticeKind, RunKind, ScheduleRule, ScheduleTarget, SessionEvent, SessionOptions, SessionStatus,
-    hooks,
+    AgentInfo, Attached, CONTINUE_MESSAGE, Capabilities, Core, Delivery, Error, NewSchedule,
+    NewTaskOptions, NoticeKind, RunKind, ScheduleRule, ScheduleTarget, SessionEvent,
+    SessionOptions, SessionStatus, hooks,
 };
 use tokio::sync::broadcast::Receiver;
 
@@ -627,8 +627,7 @@ fn acp_info() -> AgentInfo {
         model_default: None,
         account_models: std::collections::BTreeMap::new(),
         default_model: None,
-        hears_mid_turn: false,
-        sends_to_background: false,
+        capabilities: Capabilities::default(),
         usage: None,
     }
 }

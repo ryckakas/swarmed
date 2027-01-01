@@ -15,8 +15,8 @@ use std::time::{Duration, SystemTime};
 use serde_json::json;
 use swarmed_core::agent::{AcpBackend, AgentEvent, Auth, FakeBackend, InAuto};
 use swarmed_core::{
-    AgentInfo, CHATS, CLAUDE, Changes, Core, Coverage, Error, Goes, NewTaskOptions, Older,
-    OutsideSession, Session, SessionEvent, SetupGoing, hooks,
+    AgentInfo, CHATS, CLAUDE, Capabilities, Changes, Core, Coverage, Error, Goes, NewTaskOptions,
+    Older, OutsideSession, Session, SessionEvent, SetupGoing, hooks,
 };
 use tempfile::TempDir;
 use tokio::sync::broadcast::Receiver;
@@ -1057,8 +1057,7 @@ async fn core_with(fx: &common::Fixture, backend: AcpBackend) -> (Arc<Core>, Pat
         model_default: None,
         account_models: std::collections::BTreeMap::new(),
         default_model: None,
-        hears_mid_turn: false,
-        sends_to_background: false,
+        capabilities: Capabilities::default(),
         usage: None,
     };
     core.add_agent(info, Arc::new(backend));

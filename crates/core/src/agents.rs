@@ -12,9 +12,8 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use crate::account_usage::{self, UsageShown};
-use crate::agent::{AcpBackend, AgentBackend, ClaudeBackend};
-use crate::agent_setup::defaults_to_first_listed;
-use crate::agent_setup::in_auto;
+use crate::agent::{AcpBackend, AgentBackend, ClaudeBackend, InAuto};
+use crate::agent_setup::{self, defaults_to_first_listed};
 use crate::error::{Error, Result};
 use crate::lenient::{self, Problems};
 use crate::mcp_opencode::opencode_model;
@@ -124,6 +123,81 @@ pub(crate) fn claude_fallback() -> ModelList {
     }
 }
 
+/// What an agent can do that not every agent can, and what is so of it alone: the core and the
+/// front ends ask this, and never which agent it is.
+///
+/// By default what holds for an agent the user set up by hand, of which nothing is known. What
+/// holds for one Swarmed knows is in its entry in `agent_setup.rs`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each is a question of its own, apart from the others, which front ends read as it is"
+)]
+pub struct Capabilities {
+    /// Whether a message written while it works is taken into the turn under way, at its next
+    /// step, without stopping it: Claude Code's way. Any other takes a message only between
+    /// turns, so one written meanwhile waits, or stops the turn to be sent: the protocol the
+    /// others speak has no way to add to a turn under way.
+    pub hears_mid_turn: bool,
+    /// Whether a command or sub-agent that a tool call waits on can be sent to the background,
+    /// so that the call returns and the turn goes on: Claude Code's Ctrl+B. The protocol the
+    /// others speak has no way to let a call return while its work goes on.
+    pub sends_to_background: bool,
+    /// Whether its sessions can be reached from elsewhere by its own Remote Control
+    /// (`remote.rs`).
+    pub remote_control: bool,
+    /// Whether it can resume a conversation of its own at an earlier message. Any other is told
+    /// what was said up to there, in a new conversation (`rewind.rs`).
+    pub resumes_at_message: bool,
+    /// Whether its Auto judges each action, so that a role that changes no files may be held in
+    /// it (`roles::holds`). That it asks there (`in_auto`) is not enough.
+    pub judges_in_auto: bool,
+    /// Whether it signs in by itself alone, and so is given none of the stored API keys.
+    pub own_sign_in: bool,
+    /// Whether a conversation of it that opens shows that it took in a first message that is a
+    /// command, of which it may say nothing more (`sessions/handover.rs`).
+    pub opening_takes_command: bool,
+    /// What the names of the variables start with that it is never given, since they decide how it
+    /// signs in and behaves.
+    pub never_given: &'static [&'static str],
+    /// Whether it plans before it acts when asked to, and asks for the plan to be approved.
+    pub plans: bool,
+    /// What it does in Auto with what it does not find safe.
+    pub in_auto: InAuto,
+    /// Whether its sessions can be given an effort, which the core matches to its own levels.
+    pub effort: bool,
+    /// Whether it has a fast mode to ask for.
+    pub fast: bool,
+    /// Whether its sessions can be given a size to compact at (`compacting.rs`).
+    pub compact_window: bool,
+}
+
+impl Capabilities {
+    /// What the default is, for a constant to start from.
+    pub(crate) const NONE: Self = Self {
+        hears_mid_turn: false,
+        sends_to_background: false,
+        remote_control: false,
+        resumes_at_message: false,
+        judges_in_auto: false,
+        own_sign_in: false,
+        opening_takes_command: false,
+        never_given: &[],
+        plans: false,
+        in_auto: InAuto::AsksNothing,
+        effort: false,
+        fast: false,
+        compact_window: false,
+    };
+
+    /// Whether it is never given a variable of this name.
+    pub(crate) fn never_gets(&self, variable: &str) -> bool {
+        self.never_given
+            .iter()
+            .any(|start| variable.starts_with(start))
+    }
+}
+
 /// An agent as a front end shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct AgentInfo {
@@ -145,13 +219,8 @@ pub struct AgentInfo {
     /// the agent: the first of `models`, for an agent whose own default is not one to go by
     /// and whose own configuration names none.
     pub default_model: Option<String>,
-    /// Whether a message written while it works is taken into the turn under way, at its next
-    /// step, without stopping it: Claude Code's way. Any other takes a message only between
-    /// turns, so one written meanwhile waits, or stops the turn to be sent.
-    pub hears_mid_turn: bool,
-    /// Whether a command or sub-agent that a tool call waits on can be sent to the background,
-    /// so that the call returns and the turn goes on: Claude Code's Ctrl+B.
-    pub sends_to_background: bool,
+    /// What it can do that not every agent can.
+    pub capabilities: Capabilities,
     /// How its account's usage is shown, if it can be read: it has a usage reader
     /// (`account_usage/readers.rs`). The core decides it from its readers by the agent's id,
     /// whatever is given here.
@@ -257,8 +326,7 @@ fn claude_info() -> AgentInfo {
         model_default: None,
         account_models: BTreeMap::new(),
         default_model: None,
-        hears_mid_turn: true,
-        sends_to_background: true,
+        capabilities: agent_setup::capabilities(CLAUDE),
         usage: account_usage::shown(CLAUDE, "Claude Code"),
     }
 }
@@ -309,6 +377,7 @@ impl Agents {
         let name = entry.name.unwrap_or_else(|| id.clone());
         let default_model = entry.models.first().filter(|_| first_listed).cloned();
         let usage = account_usage::shown(&id, &name);
+        let capabilities = agent_setup::capabilities(&id);
         let info = AgentInfo {
             id: id.clone(),
             name,
@@ -320,10 +389,7 @@ impl Agents {
             model_default: None,
             account_models: BTreeMap::new(),
             default_model: default_model.clone(),
-            // The protocol has no way to add to a turn under way, nor to let a call return
-            // while its work goes on.
-            hears_mid_turn: false,
-            sends_to_background: false,
+            capabilities,
             usage,
         };
         let program = PathBuf::from(&entry.command);
@@ -332,7 +398,7 @@ impl Agents {
             args: entry.args,
             env: entry.env.into_iter().collect(),
             default_model,
-            in_auto: in_auto(&id),
+            in_auto: capabilities.in_auto,
         };
         let agent = Agent {
             info,
@@ -364,18 +430,13 @@ impl Agents {
         self.0.get(id).map(|agent| agent.info.name.clone())
     }
 
-    /// Whether agent `id` takes a message into the turn under way: see [`AgentInfo`].
-    pub(crate) fn hears_mid_turn(&self, id: &str) -> bool {
-        self.0
-            .get(id)
-            .is_some_and(|agent| agent.info.hears_mid_turn)
-    }
-
-    /// Whether agent `id` can send work a call waits on to the background: see [`AgentInfo`].
-    pub(crate) fn sends_to_background(&self, id: &str) -> bool {
-        self.0
-            .get(id)
-            .is_some_and(|agent| agent.info.sends_to_background)
+    /// What agent `id` can do. Of one that is not set up here, such as a session's whose entry was
+    /// taken out of `agents.toml`, what is known of it all the same. So where there is no
+    /// [`Core`](crate::Core) to have this from, `agent_setup::capabilities` says the same.
+    pub(crate) fn capabilities(&self, id: &str) -> Capabilities {
+        let known = || agent_setup::capabilities(id);
+        let agent = self.0.get(id);
+        agent.map_or_else(known, |agent| agent.info.capabilities)
     }
 
     pub(crate) fn infos(&self) -> Vec<AgentInfo> {
@@ -439,6 +500,7 @@ mod tests {
 
     use super::*;
     use crate::agent::{AgentCommand, AgentEvent, SessionSpec, Supervision};
+    use crate::agent_setup::KNOWN;
 
     fn load(toml: &str) -> Result<Agents> {
         let dir = tempfile::tempdir()?;
@@ -472,6 +534,39 @@ OPENCODE_CONFIG = "/tmp/x"
         .expect("loads");
         let info = agents.infos().pop().expect("two agents");
         assert_eq!((info.name.as_str(), info.models.len()), ("OpenCode", 1));
+    }
+
+    /// Whoever has a `Core` asks the agents, and whoever has none asks the table, so the two say
+    /// the same of every agent, one the user set up by hand among them, and of one that is not set
+    /// up here.
+    #[test]
+    fn every_agent_can_do_here_what_the_table_of_known_agents_says() {
+        let ids = || KNOWN.iter().map(|agent| agent.id).chain(["goose"]);
+        let entries: Vec<String> = ids()
+            .filter(|id| *id != CLAUDE)
+            .map(|id| format!("[{id}]\ncommand = \"{id}\"\n"))
+            .collect();
+        let agents = load(&entries.concat()).expect("loads");
+        let infos = agents.infos();
+        for id in ids() {
+            let info = infos.iter().find(|info| info.id == id).expect("is there");
+            assert_eq!(info.capabilities, agent_setup::capabilities(id), "{id}");
+            assert_eq!(
+                agents.capabilities(id),
+                agent_setup::capabilities(id),
+                "{id}"
+            );
+        }
+        assert_eq!(infos.len(), ids().count());
+
+        let none_set_up = load("").expect("loads");
+        assert!(none_set_up.name("codex").is_none());
+        for id in ids().chain(["gone"]) {
+            let can = none_set_up.capabilities(id);
+            assert_eq!(can, agent_setup::capabilities(id), "{id}");
+        }
+        assert!(none_set_up.capabilities("codex").effort);
+        assert_eq!(none_set_up.capabilities("gone"), Capabilities::default());
     }
 
     /// Whether the user is asked about a command the agent `id` wants to run in Auto, where its

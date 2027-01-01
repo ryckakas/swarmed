@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { MAIN_ACCOUNT, usageKey, usagesByKey } from "./accounts";
 import { runSaid, type Starting, startingWith, startingWithout } from "./actionbar";
+import { newestAgents } from "./agentsNow";
 import { AnswerLost, type Api, LINK_UP, LinkError, type LinkStanding, NotSent } from "./api/client";
 import type {
     AccountUsage,
@@ -1488,10 +1489,17 @@ function takesRead(read: number): boolean {
     return true;
 }
 
-/** Reads the tree, and keeps the answer only if it is newer than any kept (`treeReads`). */
+/**
+ * Reads the tree, and keeps the answer only if it is newer than any kept (`treeReads`).
+ *
+ * A window that shows no tree yet has the agents read beside it and waits for both, so that what a
+ * session is offered by what its agent can do stands there from the first moment, in every window
+ * and on the phone screens. Later reads wait for the tree alone.
+ */
 async function readTree(api: Api, set: (change: (state: State) => Partial<State>) => void) {
     treeReads.asked += 1;
     const read = treeReads.asked;
+    const agents = useStore.getState().load === "ready" ? null : agentsSettled(api);
     let projects: Project[];
     try {
         projects = await api.overview();
@@ -1499,11 +1507,23 @@ async function readTree(api: Api, set: (change: (state: State) => Partial<State>
         treeUnread(read, error);
         return;
     }
+    if (agents !== null) {
+        await agents;
+    }
+    // Only now, after all that was waited for: a tree asked for later may have been taken since.
     if (takesRead(read)) {
         const link = linkShown?.answered(read) ? { link: LINK_UP } : {};
         // A session that is gone, with its task or repository, cannot stay in the centre.
         set((state) => ({ ...readAgain(state, projects), ...link }));
     }
+}
+
+/**
+ * Has the agents read, and is done once they are or that failed: a window opens without them all
+ * the same, and whoever shows something of them asks again and says what is wrong (`useAgents`).
+ */
+async function agentsSettled(api: Api) {
+    await newestAgents(api).catch(() => undefined);
 }
 
 /**

@@ -22,11 +22,11 @@ use tokio::process::Command;
 use toml::{Table, Value};
 
 use crate::Core;
-use crate::agent::InAuto;
+use crate::agent::{InAuto, KEPT_FROM_CLAUDE};
 use crate::agent_models;
 use crate::agent_upkeep::AgentUpkeep;
 use crate::agent_upkeep::updating::{Updates, Version};
-use crate::agents::{Agents, CLAUDE, picks_first};
+use crate::agents::{Agents, CLAUDE, Capabilities, picks_first};
 use crate::config::edit;
 use crate::error::{Error, Result};
 use crate::hooks::{self, OutputSink};
@@ -61,15 +61,14 @@ pub(crate) struct Known {
     /// Whether a session that leaves the model open is started on the first model listed for
     /// it, as one whose models come from OpenRouter always is (`defaults_to_first_listed`).
     first_listed: bool,
-    /// Whether it plans before it acts when asked to, and asks for the plan to be approved
-    /// (`plans_first`). The UI's `plan` flag in `providerIcons.ts` mirrors it.
-    plans: bool,
-    /// What it does in Auto with what it does not find safe ([`in_auto`]). Each entry says what that
-    /// is known from: what was seen, or what its makers say. What one that asks sends is shown in
-    /// Auto whatever modes it reports, since a later version can name them differently
-    /// (`allows_unasked` in `agent/acp.rs`): so this stays true of it. The UI's `asksInAuto` flag
-    /// in `providerIcons.ts` mirrors it.
-    in_auto: InAuto,
+    /// What it can do that not every agent can ([`capabilities`]), which front ends are told with
+    /// the agent (`AgentInfo`).
+    ///
+    /// Each entry says what its `in_auto` is known from: what was seen, or what its makers say.
+    /// What one that asks sends is shown in Auto whatever modes it reports, since a later
+    /// version can name them differently (`allows_unasked` in `agent/acp.rs`): so this stays
+    /// true of it.
+    capabilities: Capabilities,
     /// How the user gets it to act on their account, once it is installed.
     sign_in: &'static str,
     /// Whether it is the agent Swarmed runs by itself, with no entry in `agents.toml`.
@@ -142,9 +141,23 @@ pub(crate) const KNOWN: &[Known] = &[
         install: Install::Script("curl -fsSL https://claude.ai/install.sh | bash"),
         models: Models::BuiltIn,
         first_listed: false,
-        plans: true,
-        // By its documentation: its auto mode decides what is safe and brings the rest to the user.
-        in_auto: InAuto::Asks,
+        capabilities: Capabilities {
+            hears_mid_turn: true,
+            sends_to_background: true,
+            remote_control: true,
+            resumes_at_message: true,
+            judges_in_auto: true,
+            own_sign_in: true,
+            opening_takes_command: true,
+            never_given: KEPT_FROM_CLAUDE,
+            plans: true,
+            // By its documentation: its auto mode decides what is safe and brings the rest to the
+            // user.
+            in_auto: InAuto::Asks,
+            effort: true,
+            compact_window: true,
+            ..Capabilities::NONE
+        },
         sign_in: "To sign in, run `claude` in a terminal once and follow /login. Swarmed uses \
                   that login and never sees it.",
         built_in: true,
@@ -164,10 +177,14 @@ pub(crate) const KNOWN: &[Known] = &[
         install: Install::Brew("codex-acp"),
         models: Models::Agent,
         first_listed: false,
-        plans: false,
-        // It runs in its mode `agent`, which its adapter (codex-acp) describes as "Only ask for
-        // actions detected as potentially unsafe". That is its word: no trial has seen it ask.
-        in_auto: InAuto::Asks,
+        capabilities: Capabilities {
+            // It runs in its mode `agent`, which its adapter (codex-acp) describes as "Only ask for
+            // actions detected as potentially unsafe". That is its word: no trial has seen it ask.
+            in_auto: InAuto::Asks,
+            effort: true,
+            fast: true,
+            ..Capabilities::NONE
+        },
         sign_in: "To sign in, run `codex login` in a terminal once. Without the Codex CLI, \
                   `codex-acp login` does the same.",
         built_in: false,
@@ -192,10 +209,12 @@ pub(crate) const KNOWN: &[Known] = &[
             "openrouter/anthropic/claude-sonnet-5.5",
         ]),
         first_listed: false,
-        plans: false,
-        // It has no mode `agent` or `auto`, so Swarmed allows every request in Auto
-        // (`allows_unasked` in `agent/acp.rs`).
-        in_auto: InAuto::AsksNothing,
+        capabilities: Capabilities {
+            // It has no mode `agent` or `auto`, so Swarmed allows every request in Auto
+            // (`allows_unasked` in `agent/acp.rs`).
+            in_auto: InAuto::AsksNothing,
+            ..Capabilities::NONE
+        },
         sign_in: "It uses the API keys stored in Settings.",
         built_in: false,
     },
@@ -216,10 +235,13 @@ pub(crate) const KNOWN: &[Known] = &[
         install: Install::Script("curl -fsSL https://antigravity.google/cli/install.sh | bash"),
         models: Models::Agent,
         first_listed: false,
-        plans: false,
-        // It has a mode `auto`, but was never seen to ask in it (pull request 142), and with
-        // `toolPermission` at `always-proceed` in its own settings it never does.
-        in_auto: InAuto::AsksNothing,
+        capabilities: Capabilities {
+            // It has a mode `auto`, but was never seen to ask in it (pull request 142), and with
+            // `toolPermission` at `always-proceed` in its own settings it never does.
+            in_auto: InAuto::AsksNothing,
+            effort: true,
+            ..Capabilities::NONE
+        },
         sign_in: "To sign in, run `agy` in a terminal once and sign in with Google. Versions \
                   before 1.5 cannot be run from here: `agy update` brings it up to date.",
         built_in: false,
@@ -248,9 +270,12 @@ pub(crate) const KNOWN: &[Known] = &[
         install: Install::Script("curl -fsSL https://x.ai/cli/install.sh | bash"),
         models: Models::Agent,
         first_listed: false,
-        plans: false,
-        // It has no modes at all, so Swarmed allows every request in Auto, as for OpenCode.
-        in_auto: InAuto::AsksNothing,
+        capabilities: Capabilities {
+            // It has no modes at all, so Swarmed allows every request in Auto, as for OpenCode.
+            in_auto: InAuto::AsksNothing,
+            effort: true,
+            ..Capabilities::NONE
+        },
         sign_in: "To sign in, run `grok login` in a terminal once. An xAI API key is not \
                   enough: sessions run on that sign-in.",
         built_in: false,
@@ -277,12 +302,17 @@ pub(crate) const KNOWN: &[Known] = &[
         // Cursor starts on the model last chosen in any of its windows or sessions; the first
         // it lists is Auto, whose id differs from one account to another.
         first_listed: true,
-        plans: true,
-        // It runs in its mode `agent` in Ask and Auto alike, and Swarmed shows every request it
-        // sends. Seen live in Ask, with Cursor 2026.11.22 (pull request 590): it asks before shell
-        // commands, and its file edits go through unasked. Auto had no live run of its own, but
-        // Cursor is told the same in both.
-        in_auto: InAuto::Asks,
+        capabilities: Capabilities {
+            plans: true,
+            // It runs in its mode `agent` in Ask and Auto alike, and Swarmed shows every request it
+            // sends. Seen live in Ask, with Cursor 2026.11.22 (pull request 590): it asks before
+            // shell commands, and its file edits go through unasked. Auto had no live run of its
+            // own, but Cursor is told the same in both.
+            in_auto: InAuto::Asks,
+            effort: true,
+            fast: true,
+            ..Capabilities::NONE
+        },
         sign_in: "To sign in, run `cursor-agent login` in a terminal once, or store a Cursor \
                   API key in Settings, under API keys. `agent login` may reach Grok Build's \
                   `agent` instead.",
@@ -384,15 +414,25 @@ pub(crate) fn defaults_to_first_listed(id: &str) -> bool {
     KNOWN.iter().filter(picked).any(|agent| agent.id == id)
 }
 
+/// What agent `id` can do: the default for one the user set up by hand, of which nothing is known.
+/// It goes by the id, so an entry of `agents.toml` that runs a command of the user's own under a
+/// known one counts as that agent.
+///
+/// What is asked here is what has no [`Core`] at hand, or is called without one too. All else asks
+/// the agents there are (`Agents::capabilities`), whose entries have theirs from here.
+pub(crate) fn capabilities(id: &str) -> Capabilities {
+    let known = KNOWN.iter().find(|agent| agent.id == id);
+    known.map_or(Capabilities::NONE, |agent| agent.capabilities)
+}
+
 /// What agent `id` does in Auto with what it does not find safe. An agent the user set up by hand
 /// counts as one that asks nothing: nothing is known of it.
 ///
-/// Both that go by it ask here: what a paired device may choose (`from_device.rs`), and whether a
-/// request is shown in Auto (`allows_unasked` in `agent/acp.rs`). It goes by the id, so an entry of
-/// `agents.toml` that runs a command of the user's own under a known one counts as that agent.
+/// Both that go by it have it from the same entry: what a paired device may choose
+/// (`from_device.rs`), which asks here, and whether a request is shown in Auto (`allows_unasked` in
+/// `agent/acp.rs`).
 pub(crate) fn in_auto(id: &str) -> InAuto {
-    let known = KNOWN.iter().find(|agent| agent.id == id);
-    known.map_or(InAuto::AsksNothing, |agent| agent.in_auto)
+    capabilities(id).in_auto
 }
 
 /// The variables that turn an agent's own updates off, of every agent (`Known::updates_off`).
@@ -410,7 +450,7 @@ pub(crate) fn name_of(id: &str) -> &str {
 /// planning session keeps planning. Claude Code does, and Cursor; any other agent, and one
 /// the user set up by hand, does not.
 pub(crate) fn plans_first(id: &str) -> bool {
-    KNOWN.iter().any(|agent| agent.plans && agent.id == id)
+    capabilities(id).plans
 }
 
 pub(crate) fn known(id: &str) -> Result<&'static Known> {
@@ -839,6 +879,8 @@ impl Core {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
     use super::*;
 
     #[test]
@@ -874,6 +916,103 @@ mod tests {
             find_program("opencode", &dirs),
             Some(second.join("opencode"))
         );
+    }
+
+    /// All of it, so that a change to any is made on purpose. The UI offers by it an effort, a fast
+    /// mode, plan mode, Auto and a compact window.
+    #[test]
+    fn each_known_agent_can_do_what_is_known_of_it_and_one_set_up_by_hand_nothing() {
+        let none = Capabilities {
+            hears_mid_turn: false,
+            sends_to_background: false,
+            remote_control: false,
+            resumes_at_message: false,
+            judges_in_auto: false,
+            own_sign_in: false,
+            opening_takes_command: false,
+            never_given: &[],
+            plans: false,
+            in_auto: InAuto::AsksNothing,
+            effort: false,
+            fast: false,
+            compact_window: false,
+        };
+        let claude = Capabilities {
+            hears_mid_turn: true,
+            sends_to_background: true,
+            remote_control: true,
+            resumes_at_message: true,
+            judges_in_auto: true,
+            own_sign_in: true,
+            opening_takes_command: true,
+            never_given: &["ANTHROPIC_", "CLAUDE"],
+            plans: true,
+            in_auto: InAuto::Asks,
+            effort: true,
+            fast: false,
+            compact_window: true,
+        };
+        let codex = Capabilities {
+            in_auto: InAuto::Asks,
+            effort: true,
+            fast: true,
+            ..none
+        };
+        let cursor = Capabilities {
+            plans: true,
+            ..codex
+        };
+        let effort_alone = Capabilities {
+            effort: true,
+            ..none
+        };
+        let expected = [
+            (CLAUDE, claude),
+            ("codex", codex),
+            ("opencode", none),
+            ("antigravity", effort_alone),
+            ("grok", effort_alone),
+            ("cursor", cursor),
+        ];
+        assert!(
+            KNOWN
+                .iter()
+                .map(|agent| agent.id)
+                .eq(expected.map(|(id, _)| id))
+        );
+        for (id, can) in expected {
+            assert_eq!(capabilities(id), can, "{id}");
+        }
+        for nothing in [capabilities("goose"), Capabilities::default()] {
+            assert_eq!(nothing, none);
+        }
+    }
+
+    /// By these names front ends read it (`Capabilities` in the UI's `api/types.ts`).
+    #[test]
+    fn front_ends_are_told_what_an_agent_can_do_by_the_names_it_has_here() {
+        let told = |id: &str| serde_json::to_value(capabilities(id)).expect("serializes");
+        assert_eq!(
+            told(CLAUDE),
+            json!({
+                "hears_mid_turn": true,
+                "sends_to_background": true,
+                "remote_control": true,
+                "resumes_at_message": true,
+                "judges_in_auto": true,
+                "own_sign_in": true,
+                "opening_takes_command": true,
+                "never_given": ["ANTHROPIC_", "CLAUDE"],
+                "plans": true,
+                "in_auto": "asks",
+                "effort": true,
+                "fast": false,
+                "compact_window": true,
+            })
+        );
+        let by_hand = told("goose");
+        assert_eq!(by_hand["in_auto"], "asks_nothing");
+        assert_eq!(by_hand["never_given"], json!([]));
     }
 
     #[test]

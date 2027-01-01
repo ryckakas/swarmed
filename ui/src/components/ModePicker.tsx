@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { Supervision } from "../api/types";
+import type { AgentInfo, Supervision } from "../api/types";
 import { remoteWindow } from "./OnTheMac";
 import { supervisionChoices, supervisionName } from "./options";
 
@@ -7,7 +7,7 @@ interface Props {
     value: Supervision;
     onChange(value: Supervision): void;
     /** The agent the session runs on, by which some modes are not offered (`supervisionChoices`). */
-    agentId: string;
+    agent: AgentInfo | undefined;
     /** Why the menu is fixed, while a role holds the supervision; otherwise left out. */
     held?: string | null;
 }
@@ -17,9 +17,9 @@ interface Props {
  * pickers, so it opens and is operated like them; only what it shows while closed is a picture.
  * Its name is the tooltip, or why it cannot be changed while a role holds it.
  */
-export function ModePicker({ value, onChange, agentId, held = null }: Props) {
+export function ModePicker({ value, onChange, agent, held = null }: Props) {
     const elsewhere = remoteWindow();
-    const label = supervisionName(value, agentId, elsewhere);
+    const label = supervisionName(value, agent, elsewhere);
     return (
         <span
             className="icon-picker"
@@ -43,7 +43,7 @@ export function ModePicker({ value, onChange, agentId, held = null }: Props) {
                 disabled={held !== null}
                 onChange={(event) => onChange(event.target.value as Supervision)}
             >
-                {supervisionChoices(value, agentId, elsewhere).map(([choice, name]) => (
+                {supervisionChoices(value, agent, elsewhere).map(([choice, name]) => (
                     <option key={choice} value={choice}>
                         {name}
                     </option>

@@ -7,8 +7,8 @@
 //! on the Mac (see below).
 //!
 //! Which supervision that is on which agent, [`asks_nothing`] alone says: Bypass on every agent, and
-//! Auto on one that has no judgement of its own there (`agent_setup::in_auto`), an agent the
-//! user set up by hand among them. Every check below goes through it. Ask is open on every agent.
+//! Auto on one that is not known to ask there (`agent_setup::in_auto`), an agent the user set up by
+//! hand among them. Every check below goes through it. Ask is open on every agent.
 //!
 //! [`Core::from_device`] has the commands of the core that could put a session in one, by their
 //! own names. Each does what the core's own does, but for this:

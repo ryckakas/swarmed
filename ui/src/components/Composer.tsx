@@ -256,7 +256,7 @@ function SessionPickers({ session }: { session: Session }) {
         <>
             <ModePicker
                 value={supervision}
-                agentId={session.agent}
+                agent={agent}
                 onChange={(value) => void configure(api, id, { ...current, supervision: value })}
             />
             {choosable && (
@@ -278,7 +278,7 @@ function SessionPickers({ session }: { session: Session }) {
                 className="model-picker"
             />
             {/* Changing it restarts the agent between turns. */}
-            {takesEffort(session.agent) && (
+            {takesEffort(agent) && (
                 <EffortPicker
                     value={effort}
                     applied={applied}
@@ -286,7 +286,7 @@ function SessionPickers({ session }: { session: Session }) {
                     onChange={(value) => void configure(api, id, { ...current, effort: value })}
                 />
             )}
-            {takesFast(session.agent) && (
+            {takesFast(agent) && (
                 <FastToggle
                     on={fast}
                     onChange={(value) => void configure(api, id, { ...current, fast: value })}

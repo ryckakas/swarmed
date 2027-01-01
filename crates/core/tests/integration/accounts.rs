@@ -12,9 +12,9 @@ use swarmed_core::agent::{
     AgentBackend, AgentEvent, AgentHandle, Auth, FakeBackend, Namer, Naming, SessionSpec,
 };
 use swarmed_core::{
-    AccountChoice, AccountUsage, AgentInfo, Attached, CLAUDE, CONTINUE_MESSAGE, Changes,
-    CloudOrigin, CloudProvider, Core, Error, NewTaskOptions, RemoveOptions, SESSION_ENV, Session,
-    SessionEvent, SessionOptions, hooks,
+    AccountChoice, AccountUsage, AgentInfo, Attached, CLAUDE, CONTINUE_MESSAGE, Capabilities,
+    Changes, CloudOrigin, CloudProvider, Core, Error, NewTaskOptions, RemoveOptions, SESSION_ENV,
+    Session, SessionEvent, SessionOptions, hooks,
 };
 use tokio::sync::broadcast::Receiver;
 
@@ -87,8 +87,7 @@ fn other_agent(core: &mut Core) {
         model_default: None,
         account_models: std::collections::BTreeMap::new(),
         default_model: None,
-        hears_mid_turn: false,
-        sends_to_background: false,
+        capabilities: Capabilities::default(),
         usage: None,
     };
     core.add_agent(other, Arc::new(FakeBackend::default()));

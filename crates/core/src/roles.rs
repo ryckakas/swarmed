@@ -21,11 +21,12 @@
 //! reports what it found: the session it works for hands the fixes on, and it starts no
 //! sessions of its own, so that it never orchestrates anything unasked. The user's role
 //! defaults may set any of the three to plan mode or Auto instead
-//! (`RoleDefault::supervision`). Auto counts only on Claude Code, whose auto mode has a
-//! classifier decide what is safe: on any other agent the role starts in plan mode, which an
-//! agent without one takes as its read-only mode (`acp.rs`), since another agent's Auto edits
-//! without asking, or allows everything. In Auto nothing but its rules keeps the role from
-//! changing files, and its agent is told so ([`KEPT_IN_AUTO`]).
+//! (`RoleDefault::supervision`). Auto counts only on an agent that judges each action in it
+//! (`Capabilities::judges_in_auto`), as Claude Code does, whose auto mode has a classifier decide
+//! what is safe: on any other the role starts in plan mode, which an agent without one takes as
+//! its read-only mode (`acp.rs`), since another agent's Auto edits without asking, or allows
+//! everything. In Auto nothing but its rules keeps the role from changing files, and its agent is
+//! told so ([`KEPT_IN_AUTO`]).
 //!
 //! Swarmed's session tools are a role's work, so a session with a role uses them without the
 //! user being asked ([`uses_unasked`]), in plan mode too: Claude Code holds every MCP tool that
@@ -50,6 +51,7 @@ use serde_json::Value;
 
 use crate::Core;
 use crate::agent::{AgentEvent, Effort, Supervision};
+use crate::agent_setup::capabilities;
 use crate::deciding::{self, InPlace};
 use crate::error::{Error, Result};
 use crate::parents::{self, Relations};
@@ -84,8 +86,8 @@ pub struct Role {
     #[serde(skip)]
     pub instructions: &'static str,
     /// The supervision it starts in, unless the user's role defaults choose another of
-    /// `STARTS_IN` for it, and Auto only on Claude Code (`holds`); `None` for what was
-    /// chosen for the session, and then the role defaults choose none either.
+    /// `STARTS_IN` for it, and Auto only on an agent that judges each action in it (`holds`);
+    /// `None` for what was chosen for the session, and then the role defaults choose none either.
     pub supervision: Option<Supervision>,
     /// The supervision it goes on in once the user approves a plan it presented, for a role
     /// that changes no files and hands its plan on to sessions it starts and follows: asked
@@ -510,11 +512,11 @@ pub(crate) fn approval(role: &Role, by: &str) -> Option<String> {
 /// that reopens a closed one, which starts its agent again ([`starts_one`]). An architect or a
 /// planner leaves plan mode once its plan is approved and starts unasked from then on; until
 /// then it could start implementers, which change files, with nothing approved. One the
-/// user's role defaults start in Auto starts unasked from the first, as Claude Code's
-/// classifier decides that call itself there; one held in plan mode, by the user's role
-/// defaults or its agent, is asked about each start as long as it stays there. A reviewer,
-/// which starts in Auto on Claude Code, uses the rest unasked and starts none at all: a start
-/// it asks for is refused ([`of_child`]), whatever its supervision.
+/// user's role defaults start in Auto starts unasked from the first, as an agent that may be held
+/// there judges that call itself; one held in plan mode, by the user's role defaults or its
+/// agent, is asked about each start as long as it stays there. A reviewer, which starts in Auto
+/// where that counts ([`holds`]), uses the rest unasked and starts none at all: a start it asks
+/// for is refused ([`of_child`]), whatever its supervision.
 ///
 /// A message that decides another session's request in the user's place (`deciding.rs`) goes
 /// unasked only in Auto and Bypass ([`decides_unasked`]): a session the user watches step by
@@ -554,9 +556,12 @@ pub(crate) fn may_start_in(role: &Role, supervision: Supervision) -> bool {
 /// The supervision `role` holds a session on `agent` in, given `chosen`, the one the user's
 /// role defaults name for it: none for no role or one that holds none, which ignores the
 /// setting; else the one chosen if it is one of [`STARTS_IN`], else the role's own. Auto counts
-/// only on Claude Code, whose auto mode has a classifier decide what is safe: on any other
-/// agent it is plan mode, since another agent's Auto edits without asking, or allows
-/// everything.
+/// only on an agent that judges each action in it (`Capabilities::judges_in_auto`): on any other
+/// it is plan mode, since another agent's Auto edits without asking, or allows everything.
+///
+/// Asked with a [`Core`] at hand and without one (`role_terms` in `sessions.rs`), which have to
+/// get one answer. So it goes by the table of known agents and not by the agents there are
+/// (`agent_setup::capabilities`).
 pub(crate) fn holds(
     role: Option<&Role>,
     chosen: Option<Supervision>,
@@ -566,7 +571,7 @@ pub(crate) fn holds(
     let held = chosen
         .filter(|chosen| STARTS_IN.contains(chosen))
         .unwrap_or(own);
-    let elsewhere = held == Supervision::Auto && agent != crate::agents::CLAUDE;
+    let elsewhere = held == Supervision::Auto && !capabilities(agent).judges_in_auto;
     Some(if elsewhere { Supervision::Plan } else { held })
 }
 
@@ -734,7 +739,7 @@ impl Core {
     ///
     /// A role that changes no files holds the session in the supervision it starts in on the
     /// session's agent, by the user's role defaults (`holds`): plan mode, which an agent
-    /// without one takes as its read-only mode (`acp.rs`), or Auto on Claude Code. Taking it
+    /// without one takes as its read-only mode (`acp.rs`), or Auto where that counts. Taking it
     /// off puts back the supervision it took the place of, unless the user chose another
     /// meanwhile: their choice wins. Either is recorded as [`AgentEvent::SupervisionChanged`]
     /// and told to a running agent at once.

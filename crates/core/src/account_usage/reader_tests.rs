@@ -6,7 +6,7 @@ use serde_json::json;
 
 use super::*;
 use crate::agent::FakeBackend;
-use crate::{AgentInfo, NewTaskOptions, Paths, SessionOptions, SessionStatus};
+use crate::{AgentInfo, Capabilities, NewTaskOptions, Paths, SessionOptions, SessionStatus};
 
 async fn fixture() -> (tempfile::TempDir, Core, i64, i64) {
     let dir = tempfile::tempdir().expect("creates fixture");
@@ -30,8 +30,7 @@ async fn fixture() -> (tempfile::TempDir, Core, i64, i64) {
             model_default: None,
             account_models: BTreeMap::new(),
             default_model: None,
-            hears_mid_turn: false,
-            sends_to_background: false,
+            capabilities: Capabilities::default(),
             usage: None,
         },
         Arc::new(FakeBackend::default()),
@@ -239,8 +238,7 @@ async fn an_agent_says_how_its_usage_is_shown_before_any_figure_is_heard() {
             model_default: None,
             account_models: BTreeMap::new(),
             default_model: None,
-            hears_mid_turn: false,
-            sends_to_background: false,
+            capabilities: Capabilities::default(),
             usage: claimed,
         },
         Arc::new(FakeBackend::default()),
