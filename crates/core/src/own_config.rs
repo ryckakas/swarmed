@@ -99,6 +99,12 @@ pub(crate) trait OwnConfig: Sync {
     fn holds_updates(&self, _paths: &Paths) -> Option<PathBuf> {
         None
     }
+
+    /// The model its configuration has it run on when it is given none, if it names one: that is
+    /// its default, and Swarmed picks none for it (`agents.rs`).
+    fn model_named(&self, _paths: &Paths) -> Option<String> {
+        None
+    }
 }
 
 /// Every agent whose own files Swarmed reads. The order is the pool's: where two of them name a
