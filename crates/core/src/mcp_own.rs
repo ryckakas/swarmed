@@ -22,7 +22,7 @@ use crate::builtin_mcp::REPOLORE;
 use crate::error::{Error, Result};
 use crate::lenient::{self, Problems};
 use crate::mcp::{self, McpServer, McpTransport};
-use crate::own_config::own_configs;
+use crate::own_config::{Where, own_configs};
 use crate::toolserver::SERVER_NAME;
 use crate::whole_file;
 
@@ -267,8 +267,10 @@ impl Core {
             .collect();
         let builtin_on = self.store().builtin_mcp_row(REPOLORE)?.0;
         views.extend(self.claude_views(&status, &own, builtin_on));
+        let claude = self.paths.main_claude();
+        let nowhere = Where::nowhere(&self.paths, &claude);
         for config in own_configs() {
-            views.extend(config.mcp_views(&self.paths));
+            views.extend(config.mcp_views(nowhere));
         }
         Ok(views)
     }
@@ -294,8 +296,9 @@ impl Core {
         own: &OwnServers,
         builtin_on: bool,
     ) -> Vec<McpServerView> {
-        let nowhere = Path::new("");
-        let configured = mcp::claude_code_servers(&self.paths.claude_config, nowhere, nowhere);
+        let claude = self.paths.main_claude();
+        let nowhere = Where::nowhere(&self.paths, &claude);
+        let configured = mcp::claude_code_servers(&claude.config, nowhere.repo, nowhere.worktree);
         let mut views: BTreeMap<String, McpServerView> = BTreeMap::new();
         for server in configured {
             let (kind, target, secrets) = described(&server.transport);
@@ -305,7 +308,7 @@ impl Core {
         // What Claude Code was given of another agent's is listed under that agent.
         let others: BTreeSet<String> = own_configs()
             .iter()
-            .flat_map(|config| config.mcp_names(&self.paths))
+            .flat_map(|config| config.mcp_names(nowhere))
             .collect();
         let shared = |name: &String| others.contains(name);
         let builtin = |name: &String| builtin_on && name == REPOLORE;

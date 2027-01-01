@@ -18,7 +18,7 @@ use std::collections::BTreeMap;
 
 use crate::mcp::{McpServer, McpTransport};
 use crate::mcp_own::{McpServerView, quoted};
-use crate::own_config::OwnConfig;
+use crate::own_config::{OwnConfig, Where};
 use crate::paths::Paths;
 
 /// What a front end knows OpenCode's servers by.
@@ -40,16 +40,16 @@ impl OwnConfig for OpenCode {
         "OpenCode's configuration"
     }
 
-    fn mcp_views(&self, paths: &Paths) -> Vec<McpServerView> {
-        opencode_views(&paths.opencode_config_dir)
+    fn mcp_views(&self, at: Where<'_>) -> Vec<McpServerView> {
+        opencode_views(&at.paths.opencode_config_dir)
     }
 
-    fn mcp_servers(&self, paths: &Paths) -> Vec<McpServer> {
-        opencode_servers(&paths.opencode_config_dir)
+    fn mcp_servers(&self, at: Where<'_>) -> Vec<McpServer> {
+        opencode_servers(&at.paths.opencode_config_dir)
     }
 
-    fn skill_folders(&self, paths: &Paths) -> Vec<PathBuf> {
-        let dir = &paths.opencode_config_dir;
+    fn skill_folders(&self, at: Where<'_>) -> Vec<PathBuf> {
+        let dir = &at.paths.opencode_config_dir;
         vec![dir.join("skill"), dir.join("skills")]
     }
 

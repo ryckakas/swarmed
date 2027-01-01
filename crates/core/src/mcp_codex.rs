@@ -16,8 +16,8 @@ use std::collections::BTreeMap;
 
 use crate::mcp::{McpServer, McpTransport};
 use crate::mcp_own::{McpServerView, quoted};
-use crate::own_config::OwnConfig;
-use crate::paths::Paths;
+use crate::own_config::{OwnConfig, Where};
+use crate::repolore::Registration;
 
 /// What a front end knows Codex's servers by.
 pub(crate) const ORIGIN: &str = "codex";
@@ -46,22 +46,26 @@ impl OwnConfig for Codex {
         "Codex's config.toml"
     }
 
-    fn mcp_views(&self, paths: &Paths) -> Vec<McpServerView> {
-        codex_views(&paths.codex_config)
+    fn mcp_views(&self, at: Where<'_>) -> Vec<McpServerView> {
+        codex_views(&at.paths.codex_config)
     }
 
-    fn mcp_servers(&self, paths: &Paths) -> Vec<McpServer> {
-        codex_servers(&paths.codex_config)
+    fn mcp_servers(&self, at: Where<'_>) -> Vec<McpServer> {
+        codex_servers(&at.paths.codex_config)
     }
 
     /// Only the user's own: a project's belongs to its folder, where the command would not run.
-    fn mcp_removal(&self, scope: &str, name: &str) -> Option<Vec<String>> {
-        let words = ["codex", "mcp", "remove", name];
-        (scope == "user").then(|| words.map(String::from).to_vec())
+    fn mcp_removal(&self, said: &Registration) -> Option<Vec<String>> {
+        let words = ["codex", "mcp", "remove", said.name.as_str()];
+        (said.scope == "user").then(|| words.map(String::from).to_vec())
     }
 
-    fn skill_folders(&self, paths: &Paths) -> Vec<PathBuf> {
-        let codex = paths.codex_config.parent().unwrap_or_else(|| Path::new(""));
+    fn skill_folders(&self, at: Where<'_>) -> Vec<PathBuf> {
+        let codex = at
+            .paths
+            .codex_config
+            .parent()
+            .unwrap_or_else(|| Path::new(""));
         vec![codex.join("skills")]
     }
 }

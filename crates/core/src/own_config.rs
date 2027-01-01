@@ -19,12 +19,43 @@
 //! by id, so that an agent the user added by hand gets it too.
 
 use std::collections::BTreeSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use crate::mcp::McpServer;
 use crate::mcp_own::McpServerView;
-use crate::paths::Paths;
+use crate::paths::{ClaudeDirs, Paths};
+use crate::repolore::Registration;
 use crate::{mcp_codex, mcp_cursor, mcp_grok, mcp_opencode, skills};
+
+/// What an agent's files are read for: a session's start, or a list no session asks for
+/// ([`Where::nowhere`]). Most agents only need `paths`. Whoever builds one says which Claude
+/// Code's files are meant, so that no reader can take the main account's for a session on
+/// another (`accounts.rs`).
+#[derive(Clone, Copy)]
+pub(crate) struct Where<'a> {
+    /// Where each agent keeps its own files.
+    pub(crate) paths: &'a Paths,
+    /// The top of the task's repository, or its worktree where it has none (`sessions.rs`).
+    pub(crate) repo: &'a Path,
+    /// Where the session works.
+    pub(crate) worktree: &'a Path,
+    /// Claude Code's files: those of the Claude Code a session starts, or the main account's
+    /// where no session asks.
+    pub(crate) claude: &'a ClaudeDirs,
+}
+
+impl<'a> Where<'a> {
+    /// For what no session asks for: no repository and no worktree.
+    pub(crate) fn nowhere(paths: &'a Paths, claude: &'a ClaudeDirs) -> Self {
+        let none = Path::new("");
+        Self {
+            paths,
+            repo: none,
+            worktree: none,
+            claude,
+        }
+    }
+}
 
 /// An agent whose own files Swarmed reads: where its MCP servers and its skills are.
 pub(crate) trait OwnConfig: Sync {
@@ -38,25 +69,25 @@ pub(crate) trait OwnConfig: Sync {
     fn mcp_place(&self) -> &'static str;
 
     /// Every server in its configuration, switched on or off, as a front end shows it.
-    fn mcp_views(&self, paths: &Paths) -> Vec<McpServerView>;
+    fn mcp_views(&self, at: Where<'_>) -> Vec<McpServerView>;
 
     /// The names of every server it has, switched on or off: none is given it again.
-    fn mcp_names(&self, paths: &Paths) -> BTreeSet<String> {
-        let views = self.mcp_views(paths);
+    fn mcp_names(&self, at: Where<'_>) -> BTreeSet<String> {
+        let views = self.mcp_views(at);
         views.into_iter().map(|view| view.name).collect()
     }
 
     /// The servers it has switched on, as another agent is given them.
-    fn mcp_servers(&self, paths: &Paths) -> Vec<McpServer>;
+    fn mcp_servers(&self, at: Where<'_>) -> Vec<McpServer>;
 
-    /// The command that takes its server `name` out of `scope`, if it has one Swarmed may run.
-    /// `builtin_mcp.rs` still runs only the shapes its `remover` knows.
-    fn mcp_removal(&self, _scope: &str, _name: &str) -> Option<Vec<String>> {
+    /// The command that takes out the server repolore's doctor lists as `said`, if it has one
+    /// Swarmed may run. `builtin_mcp.rs` still runs only the shapes its `remover` knows.
+    fn mcp_removal(&self, _said: &Registration) -> Option<Vec<String>> {
         None
     }
 
     /// The folders it keeps its skills in.
-    fn skill_folders(&self, paths: &Paths) -> Vec<PathBuf>;
+    fn skill_folders(&self, at: Where<'_>) -> Vec<PathBuf>;
 
     /// Whether it reads the skills of `origin` by itself, so that it need not be offered them.
     fn reads_skills(&self, origin: &str) -> bool {
@@ -94,8 +125,6 @@ pub(crate) fn own_config(id: &str) -> Option<&'static dyn OwnConfig> {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use std::path::Path;
-
     use super::*;
     use crate::agents::CLAUDE;
 

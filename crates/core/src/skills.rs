@@ -35,7 +35,7 @@ use crate::commands::{self, CommandKind};
 use crate::error::{Error, Result};
 use crate::front_matter::{front_matter, without_front_matter};
 use crate::lenient::{self, Problems};
-use crate::own_config::{own_config, own_configs};
+use crate::own_config::{Where, own_config, own_configs};
 use crate::paths::{self, ClaudeDirs, Paths};
 use crate::{Core, Session, whole_file};
 
@@ -196,7 +196,9 @@ impl Paths {
     fn skill_folders(&self, claude: &ClaudeDirs) -> Vec<(&'static str, PathBuf)> {
         let mut folders = vec![(CLAUDE, claude.home.join("skills"))];
         for config in own_configs() {
-            let own = config.skill_folders(self).into_iter();
+            let own = config
+                .skill_folders(Where::nowhere(self, claude))
+                .into_iter();
             folders.extend(own.map(|folder| (config.id(), folder)));
         }
         folders.push((AGENTS, self.user_home().join(".agents").join("skills")));
