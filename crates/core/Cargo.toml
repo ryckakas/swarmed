@@ -59,6 +59,9 @@ url = { workspace = true }
 objc2-foundation = { workspace = true }
 security-framework = { workspace = true }
 
-# With what tells a test which statements the store runs.
+# `proc-macro2` with what tells a test the line something is in (`asks_by_id.rs`), and `rusqlite`
+# with what tells one which statements the store runs.
 [dev-dependencies]
+proc-macro2 = { workspace = true, features = ["span-locations"] }
 rusqlite = { workspace = true, features = ["trace"] }
+syn = { workspace = true }

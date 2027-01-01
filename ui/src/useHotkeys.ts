@@ -10,6 +10,7 @@ import {
     rowInHandNow,
     snoozeFocusedRow,
 } from "./actions";
+import { agentNow } from "./agentsNow";
 import { api } from "./api";
 import type { Project } from "./api/types";
 import { inSidebarOrder } from "./chats";
@@ -141,13 +142,14 @@ function answer(pending: Pending | null, allow: boolean) {
  * without plan mode (`takesPlan`).
  */
 function togglePlan() {
-    const open = current();
-    if (!(open && takesPlan(open.session.agent))) {
+    const session = current()?.session;
+    const agent = session && agentNow(session.agent);
+    if (!(session && takesPlan(agent))) {
         return;
     }
     const { settings, configure } = useStore.getState();
     const usual = settings?.default_supervision;
-    void configure(api, open.session.id, planToggled(open.session, usual, remoteWindow()));
+    void configure(api, session.id, planToggled(session, agent, usual, remoteWindow()));
 }
 
 function resize(by: number | null) {
@@ -288,7 +290,7 @@ function readings(): Readings {
         open: () => open()?.session.id ?? null,
         takesPlan: () => {
             const shown = open();
-            return shown !== null && takesPlan(shown.session.agent);
+            return shown !== null && takesPlan(agentNow(shown.session.agent));
         },
         conversation: () => open()?.session.interactive === false,
         picking: () => useStore.getState().picking !== null,

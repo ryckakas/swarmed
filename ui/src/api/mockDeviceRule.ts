@@ -15,14 +15,15 @@ export function unaskedRefused(agentId: string, supervision: Supervision): strin
     return `"${mode}" (\`${supervision}\`), in which ${agentName(agentId)} asks nothing, can be chosen only on the Mac itself: nothing was changed`;
 }
 
-function refuse(agentId: string, supervision: Supervision) {
-    if (asksNothing(agentId, supervision)) {
+async function refuse(api: Api, agentId: string, supervision: Supervision) {
+    const agent = (await api.agents()).find(({ id }) => id === agentId);
+    if (asksNothing(agent, supervision)) {
         throw unaskedRefused(agentId, supervision);
     }
 }
 
-function refuseStart({ agent, supervision }: SessionSetup) {
-    refuse(agent ?? CLAUDE, supervision);
+async function refuseStart(api: Api, { agent, supervision }: SessionSetup) {
+    await refuse(api, agent ?? CLAUDE, supervision);
 }
 
 async function sessionOf(api: Api, id: number): Promise<Session | undefined> {
@@ -44,17 +45,17 @@ export function toDevice(api: Api): Api {
             return { ...settings, default_supervision: usual === "bypass" ? "ask" : usual };
         },
         sessionNew: async (project, task, setup) => {
-            refuseStart(setup);
+            await refuseStart(api, setup);
             return api.sessionNew(project, task, setup);
         },
         taskStart: async (project, name, start) => {
-            refuseStart(start.setup);
+            await refuseStart(api, start.setup);
             return api.taskStart(project, name, start);
         },
         sessionConfigure: async (id, settings) => {
             const session = await sessionOf(api, id);
             if (session && session.supervision !== settings.supervision) {
-                refuse(session.agent, settings.supervision);
+                await refuse(api, session.agent, settings.supervision);
             }
             return api.sessionConfigure(id, settings);
         },

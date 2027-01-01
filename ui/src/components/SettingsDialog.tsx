@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api } from "../api";
 import type { MathShown, Settings, StatusItem, Supervision, ToolCalls } from "../api/types";
 import { type PrefixCheck, prefixToSave, problemOf } from "../branchPrefix";
+import { CLAUDE } from "../claude";
 import { daysWithin, removeWarning } from "../putAway";
 import { type PartOf, pullRequestsTitle, type SettingsTab, settingsParts } from "../settingsMenu";
 import { movedItem, STATUS_ITEMS, statusItemName, withItem } from "../statusline";
@@ -27,6 +28,7 @@ import {
     supervisionChoices,
     TOOL_CALLS,
     terminalAppChoices,
+    useAgent,
     WORKER_CHOICES,
 } from "./options";
 import { Picker } from "./Picker";
@@ -251,6 +253,8 @@ function SessionsPart({ part, settings }: { part: PartOf<"sessions">; settings: 
  */
 function NewSessions({ settings }: { settings: Settings }) {
     const change = useStore((state) => state.changeSettings);
+    // What a session starts on unless told otherwise, whose modes are those to choose from.
+    const agent = useAgent(CLAUDE);
     return (
         <section className="settings-group" aria-label="General">
             <Row label="Editor" hint="What “Open in editor” starts for a task.">
@@ -283,7 +287,7 @@ function NewSessions({ settings }: { settings: Settings }) {
                     onChange={(value) =>
                         void change(api, { default_supervision: value as Supervision })
                     }
-                    options={supervisionChoices(settings.default_supervision)}
+                    options={supervisionChoices(settings.default_supervision, agent)}
                 />
             </Row>
             <Row

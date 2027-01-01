@@ -6,6 +6,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use crate::agent::{Effort, Supervision};
+use crate::agents::DEFAULT_AGENT;
 use crate::browser::MAX_IDLE_MINUTES;
 use crate::devices::{DEVICE_LIMITS, DEVICES_AT_ONCE};
 use crate::error::{Error, Result};
@@ -570,9 +571,10 @@ pub struct RoleDefault {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub effort: Option<Effort>,
     /// The supervision its sessions start in, plan mode or Auto, for a role that changes no
-    /// files (the architect, the planner and the reviewer). Auto counts only on Claude Code: on
-    /// any other agent the session starts in plan mode (`roles::holds`). Another supervision,
-    /// or one for a role that changes files, is kept and not applied.
+    /// files (the architect, the planner and the reviewer). Auto counts only on an agent that
+    /// judges each action in it, as Claude Code does: on any other the session starts in plan mode
+    /// (`roles::holds`). Another supervision, or one for a role that changes files, is kept and not
+    /// applied.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub supervision: Option<Supervision>,
 }
@@ -622,7 +624,7 @@ impl Default for Settings {
             auto_title: true,
             naming_models: BTreeMap::new(),
             side_models: BTreeMap::new(),
-            guide_agent: crate::agents::CLAUDE.to_string(),
+            guide_agent: DEFAULT_AGENT.to_string(),
             guide_model: "sonnet".to_string(),
             theme: Theme::System,
             palette: Palette::Swarm,
@@ -861,7 +863,7 @@ impl Settings {
         chosen_only(&mut self.role_defaults);
         // A blank agent is the default one; a blank model is the agent's own.
         self.guide_agent = match self.guide_agent.trim() {
-            "" => crate::agents::CLAUDE.to_string(),
+            "" => DEFAULT_AGENT.to_string(),
             agent => agent.to_string(),
         };
         self.guide_model = self.guide_model.trim().to_string();

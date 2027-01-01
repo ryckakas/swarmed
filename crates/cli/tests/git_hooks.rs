@@ -17,8 +17,8 @@ use swarmed_core::agent::{
     AcpBackend, AgentBackend, AgentEvent, AgentHandle, Auth, FakeBackend, InAuto, SessionSpec,
 };
 use swarmed_core::{
-    AgentInfo, Core, HookRun, HookState, HookStop, NewTaskOptions, Paths, PublishHook, Result,
-    SessionOptions, hooks,
+    AgentInfo, Capabilities, Core, HookRun, HookState, HookStop, NewTaskOptions, Paths,
+    PublishHook, Result, SessionOptions, hooks,
 };
 use tempfile::TempDir;
 
@@ -841,8 +841,7 @@ async fn with_scripted_agent(root: &Path, env: Vec<(String, String)>) -> Arc<Cor
         model_default: None,
         account_models: std::collections::BTreeMap::new(),
         default_model: None,
-        hears_mid_turn: false,
-        sends_to_background: false,
+        capabilities: Capabilities::default(),
         usage: None,
     };
     let backend = AcpBackend {

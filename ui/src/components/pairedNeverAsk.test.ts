@@ -1,12 +1,14 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { newSession } from "../actions";
+import { agentNow, newestAgents } from "../agentsNow";
 import { api } from "../api";
 import { createMockApi, sampleProjects } from "../api/mock";
 import { toDevice } from "../api/mockDeviceRule";
 import { SAMPLE_UNASKED_AUTO } from "../api/mockRoles";
 import type { Settings, Supervision } from "../api/types";
+import { CLAUDE } from "../claude";
 import { useStore } from "../store";
 import { PLAN_TOOL } from "../transcript";
 import { ModePicker } from "./ModePicker";
@@ -22,6 +24,9 @@ vi.mock("../api", async () => {
     return { api: createMockApi("?remote") };
 });
 
+// Read before anything is drawn, as a window does as it opens.
+beforeAll(() => newestAgents(api));
+
 // A store drawn on the server is its initial state.
 const initial = useStore.getInitialState();
 const before = { ...initial };
@@ -29,7 +34,7 @@ const before = { ...initial };
 /** The names in the picker of a session on `agentId` that is in `value`, its own first. */
 function picker(value: Supervision, agentId = "claude"): string[] {
     const html = renderToStaticMarkup(
-        createElement(ModePicker, { value, agentId, onChange: () => undefined }),
+        createElement(ModePicker, { value, agent: agentNow(agentId), onChange: () => undefined }),
     );
     return namesIn(html);
 }
@@ -122,13 +127,14 @@ describe("where new sessions never ask on the Mac", () => {
 
     it("the shortcut out of plan mode asks for what the Mac takes", () => {
         const planning = {
-            agent: "claude",
             model: null,
             supervision: "plan" as const,
             effort: null,
             fast: false,
             compact_window: null,
         };
-        expect(planToggled(planning, told.default_supervision, true).supervision).toBe("ask");
+        expect(
+            planToggled(planning, agentNow(CLAUDE), told.default_supervision, true).supervision,
+        ).toBe("ask");
     });
 });

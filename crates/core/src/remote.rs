@@ -19,7 +19,6 @@
 use std::sync::Mutex;
 
 use crate::agent::{AgentCommand, AgentEvent, Auth, RemoteState};
-use crate::agents::CLAUDE;
 use crate::error::{Error, Result};
 use crate::sessions::{Live, Session, Untold};
 use crate::store::Store;
@@ -29,14 +28,14 @@ use crate::{Core, lock};
 const KIND: &str = "remote_control";
 
 impl Core {
-    /// Turns Remote Control of a Claude Code session on or off. On starts the session's agent
+    /// Turns Remote Control of a session on or off, if its agent has it. On starts that agent
     /// with `auth` if it is not running; how it went arrives as
     /// [`AgentEvent::RemoteControl`] events, the first of which is recorded before this
     /// returns. Off ends it for this run of the agent and every later one. Must be called from
     /// within a tokio runtime.
     pub fn session_remote_control(&self, id: i64, on: bool, auth: Auth) -> Result<()> {
         let session = self.session(id)?;
-        if session.agent != CLAUDE {
+        if !self.has_remote_control(&session) {
             return Err(Error::NoRemoteControl(session.agent));
         }
         if !on {
@@ -62,10 +61,18 @@ impl Core {
         }
         let sessions = self.store().sessions_all()?;
         let mut started = 0;
-        for session in sessions.iter().filter(|session| session.agent == CLAUDE) {
+        for session in sessions
+            .iter()
+            .filter(|session| self.has_remote_control(session))
+        {
             started += usize::from(self.resume_remote_control(session, auth)?);
         }
         Ok(started)
+    }
+
+    fn has_remote_control(&self, session: &Session) -> bool {
+        let can = self.agents_now().capabilities(&session.agent);
+        can.remote_control
     }
 
     /// Starts the agent of `session` if it wants Remote Control and is not running, and says

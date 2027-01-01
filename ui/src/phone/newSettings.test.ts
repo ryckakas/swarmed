@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { plainAgent } from "../api/mockAgents";
 import { MOCK_ROLES } from "../api/mockRoles";
 import type { AgentInfo, ModelInfo, RoleDefault } from "../api/types";
 import { CLAUDE } from "../claude";
@@ -15,14 +16,10 @@ import {
 const plain = wordsFor("plain");
 const model = (value: string, name: string, efforts: ModelInfo["efforts"]) =>
     ({ value, name, description: "", efforts }) as ModelInfo;
-const AGENT = {
-    id: CLAUDE,
-    name: "Claude Code",
+const AGENT: AgentInfo = {
+    ...plainAgent(CLAUDE, "Claude Code", [], null),
     models: [model("opus", "Opus 5.6", ["low", "high"]), model("haiku", "Haiku 5.5", [])],
-    default_model: null,
-    model_default: null,
-    account_models: {},
-} as unknown as AgentInfo;
+};
 const REPOSITORY = {
     branches: {
         choices: { base: "origin/main", existing: ["feature/vat"] },
@@ -32,8 +29,9 @@ const REPOSITORY = {
     accounts: [],
     usualAccount: null,
 } as unknown as RepositoryRead;
+const OTHERS = ["codex", "grok", "opencode", "antigravity", "goose"];
 const READ: NewRead = {
-    agents: [AGENT],
+    agents: [AGENT, ...OTHERS.map((id) => plainAgent(id, id, [], null))],
     notInstalled: [],
     roles: MOCK_ROLES,
     roleDefaults: undefined,

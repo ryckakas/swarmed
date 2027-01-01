@@ -22,7 +22,7 @@ use rusqlite::params;
 use serde::Serialize;
 
 use crate::account_usage::seconds_now;
-use crate::agent::{AgentCommand, AgentEvent, BackgroundState};
+use crate::agent::{AgentCommand, AgentEvent, BackgroundState, temporary_folder};
 use crate::error::Result;
 use crate::sessions::{SessionEvent, event_from_json};
 use crate::store::Store;
@@ -252,8 +252,7 @@ impl Core {
         })?;
         // Claude Code writes it in a folder of the user's own: the user is who owns Swarmed's.
         let owner = std::fs::metadata(&self.paths.data_dir)?.uid();
-        let root = PathBuf::from(format!("/tmp/claude-{owner}"));
-        let Some(file) = readable_output(&named, &root)? else {
+        let Some(file) = readable_output(&named, &temporary_folder(owner))? else {
             return Ok(None);
         };
         read_output(&file, from).map(Some)
@@ -264,15 +263,15 @@ impl Core {
     /// at once, the turn goes on, and the work is listed with what the agent left running
     /// until it ends. `None` sends every one a call waits on. Says whether it went: work that
     /// had ended, or was in the background already, did not. Refused for an agent that cannot
-    /// (only Claude Code can), for one that is not running, and with the agent's own words
-    /// when it would not.
+    /// (`Capabilities::sends_to_background`), for one that is not running, and with the agent's
+    /// own words when it would not.
     pub async fn session_send_to_background(
         &self,
         id: i64,
         tool_use_id: Option<&str>,
     ) -> Result<bool> {
         let agent = self.session(id)?.agent;
-        if !self.agents_now().sends_to_background(&agent) {
+        if !self.agents_now().capabilities(&agent).sends_to_background {
             return Err(Error::NoSendingToBackground(agent));
         }
         if tool_use_id.is_some_and(|call| call.trim().is_empty()) {

@@ -55,7 +55,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use swarmed_core::agent::FakeBackend;
-use swarmed_core::{AgentInfo, Core, Paths};
+use swarmed_core::{AgentInfo, Capabilities, Core, Paths};
 use tempfile::TempDir;
 use tokio::runtime::Runtime;
 
@@ -83,8 +83,7 @@ fn agent(id: &str) -> AgentInfo {
         model_default: None,
         account_models: BTreeMap::new(),
         default_model: None,
-        hears_mid_turn: false,
-        sends_to_background: false,
+        capabilities: Capabilities::default(),
         usage: None,
     }
 }

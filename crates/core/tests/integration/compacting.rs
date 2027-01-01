@@ -5,8 +5,8 @@ use std::sync::{Arc, Mutex};
 
 use swarmed_core::agent::{AgentBackend, AgentEvent, AgentHandle, Auth, FakeBackend, SessionSpec};
 use swarmed_core::{
-    AgentInfo, CompactSent, Core, Error, NewTaskOptions, Session, SessionOptions, SessionSettings,
-    hooks,
+    AgentInfo, Capabilities, CompactSent, Core, Error, NewTaskOptions, Session, SessionOptions,
+    SessionSettings, hooks,
 };
 use tokio::sync::mpsc;
 
@@ -189,8 +189,7 @@ async fn a_fork_keeps_the_window_and_another_agent_goes_back_to_auto() {
         model_default: None,
         account_models: std::collections::BTreeMap::new(),
         default_model: None,
-        hears_mid_turn: false,
-        sends_to_background: false,
+        capabilities: Capabilities::default(),
         usage: None,
     };
     core.add_agent(other, Arc::new(FakeBackend::default()));

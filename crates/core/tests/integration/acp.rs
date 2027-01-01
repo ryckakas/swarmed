@@ -9,8 +9,9 @@ use swarmed_core::agent::{
     Supervision, Tokens,
 };
 use swarmed_core::{
-    AgentInfo, Core, Error, LineRange, McpServerInput, NewTaskOptions, RemoveOptions, SessionEvent,
-    SessionOptions, SessionSettings, SessionStatus, Settings, hooks,
+    AgentInfo, CLAUDE, Capabilities, Core, Error, LineRange, McpServerInput, NewTaskOptions,
+    RemoveOptions, SESSION_ENV, SessionEvent, SessionOptions, SessionSettings, SessionStatus,
+    Settings, hooks,
 };
 use tokio::sync::broadcast::Receiver;
 
@@ -43,8 +44,7 @@ async fn core_with(fx: &common::Fixture, backend: AcpBackend) -> Core {
         model_default: None,
         account_models: std::collections::BTreeMap::new(),
         default_model: None,
-        hears_mid_turn: false,
-        sends_to_background: false,
+        capabilities: Capabilities::default(),
         usage: None,
     };
     core.add_agent(info, Arc::new(backend));
@@ -385,6 +385,24 @@ async fn a_stored_api_key_reaches_other_agents_and_never_claude_code() {
     let id = started(&core, Supervision::Ask);
     core.session_send(id, "key").expect("sends");
     assert!(turn(&mut bus, id).await.contains(&text("key: sk-or-test")));
+
+    // Claude Code signs in by itself alone.
+    let claude = SessionOptions {
+        agent: Some(CLAUDE.into()),
+        ..Default::default()
+    };
+    let claude = core.session_new("demo", "one", &claude).expect("creates");
+    core.session_start(claude.id, Auth::Subscription)
+        .expect("starts");
+    for (name, given) in [
+        ("OPENROUTER_API_KEY", "unset".to_string()),
+        // It tells what it is given, so `unset` above means it was not given that.
+        (SESSION_ENV, claude.id.to_string()),
+    ] {
+        let asked = core.session_send(claude.id, &format!("env: {name}"));
+        asked.expect("sends");
+        assert!(turn(&mut bus, claude.id).await.contains(&text(&given)));
+    }
 
     // What agents.toml sets for an agent wins over the stored key.
     let own = scripted_agent(&[("OPENROUTER_API_KEY", "from-agents-toml")]);
@@ -1454,8 +1472,7 @@ async fn a_running_session_goes_back_to_the_default_as_it_stands_now() {
         model_default: None,
         account_models: std::collections::BTreeMap::new(),
         default_model: Some(NOW.into()),
-        hears_mid_turn: false,
-        sends_to_background: false,
+        capabilities: Capabilities::default(),
         usage: None,
     };
     let agent = AcpBackend {
@@ -1665,8 +1682,7 @@ async fn an_agent_with_servers_of_its_own_is_given_only_the_ones_it_lacks() {
         model_default: None,
         account_models: std::collections::BTreeMap::new(),
         default_model: None,
-        hears_mid_turn: false,
-        sends_to_background: false,
+        capabilities: Capabilities::default(),
         usage: None,
     };
     core.add_agent(codex, Arc::new(scripted_agent(&[])));

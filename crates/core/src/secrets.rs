@@ -340,7 +340,8 @@ impl Core {
         self.secrets.delete(known(name)?)
     }
 
-    /// Every stored key, as the environment an agent other than Claude Code is started with.
+    /// Every stored key, as the environment an agent is started with, but for one that signs in by
+    /// itself alone (`Capabilities::own_sign_in`).
     pub(crate) fn key_env(&self) -> Result<SecretEnv> {
         let mut env = vec![];
         for (name, _) in PROVIDERS {

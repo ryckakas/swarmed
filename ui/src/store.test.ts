@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { usageOf } from "./accounts";
 import { newSession, snoozeSession } from "./actions";
+import { agentNow } from "./agentsNow";
 import { api as moduleApi } from "./api";
 import {
     AnswerGone,
@@ -11,6 +12,7 @@ import {
     type LinkStanding,
 } from "./api/client";
 import { createMockApi, sampleProjects } from "./api/mock";
+import { plainAgent } from "./api/mockAgents";
 import { BOOTS_IN, MADE_IN } from "./api/mockDevices";
 import { type GroupHost, sampleGroupAdd, sampleGroupTaskMade } from "./api/mockGroups";
 import type {
@@ -18,6 +20,7 @@ import type {
     Action,
     ActionRun,
     AgentEvent,
+    AgentInfo,
     CleanupRun,
     CustomLayout,
     Guide,
@@ -1407,6 +1410,86 @@ describe("reading the tree again", () => {
         await older;
         expect(useStore.getState().load).toBe("ready");
         expect(shown()).toEqual(order(after));
+    });
+});
+
+describe("a window that shows no tree yet", () => {
+    const load = () => useStore.getState().load;
+    const settled = () => new Promise((resolve) => setTimeout(resolve, 0));
+    beforeEach(() => useStore.setState({ load: "loading" }));
+
+    /** The sample, whose agents are told by hand, in the order they were asked for. */
+    const agentsHeld = (own: Partial<Api> = {}) => {
+        const answers: { tell: (agents: AgentInfo[]) => void; fail: (error: Error) => void }[] = [];
+        const agents = () =>
+            new Promise<AgentInfo[]>((tell, fail) => void answers.push({ tell, fail }));
+        return { api: { ...createMockApi(), agents, ...own }, answers };
+    };
+
+    it.each([
+        ["the main window", connect],
+        ["a session's own", (api: Api) => connectWindow(api, 3)],
+    ])("stays on its splash until the agents are read: %s", async (window, connected) => {
+        const { api, answers } = agentsHeld();
+        const disconnect = connected(api);
+        await settled();
+        expect(load()).toBe("loading");
+        const knownAsItOpens: boolean[] = [];
+        const unwatch = useStore.subscribe((state, before) => {
+            if (state.load === "ready" && before.load !== "ready") {
+                knownAsItOpens.push(agentNow(window) !== undefined);
+            }
+        });
+        for (const { tell } of answers) {
+            tell([plainAgent(window, window, [], null)]);
+        }
+        await settled();
+        unwatch();
+        disconnect();
+        expect(load()).toBe("ready");
+        expect(knownAsItOpens).toEqual([true]);
+    });
+
+    it("opens where the agents cannot be read, and says nothing of it", async () => {
+        const { api, answers } = agentsHeld();
+        const opened = useStore.getState().refresh(api);
+        answers[0]?.fail(new Error("no agents"));
+        await opened;
+        expect(load()).toBe("ready");
+        expect(useStore.getState().projects).not.toEqual([]);
+        expect(useStore.getState().problem).toBeNull();
+    });
+
+    it("says at once that the tree cannot be read, whatever the agents take", async () => {
+        const { api } = agentsHeld({ overview: () => Promise.reject("the database is locked") });
+        await useStore.getState().refresh(api);
+        expect(load()).toEqual({ error: "the database is locked" });
+    });
+
+    it("waits for the agents as it opens alone, and never for a later tree", async () => {
+        const { api, answers } = agentsHeld();
+        const opened = useStore.getState().refresh(api);
+        answers[0]?.tell([]);
+        await opened;
+        await useStore.getState().refresh(api);
+        expect(answers).toHaveLength(1);
+    });
+
+    it("keeps the tree asked for last, where one before it waits longer for the agents", async () => {
+        const [before, after] = [sampleProjects(), sampleProjects().slice(1)];
+        const overview = vi.fn<Api["overview"]>();
+        overview.mockResolvedValueOnce(before).mockResolvedValueOnce(after);
+        const { api, answers } = agentsHeld({ overview });
+        const older = useStore.getState().refresh(api);
+        const newer = useStore.getState().refresh(api);
+        // Both trees are told by now, and each waits for the agents it asked for.
+        await settled();
+        answers[1]?.tell([]);
+        await newer;
+        expect(useStore.getState().projects).toBe(after);
+        answers[0]?.tell([]);
+        await older;
+        expect(useStore.getState().projects).toBe(after);
     });
 });
 

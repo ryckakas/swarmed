@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use swarmed_core::agent::{AcpBackend, AgentEvent, Auth, FakeBackend, InAuto};
 use swarmed_core::{
-    AgentInfo, Attached, CHATS, ChangeKind, Core, Error, MAX_UNTRACKED_BYTES, NewTaskOptions,
-    RewindDone, SessionEvent, SessionOptions, Task, hooks,
+    AgentInfo, Attached, CHATS, Capabilities, ChangeKind, Core, Error, MAX_UNTRACKED_BYTES,
+    NewTaskOptions, RewindDone, SessionEvent, SessionOptions, Task, hooks,
 };
 use tokio::sync::broadcast::Receiver;
 
@@ -532,8 +532,7 @@ async fn core_with_acp(fx: &common::Fixture) -> Core {
         model_default: None,
         account_models: std::collections::BTreeMap::new(),
         default_model: None,
-        hears_mid_turn: false,
-        sends_to_background: false,
+        capabilities: Capabilities::default(),
         usage: None,
     };
     core.add_agent(info, Arc::new(backend));

@@ -48,8 +48,24 @@
       ]
     },
     "account_models": {},
-    "hears_mid_turn": true,
-    "sends_to_background": true,
+    "capabilities": {
+      "hears_mid_turn": true,
+      "sends_to_background": true,
+      "remote_control": true,
+      "resumes_at_message": true,
+      "judges_in_auto": true,
+      "own_sign_in": true,
+      "opening_takes_command": true,
+      "never_given": [
+        "ANTHROPIC_",
+        "CLAUDE"
+      ],
+      "plans": true,
+      "in_auto": "asks",
+      "effort": true,
+      "fast": false,
+      "compact_window": true
+    },
     "usage": {
       "shows": "used",
       "extra": true,
@@ -64,8 +80,21 @@
     "default_model": null,
     "model_default": null,
     "account_models": {},
-    "hears_mid_turn": false,
-    "sends_to_background": false,
+    "capabilities": {
+      "hears_mid_turn": false,
+      "sends_to_background": false,
+      "remote_control": false,
+      "resumes_at_message": false,
+      "judges_in_auto": false,
+      "own_sign_in": false,
+      "opening_takes_command": false,
+      "never_given": [],
+      "plans": false,
+      "in_auto": "asks",
+      "effort": true,
+      "fast": true,
+      "compact_window": false
+    },
     "usage": null
   }
 ]

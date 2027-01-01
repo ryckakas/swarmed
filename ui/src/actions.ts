@@ -1,4 +1,5 @@
 import { pressed } from "./actionbar";
+import { agentNow } from "./agentsNow";
 import { api } from "./api";
 import { AnswerGone, AnswerLost, NotSent } from "./api/client";
 import type {
@@ -613,7 +614,7 @@ export async function rewindSession(id: number, message: number, files: boolean)
 /** What a session runs with that is started without choosing: Claude Code, as `settings` say. */
 function usualSetup(settings: Settings | null): SessionSetup {
     const usual = settings?.default_supervision ?? "auto";
-    const supervision = supervisionTaken(usual, CLAUDE, remoteWindow());
+    const supervision = supervisionTaken(usual, agentNow(CLAUDE), remoteWindow());
     return { agent: null, model: null, supervision, effort: null };
 }
 

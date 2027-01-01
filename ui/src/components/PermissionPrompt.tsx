@@ -13,7 +13,7 @@ import { supervisionTaken } from "../unasked";
 import { useWords } from "../useWords";
 import { ArchitectLine } from "./ArchitectLine";
 import { remoteWindow } from "./OnTheMac";
-import { afterPlan, SUPERVISION_LABELS, useRoles } from "./options";
+import { afterPlan, SUPERVISION_LABELS, useAgent, useRoles } from "./options";
 import { PressSaid } from "./PressSaid";
 import { QuestionPrompt } from "./QuestionPrompt";
 import { useTouch } from "./touch";
@@ -148,7 +148,8 @@ function ToolPrompt(props: Props) {
 function usePromptWords(toolName: string, sessionId: number) {
     const usual = useStore((state) => state.settings?.default_supervision);
     const role = useStore((state) => findSession(state.projects, sessionId)?.role ?? null);
-    const agent = useStore((state) => findSession(state.projects, sessionId)?.agent ?? CLAUDE);
+    const agentId = useStore((state) => findSession(state.projects, sessionId)?.agent ?? CLAUDE);
+    const agent = useAgent(agentId);
     const elsewhere = remoteWindow();
     const next = afterPlan(usual, agent, elsewhere);
     // The mode a role hands its plan on in asks too, where approving it from here has it ask.

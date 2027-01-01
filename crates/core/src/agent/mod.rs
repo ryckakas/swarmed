@@ -22,10 +22,10 @@ use tokio::task::AbortHandle;
 
 pub use self::acp::AcpBackend;
 pub(crate) use self::claude::hook_said;
-pub(crate) use self::claude::kept_from_claude;
 pub(crate) use self::claude::transcripts;
 pub use self::claude::{ClaudeBackend, ClaudeNamer};
-pub(crate) use self::claude::{apply_auth, inherited};
+pub(crate) use self::claude::{KEPT_FROM_CLAUDE, kept_from_claude};
+pub(crate) use self::claude::{apply_auth, inherited, temporary_folder};
 pub use self::fake::FakeBackend;
 use crate::agents::ModelList;
 use crate::error::Result;
@@ -51,7 +51,8 @@ pub enum Supervision {
 }
 
 /// What an agent does in [`Supervision::Auto`] with what it does not find safe.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize)]
+#[serde(rename_all = "snake_case")]
 pub enum InAuto {
     /// It asks for it.
     Asks,

@@ -21,7 +21,7 @@ use crate::agent::{
     SessionSpec, Supervision,
 };
 use crate::agent_upkeep::reading::listed;
-use crate::agents::CLAUDE;
+use crate::agents::DEFAULT_AGENT;
 use crate::apps;
 use crate::background::{self, BackgroundCount};
 use crate::browser::{self, AgentBrowser};
@@ -629,7 +629,7 @@ impl Store {
     /// account: choosing it by default is [`Core::session_insert`]'s.
     pub(crate) fn session_insert(&self, task_id: i64, options: &SessionOptions) -> Result<Session> {
         let title = options.title.clone().unwrap_or_default();
-        let agent = options.agent.clone().unwrap_or_else(|| CLAUDE.to_string());
+        let agent = options.agent.as_deref().unwrap_or(DEFAULT_AGENT);
         self.conn.execute(
             // At the end of its task's sessions, standing as it does since it was made.
             "INSERT INTO sessions (task_id, title, model, supervision, agent, effort, fast, \
@@ -1472,7 +1472,7 @@ impl Core {
     /// its agent (`accounts.rs`).
     pub(crate) fn session_insert(&self, task_id: i64, options: &SessionOptions) -> Result<Session> {
         let role = options.role.as_deref().map(roles::known).transpose()?;
-        let agent = options.agent.as_deref().unwrap_or(CLAUDE);
+        let agent = options.agent.as_deref().unwrap_or(DEFAULT_AGENT);
         let account = self.account_for_session(task_id, agent, &options.account)?;
         let defaults = self.role_defaults(role, agent, account.as_deref())?;
         let (supervision, before) = roles::starts_in(defaults.holds, options.supervision);
@@ -1563,9 +1563,10 @@ impl Core {
     /// files of the session's account, or the main account's for `None`.
     pub fn slash_commands(&self, session: Option<i64>) -> Result<Vec<SlashCommand>> {
         let asked = session.map(|id| self.session(id)).transpose()?;
-        let agent = asked
-            .as_ref()
-            .map_or_else(|| CLAUDE.to_string(), |session| session.agent.clone());
+        let agent = asked.as_ref().map_or_else(
+            || DEFAULT_AGENT.to_string(),
+            |session| session.agent.clone(),
+        );
         let claude = asked.as_ref().map_or_else(
             || self.paths.main_claude(),
             |session| self.claude_dirs_of(session),
@@ -1783,13 +1784,13 @@ impl Core {
     }
 
     /// The variables the agent of `session`, which works in `task`, is started with: the stored
-    /// API keys (not for Claude Code, which has its own sign-in), what the task's environment
-    /// sets, the repository's secrets on top of that (`secrets.rs`), then which session it is,
-    /// `devices`, the ids of the task's devices already made (`devices/agents.rs`), and
-    /// `browser`, the address of the task's browser. No secret takes the place of the session
-    /// or the browser: a secret's name never starts with `SWARMED_`. The devices' take the
-    /// place of any variable or secret of their names (`ANDROID_SERIAL` is `adb`'s own), so
-    /// that nothing names another device.
+    /// API keys (not for one that has only its own sign-in, as Claude Code has), what the task's
+    /// environment sets, the repository's secrets on top of that (`secrets.rs`), then which
+    /// session it is, `devices`, the ids of the task's devices already made
+    /// (`devices/agents.rs`), and `browser`, the address of the task's browser. No secret takes
+    /// the place of the session or the browser: a secret's name never starts with `SWARMED_`.
+    /// The devices' take the place of any variable or secret of their names (`ANDROID_SERIAL` is
+    /// `adb`'s own), so that nothing names another device.
     fn agent_env(
         &self,
         session: &Session,
@@ -1797,7 +1798,8 @@ impl Core {
         browser: Option<&str>,
         devices: Option<&DeviceIds>,
     ) -> Result<SecretEnv> {
-        let mut env = if session.agent == CLAUDE {
+        let can = self.agents_now().capabilities(&session.agent);
+        let mut env = if can.own_sign_in {
             SecretEnv::default()
         } else {
             self.key_env()?
@@ -2216,10 +2218,10 @@ impl Core {
     /// Code can.
     ///
     /// A role whose supervision differs on the new agent holds the session again there
-    /// (`roles::holds`): a reviewer's Auto counts only on Claude Code, and is plan mode on any
-    /// other agent. One that holds the same on both leaves it as it is, the user's own choice
-    /// included. Its account is chosen again, as a new session's on that agent is by default
-    /// (`accounts.rs`).
+    /// (`roles::holds`): a reviewer's Auto counts only on an agent that judges each action in it,
+    /// as Claude Code does, and is plan mode on any other. One that holds the same on both
+    /// leaves it as it is, the user's own choice included. Its account is chosen again, as a new
+    /// session's on that agent is by default (`accounts.rs`).
     pub fn session_set_agent(&self, id: i64, agent: &str) -> Result<Session> {
         let session = self.session(id)?;
         if session.agent == agent {
@@ -2810,8 +2812,8 @@ pub(crate) fn skill_called(
 /// How `role`, the role of session `id` now, works there by the user's settings
 /// (`roles::Terms`), for what its agent is told of the role. Worked out once the message is
 /// recorded, so it never fails: settings that cannot be read leave the supervision the role's
-/// own and every decision the user's, and a session that cannot be read counts as on Claude
-/// Code, every session's default agent.
+/// own and every decision the user's, and a session that cannot be read counts as on the
+/// default agent.
 fn role_terms(
     store: &Mutex<Store>,
     paths: &Paths,
@@ -2823,7 +2825,7 @@ fn role_terms(
     }
     let agent = lock(store)
         .session_by_id(id)
-        .map_or_else(|_| CLAUDE.to_string(), |session| session.agent);
+        .map_or_else(|_| DEFAULT_AGENT.to_string(), |session| session.agent);
     Settings::load(&paths.settings()).map_or_else(
         |_| roles::Terms {
             holds: roles::holds(role, None, &agent),

@@ -97,10 +97,7 @@ export function mindFor(
     { agent, model, effort, role }: NewChoices,
     { agents, account, roleDefaults }: Pick<NewRead, "agents" | "account" | "roleDefaults">,
 ): Mind {
-    const offered = modelsFor(
-        agents.find(({ id }) => id === agent),
-        account,
-    );
+    const offered = modelsFor(agentOf(agent, { agents }), account);
     const chosen = modelKept(offered, model);
     const brings = roleBrings(role, roleDefaults, offered);
     const runs = chosen || (brings.model ?? "");
@@ -122,13 +119,24 @@ export function mindFor(
 /** What the session is made with. What is left open is left to the core, a role's own too. */
 export function setupChosen(choices: NewChoices, read: NewRead): SessionSetup {
     const { model, effort, takes } = mindFor(choices, read);
-    const setup = setupFor(choices.agent, model, modeTaken(choices, read), effort, false, takes);
+    const setup = setupFor(
+        { agents: read.agents, agentId: choices.agent, model },
+        modeTaken(choices, read),
+        effort,
+        false,
+        takes,
+    );
     return { ...setup, role: choices.role };
 }
 
 /** The mode a start has unless its role holds one: the one chosen or the default, on its agent. */
 function modeTaken({ agent, supervision }: NewChoices, read: NewRead): Supervision {
-    return supervisionTaken(supervision ?? read.usualMode, agent, read.elsewhere);
+    return supervisionTaken(supervision ?? read.usualMode, agentOf(agent, read), read.elsewhere);
+}
+
+/** Agent `id` among those read; `undefined` until they are. */
+function agentOf(id: string, { agents }: Pick<NewRead, "agents">): AgentInfo | undefined {
+    return agents.find((agent) => agent.id === id);
 }
 
 /** Everything that can be chosen, in the order of the rows and of the line. */
@@ -191,7 +199,7 @@ function byRole({ role }: NewChoices, words: Words): string {
 }
 
 function modelSetting(choices: NewChoices, read: NewRead, mind: Mind, words: Words): Setting {
-    const agent = read.agents.find(({ id }) => id === choices.agent);
+    const agent = agentOf(choices.agent, read);
     const [open, ...models] = modelChoices(agent, read.account, mind.model || null, words);
     // Left open, it is the role's where that brings one.
     const first: Choice = mind.brought.model
@@ -211,11 +219,13 @@ function modelSetting(choices: NewChoices, read: NewRead, mind: Mind, words: Wor
 
 function effortSetting(
     choices: NewChoices,
-    { usualEffort }: NewRead,
+    read: NewRead,
     { takes, effort, brought }: Mind,
     words: Words,
 ): Setting[] {
-    const offered = takesEffort(choices.agent) ? effortChoicesFor(takes, effort) : [];
+    const { usualEffort } = read;
+    const agent = agentOf(choices.agent, read);
+    const offered = takesEffort(agent) ? effortChoicesFor(takes, effort) : [];
     if (offered.length === 0) {
         return [];
     }
@@ -241,7 +251,7 @@ function modeSetting(choices: NewChoices, read: NewRead, words: Words): Setting 
     const label = (mode: Supervision) => SUPERVISION_LABELS[mode];
     const held = roleHolds(role, read.roles, read.roleDefaults, agent);
     const mode = held ?? modeTaken(choices, read);
-    const offered = supervisionChoices(mode, agent, read.elsewhere);
+    const offered = supervisionChoices(mode, agentOf(agent, read), read.elsewhere);
     return {
         id: "mode",
         label: "Permissions",

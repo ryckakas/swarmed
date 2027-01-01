@@ -8,8 +8,8 @@ use std::sync::Arc;
 use serde_json::{Value, json};
 use swarmed_core::agent::{AgentEvent, Auth, FakeBackend, PLAN_TOOL, Supervision};
 use swarmed_core::{
-    AgentInfo, CHATS, Core, Error, FirstSession, NewTaskOptions, Session, SessionEvent,
-    SessionOptions, SessionSettings, hooks,
+    AgentInfo, CHATS, Capabilities, Core, Error, FirstSession, NewTaskOptions, Session,
+    SessionEvent, SessionOptions, SessionSettings, hooks,
 };
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
@@ -34,8 +34,7 @@ async fn house(fx: &common::Fixture) -> Arc<Core> {
             model_default: None,
             account_models: BTreeMap::new(),
             default_model: None,
-            hears_mid_turn: false,
-            sends_to_background: false,
+            capabilities: Capabilities::default(),
             usage: None,
         };
         core.add_agent(info, Arc::new(FakeBackend::default()));

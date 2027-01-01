@@ -12,7 +12,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use anyhow::Result;
 use clap::Args;
 use swarmed_core::agent::Auth;
-use swarmed_core::{Core, ExtraUsageHeard, Session, UsageSide, UsageWindow};
+use swarmed_core::{Core, DEFAULT_AGENT, ExtraUsageHeard, Session, UsageSide, UsageWindow};
 
 use crate::account::{account_named, account_word};
 use crate::say;
@@ -21,7 +21,7 @@ use crate::say;
 #[derive(Debug, Args)]
 pub(crate) struct LimitsArgs {
     /// The agent whose account to show. Figures are kept apart by agent and account.
-    #[arg(long, default_value = swarmed_core::CLAUDE)]
+    #[arg(long, default_value = DEFAULT_AGENT)]
     agent: String,
     /// The account whose figures to show, or `main`, the agent's own sign-in; see `swarmed
     /// account`. Without it, the refreshed session's, else `main`.

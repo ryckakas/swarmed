@@ -8,8 +8,8 @@ use swarmed_core::agent::{
     FakeBackend, Namer, Naming, PLAN_TOOL, SessionSpec, Supervision,
 };
 use swarmed_core::{
-    AccountChoice, AccountUsage, AgentInfo, Attached, BackgroundCount, Core, Error, Mark,
-    MarkColour, NewTaskOptions, Session, SessionEvent, SessionOptions, SessionSettings,
+    AccountChoice, AccountUsage, AgentInfo, Attached, BackgroundCount, Capabilities, Core, Error,
+    Mark, MarkColour, NewTaskOptions, Session, SessionEvent, SessionOptions, SessionSettings,
     SessionStatus, Settings, TerminalOutput, UsageWindow, hooks,
 };
 use tokio::sync::broadcast::Receiver;
@@ -445,8 +445,7 @@ async fn usage_asked_for_comes_from_the_sessions_agent_and_stays_out_of_the_conv
         model_default: None,
         account_models: std::collections::BTreeMap::new(),
         default_model: None,
-        hears_mid_turn: false,
-        sends_to_background: false,
+        capabilities: Capabilities::default(),
         usage: None,
     };
     core.add_agent(other, Arc::new(FakeBackend::default()));
@@ -577,8 +576,7 @@ async fn every_session_shows_the_newest_usage_any_heard_and_a_restart_reads_it_b
         model_default: None,
         account_models: std::collections::BTreeMap::new(),
         default_model: None,
-        hears_mid_turn: false,
-        sends_to_background: false,
+        capabilities: Capabilities::default(),
         usage: None,
     };
     core.add_agent(other, Arc::new(FakeBackend::default()));
@@ -2110,8 +2108,7 @@ async fn each_agent_names_its_own_tasks_and_sessions_on_the_model_chosen_for_its
         model_default: None,
         account_models: std::collections::BTreeMap::new(),
         default_model: None,
-        hears_mid_turn: false,
-        sends_to_background: false,
+        capabilities: Capabilities::default(),
         usage: None,
     };
     core.add_agent(info, Arc::new(titler));
@@ -3115,8 +3112,7 @@ async fn only_a_running_claude_code_is_asked_to_send_work_to_the_background() {
         model_default: None,
         account_models: std::collections::BTreeMap::new(),
         default_model: None,
-        hears_mid_turn: false,
-        sends_to_background: false,
+        capabilities: Capabilities::default(),
         usage: None,
     };
     core.add_agent(other, Arc::new(FakeBackend::default()));

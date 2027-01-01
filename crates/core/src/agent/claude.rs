@@ -574,12 +574,22 @@ fn artifact_guidance_at(value: &OsStr) -> Option<&'static str> {
     artifacts_on(value).then_some(ARTIFACTS)
 }
 
+/// What the names of the variables start with that are kept from Claude Code
+/// ([`kept_from_claude`], `Capabilities::never_given`).
+pub(crate) const KEPT_FROM_CLAUDE: &[&str] = &["ANTHROPIC_", "CLAUDE"];
+
 /// Whether a variable of `name` is kept from Claude Code: one that decides what it signs in
 /// with or how it behaves, which stays as the chosen credentials and the user's own setup have
 /// it. Neither a task's variables nor a repository's secrets of such a name reach it
 /// (`configure/secret.rs` refuses to keep one for it).
 pub(crate) fn kept_from_claude(name: &str) -> bool {
-    name.starts_with("ANTHROPIC_") || name.starts_with("CLAUDE")
+    KEPT_FROM_CLAUDE.iter().any(|start| name.starts_with(start))
+}
+
+/// The folder Claude Code keeps its temporary files in, such as what a background command
+/// printed, when user `owner` runs it: one of each user's own.
+pub(crate) fn temporary_folder(owner: u32) -> PathBuf {
+    PathBuf::from(format!("/tmp/claude-{owner}"))
 }
 
 /// The names of the variables this process has, which a child would inherit.

@@ -22,7 +22,7 @@ use serde::Serialize;
 use crate::Core;
 use crate::accounts::AccountChoice;
 use crate::agent::{Effort, NAMING_INSTRUCTIONS, Naming, SessionSpec};
-use crate::agents::CLAUDE;
+use crate::agents::{CLAUDE, DEFAULT_AGENT};
 use crate::asking;
 use crate::error::Result;
 use crate::paths::ClaudeDirs;
@@ -194,7 +194,7 @@ impl Core {
             .into_iter()
             .map(|task| task.name)
             .collect();
-        let agent = agent.unwrap_or(CLAUDE);
+        let agent = agent.unwrap_or(DEFAULT_AGENT);
         // No task yet, so no worktree: the repository's own skills are the same. A chat has
         // neither.
         let project = self.project(project).ok();

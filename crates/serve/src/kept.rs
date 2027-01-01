@@ -25,7 +25,7 @@
 use std::collections::BTreeMap;
 
 use swarmed_core::agent::AgentEvent;
-use swarmed_core::{CLAUDE, Environment, SessionHistory, Settings, supervision_from_device};
+use swarmed_core::{DEFAULT_AGENT, Environment, SessionHistory, Settings, supervision_from_device};
 
 /// `event` as a browser elsewhere is given it: whole while Claude Code's screens are served,
 /// `shell` (`remote_shell`), else with every screen in it blanked.
@@ -77,7 +77,7 @@ pub(crate) fn without_values(
 pub(crate) fn settings_passed(settings: Settings) -> Settings {
     Settings {
         remote_relays: Vec::new(),
-        default_supervision: supervision_from_device(CLAUDE, settings.default_supervision),
+        default_supervision: supervision_from_device(DEFAULT_AGENT, settings.default_supervision),
         ..settings
     }
 }

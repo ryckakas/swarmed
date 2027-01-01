@@ -119,6 +119,7 @@ use serde_json::Value;
 
 use crate::actions::Action;
 use crate::agent::AgentEvent;
+use crate::agents::DEFAULT_AGENT;
 use crate::environments::Environment;
 use crate::error::Error;
 use crate::from_device::refuse_unasked;
@@ -1148,7 +1149,7 @@ fn rule_asked(asked: &Asked<'_>) -> Result<ScheduleRule> {
 
 /// What a session a schedule starts runs on, in words.
 fn setup_said(start: &SessionSetup) -> String {
-    let agent = start.agent.as_deref().unwrap_or(crate::CLAUDE);
+    let agent = start.agent.as_deref().unwrap_or(DEFAULT_AGENT);
     let model = start.model.as_deref().unwrap_or("its default model");
     let mut parts = vec![
         agent.to_string(),

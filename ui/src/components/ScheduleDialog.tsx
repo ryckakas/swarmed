@@ -690,6 +690,7 @@ export function StartPickers({
 }) {
     const agents = useAgents();
     const agentId = start.agent ?? CLAUDE;
+    const runsOn = agents.find((one) => one.id === agentId);
     const model = start.model ?? "";
     const fast = start.fast ?? false;
     const with_ = (change: {
@@ -702,8 +703,11 @@ export function StartPickers({
         const agent = agents.find((one) => one.id === (change.agentId ?? agentId));
         const takes = chosenModel(modelsFor(agent, account), change.model ?? model);
         const setup = setupFor(
-            change.agentId ?? agentId,
-            change.model ?? model,
+            {
+                agents,
+                agentId: change.agentId ?? agentId,
+                model: change.model ?? model,
+            },
             change.supervision ?? start.supervision,
             change.effort === undefined ? start.effort : change.effort,
             change.fast ?? fast,
@@ -715,7 +719,7 @@ export function StartPickers({
         <div className="schedule-line schedule-start">
             <ModePicker
                 value={start.supervision}
-                agentId={agentId}
+                agent={runsOn}
                 onChange={(supervision) => with_({ supervision })}
             />
             <AgentPickers

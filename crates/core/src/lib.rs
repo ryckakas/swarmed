@@ -172,7 +172,7 @@ pub use agent_upkeep::{
     follow_agent_upkeep,
 };
 use agents::Agents;
-pub use agents::{AgentInfo, CLAUDE, ModelInfo, ModelList};
+pub use agents::{AgentInfo, CLAUDE, Capabilities, DEFAULT_AGENT, ModelInfo, ModelList};
 pub use analytics::TurnStats;
 pub use attach::{ATTACHED_FILES, Attached, with_files};
 pub use background::{BackgroundCount, BackgroundOutput, BackgroundTask};
@@ -557,9 +557,9 @@ impl Core {
         self.agents_mut().insert(info, backend);
     }
 
-    /// The agents a session can be started on, Claude Code first. An agent that is configured
-    /// but whose program is not on this machine is left out until it is installed. Claude
-    /// Code's models are those kept for each account (`claude_models.rs`).
+    /// The agents a session can be started on, the default one first. An agent that is
+    /// configured but whose program is not on this machine is left out until it is installed.
+    /// Claude Code's models are those kept for each account (`claude_models.rs`).
     #[must_use]
     pub fn agents(&self) -> Vec<AgentInfo> {
         let mut agents = self.agents_now().available(&self.tool_dirs);
