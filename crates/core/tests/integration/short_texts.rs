@@ -22,22 +22,13 @@ use tokio::sync::mpsc;
 use crate::common;
 use crate::reviews::{self, Gh};
 
-/// A kind of text an agent is asked for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Kind {
-    Title,
-    CommitMessage,
-    PullRequest,
-    Guide,
-    SideQuestion,
-}
-
-const KINDS: [Kind; 5] = [
-    Kind::Title,
-    Kind::CommitMessage,
-    Kind::PullRequest,
-    Kind::Guide,
-    Kind::SideQuestion,
+/// Every kind of text an agent is asked for.
+const KINDS: [TextKind; 5] = [
+    TextKind::Title,
+    TextKind::CommitMessage,
+    TextKind::PullRequest,
+    TextKind::Guide,
+    TextKind::SideQuestion,
 ];
 
 /// The id of the agent that is not Claude Code.
@@ -48,34 +39,34 @@ const ANSWER: &str = "Words that came back";
 const GUIDE_ANSWER: &str =
     r#"{"stops": [{"title": "Words that came back", "places": [{"path": "src/a.rs"}]}]}"#;
 
-fn answer_for(kind: Kind) -> &'static str {
+fn answer_for(kind: TextKind) -> &'static str {
     match kind {
-        Kind::Guide => GUIDE_ANSWER,
+        TextKind::Guide => GUIDE_ANSWER,
         _ => ANSWER,
     }
 }
 
 /// What a text of each kind is about, in the scene below.
-fn input(kind: Kind) -> &'static str {
+fn input(kind: TextKind) -> &'static str {
     match kind {
-        Kind::Title => "fix the login",
-        Kind::CommitMessage => {
+        TextKind::Title => "fix the login",
+        TextKind::CommitMessage => {
             "git status --porcelain:\n?? todo.txt\n\ngit diff HEAD:\n\nnew file todo.txt:\ntwo\n\n"
         }
-        Kind::PullRequest => {
+        TextKind::PullRequest => {
             "The commits, oldest first:\nfeat: add notes\nSo there is somewhere to write.\n\n\
              Files changed:\nnotes.txt | 1 +\n 1 file changed, 1 insertion(+)\n\n\
              git diff:\ndiff --git a/notes.txt b/notes.txt\nnew file mode 100644\n\
              index 0000000..5626abf\n--- /dev/null\n+++ b/notes.txt\n@@ -0,0 +1 @@\n+one"
         }
-        Kind::Guide => {
+        TextKind::Guide => {
             "<pull_request>\nTitle: feat: export\n\nDescription:\nAdds export.\n\n\
              Commits, oldest first:\n- abc123 feat: export\n\n\
              Files changed:\nsrc/a.rs (+2 -0)\n\n\
              The diff:\ndiff --git a/src/a.rs b/src/a.rs\n--- a/src/a.rs\n+++ b/src/a.rs\n\
              @@ -1 +1,3 @@\n one\n+two\n+three\n</pull_request>"
         }
-        Kind::SideQuestion => {
+        TextKind::SideQuestion => {
             "<conversation>\nNothing has been said in it yet.\n</conversation>\n\n\
              <question>\nwhat next?\n</question>"
         }
@@ -83,26 +74,26 @@ fn input(kind: Kind) -> &'static str {
 }
 
 /// All that an agent other than Claude Code is sent for a text of `kind`.
-fn question(kind: Kind) -> String {
+fn question(kind: TextKind) -> String {
     let input = input(kind);
     match kind {
-        Kind::Title => format!(
+        TextKind::Title => format!(
             "{}\n<request>\n{input}\n</request>",
             include_str!("../fixtures/instructions/title.txt")
         ),
-        Kind::CommitMessage => format!(
+        TextKind::CommitMessage => format!(
             "{}\n<changes>\n{input}\n</changes>",
             include_str!("../fixtures/instructions/commit_message.txt")
         ),
-        Kind::PullRequest => format!(
+        TextKind::PullRequest => format!(
             "{}\n<changes>\n{input}\n</changes>",
             include_str!("../fixtures/instructions/pull_request.txt")
         ),
-        Kind::Guide => format!(
+        TextKind::Guide => format!(
             "{}\n{input}",
             include_str!("../fixtures/instructions/guide.txt")
         ),
-        Kind::SideQuestion => format!(
+        TextKind::SideQuestion => format!(
             "{}\n{input}",
             include_str!("../fixtures/instructions/side_question.txt")
         ),
@@ -121,7 +112,7 @@ fn noted<T>(list: &Mutex<Vec<T>>) -> Vec<T> {
 
 /// What a stand-in for Claude Code was asked: for which kind, about what, and on the account of
 /// which directory.
-type Asked = (Kind, String, Option<PathBuf>);
+type Asked = (TextKind, String, Option<PathBuf>);
 
 /// Stands in for Claude Code's one call for a short text, and keeps what it was asked.
 #[derive(Debug, Clone)]
@@ -139,19 +130,12 @@ impl StandIn {
         };
         let asked = stand_in.clone();
         common::writes(core, move |text, account| {
-            let kind = match text.kind {
-                TextKind::Title => Kind::Title,
-                TextKind::CommitMessage => Kind::CommitMessage,
-                TextKind::PullRequest => Kind::PullRequest,
-                TextKind::Guide => Kind::Guide,
-                TextKind::SideQuestion => Kind::SideQuestion,
-            };
-            asked.answer(kind, text.input, account)
+            asked.answer(text.kind, text.input, account)
         });
         stand_in
     }
 
-    fn answer(&self, kind: Kind, input: String, account: Option<PathBuf>) -> Answering {
+    fn answer(&self, kind: TextKind, input: String, account: Option<PathBuf>) -> Answering {
         note(&self.asked, (kind, input, account));
         let answer = self.answers.then(|| answer_for(kind).to_string());
         Box::pin(async move { answer })
@@ -319,24 +303,24 @@ fn session(core: &Core, agent: &str) -> i64 {
 
 /// Has a text of `kind` asked of the agent of session `id`, and says what came of it: the title for
 /// a pull request, the first stop's for a guide, and `None` where nothing was named.
-async fn ask(core: &Core, kind: Kind, id: i64) -> Result<Option<String>, Error> {
+async fn ask(core: &Core, kind: TextKind, id: i64) -> Result<Option<String>, Error> {
     let agent = core.session(id).expect("exists").agent;
     match kind {
-        Kind::Title => {
-            let asked = input(Kind::Title);
+        TextKind::Title => {
+            let asked = input(TextKind::Title);
             let account = AccountChoice::Default;
             let named = core.task_name_for("demo", asked, Some(&agent), &account);
             Ok(named.await?.map(|naming| naming.title))
         }
-        Kind::CommitMessage => core
+        TextKind::CommitMessage => core
             .task_commit_message("demo", "one", Some(id))
             .await
             .map(Some),
-        Kind::PullRequest => {
+        TextKind::PullRequest => {
             let draft = core.task_pull_message("demo", "one", Some(id)).await?;
             Ok(Some(draft.title))
         }
-        Kind::Guide => {
+        TextKind::Guide => {
             let chosen = Settings {
                 guide_agent: agent,
                 ..core.settings().expect("reads")
@@ -345,7 +329,7 @@ async fn ask(core: &Core, kind: Kind, id: i64) -> Result<Option<String>, Error> 
             let guide = core.project_review_guide_write("demo", 12).await?;
             Ok(guide.stops.into_iter().next().map(|stop| stop.title))
         }
-        Kind::SideQuestion => {
+        TextKind::SideQuestion => {
             let answer = core.session_side_question(id, &[], "what next?").await?;
             Ok(Some(answer.answer))
         }
@@ -354,7 +338,7 @@ async fn ask(core: &Core, kind: Kind, id: i64) -> Result<Option<String>, Error> 
 
 /// What came of asking for a text that there is none of: nothing for a title, which the caller then
 /// makes of the prompt, and the refusal's words for any other kind.
-async fn refused(core: &Core, kind: Kind, id: i64) -> Option<String> {
+async fn refused(core: &Core, kind: TextKind, id: i64) -> Option<String> {
     match ask(core, kind, id).await {
         Ok(None) => None,
         Ok(Some(text)) => panic!("{kind:?} was written: {text}"),
@@ -391,9 +375,9 @@ async fn any_other_agent_is_asked_word_for_word_in_a_conversation_held_to_words(
         assert_eq!(text.expect("answers").as_deref(), Some(ANSWER), "{kind:?}");
         assert_eq!(scene.other.sent(), [question(kind)]);
         let model = match kind {
-            Kind::Title => "small",
-            Kind::Guide => "wide",
-            Kind::CommitMessage | Kind::PullRequest | Kind::SideQuestion => "large",
+            TextKind::Title => "small",
+            TextKind::Guide => "wide",
+            TextKind::CommitMessage | TextKind::PullRequest | TextKind::SideQuestion => "large",
         };
         // In no worktree, with none of the session's guidance, servers or rules.
         let held = SessionSpec {
@@ -444,13 +428,13 @@ async fn a_stored_key_is_in_a_conversations_environment_and_in_nothing_that_is_a
 }
 
 /// What is said of a text of `kind` where Claude Code cannot be asked for any.
-fn nobody_writes(kind: Kind) -> Option<&'static str> {
+fn nobody_writes(kind: TextKind) -> Option<&'static str> {
     match kind {
-        Kind::Title => None,
-        Kind::CommitMessage => Some("nothing here can write a commit message"),
-        Kind::PullRequest => Some("nothing here can write a pull request"),
-        Kind::Guide => Some("nothing here can write a guide"),
-        Kind::SideQuestion => Some("nothing here can answer a side question"),
+        TextKind::Title => None,
+        TextKind::CommitMessage => Some("nothing here can write a commit message"),
+        TextKind::PullRequest => Some("nothing here can write a pull request"),
+        TextKind::Guide => Some("nothing here can write a guide"),
+        TextKind::SideQuestion => Some("nothing here can answer a side question"),
     }
 }
 
@@ -471,16 +455,16 @@ async fn where_nothing_can_write_each_kind_says_so_before_anything_else_is_looke
 }
 
 /// What is said of a text of `kind` where whoever was asked gave none.
-fn none_came_back(kind: Kind) -> Option<&'static str> {
+fn none_came_back(kind: TextKind) -> Option<&'static str> {
     match kind {
-        Kind::Title => None,
-        Kind::CommitMessage => Some("no commit message came back: is the agent signed in?"),
-        Kind::PullRequest => Some("no pull request text came back: is the agent signed in?"),
-        Kind::Guide => Some(
+        TextKind::Title => None,
+        TextKind::CommitMessage => Some("no commit message came back: is the agent signed in?"),
+        TextKind::PullRequest => Some("no pull request text came back: is the agent signed in?"),
+        TextKind::Guide => Some(
             "no guide came back: the agent may not be signed in, may not be able to answer \
              without tools, or took longer than 4 minutes",
         ),
-        Kind::SideQuestion => Some(
+        TextKind::SideQuestion => Some(
             "no answer came back: the agent may not be signed in, may not be able to answer \
              without tools, or took longer than 3 minutes",
         ),
@@ -502,14 +486,14 @@ async fn where_no_answer_comes_back_each_kind_says_so_whoever_was_asked() {
 }
 
 /// What is said of a text of `kind` where the agent that is to write it is not set up.
-fn not_set_up(kind: Kind) -> Option<&'static str> {
+fn not_set_up(kind: TextKind) -> Option<&'static str> {
     match kind {
-        Kind::Title => None,
-        Kind::Guide => Some(
+        TextKind::Title => None,
+        TextKind::Guide => Some(
             "`other` is not an agent set up here, so it cannot write the guide: choose who \
              writes guides in Settings › Agents",
         ),
-        Kind::CommitMessage | Kind::PullRequest | Kind::SideQuestion => {
+        TextKind::CommitMessage | TextKind::PullRequest | TextKind::SideQuestion => {
             Some("agent `other` is not configured")
         }
     }
@@ -531,11 +515,11 @@ async fn an_agent_that_is_no_longer_set_up_is_named_and_nobody_is_asked_in_its_p
 
 /// The kinds that are asked for something on an account: a task's name is asked for on an account
 /// that is there, whichever that comes to.
-const ON_AN_ACCOUNT: [Kind; 4] = [
-    Kind::CommitMessage,
-    Kind::PullRequest,
-    Kind::Guide,
-    Kind::SideQuestion,
+const ON_AN_ACCOUNT: [TextKind; 4] = [
+    TextKind::CommitMessage,
+    TextKind::PullRequest,
+    TextKind::Guide,
+    TextKind::SideQuestion,
 ];
 
 #[tokio::test]
@@ -571,7 +555,7 @@ async fn a_new_tasks_name_on_an_account_that_is_not_there_is_refused_whichever_a
     let scene = scene(true).await;
     let account = AccountChoice::Named("gone".to_string());
     for agent in [CLAUDE, OTHER] {
-        let asked = input(Kind::Title);
+        let asked = input(TextKind::Title);
         let named = scene
             .core
             .task_name_for("demo", asked, Some(agent), &account);
@@ -595,11 +579,7 @@ fn keeps_what_is_handed_over(core: &mut Core) -> Arc<Mutex<Vec<Handed>>> {
     let keeps = Arc::clone(&handed);
     common::writes(core, move |text, _account| {
         note(&keeps, (text.kind, text.model, text.limit));
-        let answer = match text.kind {
-            TextKind::Guide => GUIDE_ANSWER,
-            _ => ANSWER,
-        };
-        common::answered(Some(answer.to_string()))
+        common::answered(Some(answer_for(text.kind).to_string()))
     });
     handed
 }
@@ -629,11 +609,10 @@ async fn each_kind_is_handed_over_with_its_model_and_the_time_it_may_take() {
     scene.core.set_settings(&chosen).expect("saves");
 
     let expected = |kind| match kind {
-        Kind::Title => (TextKind::Title, "small", 12),
-        Kind::CommitMessage => (TextKind::CommitMessage, "large", 90),
-        Kind::PullRequest => (TextKind::PullRequest, "large", 90),
-        Kind::Guide => (TextKind::Guide, "wide", 240),
-        Kind::SideQuestion => (TextKind::SideQuestion, "large", 180),
+        TextKind::Title => (kind, "small", 12),
+        TextKind::CommitMessage | TextKind::PullRequest => (kind, "large", 90),
+        TextKind::Guide => (kind, "wide", 240),
+        TextKind::SideQuestion => (kind, "large", 180),
     };
     let on = |(kind, model, limit): (TextKind, &str, u64)| {
         (kind, Some(model.to_string()), Duration::from_secs(limit))
@@ -686,7 +665,7 @@ async fn a_core_that_was_not_told_to_name_names_nothing_and_still_writes_what_is
     assert!(core.settings().expect("reads").auto_title);
 
     for id in [scene.on_claude, scene.on_other] {
-        assert_eq!(ask(&core, Kind::Title, id).await.expect("asks"), None);
+        assert_eq!(ask(&core, TextKind::Title, id).await.expect("asks"), None);
         assert_eq!(
             title_after(&core, id, "tidy the lexer").await,
             "tidy the lexer"
@@ -696,7 +675,7 @@ async fn a_core_that_was_not_told_to_name_names_nothing_and_still_writes_what_is
     assert_eq!(scene.other.started().len(), 1, "its own run and no other");
 
     for id in [scene.on_claude, scene.on_other] {
-        let text = ask(&core, Kind::CommitMessage, id).await;
+        let text = ask(&core, TextKind::CommitMessage, id).await;
         assert_eq!(text.expect("writes").as_deref(), Some(ANSWER));
     }
     assert_eq!(noted(&asked), [TextKind::CommitMessage]);
@@ -733,7 +712,7 @@ async fn with_naming_off_no_conversation_is_started_on_another_agent_for_a_title
     };
     core.set_settings(&off).expect("saves");
     assert_eq!(
-        ask(core, Kind::Title, scene.on_other).await.ok(),
+        ask(core, TextKind::Title, scene.on_other).await.ok(),
         Some(None)
     );
     assert_eq!(scene.other.started().len(), 0);

@@ -2207,30 +2207,13 @@ mod tests {
         );
     }
 
-    /// A kind of text Claude Code is asked for in one call of its own.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    enum Kind {
-        Title,
-        CommitMessage,
-        PullRequest,
-        Guide,
-        SideQuestion,
-    }
-
     /// Has the `claude` at `program` write a text of `kind` about `input`, on `model` and on the
     /// account whose directory is given: how every test below asks for one.
     fn asked(
         program: &Path,
-        (kind, input): (Kind, &str),
+        (kind, input): (TextKind, &str),
         (model, account): (Option<&str>, Option<&Path>),
     ) -> Answering {
-        let kind = match kind {
-            Kind::Title => TextKind::Title,
-            Kind::CommitMessage => TextKind::CommitMessage,
-            Kind::PullRequest => TextKind::PullRequest,
-            Kind::Guide => TextKind::Guide,
-            Kind::SideQuestion => TextKind::SideQuestion,
-        };
         let claude = ClaudeBackend {
             program: program.to_path_buf(),
         };
@@ -2281,27 +2264,27 @@ mod tests {
 
     /// The instructions of `kind`, what the last argument is for one about `input`, and what is
     /// read on the standard input.
-    fn told(kind: Kind, input: &'static str) -> ((&'static str, &'static str), &'static str) {
+    fn told(kind: TextKind, input: &'static str) -> ((&'static str, &'static str), &'static str) {
         match kind {
-            Kind::Title => {
+            TextKind::Title => {
                 let told = include_str!("../../tests/fixtures/instructions/title.txt");
                 ((told, input), "")
             }
-            Kind::CommitMessage => {
+            TextKind::CommitMessage => {
                 let told = include_str!("../../tests/fixtures/instructions/commit_message.txt");
                 ((told, input), "")
             }
-            Kind::PullRequest => {
+            TextKind::PullRequest => {
                 let told = include_str!("../../tests/fixtures/instructions/pull_request.txt");
                 ((told, input), "")
             }
-            Kind::Guide => {
+            TextKind::Guide => {
                 let told = include_str!("../../tests/fixtures/instructions/guide.txt");
                 let prompt = "Write the guided reading of the pull request given on standard \
                               input, as your instructions say.";
                 ((told, prompt), input)
             }
-            Kind::SideQuestion => {
+            TextKind::SideQuestion => {
                 let told = include_str!("../../tests/fixtures/instructions/side_question.txt");
                 let prompt = "Answer the side question given on standard input, as your \
                               instructions say.";
@@ -2313,7 +2296,7 @@ mod tests {
     /// Has a `claude` that prints what it is called with asked for a text of `kind`: with the
     /// model `opus` chosen and on an account, where it is called on `chosen`, then with neither,
     /// where it is called on `open`, or on its own default for none.
-    async fn is_called(kind: Kind, chosen: &str, open: Option<&str>) {
+    async fn is_called(kind: TextKind, chosen: &str, open: Option<&str>) {
         let dir = tempfile::tempdir().expect("temp dir");
         let program = standing_in(dir.path(), PRINTS);
         let account = dir.path().join("claude-work");
@@ -2334,12 +2317,12 @@ mod tests {
 
     #[tokio::test]
     async fn claude_code_is_called_word_for_word_for_each_kind_of_text() {
-        is_called(Kind::Title, "opus", None).await;
+        is_called(TextKind::Title, "opus", None).await;
         // On its smallest model, whatever is chosen.
-        is_called(Kind::CommitMessage, "haiku", Some("haiku")).await;
-        is_called(Kind::PullRequest, "haiku", Some("haiku")).await;
-        is_called(Kind::Guide, "opus", None).await;
-        is_called(Kind::SideQuestion, "opus", None).await;
+        is_called(TextKind::CommitMessage, "haiku", Some("haiku")).await;
+        is_called(TextKind::PullRequest, "haiku", Some("haiku")).await;
+        is_called(TextKind::Guide, "opus", None).await;
+        is_called(TextKind::SideQuestion, "opus", None).await;
     }
 
     /// A `claude` that notes its process beside itself and never answers.
@@ -2357,7 +2340,7 @@ mod tests {
     /// Calls a `claude` in `folder` that hangs for a text of `kind`.
     async fn hanging(
         folder: &Path,
-        kind: Kind,
+        kind: TextKind,
     ) -> Hanging<impl Future<Output = Option<String>> + use<>> {
         let program = standing_in(folder, HANGS);
         let mut answer = asked(&program, (kind, "anything"), (None, None));
@@ -2391,7 +2374,7 @@ mod tests {
 
     /// Has a `claude` that hangs asked for a text of `kind`, which is to be given up, and
     /// `claude` ended, `limit` seconds later.
-    async fn is_ended_after(kind: Kind, limit: u64) {
+    async fn is_ended_after(kind: TextKind, limit: u64) {
         let dir = tempfile::tempdir().expect("temp dir");
         let Hanging { answer, pid, began } = hanging(dir.path(), kind).await;
         // It runs and never answers, so nothing is left to do but to wait: a paused clock goes
@@ -2406,15 +2389,15 @@ mod tests {
 
     #[tokio::test]
     async fn claude_code_gets_its_time_for_each_kind_of_text_and_is_ended_once_that_is_over() {
-        is_ended_after(Kind::Title, 30).await;
-        is_ended_after(Kind::CommitMessage, 60).await;
-        is_ended_after(Kind::PullRequest, 60).await;
-        is_ended_after(Kind::Guide, 240).await;
-        is_ended_after(Kind::SideQuestion, 180).await;
+        is_ended_after(TextKind::Title, 30).await;
+        is_ended_after(TextKind::CommitMessage, 60).await;
+        is_ended_after(TextKind::PullRequest, 60).await;
+        is_ended_after(TextKind::Guide, 240).await;
+        is_ended_after(TextKind::SideQuestion, 180).await;
     }
 
     /// Has a `claude` that hangs asked for a text of `kind`, which then nobody waits for.
-    async fn is_ended_unheard(kind: Kind) {
+    async fn is_ended_unheard(kind: TextKind) {
         let dir = tempfile::tempdir().expect("temp dir");
         let Hanging { answer, pid, .. } = hanging(dir.path(), kind).await;
         drop(answer);
@@ -2423,11 +2406,11 @@ mod tests {
 
     #[tokio::test]
     async fn claude_code_is_ended_once_nobody_waits_for_its_answer_any_more() {
-        is_ended_unheard(Kind::Title).await;
-        is_ended_unheard(Kind::CommitMessage).await;
-        is_ended_unheard(Kind::PullRequest).await;
-        is_ended_unheard(Kind::Guide).await;
-        is_ended_unheard(Kind::SideQuestion).await;
+        is_ended_unheard(TextKind::Title).await;
+        is_ended_unheard(TextKind::CommitMessage).await;
+        is_ended_unheard(TextKind::PullRequest).await;
+        is_ended_unheard(TextKind::Guide).await;
+        is_ended_unheard(TextKind::SideQuestion).await;
     }
 
     #[test]
