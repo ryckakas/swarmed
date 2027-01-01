@@ -22,7 +22,7 @@ use rusqlite::params;
 use serde::Serialize;
 
 use crate::account_usage::seconds_now;
-use crate::agent::{AgentCommand, AgentEvent, BackgroundState};
+use crate::agent::{AgentCommand, AgentEvent, BackgroundState, temporary_folder};
 use crate::error::Result;
 use crate::sessions::{SessionEvent, event_from_json};
 use crate::store::Store;
@@ -252,8 +252,7 @@ impl Core {
         })?;
         // Claude Code writes it in a folder of the user's own: the user is who owns Swarmed's.
         let owner = std::fs::metadata(&self.paths.data_dir)?.uid();
-        let root = PathBuf::from(format!("/tmp/claude-{owner}"));
-        let Some(file) = readable_output(&named, &root)? else {
+        let Some(file) = readable_output(&named, &temporary_folder(owner))? else {
             return Ok(None);
         };
         read_output(&file, from).map(Some)

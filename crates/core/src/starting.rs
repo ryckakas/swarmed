@@ -22,7 +22,7 @@ use crate::pasted::Pasted;
 use crate::sessions::{Origin, Session, SessionOptions};
 use crate::store::Task;
 use crate::tasks::NewTaskOptions;
-use crate::{CLAUDE, Core, paths, with_files};
+use crate::{Core, DEFAULT_AGENT, paths, with_files};
 
 /// The first session of a task started from a prompt, and what it is sent.
 #[derive(Debug, Clone, Default)]
@@ -163,7 +163,7 @@ impl Core {
         if let Some(agent) = &first.options.agent {
             self.agents_now().backend(agent)?;
         }
-        let agent = first.options.agent.as_deref().unwrap_or(CLAUDE);
+        let agent = first.options.agent.as_deref().unwrap_or(DEFAULT_AGENT);
         leaves_mode_alone(agent, origin.told(&message))?;
         if project == CHATS {
             return self.chat_start(name, &options, &first, &images, auth).await;

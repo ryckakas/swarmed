@@ -62,7 +62,7 @@ use crate::hooks::OutputSink;
 use crate::sessions::{Session, SessionOptions, SessionSettings, Still};
 use crate::starting::{FirstSession, SetupGoing, TaskStarted};
 use crate::tasks::NewTaskOptions;
-use crate::{CLAUDE, Core};
+use crate::{Core, DEFAULT_AGENT};
 
 /// The core as a paired device drives it, where that differs from the Mac itself.
 #[derive(Debug, Clone, Copy)]
@@ -94,10 +94,10 @@ pub fn supervision_from_device(agent: &str, wanted: Supervision) -> Supervision 
     }
 }
 
-/// Refuses `supervision` for a session on `agent`, Claude Code for `None`, if that would ask
+/// Refuses `supervision` for a session on `agent`, the default one for `None`, if that would ask
 /// nothing in it ([`Error::AsksNothingFromDevice`]).
 pub(crate) fn refuse_unasked(agent: Option<&str>, supervision: Supervision) -> Result<()> {
-    let agent = agent.unwrap_or(CLAUDE);
+    let agent = agent.unwrap_or(DEFAULT_AGENT);
     if asks_nothing(agent, supervision) {
         return Err(refusal(agent, supervision));
     }
@@ -216,6 +216,7 @@ impl FromDevice<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::CLAUDE;
     use crate::commands::tests::with_a_session_in_bypass;
 
     const ALL: [Supervision; 4] = [

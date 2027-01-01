@@ -22,6 +22,9 @@ use crate::mcp_opencode::opencode_model;
 /// The id of the agent every installation has.
 pub const CLAUDE: &str = "claude";
 
+/// The id of the agent a session runs on unless another is chosen.
+pub const DEFAULT_AGENT: &str = CLAUDE;
+
 /// The id OpenCode is set up under.
 const OPENCODE: &str = "opencode";
 
@@ -376,10 +379,12 @@ impl Agents {
     }
 
     pub(crate) fn infos(&self) -> Vec<AgentInfo> {
-        // Claude Code first, the rest by id.
-        let (claude, others): (Vec<_>, Vec<_>) =
-            self.0.values().partition(|agent| agent.info.id == CLAUDE);
-        claude
+        // The default one first, the rest by id.
+        let (default, others): (Vec<_>, Vec<_>) = self
+            .0
+            .values()
+            .partition(|agent| agent.info.id == DEFAULT_AGENT);
+        default
             .into_iter()
             .chain(others)
             .map(|agent| agent.info.clone())
@@ -388,7 +393,7 @@ impl Agents {
 
     /// The agents a session can be started on here and now: those whose program is found, by
     /// its path or by its name in one of `dirs`. One that is configured but not installed
-    /// could only fail, so it is not offered. Claude Code first, the rest by id.
+    /// could only fail, so it is not offered. The default one first, the rest by id.
     pub(crate) fn available(&self, dirs: &[PathBuf]) -> Vec<AgentInfo> {
         let installed = |info: &AgentInfo| {
             let program = self

@@ -25,7 +25,7 @@ pub(crate) use self::claude::hook_said;
 pub(crate) use self::claude::kept_from_claude;
 pub(crate) use self::claude::transcripts;
 pub use self::claude::{ClaudeBackend, ClaudeNamer};
-pub(crate) use self::claude::{apply_auth, inherited};
+pub(crate) use self::claude::{apply_auth, inherited, temporary_folder};
 pub use self::fake::FakeBackend;
 use crate::agents::ModelList;
 use crate::error::Result;

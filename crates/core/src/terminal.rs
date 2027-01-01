@@ -54,6 +54,7 @@ use tokio::sync::{broadcast, mpsc, oneshot};
 pub(crate) use self::screen::Grid;
 use self::screen::Screen;
 use crate::accounts::CONFIG_DIR_ENV;
+use crate::agent::{inherited, kept_from_claude};
 use crate::error::{Error, Result};
 use crate::{Core, lock};
 
@@ -238,10 +239,7 @@ pub(crate) fn as_the_users(command: Command, config_dir: Option<&Path>) -> Comma
 
 /// The variables of this process that would decide how Claude Code signs in or behaves.
 fn claude_variables() -> impl Iterator<Item = OsString> {
-    std::env::vars_os().map(|(name, _)| name).filter(|name| {
-        let name = name.to_string_lossy();
-        name.starts_with("ANTHROPIC_") || name.starts_with("CLAUDE")
-    })
+    inherited().filter(|name| kept_from_claude(&name.to_string_lossy()))
 }
 
 /// What a program started in a terminal holds until it has ended, such as a file it reads.

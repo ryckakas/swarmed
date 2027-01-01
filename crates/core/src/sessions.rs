@@ -21,7 +21,7 @@ use crate::agent::{
     SessionSpec, Supervision,
 };
 use crate::agent_upkeep::reading::listed;
-use crate::agents::CLAUDE;
+use crate::agents::{CLAUDE, DEFAULT_AGENT};
 use crate::apps;
 use crate::background::{self, BackgroundCount};
 use crate::browser::{self, AgentBrowser};
@@ -629,7 +629,7 @@ impl Store {
     /// account: choosing it by default is [`Core::session_insert`]'s.
     pub(crate) fn session_insert(&self, task_id: i64, options: &SessionOptions) -> Result<Session> {
         let title = options.title.clone().unwrap_or_default();
-        let agent = options.agent.clone().unwrap_or_else(|| CLAUDE.to_string());
+        let agent = options.agent.as_deref().unwrap_or(DEFAULT_AGENT);
         self.conn.execute(
             // At the end of its task's sessions, standing as it does since it was made.
             "INSERT INTO sessions (task_id, title, model, supervision, agent, effort, fast, \
@@ -1472,7 +1472,7 @@ impl Core {
     /// its agent (`accounts.rs`).
     pub(crate) fn session_insert(&self, task_id: i64, options: &SessionOptions) -> Result<Session> {
         let role = options.role.as_deref().map(roles::known).transpose()?;
-        let agent = options.agent.as_deref().unwrap_or(CLAUDE);
+        let agent = options.agent.as_deref().unwrap_or(DEFAULT_AGENT);
         let account = self.account_for_session(task_id, agent, &options.account)?;
         let defaults = self.role_defaults(role, agent, account.as_deref())?;
         let (supervision, before) = roles::starts_in(defaults.holds, options.supervision);
@@ -1563,9 +1563,10 @@ impl Core {
     /// files of the session's account, or the main account's for `None`.
     pub fn slash_commands(&self, session: Option<i64>) -> Result<Vec<SlashCommand>> {
         let asked = session.map(|id| self.session(id)).transpose()?;
-        let agent = asked
-            .as_ref()
-            .map_or_else(|| CLAUDE.to_string(), |session| session.agent.clone());
+        let agent = asked.as_ref().map_or_else(
+            || DEFAULT_AGENT.to_string(),
+            |session| session.agent.clone(),
+        );
         let claude = asked.as_ref().map_or_else(
             || self.paths.main_claude(),
             |session| self.claude_dirs_of(session),
@@ -2810,8 +2811,8 @@ pub(crate) fn skill_called(
 /// How `role`, the role of session `id` now, works there by the user's settings
 /// (`roles::Terms`), for what its agent is told of the role. Worked out once the message is
 /// recorded, so it never fails: settings that cannot be read leave the supervision the role's
-/// own and every decision the user's, and a session that cannot be read counts as on Claude
-/// Code, every session's default agent.
+/// own and every decision the user's, and a session that cannot be read counts as on the
+/// default agent.
 fn role_terms(
     store: &Mutex<Store>,
     paths: &Paths,
@@ -2823,7 +2824,7 @@ fn role_terms(
     }
     let agent = lock(store)
         .session_by_id(id)
-        .map_or_else(|_| CLAUDE.to_string(), |session| session.agent);
+        .map_or_else(|_| DEFAULT_AGENT.to_string(), |session| session.agent);
     Settings::load(&paths.settings()).map_or_else(
         |_| roles::Terms {
             holds: roles::holds(role, None, &agent),

@@ -39,7 +39,7 @@ use crate::naming::name_from;
 use crate::sessions::{Origin, SessionOptions, is_busy_status, title_from};
 use crate::setups::SettingUp;
 use crate::starting::Handed;
-use crate::{CLAUDE, Core, FirstSession, NewTaskOptions, hooks, queue};
+use crate::{Core, DEFAULT_AGENT, FirstSession, NewTaskOptions, hooks, queue};
 
 /// What a task a run started is called when nothing named it and its prompt gives no words to
 /// make a name of.
@@ -311,7 +311,7 @@ impl Core {
         origin: Origin,
     ) -> Result<Went> {
         let task = self.live_task(task_id)?;
-        let agent = options.agent.as_deref().unwrap_or(CLAUDE);
+        let agent = options.agent.as_deref().unwrap_or(DEFAULT_AGENT);
         if let Err(error) = leaves_mode_alone(agent, origin.told(prompt)) {
             return Ok(Went::Paused(Pause::start_failed(&error)));
         }
