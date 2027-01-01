@@ -738,7 +738,7 @@ fn assert_cursor_choice_kept(core: &Core) {
 async fn refreshing_cursor_by_hand_rejects_a_partial_list_of_models() {
     let machine = Machine::empty().with_cursor();
     let core = machine.opened();
-    core.agent_models_refresh("cursor").await.expect("asks");
+    core.models_refresh("cursor", None).await.expect("asks");
     core.agent_default_model("cursor", "gpt").expect("chooses");
 
     for models in [
@@ -746,7 +746,7 @@ async fn refreshing_cursor_by_hand_rejects_a_partial_list_of_models() {
         r#"{"value":42},{"value":"available"}"#,
     ] {
         machine.write("models", models);
-        let failed = core.agent_models_refresh("cursor").await;
+        let failed = core.models_refresh("cursor", None).await;
         assert!(
             matches!(&failed, Err(Error::Install { reason, .. })
                 if reason == "its models could not be read: Cursor listed a model without a valid ID"),
@@ -794,7 +794,7 @@ async fn models_that_cannot_be_read_stay_and_one_read_by_hand_clears_the_failure
         "{failed:?}"
     );
     machine.offers(&["auto", "new"]);
-    core.agent_models_refresh("cursor").await.expect("asks");
+    core.models_refresh("cursor", None).await.expect("asks");
     assert_eq!(offered(&core, "cursor"), ["auto", "new"]);
     assert_eq!(read(&core, "cursor"), Some(UpkeepOutcome::Read));
 }
@@ -804,7 +804,7 @@ async fn opencode_is_never_asked_and_keeps_the_models_the_user_picked() {
     let machine = Machine::empty().with_program("opencode");
     let core = machine.house(&[]);
     // Reading them by hand sets it up, with a few to start from.
-    core.agent_models_refresh("opencode")
+    core.models_refresh("opencode", None)
         .await
         .expect("sets up");
     assert_ne!(offered(&core, "opencode"), Vec::<String>::new());
@@ -813,7 +813,7 @@ async fn opencode_is_never_asked_and_keeps_the_models_the_user_picked() {
     let picked = ["openrouter/x-ai/grok-4.7", "openrouter/a/one"];
     core.agent_configure("opencode", Some(picked.map(String::from).to_vec()))
         .expect("picks");
-    core.agent_models_refresh("opencode").await.expect("keeps");
+    core.models_refresh("opencode", None).await.expect("keeps");
     assert_eq!(offered(&core, "opencode"), picked);
     machine.passes(DAY);
     look(&core).await;
@@ -934,7 +934,7 @@ async fn an_account_that_cannot_be_read_holds_back_no_other_and_is_named() {
 
     // Read by hand, one says nothing of the others: all are read at the next look.
     accounts.sign_out(&[]);
-    core.claude_models_refresh(None).await.expect("reads");
+    core.models_refresh(CLAUDE, None).await.expect("reads");
     assert_eq!(accounts.asked(), ["main"]);
     let failed = read(&core, CLAUDE);
     assert!(

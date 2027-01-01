@@ -80,8 +80,9 @@ describe("the mock's agents being kept up to date", () => {
     });
 
     it("say no more that models could not be read once they are read by hand", async () => {
-        const read = await api.agentModelsRefresh("grok");
-        expect(read.upkeep.models?.outcome.kind).toBe("read");
-        expect(read.upkeep.held?.why).toBe("own_setting");
+        await api.modelsRefresh("grok", null);
+        const read = (await api.agentSetups()).find((setup) => setup.id === "grok");
+        expect(read?.upkeep.models?.outcome.kind).toBe("read");
+        expect(read?.upkeep.held?.why).toBe("own_setting");
     });
 });

@@ -84,6 +84,7 @@ mod mcp_pool;
 mod memories;
 mod mentions;
 mod merging;
+mod model_sources;
 mod muting;
 mod naming;
 mod notes;
@@ -563,14 +564,12 @@ impl Core {
 
     /// The agents a session can be started on, the default one first. An agent that is
     /// configured but whose program is not on this machine is left out until it is installed.
-    /// Claude Code's models are those kept for each account (`claude_models.rs`).
+    /// Each has the models its source offers (`model_sources.rs`).
     #[must_use]
     pub fn agents(&self) -> Vec<AgentInfo> {
-        let mut agents = self.agents_now().available(&self.tool_dirs);
-        if let Some(claude) = agents.iter_mut().find(|agent| agent.id == CLAUDE) {
-            self.with_claude_models(claude);
-        }
-        agents
+        let agents = self.agents_now().available(&self.tool_dirs);
+        let agents = agents.into_iter();
+        agents.map(|agent| self.with_models(agent)).collect()
     }
 
     /// The locations this core reads and writes.

@@ -1,4 +1,5 @@
-//! Asking an ACP agent which models it offers, so nobody has to type them in.
+//! Asking an ACP agent which models it offers, so nobody has to type them in. Who is asked, when,
+//! and what becomes of the answer is `model_sources.rs`'s.
 //!
 //! The agent's greeting selects a model reader (`readers.rs`). Most agents say what they can
 //! run on as they open a session. Others can be asked for the list alone. Nothing is sent to

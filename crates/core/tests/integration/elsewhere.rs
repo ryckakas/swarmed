@@ -500,7 +500,7 @@ async fn claude_code_s_models_kept_or_forgotten_elsewhere_have_front_ends_read_t
 
     // Read there, as `swarmed agent models claude --account work` does.
     there
-        .claude_models_refresh(Some("work"))
+        .models_refresh(CLAUDE, Some("work"))
         .await
         .expect("reads");
     let seen = noticed(&here, &mut bus, models_changed).await;

@@ -55,7 +55,7 @@ use schedule::ScheduleCommand;
 use session::SessionCommand;
 use swarmed_core::agent::FakeBackend;
 use swarmed_core::{
-    AgentSetup, ApiKeyInfo, CLAUDE, CloudOrigin, CloudProvider, CloudTask, Core, Coverage,
+    AgentSetup, ApiKeyInfo, CloudOrigin, CloudProvider, CloudTask, Core, Coverage,
     EnvironmentChoice, FileVersion, Found, FoundKind, Group, IssueRef, LinkOutcome, MarkColour,
     McpServerView, ModelInfo, NewTaskOptions, Paths, Project, RemoveOptions, Settings, SetupStatus,
     SiblingLink, Task, VersionSide, annotated,
@@ -1527,21 +1527,16 @@ fn setup_row(setup: &AgentSetup) -> String {
     )
 }
 
-/// Reads again which models agent `id` offers, and returns what `agent models` prints of them: a
-/// line for each that Claude Code offers the account the word `account` names, and for any other
-/// agent the one line it has everywhere.
+/// Reads again which models agent `id` offers, and returns what `agent models` prints of them: where
+/// each account has its own, as with Claude Code, a line for each that is offered to the one the word
+/// `account` names, and for any other agent the one line it has everywhere.
 async fn models_read(core: &Core, id: &str, account: Option<&str>) -> Result<Vec<String>> {
-    if id == CLAUDE {
-        let list = core
-            .claude_models_refresh(account.and_then(account_named))
-            .await?;
+    let account = account.and_then(account_named);
+    let list = core.models_refresh(id, account).await?;
+    if core.models_per_account(id) {
         return Ok(list.models.iter().map(model_row).collect());
     }
-    if account.is_some() {
-        anyhow::bail!("only Claude Code has accounts, so `--account` is for `claude` alone");
-    }
-    let setup = core.agent_models_refresh(id).await?;
-    Ok(vec![setup_row(&setup)])
+    Ok(vec![setup_row(&core.agent_setup(id)?)])
 }
 
 #[derive(Debug, Args)]
@@ -2087,8 +2082,8 @@ mod tests {
     use std::path::Path;
     use std::sync::Mutex;
 
-    use swarmed_core::ModelList;
     use swarmed_core::agent::{ModelsAsking, ModelsOffered};
+    use swarmed_core::{CLAUDE, ModelList};
 
     use super::*;
 
@@ -2406,6 +2401,12 @@ mod tests {
         models_read(core, id, account).await.expect("reads")
     }
 
+    /// Why `agent models` prints nothing for agent `id` and the account the word `account` names.
+    async fn why_not(core: &Core, id: &str, account: &str) -> String {
+        let refused = models_read(core, id, Some(account)).await;
+        refused.expect_err("refused").to_string()
+    }
+
     #[tokio::test]
     async fn claude_code_s_models_are_printed_one_on_a_line_for_the_account_named() {
         let dir = tempfile::tempdir().expect("temp dir");
@@ -2425,19 +2426,41 @@ mod tests {
         assert_eq!(asked, [None, None, Some(dir.path().join("work"))]);
     }
 
-    #[tokio::test]
-    async fn another_agent_s_models_are_printed_on_its_line_and_it_has_no_account_to_name() {
-        let dir = tempfile::tempdir().expect("temp dir");
-        let core = core_with_tools(dir.path(), &Lister::default());
-        let tools = dir.path().join("tools");
-        let started = dir.path().join("started");
+    /// Puts a stand-in for Codex into the folder `tools` of `root`, which offers two models and notes
+    /// in the file this returns that it ran.
+    fn with_codex(root: &Path) -> PathBuf {
+        let started = root.join("started");
         let answers = r#"echo started >>'STARTED'
 read greeting
 echo '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}'
 read session
 echo '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s","configOptions":[{"id":"model","options":[{"value":"gpt-a"},{"value":"gpt-b"}]}]}}'"#;
         let answers = answers.replace("STARTED", &started.to_string_lossy());
-        executable(&tools.join("codex-acp"), &answers);
+        executable(&root.join("tools/codex-acp"), &answers);
+        started
+    }
+
+    #[tokio::test]
+    async fn another_agent_is_asked_where_main_is_named_and_refused_any_other_account() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let core = core_with_tools(dir.path(), &Lister::default());
+        let started = with_codex(dir.path());
+        let refused = "accounts are for Claude Code only for now, not for `codex`";
+        assert_eq!(why_not(&core, "codex", "work").await, refused);
+        assert_eq!(why_not(&core, "codex", "nope").await, refused);
+        assert!(!started.exists(), "refused before it is asked");
+        let as_without_one = printed(&core, "codex", Some("main")).await;
+        assert!(started.exists());
+        assert!(as_without_one[0].ends_with("\tconfigured\tgpt-a, gpt-b"));
+        assert_eq!(printed(&core, "codex", None).await, as_without_one);
+    }
+
+    #[tokio::test]
+    async fn another_agent_s_models_are_printed_on_its_line_and_it_has_no_account_to_name() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let core = core_with_tools(dir.path(), &Lister::default());
+        let tools = dir.path().join("tools");
+        let started = with_codex(dir.path());
         executable(&tools.join("opencode"), "exit 1");
 
         let refused = models_read(&core, "codex", Some("work")).await;

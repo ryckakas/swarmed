@@ -771,14 +771,14 @@ describe("the mock's Claude Code models", () => {
     it("reads an account's again, after which one not read before lists the main one's", async () => {
         vi.useFakeTimers();
         const api = createMockApi();
-        const asked = api.claudeModelsRefresh("side");
+        const asked = api.modelsRefresh("claude", "side");
         await vi.advanceTimersByTimeAsync(1500);
         const read = await asked;
         expect(read.models.map((model) => model.name)).toContain("Fable 5.1");
         const claude = (await api.agents()).find((agent) => agent.id === "claude");
         expect(claude?.account_models.side).toEqual(read);
         // One read before stays as it was.
-        const work = api.claudeModelsRefresh("work");
+        const work = api.modelsRefresh("claude", "work");
         await vi.advanceTimersByTimeAsync(1500);
         expect((await work).models).toHaveLength(4);
     });
@@ -814,7 +814,8 @@ describe("the mock's agent setup", () => {
         const others = (cursor?.models ?? []).filter((model) => model !== "gpt-6.2-sol");
         expect(chosen.models).toEqual(["gpt-6.2-sol", ...others]);
         expect(chosen.default_model).toBe("gpt-6.2-sol");
-        expect((await api.agentModelsRefresh("cursor")).models).toEqual(chosen.models);
+        const read = await api.modelsRefresh("cursor", null);
+        expect(read.models.map((model) => model.value)).toEqual(chosen.models);
         await expect(api.agentDefaultModel("cursor", "nope")).rejects.toThrow();
         // Codex keeps its own default: there is none to choose.
         await expect(api.agentDefaultModel("codex", "gpt-6.2-sol")).rejects.toThrow();

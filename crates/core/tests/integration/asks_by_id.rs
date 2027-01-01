@@ -55,7 +55,8 @@ Ask what the agent can do or how it does it, never which agent it is. What is sp
 - what it can do, as a yes, a no or a value: a field of `Capabilities` (agents.rs), set in its entry in agent_setup.rs
 - how a session on it runs, and what it is asked or sent there: a method of `AgentBackend` (agent/mod.rs)
 - what Swarmed reads of its own files: a method of `OwnConfig` (own_config.rs)
-- a table that needs no running agent (usage, commands, models): a static registry by id, as `READERS` (account_usage/readers.rs), `TABLES` (commands.rs) and `own_configs()` (own_config.rs) are, and as `KNOWN` (agent_setup.rs) is for how an agent is installed, signed in to and brought up to date";
+- where the models offered for it come from: a `ModelSource` (model_sources.rs), named in its entry in `KNOWN` (agent_setup.rs)
+- a table that needs no running agent (usage, commands): a static registry by id, as `READERS` (account_usage/readers.rs), `TABLES` (commands.rs) and `own_configs()` (own_config.rs) are, and as `KNOWN` (agent_setup.rs) is for how an agent is installed, signed in to and brought up to date";
 
 /// Why a place stays, for good.
 const OUTSIDE: &str = "stays (#1004): each agent keeps the conversations started outside Swarmed \
@@ -66,21 +67,14 @@ const CLOUD: &str = "stays (#1004): which of a session's conversations its provi
 const FIRST: &str = "stays: the default agent comes first in the list";
 const PROGRAM: &str = "stays: the program's name at the start of a command line, and no agent's id";
 
-/// Why a place is still there: the issue that ends it.
-const MODELS: &str = "until #1001: one source of models per agent";
-
 /// The places there are: the file, how many it has, and why. A file with places of two kinds is
 /// here twice.
 const LISTED: &[(&str, usize, &str)] = &[
-    ("cli/src/main.rs", 1, MODELS),
     ("cli/src/session.rs", 1, OUTSIDE),
     ("core/src/accounts.rs", 4, ACCOUNTS),
-    ("core/src/agent_upkeep/reading.rs", 1, MODELS),
     ("core/src/agents.rs", 1, FIRST),
     ("core/src/builtin_mcp.rs", 2, PROGRAM),
-    ("core/src/claude_models.rs", 5, MODELS),
     ("core/src/cloud.rs", 1, CLOUD),
-    ("core/src/lib.rs", 1, MODELS),
     ("core/src/outside.rs", 3, OUTSIDE),
     ("core/src/paths.rs", 1, ACCOUNTS),
 ];
@@ -723,7 +717,7 @@ fn more_places_than_listed_fail_as_fewer_do_and_so_does_a_listed_file_that_is_go
         found("core/src/none.rs", &[]),
     ]);
     let listed = [
-        ("core/src/even.rs", 1, MODELS),
+        ("core/src/even.rs", 1, OUTSIDE),
         ("core/src/even.rs", 2, PROGRAM),
         ("core/src/fewer.rs", 2, ACCOUNTS),
         ("core/src/gone.rs", 1, ACCOUNTS),

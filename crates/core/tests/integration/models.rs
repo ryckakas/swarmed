@@ -634,7 +634,7 @@ async fn claude_code_offers_its_four_aliases_until_a_list_is_read_and_when_askin
     let aliases = ["opus", "sonnet", "haiku", "fable"];
     assert_eq!(values(&core.models_offered(CLAUDE, None)), aliases);
     // Nothing here can ask: it says so, and the aliases stay.
-    let refused = core.claude_models_refresh(None).await;
+    let refused = core.models_refresh(CLAUDE, None).await;
     assert!(
         matches!(&refused, Err(Error::ModelsUnread(why)) if why.contains("nothing here")),
         "{refused:?}"
@@ -643,7 +643,7 @@ async fn claude_code_offers_its_four_aliases_until_a_list_is_read_and_when_askin
     let lister = Lister::default();
     *lister.version.lock().expect("not poisoned") = "2.1.348".to_string();
     common::lists(&mut core, lister.answers());
-    let read = core.claude_models_refresh(None).await.expect("reads");
+    let read = core.models_refresh(CLAUDE, None).await.expect("reads");
     assert_eq!(values(&read), ["opus", "fable", "claude-fable-5-1"]);
     let claude = core.agents().into_iter().find(|agent| agent.id == CLAUDE);
     let claude = claude.expect("listed");
@@ -652,14 +652,14 @@ async fn claude_code_offers_its_four_aliases_until_a_list_is_read_and_when_askin
 
     // Asking again fails: what was read before stays, and the refusal says why.
     lister.failing.store(true, Ordering::SeqCst);
-    let failed = core.claude_models_refresh(None).await;
+    let failed = core.models_refresh(CLAUDE, None).await;
     let Err(Error::ModelsUnread(why)) = &failed else {
         panic!("{failed:?}");
     };
     assert_eq!(why, "it did not answer in time");
     assert_eq!(core.models_offered(CLAUDE, None), read);
     // An account that is not there is refused before anything is asked.
-    let missing = core.claude_models_refresh(Some("nope")).await;
+    let missing = core.models_refresh(CLAUDE, Some("nope")).await;
     assert!(
         matches!(missing, Err(Error::NoSuchAccount(_))),
         "{missing:?}"
@@ -672,8 +672,8 @@ async fn each_account_s_models_are_what_its_sessions_may_be_started_on() {
     let fx = fixture();
     let lister = Lister::default();
     let core = core_with_accounts(&fx, &lister).await;
-    core.claude_models_refresh(None).await.expect("reads");
-    core.claude_models_refresh(Some("work"))
+    core.models_refresh(CLAUDE, None).await.expect("reads");
+    core.models_refresh(CLAUDE, Some("work"))
         .await
         .expect("reads");
     assert_eq!(lister.asked(), [None, Some(dir_of(&fx, "work"))]);
@@ -724,8 +724,8 @@ async fn a_role_s_default_model_is_passed_over_on_an_account_that_does_not_offer
     let fx = fixture();
     let lister = Lister::default();
     let core = core_with_accounts(&fx, &lister).await;
-    core.claude_models_refresh(None).await.expect("reads");
-    core.claude_models_refresh(Some("work"))
+    core.models_refresh(CLAUDE, None).await.expect("reads");
+    core.models_refresh(CLAUDE, Some("work"))
         .await
         .expect("reads");
     // Saved, since an account offers it.
@@ -927,8 +927,8 @@ async fn removing_an_account_forgets_its_models_and_only_models_are_kept() {
     common::lists(&mut core, lister.answers());
     core.account_add("work", CLAUDE, &dir_of(&fx, "work"))
         .expect("adds");
-    core.claude_models_refresh(None).await.expect("reads");
-    core.claude_models_refresh(Some("work"))
+    core.models_refresh(CLAUDE, None).await.expect("reads");
+    core.models_refresh(CLAUDE, Some("work"))
         .await
         .expect("reads");
 
@@ -1010,7 +1010,7 @@ async fn a_kept_list_that_cannot_be_read_is_none_and_one_with_more_in_it_is_read
     let fx = fixture();
     let mut core = core_with_project(&fx).await;
     common::lists(&mut core, Lister::default().answers());
-    core.claude_models_refresh(None).await.expect("reads");
+    core.models_refresh(CLAUDE, None).await.expect("reads");
     for unread in [
         "",
         "not json",
@@ -1041,7 +1041,10 @@ async fn why_claude_code_s_models_could_not_be_read_is_said_whether_it_is_found_
     let mut core = core_with_project(&fx).await;
     // It is asked without being looked for first, unlike any other agent.
     core.set_tool_dirs(Vec::new());
-    let refused = core.claude_models_refresh(None).await.expect_err("refused");
+    let refused = core
+        .models_refresh(CLAUDE, None)
+        .await
+        .expect_err("refused");
     assert_eq!(
         refused.to_string(),
         "Claude Code's models could not be read: nothing here can ask Claude Code"
@@ -1050,10 +1053,13 @@ async fn why_claude_code_s_models_could_not_be_read_is_said_whether_it_is_found_
 
     let lister = Lister::default();
     common::lists(&mut core, lister.answers());
-    let read = core.claude_models_refresh(None).await.expect("reads");
+    let read = core.models_refresh(CLAUDE, None).await.expect("reads");
     assert_eq!(read, listed(false));
     lister.failing.store(true, Ordering::SeqCst);
-    let refused = core.claude_models_refresh(None).await.expect_err("refused");
+    let refused = core
+        .models_refresh(CLAUDE, None)
+        .await
+        .expect_err("refused");
     assert_eq!(
         refused.to_string(),
         "Claude Code's models could not be read: it did not answer in time"
@@ -1069,7 +1075,7 @@ async fn an_account_of_another_agent_has_none_of_claude_code_s_models() {
     let dir = dir_of(&fx, "theirs").display().to_string();
     let theirs = "INSERT INTO accounts (name, agent, dir) VALUES ('theirs', 'codex', ?1)";
     db(&fx).execute(theirs, [dir]).expect("writes");
-    let refused = core.claude_models_refresh(Some("theirs")).await;
+    let refused = core.models_refresh(CLAUDE, Some("theirs")).await;
     assert_eq!(
         refused.expect_err("refused").to_string(),
         "account `theirs` is for `codex`, not Claude Code"
@@ -1097,7 +1103,7 @@ async fn front_ends_are_told_of_models_read_only_where_they_differ_from_those_ke
     let core = core_with_accounts(&fx, &lister).await;
     let read = async |account, version: &str| {
         *lister.version.lock().expect("not poisoned") = version.to_string();
-        let read = core.claude_models_refresh(account).await;
+        let read = core.models_refresh(CLAUDE, account).await;
         read.expect("reads");
     };
     let mut heard = core.subscribe();
@@ -1193,8 +1199,8 @@ async fn every_model_offered_is_said_once_claude_code_s_first_account_by_account
         every_model(&core),
         "opus, sonnet, haiku, fable, gpt-a, gpt-b, own"
     );
-    core.claude_models_refresh(None).await.expect("reads");
-    core.claude_models_refresh(Some("work"))
+    core.models_refresh(CLAUDE, None).await.expect("reads");
+    core.models_refresh(CLAUDE, Some("work"))
         .await
         .expect("reads");
     // The main account's, then each other's by its name, the aliases where none were read; then the
@@ -1220,7 +1226,7 @@ async fn an_agent_is_listed_with_its_models_its_default_and_those_of_its_account
     let cursor = ["auto", "gpt-b"].map(String::from).to_vec();
     core.agent_configure("cursor", Some(cursor))
         .expect("sets up");
-    core.claude_models_refresh(None).await.expect("reads");
+    core.models_refresh(CLAUDE, None).await.expect("reads");
 
     let plain = |names: &[&str]| -> Vec<ModelInfo> {
         names.iter().copied().map(ModelInfo::plain).collect()
@@ -1259,7 +1265,7 @@ async fn an_agent_is_listed_with_its_models_its_default_and_those_of_its_account
     assert_eq!(listed_as.collect::<Vec<_>>(), expected);
 
     // The account's own, with its default, once they are read; the main account's stay.
-    core.claude_models_refresh(Some("work"))
+    core.models_refresh(CLAUDE, Some("work"))
         .await
         .expect("reads");
     let claude = claude_in(&core);
@@ -1294,7 +1300,7 @@ async fn nothing_starts_claude_code_where_the_scripted_agent_stands_in_for_it() 
     let mut core = core_with_project(&fx).await;
     only_there(&mut core);
     core.arrive().expect("keeps house");
-    let by_hand = core.claude_models_refresh(None).await;
+    let by_hand = core.models_refresh(CLAUDE, None).await;
     assert!(by_hand.is_err(), "{by_hand:?}");
     nothing_ran(&fx);
     core.agents_upkeep_due().await.expect("looks");

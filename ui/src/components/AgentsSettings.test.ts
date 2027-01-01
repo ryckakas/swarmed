@@ -1,14 +1,24 @@
-import { describe, expect, it } from "vitest";
-import type { AgentSetup } from "../api/types";
+import { createElement } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { api } from "../api";
+import type { AgentSetup, ModelList } from "../api/types";
+import { useStore } from "../store";
+import { drawnAgain, forgotten } from "../testHooks";
 import { wordsFor } from "../wording";
 import {
     accountModelsLine,
     foldedAtFirst,
     modelsSummary,
+    OwnModels,
     ownModelsLine,
     pickedModelsLine,
     readAgainSaid,
 } from "./AgentsSettings";
+
+vi.mock("react", async (original) => ({
+    ...(await original<typeof import("react")>()),
+    ...(await import("../testHooks")).hooks,
+}));
 
 const cursor: AgentSetup = {
     id: "cursor",
@@ -42,6 +52,78 @@ describe("ownModelsLine", () => {
         const none = { ...cursor, models: [], default_model: null };
         expect(ownModelsLine(none, true)).toBe("Asking Cursor which models it offers…");
         expect(ownModelsLine(none, false)).toContain("has not said");
+    });
+});
+
+describe("the models of an agent that is asked for them", () => {
+    // One that has said nothing yet is asked as soon as it is shown.
+    const silent: AgentSetup = { ...cursor, models: [], default_model: null };
+    const report = vi.fn();
+    const onChange = vi.fn();
+    // A store drawn on the server is its initial state.
+    const initial = useStore.getInitialState();
+    const before = { ...initial };
+    let models: { said(list: ModelList): void; refused(why: Error): void };
+    let setups: { said(list: AgentSetup[]): void; refused(why: Error): void };
+
+    const button = () => {
+        const parts = { setup: silent, onChange, onDefault: () => undefined };
+        const html = drawnAgain(createElement(OwnModels, parts));
+        return /<button[^>]*>([^<]*)<\/button>/.exec(html)?.[0] ?? "";
+    };
+    const settled = () => new Promise((turn) => setTimeout(turn));
+
+    beforeEach(() => {
+        report.mockClear();
+        onChange.mockClear();
+        Object.assign(initial, { report });
+        vi.spyOn(api, "modelsRefresh").mockReturnValue(
+            new Promise((said, refused) => {
+                models = { said, refused };
+            }),
+        );
+        vi.spyOn(api, "agentSetups").mockReturnValue(
+            new Promise((said, refused) => {
+                setups = { said, refused };
+            }),
+        );
+        // What it does once drawn shows when it is drawn next.
+        button();
+    });
+    afterEach(() => {
+        forgotten();
+        Object.assign(initial, before);
+        vi.restoreAllMocks();
+    });
+
+    it("are being asked for until they and the setup they are in have both come", async () => {
+        expect(api.modelsRefresh).toHaveBeenCalledExactlyOnceWith("cursor", null);
+        expect(button()).toMatch(/disabled="".*Asking…/);
+        expect(api.agentSetups).not.toHaveBeenCalled();
+        models.said({ default: null, models: [] });
+        await settled();
+        expect(api.agentSetups).toHaveBeenCalledOnce();
+        expect(button()).toMatch(/disabled="".*Asking…/);
+        expect(onChange).not.toHaveBeenCalled();
+        setups.said([{ ...cursor, id: "grok" }, cursor]);
+        await settled();
+        expect(onChange).toHaveBeenCalledExactlyOnceWith(cursor);
+        expect(button()).toMatch(/type="button" class="button">Read the .* again/);
+        expect(report).not.toHaveBeenCalled();
+    });
+
+    it.each(["the agent", "the setup"])("stay as they were where %s cannot be read", async (of) => {
+        const why = new Error("not signed in");
+        if (of === "the agent") {
+            models.refused(why);
+        } else {
+            models.said({ default: null, models: [] });
+            setups.refused(why);
+        }
+        await settled();
+        expect(report).toHaveBeenCalledExactlyOnceWith(why);
+        expect(onChange).not.toHaveBeenCalled();
+        expect(button()).toMatch(/type="button" class="button">Read the .* again/);
     });
 });
 

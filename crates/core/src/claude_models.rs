@@ -1,7 +1,8 @@
 //! Claude Code's models, kept per account: what each account's `/model` picker offers, read
 //! from Claude Code itself (`agent/claude/models.rs`, through [`AgentBackend::models`]), so that
 //! every model it offers can be chosen, pinned versions such as `claude-fable-5-1` among them, and
-//! an organisation's `availableModels` is followed.
+//! an organisation's `availableModels` is followed. This is the source [`PerAccount`]
+//! (`model_sources.rs`), through which all else asks for them.
 //!
 //! - **Kept per account** in the `claude_models` table (`store.rs`): the list as JSON
 //!   ([`ModelList`]), the Claude Code version that gave it, and when; `''` is the main account.
@@ -9,7 +10,7 @@
 //! - **Until a list is had**, or when asking fails, the four aliases are offered, as before
 //!   there were lists (`agents::claude_fallback`). A failure keeps what was kept before.
 //! - **Read again** when the user asks (Settings, `swarmed agent models claude`,
-//!   [`Core::claude_models_refresh`]), and by itself when a session on a subscription sign-in
+//!   [`Core::models_refresh`]), and by itself when a session on a subscription sign-in
 //!   reports a Claude Code version other than the one its account's list was read with, or
 //!   none was read yet ([`heard`]): in the background, at most once per account and version in
 //!   a process, and one at a time per account ([`Asked`]), so that a failure is not tried again
@@ -24,7 +25,7 @@
 //!   account, and with it its list, is removed (`accounts.rs`). A list another Swarmed on the
 //!   same data stored or forgot, such as `swarmed agent models claude` in a terminal, is told
 //!   the same way once this one notices it (`elsewhere.rs`).
-//! - **Who reads them** ([`Core::models_offered`]), each for the account the session runs on:
+//! - **Who asks for them** ([`Core::models_offered`]), each for the account the session runs on:
 //!   the models an agent asks for a session it starts (`peers.rs`), a role's default model
 //!   (`roles.rs`), the `/model` and `/effort` questions (`commands.rs`); the role defaults
 //!   saved are checked against every account's ([`Core::every_model_offered`], `tasks.rs`).
@@ -39,8 +40,11 @@ use rusqlite::{OptionalExtension, params};
 
 use crate::account_usage::seconds_now;
 use crate::agent::{AgentBackend, AgentEvent, Auth, ModelsOffered};
-use crate::agents::{AgentInfo, CLAUDE, ModelList, claude_fallback};
+use crate::agent_setup::{Known, Runs};
+use crate::agent_upkeep::Unfinished;
+use crate::agents::{ModelList, claude_fallback};
 use crate::error::{Error, Result};
+use crate::model_sources::{ModelSource, Reading, models_of};
 use crate::sessions::Live;
 use crate::settings::Settings;
 use crate::store::Store;
@@ -109,13 +113,39 @@ fn claude_list(store: &Store, account: Option<&str>) -> ModelList {
     kept.map_or_else(claude_fallback, |kept| kept.list)
 }
 
-/// The names of Claude Code's accounts.
-fn claude_accounts(store: &Store) -> Vec<String> {
-    let accounts = store.accounts().unwrap_or_default();
-    let claude = accounts
-        .into_iter()
-        .filter(|account| account.agent == CLAUDE);
-    claude.map(|account| account.name).collect()
+/// Claude Code lists its models itself, for each of its accounts ([`AgentBackend::models`]).
+pub(crate) struct PerAccount;
+
+impl ModelSource for PerAccount {
+    fn told(&self) -> &'static str {
+        "built_in"
+    }
+
+    fn per_account(&self) -> bool {
+        true
+    }
+
+    fn offered(&self, core: &Core, _agent: &str, account: Option<&str>) -> ModelList {
+        claude_list(&core.store(), account)
+    }
+
+    fn read_by_hand<'a>(
+        &self,
+        core: &'a Core,
+        agent: &'static Known,
+        account: Option<&'a str>,
+    ) -> Reading<'a, Error> {
+        Box::pin(core.claude_models_read(agent, account))
+    }
+
+    fn read_by_itself<'a>(
+        &self,
+        core: &'a Core,
+        agent: &'static Known,
+        _runs: &'a Runs,
+    ) -> Option<Reading<'a, Unfinished>> {
+        Some(Box::pin(core.claude_models_reread(agent)))
+    }
 }
 
 /// Keeps `offered` as `account`'s list and, if its models changed, tells front ends.
@@ -140,104 +170,50 @@ pub(crate) fn models_changed() -> AgentEvent {
 }
 
 impl Core {
-    /// Reads again which models Claude Code offers `account`, the main account for `None`,
-    /// keeps them and returns them. Claude Code is started briefly on the account and asked,
-    /// without calling a model. Refused for an account that is not there; if Claude Code
-    /// cannot be asked, or does not answer, the list kept before stays, and the refusal says
-    /// why ([`Error::ModelsUnread`]).
-    pub async fn claude_models_refresh(&self, account: Option<&str>) -> Result<ModelList> {
-        let list = self.claude_models_read(account).await?;
-        self.upkeep_read_by_hand(CLAUDE)?;
-        Ok(list)
-    }
-
-    /// What [`Core::claude_models_refresh`] does, asked for by hand or not (`agent_upkeep.rs`).
-    pub(crate) async fn claude_models_read(&self, account: Option<&str>) -> Result<ModelList> {
-        let dir = self.claude_account_dir(account)?;
+    /// Asks `agent`, which is Claude Code, which models it offers `account`, the main account for
+    /// `None`, and keeps them.
+    async fn claude_models_read(&self, agent: &'static Known, account: Option<&str>) -> Result<()> {
+        let dir = self.claude_account_dir(agent, account)?;
         // Out of the agents' lock before it is asked, which takes a while.
-        let backend = self.agents_now().backend(CLAUDE)?;
+        let backend = self.agents_now().backend(agent.id)?;
         let asking = backend
             .models(dir)
             .ok_or_else(|| Error::ModelsUnread("nothing here can ask Claude Code".to_string()))?;
         let offered = asking.await.map_err(Error::ModelsUnread)?;
-        keep_and_tell(&self.store, &self.live, account, &offered)?;
-        Ok(offered.list)
+        keep_and_tell(&self.store, &self.live, account, &offered)
     }
 
-    /// The names of Claude Code's accounts besides the main one.
-    pub(crate) fn claude_account_names(&self) -> Vec<String> {
-        claude_accounts(&self.store())
+    /// Reads `agent`'s models for every account, whatever becomes of one of them. The first that
+    /// could not be read is the failure.
+    async fn claude_models_reread(
+        &self,
+        agent: &'static Known,
+    ) -> std::result::Result<(), Unfinished> {
+        let main = self.claude_models_read(agent, None).await;
+        let mut read = main.map_err(Unfinished::from);
+        for account in self.account_names(agent.id) {
+            let next = self.claude_models_read(agent, Some(&account)).await;
+            let failed = |error| Unfinished::Failed(format!("account `{account}`: {error}"));
+            read = read.and_then(|()| next.map_err(failed));
+        }
+        read
     }
 
-    /// The directory of Claude Code's account `account`, `None` for the main account; refused
-    /// for one that is not there or is another agent's.
-    fn claude_account_dir(&self, account: Option<&str>) -> Result<Option<PathBuf>> {
+    /// The directory of `agent`'s account `account`, `None` for the main account; refused for one
+    /// that is not there or is another agent's.
+    fn claude_account_dir(&self, agent: &Known, account: Option<&str>) -> Result<Option<PathBuf>> {
         let Some(name) = account else {
             return Ok(None);
         };
         let found = self.store().account(name)?;
         let found = found.ok_or_else(|| Error::NoSuchAccount(name.to_string()))?;
-        if found.agent != CLAUDE {
+        if found.agent != agent.id {
             return Err(Error::AccountInvalid(format!(
-                "account `{name}` is for `{}`, not Claude Code",
-                found.agent
+                "account `{name}` is for `{}`, not {}",
+                found.agent, agent.name
             )));
         }
         Ok(Some(found.dir))
-    }
-
-    /// The models agent `agent` offers a session on `account`, the main account for `None`:
-    /// for Claude Code the account's list as last read, or the four aliases until one is;
-    /// for any other agent its own, whatever the account.
-    #[must_use]
-    pub fn models_offered(&self, agent: &str, account: Option<&str>) -> ModelList {
-        if agent != CLAUDE {
-            let models = self.agents_now().models(agent).to_vec();
-            return ModelList {
-                default: None,
-                models,
-            };
-        }
-        claude_list(&self.store(), account)
-    }
-
-    /// Every model some agent offers on some account, each once by its value: Claude Code's
-    /// on the main account, then on each named one, then the other agents', in their order.
-    pub(crate) fn every_model_offered(&self) -> Vec<String> {
-        let infos = self.agents_now().infos();
-        let others = infos.into_iter().filter(|info| info.id != CLAUDE);
-        let mut lists: Vec<ModelList> = {
-            let store = self.store();
-            let named = claude_accounts(&store);
-            let mut lists = vec![claude_list(&store, None)];
-            lists.extend(named.iter().map(|name| claude_list(&store, Some(name))));
-            lists
-        };
-        lists.extend(others.map(|info| ModelList {
-            default: None,
-            models: info.models,
-        }));
-        let mut seen = HashSet::new();
-        let values = lists.into_iter().flat_map(|list| list.models);
-        values
-            .map(|model| model.value)
-            .filter(|value| seen.insert(value.clone()))
-            .collect()
-    }
-
-    /// Fills in Claude Code's models in `info` as they are kept: the main account's, with its
-    /// default entry, and every named account's.
-    pub(crate) fn with_claude_models(&self, info: &mut AgentInfo) {
-        let store = self.store();
-        let main = claude_list(&store, None);
-        info.models = main.models;
-        info.model_default = main.default;
-        let named = claude_accounts(&store).into_iter();
-        let lists = named.map(|name| {
-            let list = claude_list(&store, Some(&name));
-            (name, list)
-        });
-        info.account_models = lists.collect();
     }
 
     /// What the run of a session on `agent` and `account`, signed in as `auth`, needs to have
@@ -250,7 +226,7 @@ impl Core {
         backend: &Arc<dyn AgentBackend>,
         auth: &Auth,
     ) -> Option<Reread> {
-        if agent != CLAUDE {
+        if !models_of(&agent).per_account() {
             return None;
         }
         let dir = match auth {

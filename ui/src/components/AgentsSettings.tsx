@@ -202,7 +202,7 @@ function ListedPart(props: SetupProps & { listed: ListedAgent; settings: Setting
                 setup={setup}
                 naming={
                     <>
-                        {agent && setup.id === CLAUDE && (
+                        {agent && setup.model_source === "built_in" && (
                             <ClaudeModels agent={agent} updates={settings.agent_updates} />
                         )}
                         {models}
@@ -364,7 +364,7 @@ function AccountModels({ agent, account }: { agent: AgentInfo; account: string |
     const count = modelsFor(agent, account).models.length;
     const ask = () => {
         setAsking(true);
-        api.claudeModelsRefresh(account)
+        api.modelsRefresh(agent.id, account)
             .then(() => useStore.getState().agentsChanged())
             .catch(report)
             .finally(() => setAsking(false));
@@ -608,11 +608,21 @@ function ModelChip({
 }
 
 /**
+ * `setup` once its agent was asked for its models again: read anew, as it also says which of them
+ * is the default.
+ */
+async function askedAgain(setup: AgentSetup): Promise<AgentSetup> {
+    await api.modelsRefresh(setup.id, null);
+    const setups = await api.agentSetups();
+    return setups.find((one) => one.id === setup.id) ?? setup;
+}
+
+/**
  * The models of an agent that knows them itself: read from the agent, not typed in. Asked
  * for by itself the first time, and again whenever the user wants the list brought up to date.
  * Where Swarmed decides its default, any of them can be made the default.
  */
-function OwnModels({
+export function OwnModels({
     setup,
     onChange,
     onDefault,
@@ -626,7 +636,7 @@ function OwnModels({
     const [asking, setAsking] = useState(false);
     const ask = () => {
         setAsking(true);
-        api.agentModelsRefresh(setup.id)
+        askedAgain(setup)
             .then(onChange)
             .catch(report)
             .finally(() => setAsking(false));

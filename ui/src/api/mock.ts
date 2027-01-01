@@ -28,6 +28,7 @@ import {
     MORE_AGENTS,
     MockClaudeModels,
     plainAgent,
+    plainModel,
 } from "./mockAgents";
 import { inMockApp } from "./mockApp";
 import { mockAppCall, mockAppCalled, mockAppShown } from "./mockApps";
@@ -1649,19 +1650,31 @@ function setupTold(setup: SampleSetup, upkeep: AgentUpkeep): AgentSetup {
 }
 
 /**
+ * The models of `asked` once they are read again: those it tells of, its default first while it is
+ * among them, or the ones picked for an agent that is not asked.
+ */
+function modelsNow(
+    asked: AgentSetup,
+    told = ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-sol"],
+): string[] {
+    return asked.model_source === "agent" ? putFirst(told, asked.default_model) : asked.models;
+}
+
+/**
  * Setting up an agent: the sample starts with OpenCode not installed, and "installs" it, and
  * Cursor set up, its default chosen here among the models it offers. How each is kept up to date
  * is `mockUpkeep.ts`'s, which goes through `host`.
  */
 function setupApi(
     hookListeners: Set<(output: HookOutput) => void>,
+    claudeModels: MockClaudeModels,
     host: Omit<UpkeepHost, "ready">,
 ): { upkeep: MockUpkeep } & Pick<
     Api,
     | "agentSetups"
     | "agentInstall"
     | "agentConfigure"
-    | "agentModelsRefresh"
+    | "modelsRefresh"
     | "agentDefaultModel"
     | "openrouterModels"
 > {
@@ -1788,15 +1801,14 @@ function setupApi(
             upkeep.installed(id);
             return setupShown(installing);
         },
-        // The default stays first while the agent still offers it.
-        agentModelsRefresh: async (id) => {
+        modelsRefresh: async (id, account) => {
             const asked = setup(id);
-            if (asked.model_source === "agent") {
-                const models = offered[id] ?? ["gpt-6.2-sol", "gpt-6.2-astra", "gpt-6.1-sol"];
-                asked.models = putFirst(models, setupShown(asked).default_model);
-                upkeep.readByHand(id);
+            if (asked.model_source === "built_in") {
+                return claudeModels.refresh(account);
             }
-            return setupShown(asked);
+            asked.models = modelsNow(setupShown(asked), offered[id]);
+            upkeep.readByHand(id);
+            return { default: null, models: asked.models.map(plainModel) };
         },
         agentConfigure: async (id, models) => {
             const configured = setup(id);
@@ -6645,7 +6657,7 @@ export function createMockApi(search = ""): Api {
         sessionState: (id) => agent.sessionState(id),
         announce: (event) => agent.announce(event),
     });
-    const { upkeep, ...agentSetup } = setupApi(hookListeners, {
+    const { upkeep, ...agentSetup } = setupApi(hookListeners, agent.claudeModels, {
         modelsRead: (id) => agent.claudeModels.readByItself(id),
         announce: (event) => agent.announce(event),
     });
@@ -6686,7 +6698,6 @@ export function createMockApi(search = ""): Api {
             ),
             ...MORE_AGENTS,
         ],
-        claudeModelsRefresh: (account) => agent.claudeModels.refresh(account),
         // A browser gives no paths, so the sample hands out some that look real: the last an
         // image in `fix-login-redirect`'s worktree, which can be drawn on there.
         pickFiles: async () => [
