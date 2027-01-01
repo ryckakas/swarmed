@@ -1,7 +1,8 @@
-import { useMemo, useState } from "react";
+import { type CSSProperties, useMemo, useState } from "react";
 import {
     axisTop,
     byModel,
+    colourOf,
     columns,
     costNote,
     type DayColumn,
@@ -15,6 +16,7 @@ import {
     modelsDetail,
     rowCost,
     rowsCoverage,
+    type Series,
     seriesOf,
 } from "../analytics";
 import type { TurnStats } from "../api/types";
@@ -35,6 +37,11 @@ const VIEW = { width: 640, height: 190, left: 46, bottom: 20, top: 8 };
 const MAX_BAR = 26;
 const GAP = 2;
 
+/** What draws a part or a swatch in a model's colour. */
+function inColour(one: Series): CSSProperties {
+    return { "--series": colourOf(one) } as CSSProperties;
+}
+
 /**
  * What the sessions did, day by day and model by model: added up, drawn, and listed under a
  * fold, closed at first, so that the totals and the chart read before the list. What the chart
@@ -45,7 +52,7 @@ export function ActivityCharts({ stats }: { stats: TurnStats[] }) {
     const [metric, setMetric] = useState<Metric>("usd");
     const [range, setRange] = useState(14);
     const days = useMemo(() => lastDays(new Date(), range), [range]);
-    const series = useMemo(() => seriesOf(stats), [stats]);
+    const series = useMemo(() => seriesOf(stats, days), [stats, days]);
     const shown = columns(stats, days, series, metric);
     const rows = byModel(stats, days);
     return (
@@ -119,7 +126,7 @@ function CostNote({ rows }: { rows: ModelRow[] }) {
 
 interface BarsProps {
     columns: DayColumn[];
-    series: string[];
+    series: Series[];
     metric: Metric;
 }
 
@@ -184,6 +191,7 @@ function Bars({ columns, series, metric }: BarsProps) {
                             />
                             <Stack
                                 values={column.values}
+                                series={series}
                                 x={x + (band - bar) / 2}
                                 width={bar}
                                 scale={plot.height / top}
@@ -217,6 +225,7 @@ function Bars({ columns, series, metric }: BarsProps) {
 
 interface StackProps {
     values: number[];
+    series: Series[];
     x: number;
     width: number;
     /** View-box units for one unit of the metric. */
@@ -226,10 +235,10 @@ interface StackProps {
 }
 
 /** A day's column: one part for each series that did something, with the page showing between. */
-function Stack({ values, x, width, scale, base }: StackProps) {
+function Stack({ values, series, x, width, scale, base }: StackProps) {
     let from = base;
-    return values.map((value, index) => {
-        const height = value * scale;
+    return series.map((one, index) => {
+        const height = (values[index] ?? 0) * scale;
         from -= height;
         if (height <= 0) {
             return null;
@@ -238,9 +247,9 @@ function Stack({ values, x, width, scale, base }: StackProps) {
         const drawn = Math.max(1, height - GAP);
         return (
             <rect
-                // biome-ignore lint/suspicious/noArrayIndexKey: the series never reorder
-                key={index}
-                className={`activity-series-${index}`}
+                key={one.model}
+                className="activity-series"
+                style={inColour(one)}
                 x={x}
                 y={from + (height - drawn)}
                 width={width}
@@ -253,7 +262,7 @@ function Stack({ values, x, width, scale, base }: StackProps) {
 
 interface ToldProps {
     column: DayColumn;
-    series: string[];
+    series: Series[];
     metric: Metric;
     /** Where the column is, as a share of the chart's width. */
     at: number;
@@ -264,7 +273,7 @@ function Told({ column, series, metric, at }: ToldProps) {
     const words = useWords();
     const silent = metric === "usd" ? column.unpriced : 0;
     const parts = series
-        .map((name, index) => ({ name, index, value: column.values[index] ?? 0 }))
+        .map((one, index) => ({ one, value: column.values[index] ?? 0 }))
         .filter((part) => part.value > 0);
     return (
         <div
@@ -276,11 +285,11 @@ function Told({ column, series, metric, at }: ToldProps) {
                 {dayLabel(column.day)}
                 <span>{formatMetric(metric, column.total)}</span>
             </p>
-            {parts.map((part) => (
-                <p key={part.name}>
-                    <i className={`activity-swatch activity-series-${part.index}`} />
-                    {part.name}
-                    <span>{formatMetric(metric, part.value)}</span>
+            {parts.map(({ one, value }) => (
+                <p key={one.model}>
+                    <i className="activity-swatch activity-series" style={inColour(one)} />
+                    {one.model}
+                    <span>{formatMetric(metric, value)}</span>
                 </p>
             ))}
             {silent > 0 && (
@@ -295,21 +304,20 @@ function Told({ column, series, metric, at }: ToldProps) {
 }
 
 /**
- * Which colour is which model, and for a cost, on a line of their own, the models that reported
- * none, which the chart draws nothing of. One model needs no key: the line folding the table
- * names it.
+ * Which colour is which model, and for a cost, last and together, the models that reported none,
+ * which the chart draws nothing of. One model needs no key: the line folding the table names it.
  */
-function Legend({ series, rows, metric }: { series: string[]; rows: ModelRow[]; metric: Metric }) {
+function Legend({ series, rows, metric }: { series: Series[]; rows: ModelRow[]; metric: Metric }) {
     const { keyed, silent } = legendOf(series, rows, metric);
     if (keyed.length + silent.length === 0) {
         return null;
     }
     return (
         <ul className="activity-legend">
-            {keyed.map(({ name, index }) => (
-                <li key={name} className="activity-key">
-                    <i className={`activity-swatch activity-series-${index}`} />
-                    {name}
+            {keyed.map((one) => (
+                <li key={one.model} className="activity-key">
+                    <i className="activity-swatch activity-series" style={inColour(one)} />
+                    {one.model}
                 </li>
             ))}
             {silent.length > 0 && (

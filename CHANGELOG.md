@@ -17,6 +17,11 @@ notice adds its line under Unreleased.
 
 ### Fixed
 
+- **The activity chart names every model you used.** Only the first four models ever used had a
+  colour and a name of their own, so one that came out later, such as Claude Opus 5.6, was drawn as
+  "Other" for good. Every model used in the days shown now has both from its first turn. It keeps
+  its hue whatever range you look at, and models that share one differ by shade. Models not used in
+  those days are no longer in the key.
 - **⌘↩ and ⌘⌫ in a text field no longer answer the agent's request.** While the agent waits for
   permission, they allow or deny it only from the message box, or with the keyboard in no field.
   Everywhere else you write they stay with the field, as in a commit message, a session's title

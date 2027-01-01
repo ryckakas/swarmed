@@ -2126,18 +2126,23 @@ function snapshotApi(
 }
 
 /**
- * A few weeks of made-up work on four models, ending today, with two quiet days. Codex reports
- * no cost, and Grok Build prices only some of its turns, as on a sign-in it prices nothing for.
+ * A few weeks of made-up work, ending today, with two quiet days, on models of which one came out
+ * last week. Codex reports no cost, and Grok Build prices only some of its turns, as on a sign-in
+ * it prices nothing for.
  */
 function sampleAnalytics(today: Date): TurnStats[] {
-    const models: [agent: string, model: string, usd: number, priced: number][] = [
+    const models: [agent: string, model: string, usd: number, priced: number, since?: number][] = [
         ["claude", "claude-opus-5-5", 2.4, 1],
         ["claude", "claude-haiku-5-5", 0.3, 1],
         ["codex", "gpt-6.1-sol", 0, 0],
         ["grok", "grok-4.7", 0.6, 2 / 3],
+        ["claude", "claude-fable-5-2", 1.1, 1],
+        ["opencode", "openrouter/deepseek/deepseek-v4.1-flash", 0.2, 1],
+        ["claude", "claude-opus-5-6", 2.1, 1, 17],
     ];
     return lastDays(today, 24).flatMap((day, index) =>
         models
+            .filter(([, , , , since = 0]) => index >= since)
             .filter((_, at) => index % 7 !== 5 && (index + at) % 4 !== 0)
             .map(([agent, model, usd, priced], at): TurnStats => {
                 const busy = 1 + ((index * 7 + at * 3) % 5);

@@ -2,17 +2,19 @@ import { describe, expect, it } from "vitest";
 import {
     axisTop,
     byModel,
+    colourOf,
     columns,
     costNote,
     dayLabel,
     formatMetric,
+    HUES,
     lastDays,
     legendOf,
     type ModelRow,
     modelsDetail,
-    OTHER,
     rowCost,
     rowsCoverage,
+    type Series,
     seriesOf,
 } from "./analytics";
 import type { TurnStats } from "./api/types";
@@ -31,6 +33,10 @@ const entry = (day: string, model: string, extra: Partial<TurnStats> = {}): Turn
     ...extra,
 });
 
+/** Series as the chart has them, for what does not look at their colours. */
+const drawn = (...models: string[]): Series[] =>
+    models.map((model, hue) => ({ model, hue, shade: 0 }));
+
 describe("lastDays", () => {
     it("ends today and crosses a month's end", () => {
         expect(lastDays(new Date(2026, 10, 2), 4)).toEqual([
@@ -43,26 +49,69 @@ describe("lastDays", () => {
 });
 
 describe("seriesOf", () => {
-    it("keeps the models in the order they first appear", () => {
-        const stats = [entry("d1", "opus"), entry("d1", "haiku"), entry("d2", "opus")];
-        expect(seriesOf(stats)).toEqual(["opus", "haiku"]);
+    /** `count` models, each used on a day of its own: `m0` on `d0`, `m1` on `d1` and so on. */
+    const oneADay = (count: number) =>
+        Array.from({ length: count }, (_, at) => entry(`d${at}`, `m${at}`));
+    const daysOf = (stats: TurnStats[]) => stats.map((one) => one.day);
+
+    it("has the models used in the days shown, in the order they first appear", () => {
+        const stats = [
+            entry("d1", "opus"),
+            entry("d1", "old"),
+            entry("d2", "haiku"),
+            entry("d2", "opus"),
+        ];
+        expect(seriesOf(stats, ["d2"]).map((one) => one.model)).toEqual(["opus", "haiku"]);
     });
 
-    it("draws the models beyond the first few together", () => {
-        const stats = ["a", "b", "c", "d", "e", "f"].map((model) => entry("d1", model));
-        expect(seriesOf(stats)).toEqual(["a", "b", "c", "d", OTHER]);
+    it("names a new model however many came before it, in a colour none shown has", () => {
+        const before = oneADay(30).flatMap((one) => [one, entry(one.day, "opus")]);
+        const stats = [...before, entry("today", "opus"), entry("today", "just-released")];
+        const series = seriesOf(stats, ["today"]);
+        expect(series.map((one) => one.model)).toEqual(["opus", "just-released"]);
+        expect(new Set(series.map((one) => one.hue)).size).toBe(2);
+        expect(series.map((one) => one.shade)).toEqual([0, 0]);
+    });
+
+    it("keeps a model's hue whatever range is shown and whatever comes after it", () => {
+        const stats = oneADay(20);
+        const all = seriesOf(stats, daysOf(stats));
+        const hueOf = (series: Series[], model: string) =>
+            series.find((one) => one.model === model)?.hue;
+        expect(seriesOf(stats, ["d11"]).map((one) => one.hue)).toEqual([hueOf(all, "m11")]);
+        expect(hueOf(seriesOf(stats.slice(0, 12), ["d11"]), "m11")).toBe(hueOf(all, "m11"));
+    });
+
+    it("gives each model a colour value of its own, also where the rest share few hues", () => {
+        const lasting = ["opus", "fable", "sol"];
+        const stats = oneADay(40).flatMap((one) => [
+            ...lasting.map((model) => entry(one.day, model)),
+            one,
+        ]);
+        const series = seriesOf(stats, daysOf(stats));
+        expect(series).toHaveLength(43);
+        expect(new Set(series.map(colourOf)).size).toBe(43);
+    });
+
+    it("draws the newest of the models that share a hue in the hue itself", () => {
+        const stats = oneADay(HUES + 1);
+        const [first, ...others] = seriesOf(stats, daysOf(stats));
+        expect(first).toEqual({ model: "m0", hue: 0, shade: 1 });
+        expect(others.every((one) => one.shade === 0)).toBe(true);
+        expect(others.at(-1)?.hue).toBe(0);
     });
 });
 
 describe("columns", () => {
-    it("has a column for every day, empty ones too, and folds the rest into Other", () => {
+    it("has a column for every day, empty ones too, with a value for each model", () => {
         const stats = [
             entry("2026-11-19", "opus", { usd: 2 }),
             entry("2026-11-19", "haiku", { usd: 0.5 }),
             entry("2026-11-19", "rare", { usd: 0.25 }),
             entry("2026-11-01", "opus", { usd: 9 }),
         ];
-        const shown = columns(stats, ["2026-11-18", "2026-11-19"], ["opus", "haiku", OTHER], "usd");
+        const series = drawn("opus", "haiku", "rare");
+        const shown = columns(stats, ["2026-11-18", "2026-11-19"], series, "usd");
         expect(shown).toEqual([
             { day: "2026-11-18", values: [0, 0, 0], total: 0, unpriced: 0 },
             { day: "2026-11-19", values: [2, 0.5, 0.25], total: 2.75, unpriced: 0 },
@@ -75,7 +124,7 @@ describe("columns", () => {
             entry("2026-11-19", "gpt", { usd: 0, turns: 4, priced: 0 }),
             entry("2026-11-19", "grok", { usd: 0.5, turns: 3, priced: 2 }),
         ];
-        const [shown] = columns(stats, ["2026-11-19"], ["opus", "gpt", "grok"], "usd");
+        const [shown] = columns(stats, ["2026-11-19"], drawn("opus", "gpt", "grok"), "usd");
         expect(shown).toEqual({
             day: "2026-11-19",
             values: [2, 0, 0.5],
@@ -169,24 +218,24 @@ describe("legendOf", () => {
         entry("d1", "gpt", { agent: "codex", usd: 0, priced: 0 }),
         entry("d1", "grok", { agent: "grok", usd: 0, priced: 0 }),
     ];
-    const series = seriesOf(stats);
+    const series = seriesOf(stats, ["d1"]);
     const rows = byModel(stats, ["d1"]);
 
     it("keys every model by its colour for time and turns", () => {
         const legend = legendOf(series, rows, "turns");
-        expect(legend.keyed.map((key) => key.name)).toEqual(["opus", "gpt", "grok"]);
+        expect(legend.keyed.map((key) => key.model)).toEqual(["opus", "gpt", "grok"]);
         expect(legend.silent).toEqual([]);
     });
 
     it("puts the models that reported no cost apart for a cost", () => {
         const legend = legendOf(series, rows, "usd");
-        expect(legend.keyed).toEqual([{ name: "opus", index: 0 }]);
+        expect(legend.keyed).toEqual(drawn("opus"));
         expect(legend.silent).toEqual(["gpt", "grok"]);
     });
 
     it("keys nothing for one model, which the table's line names", () => {
         const one = [entry("d1", "opus")];
-        expect(legendOf(seriesOf(one), byModel(one, ["d1"]), "usd")).toEqual({
+        expect(legendOf(seriesOf(one, ["d1"]), byModel(one, ["d1"]), "usd")).toEqual({
             keyed: [],
             silent: [],
         });
