@@ -57,6 +57,8 @@ notice adds its line under Unreleased.
   `GROK_AUTO_PERMISSION_MODE` to `true` for Grok, its reviewer decides as before. Other values of
   `defaultMode`, such as `acceptEdits`, still let some things through unasked: see
   [Supervision](docs/coding-agents.md#supervision).
+- **A permission request of a sub-agent that Grok Build started says which sub-agent asks.**
+  Before, it looked as if Grok itself had asked.
 
 ## [0.4.42] - 2027-01-01
 

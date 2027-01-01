@@ -51,14 +51,15 @@
 //! was; one in the foreground, with `subagent_spawned`, then `subagent_finished` with
 //! `will_wake: false`, before its call ended with what it handed back (`SubagentCompleted`),
 //! and no turn of Grok's own after it; and `subagent_finished` saying `completed` with its
-//! `output`, or `failed` with an `error` and no `output`. Not tried, as Grok decided every
-//! request itself: a spawn that is refused, and a request of a sub-agent's own, which is taken
-//! to come from the session it names, or, on the agent's own session, from the one
-//! `x.ai/requestingSessionId` in its `_meta` names. Not tried either: one set to work again
-//! (what one in the foreground hands back says to continue it with `resume_from`); one in the
-//! foreground whose call ended without `subagent_finished`; `cancelled`; and whether
-//! `_x.ai/subagent/cancel` (`{subagentId}`) stops a running one: Grok answers it for an unknown
-//! id, and Swarmed sends it nothing.
+//! `output`, or `failed` with an `error` and no `output`. Seen with 1.0.92 and 1.0.122, with a
+//! stand-in model and without a sign-in: a sub-agent's request for permission came on the
+//! agent's own session and named the sub-agent's as `x.ai/requestingSessionId` in its tool
+//! call's `_meta`, where a request of Grok's own names its own session. The request's own
+//! `_meta`, never seen to hold it, is still read. Not tried: a spawn that is refused; one set
+//! to work again (what one in the foreground hands back says to continue it with
+//! `resume_from`); one in the foreground whose call ended without `subagent_finished`;
+//! `cancelled`; and whether `_x.ai/subagent/cancel` (`{subagentId}`) stops a running one: Grok
+//! answers it for an unknown id, and Swarmed sends it nothing.
 
 use std::collections::HashMap;
 
@@ -79,7 +80,8 @@ const CURSOR_TOOL: &str = "task";
 const GROK_TOOL: &str = "spawn_subagent";
 /// The `_meta` key Grok Build names a tool call's tool under.
 const GROK_TOOL_META: &str = "x.ai/tool";
-/// The `_meta` key Grok Build names the session a request on the agent's own comes from with.
+/// The key Grok Build names the session a request on the agent's own comes from with, in the
+/// `_meta` of the request's tool call.
 const REQUESTING_META: &str = "x.ai/requestingSessionId";
 /// How many of Grok Build's starters whose calls ended are kept for the sub-agents they start.
 const KEPT: usize = 8;
@@ -776,10 +778,13 @@ fn noticed(update: &Value) -> Option<&str> {
 }
 
 /// The session Grok Build says a request on the agent's own session comes from, which may be
-/// one of its sub-agents'.
+/// one of its sub-agents': in the request's tool call, or failing that in the request itself,
+/// where it was never seen.
 pub(super) fn requesting(params: &Value) -> Option<&str> {
+    let places = [params.get("toolCall"), Some(params)];
     // Not a JSON pointer: the key has a `/` in it.
-    params.get("_meta")?.get(REQUESTING_META)?.as_str()
+    let mut places = places.into_iter().flatten();
+    places.find_map(|place| place.get("_meta")?.get(REQUESTING_META)?.as_str())
 }
 
 /// The sub-agent an update on the agent's own stream belongs to, by its session id and
@@ -1370,13 +1375,23 @@ mod tests {
 
     #[test]
     fn the_session_grok_says_a_request_comes_from_is_read() {
-        let params = json!({ "sessionId": "P", "toolCall": {},
-            "_meta": { "x.ai/requestingSessionId": GROK_CHILD } });
-        assert_eq!(requesting(&params), Some(GROK_CHILD));
-        assert_eq!(requesting(&json!({ "sessionId": "P" })), None);
-        // The agent's own request may name its own session: `child_of` takes only another's.
-        let own = json!({ "sessionId": "P", "_meta": { "x.ai/requestingSessionId": "P" } });
+        let named = |session: &str| json!({ "x.ai/requestingSessionId": session });
+        let in_call = json!({ "sessionId": "P", "toolCall": { "_meta": named(GROK_CHILD) } });
+        assert_eq!(requesting(&in_call), Some(GROK_CHILD));
+        // The agent's own request names its own session: `child_of` takes only another's.
+        let own = json!({ "sessionId": "P", "toolCall": { "_meta": named("P") } });
         assert_eq!(requesting(&own), Some("P"));
+        let beside_it = json!({ "sessionId": "P", "toolCall": {}, "_meta": named(GROK_CHILD) });
+        assert_eq!(requesting(&beside_it), Some(GROK_CHILD));
+        let both = json!({ "sessionId": "P", "toolCall": { "_meta": named(GROK_CHILD) },
+            "_meta": named("P") });
+        assert_eq!(
+            requesting(&both),
+            Some(GROK_CHILD),
+            "the tool call's counts"
+        );
+        let none = json!({ "sessionId": "P", "toolCall": { "_meta": { "x.ai/tool": {} } } });
+        assert_eq!(requesting(&none), None);
     }
 
     /// What Cursor says of a sub-agent on the agent's session, `body` besides.

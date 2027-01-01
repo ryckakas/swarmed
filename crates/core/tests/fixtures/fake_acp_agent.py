@@ -96,6 +96,8 @@ of "background", which only the turn Grok takes up by itself is priced by.
 Set FAKE_ACP_GROK_FINISH_IN_TURN=1 to have the sub-agent of "grok subagent" finish within the
 turn that started it, as a quick one did with Grok Build 1.0.92: `subagent_finished` comes
 before the turn ends, and Grok's own turn begins at once after it.
+Set FAKE_ACP_GROK_ASK_LATE=1 to have the sub-agent of "grok subagent" ask permission 0.2 s after
+the turn that started it ended, not within it.
 """
 import json
 import os
@@ -561,17 +563,21 @@ GROK_CHILD_TASK = {"task_id": "task_c", "command": "pnpm test", "description": "
                    "cwd": "/w", "kind": "bash", "output_file": "/w/.grok/terminal/call_child.log"}
 GROK_FOREGROUND = os.environ.get("FAKE_ACP_GROK_FOREGROUND") == "1"
 GROK_FINISH_IN_TURN = os.environ.get("FAKE_ACP_GROK_FINISH_IN_TURN") == "1"
+GROK_ASK_LATE = os.environ.get("FAKE_ACP_GROK_ASK_LATE") == "1"
 
 
-def grok_ask(session, tool_call, meta=None):
-    """A permission request of Grok Build's, with the options it offers."""
+def grok_ask(session, tool_call, asking):
+    """A permission request of Grok Build's, with the options it offers, from session `asking`.
+
+    Seen with Grok 1.0.92 and 1.0.122, with a stand-in model and without a sign-in: every request
+    came on the agent's own session and named the one that asks in its tool call's `_meta`, never
+    in the request's own."""
     state["requests"] += 1
     state["permission_id"] = state["requests"]
-    params = {"sessionId": session, "toolCall": tool_call,
+    named = {**tool_call, "_meta": {**tool_call.get("_meta", {}), "x.ai/requestingSessionId": asking}}
+    params = {"sessionId": session, "toolCall": named,
               "options": [{"optionId": "allow-once", "name": "Yes, run this subagent", "kind": "allow_once"},
                           {"optionId": "reject-once", "name": "No", "kind": "reject_once"}]}
-    if meta is not None:
-        params["_meta"] = meta
     send({"id": state["requests"], "method": "session/request_permission", "params": params})
 
 
@@ -589,8 +595,8 @@ def grok_subagent(session):
                 "_meta": GROK_TOOL}
     update(session, {"sessionUpdate": "tool_call_update", **retitled})
     state["grok"] = "spawn"
-    # As the issue records Grok 1.0.92's own request: naming its own session as the one asking.
-    grok_ask(session, retitled, meta={"x.ai/requestingSessionId": session})
+    # As seen of a request of Grok's own: it names its own session as the one asking.
+    grok_ask(session, retitled, asking=session)
 
 
 def grok_spawned(session):
@@ -667,13 +673,17 @@ def grok_spawn_answered(result):
                         "rawInput": command,
                         "_meta": {"x.ai/tool": {"version": 1, "name": "run_terminal_command", "kind": "execute"}}})
     state["grok"] = "child"
-    # ASSUMED, not seen: Grok 1.0.92 answered every request itself in the probe, so how it asks
-    # for a sub-agent's is a guess, the one the parent's request suggests: on the agent's own
-    # session, naming the sub-agent's in its `_meta`. One under the sub-agent's own session is
-    # what the protocol's shape sends ("spawn").
+    if GROK_ASK_LATE:
+        grok_root_done(session)
+        time.sleep(0.2)
+    # As seen of a sub-agent's request: on the agent's own session, naming the sub-agent's. One
+    # under the sub-agent's own session is what the protocol's shape sends ("spawn").
     grok_ask(session, {"toolCallId": "call_child", "kind": "execute", "title": "Execute `pnpm test`",
-                       "rawInput": {"variant": "Bash", **command, "is_background": False}},
-             meta={"x.ai/requestingSessionId": GROK_CHILD})
+                       "rawInput": {"variant": "Bash", **command, "is_background": False},
+                       "_meta": {"x.ai/tool": {"version": 1, "name": "run_terminal_command", "kind": "execute",
+                                               "namespace": "grok_build", "label": "Run Command",
+                                               "read_only": False, "input": command}}},
+             asking=GROK_CHILD)
 
 
 def grok_child_answered(result):
@@ -681,7 +691,7 @@ def grok_child_answered(result):
     state["grok"] = None
     if result["outcome"].get("optionId") != "allow-once":
         update(GROK_CHILD, {"sessionUpdate": "tool_call_update", "toolCallId": "call_child", "status": "failed"})
-        return grok_root_done(session)
+        return None if GROK_ASK_LATE else grok_root_done(session)
     notice(GROK_CHILD, {"sessionUpdate": "background_tasks", "tasks": [{**GROK_CHILD_TASK, "status": "running"}]})
     update(GROK_CHILD, {"sessionUpdate": "tool_call_update", "toolCallId": "call_child", "status": "completed",
                         "title": "[bg] pnpm test (task_c)",
@@ -689,7 +699,8 @@ def grok_child_answered(result):
                                      "text": "Background task task_c started"}}],
                         "rawOutput": {"type": "BackgroundTaskStarted", "task_id": "task_c", "task_type": "bash",
                                       "status": "running", "command": "pnpm test"}})
-    grok_root_done(session)
+    if not GROK_ASK_LATE:
+        grok_root_done(session)
     time.sleep(0.2)
     notice(GROK_CHILD, {"sessionUpdate": "background_tasks",
                         "tasks": [{**GROK_CHILD_TASK, "status": "completed", "exit_code": 0}]})

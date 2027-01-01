@@ -1125,8 +1125,9 @@ commands left running, with a Stop button where the agent has a way to stop them
   done. A sub-agent of Grok's shows under the call that started it, whether it runs in the
   background or Grok waits for it, and is listed while it works. It hands back what Grok says
   it ended with, and Swarmed has no way to stop it. One that ran in the background is taken up
-  by Grok in a turn of its own, as a command's end is. How a sub-agent of Grok's asks
-  permission has not been seen yet. A sub-agent's own sub-agents are not followed: they are tool
+  by Grok in a turn of its own, as a command's end is. When a sub-agent of Grok's asks
+  permission, the request names it: seen with Grok Build 1.0.92 and 1.0.122, with a stand-in
+  model and without a sign-in. A sub-agent's own sub-agents are not followed: they are tool
   calls in its conversation.
 - **Cursor** tells of its sub-agents only to a client that asks, as Swarmed does: each is shown
   under the "Task" call that started it, at work in the background until Cursor says it
