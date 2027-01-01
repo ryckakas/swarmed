@@ -84,40 +84,68 @@ fn account_auth(account: Option<PathBuf>) -> Auth {
     account.map_or(Auth::Subscription, Auth::ConfigDir)
 }
 
+/// One call of Claude Code for a short text: all that its kind decides.
+struct OneCall {
+    command: Command,
+    /// What it reads on its standard input, if anything.
+    input: Option<String>,
+    limit: Duration,
+}
+
 /// How Claude Code is asked for a short text: in one call, which uses the stored login of the
 /// account it is made on, the CLI's own or one of `accounts.rs`, and nothing else of the user's
 /// setup: no settings, no MCP servers, no tools, and no session is saved.
 impl ClaudeBackend {
-    /// What `asked` comes to, on the account whose configuration directory is `account`. Commit
-    /// messages and pull requests are written on Claude Code's smallest model, in the time that
-    /// takes, whatever is asked for.
+    /// What `asked` comes to, on the account whose configuration directory is `account`.
     fn written(&self, asked: TextAsked, account: Option<PathBuf>) -> Answering {
-        let command = self.text_command(&asked, &account_auth(account));
-        match asked.kind {
-            TextKind::Title => Box::pin(answer(command, asked.limit)),
-            TextKind::CommitMessage | TextKind::PullRequest => {
-                Box::pin(answer(command, COMMIT_TIMEOUT))
-            }
-            TextKind::Guide | TextKind::SideQuestion => {
-                Box::pin(answer_to(command, asked.input, asked.limit))
-            }
+        let OneCall {
+            command,
+            input,
+            limit,
+        } = self.text_call(asked, &account_auth(account));
+        match input {
+            Some(input) => Box::pin(answer_to(command, input, limit)),
+            None => Box::pin(answer(command, limit)),
         }
     }
 
-    /// The call for `asked`, signed in as `auth` says. What a guide or a side question is about
-    /// comes on its standard input, with only a short prompt among its arguments: a pull request's
-    /// diff or a long conversation can be far longer than one argument may be (128 KiB on Linux),
-    /// and Claude Code reads up to 10 MB from its standard input.
-    fn text_command(&self, asked: &TextAsked, auth: &Auth) -> Command {
-        let on = (asked.model.as_deref(), auth);
-        match asked.kind {
-            TextKind::Title => self.asking(asked.instructions, &asked.input, on),
-            TextKind::CommitMessage | TextKind::PullRequest => {
-                let on = (Some(WRITING_MODEL), auth);
-                self.asking(asked.instructions, &asked.input, on)
-            }
-            TextKind::Guide => self.on_standard_input(asked.instructions, GUIDE_PROMPT, on),
-            TextKind::SideQuestion => self.on_standard_input(asked.instructions, SIDE_PROMPT, on),
+    /// The call for `asked`, signed in as `auth` says. Commit messages and pull requests are
+    /// written on Claude Code's smallest model, in the time that takes, whatever is asked for.
+    ///
+    /// What a guide or a side question is about comes on its standard input, with only a short
+    /// prompt among its arguments: a pull request's diff or a long conversation can be far longer
+    /// than one argument may be (128 KiB on Linux), and Claude Code reads up to 10 MB from its
+    /// standard input.
+    fn text_call(&self, asked: TextAsked, auth: &Auth) -> OneCall {
+        let TextAsked {
+            kind,
+            instructions,
+            input,
+            model,
+            limit,
+        } = asked;
+        let on = (model.as_deref(), auth);
+        match kind {
+            TextKind::Title => OneCall {
+                command: self.asking(instructions, &input, on),
+                input: None,
+                limit,
+            },
+            TextKind::CommitMessage | TextKind::PullRequest => OneCall {
+                command: self.asking(instructions, &input, (Some(WRITING_MODEL), auth)),
+                input: None,
+                limit: COMMIT_TIMEOUT,
+            },
+            TextKind::Guide => OneCall {
+                command: self.asking(instructions, GUIDE_PROMPT, on),
+                input: Some(input),
+                limit,
+            },
+            TextKind::SideQuestion => OneCall {
+                command: self.asking(instructions, SIDE_PROMPT, on),
+                input: Some(input),
+                limit,
+            },
         }
     }
 
@@ -146,19 +174,6 @@ impl ClaudeBackend {
             .stderr(Stdio::null())
             .kill_on_drop(true);
         apply_auth(&mut command, auth, inherited());
-        command
-    }
-
-    /// One call under `instructions`, as [`ClaudeBackend::asking`], with what it is about to come
-    /// on its standard input and only the short `prompt` among its arguments.
-    fn on_standard_input(
-        &self,
-        instructions: &str,
-        prompt: &str,
-        on: (Option<&str>, &Auth),
-    ) -> Command {
-        let mut command = self.asking(instructions, prompt, on);
-        command.stdin(Stdio::piped()).stdout(Stdio::piped());
         command
     }
 }
@@ -195,6 +210,7 @@ async fn answer(mut command: Command, limit: Duration) -> Option<String> {
 /// `limit`. The input is written while the output is read, so that a program that answers
 /// before it has read everything is heard rather than waited on.
 async fn answer_to(mut command: Command, input: String, limit: Duration) -> Option<String> {
+    command.stdin(Stdio::piped()).stdout(Stdio::piped());
     let mut child = command.spawn().ok()?;
     let stdin = child.stdin.take();
     let writing = async move {
@@ -2095,7 +2111,9 @@ mod tests {
 
     /// The call for `asked`, signed in as `auth` says.
     fn call(asked: &TextAsked, auth: &Auth) -> Command {
-        ClaudeBackend::default().text_command(asked, auth)
+        ClaudeBackend::default()
+            .text_call(asked.clone(), auth)
+            .command
     }
 
     #[test]
@@ -2196,8 +2214,7 @@ mod tests {
     async fn what_a_guide_is_written_from_goes_whole_on_standard_input() {
         // Longer than one argument may be on Linux.
         let pull = "diff --git a/a b/a\n".repeat(20_000);
-        let mut cat = Command::new("cat");
-        cat.stdin(Stdio::piped()).stdout(Stdio::piped());
+        let cat = Command::new("cat");
         let answer = answer_to(cat, pull.clone(), Duration::from_secs(10)).await;
         assert_eq!(answer.as_deref(), Some(pull.as_str()));
         let failing = Command::new("false");
