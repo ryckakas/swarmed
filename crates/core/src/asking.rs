@@ -1,11 +1,14 @@
 //! One question to an agent, outside every session, for the small things an agent can write for
 //! the user: a title, a commit message, a guide. [`Core::asks`] is the one way to it.
 //!
-//! How an agent is asked is its backend's to say ([`AgentBackend::text_way`]). Where it says
-//! nothing, the agent is asked in a conversation of its own that Swarmed does not keep, held to
-//! words, with the user's keys: an agent the user added by hand needs nothing more to write. An
-//! agent with a call made for it, as Claude Code is, hands that over ([`TextWay::OwnCall`]): it is
-//! asked on an account, and is given no keys.
+//! How an agent is asked is its backend's to say ([`AgentBackend::text_way`]):
+//! - Unless its backend says otherwise, an agent is asked in a conversation of its own that Swarmed
+//!   does not keep, held to words, with the user's keys. An agent the user added by hand needs
+//!   nothing more to write.
+//! - A backend with a call of its own for it, as Claude Code's has, hands that call over
+//!   ([`TextWay::OwnCall`]). It is made on an account, and is given no keys.
+//! - A backend may also say that there is nothing to ask ([`TextWay::Nothing`]), as the scripted
+//!   one does.
 //!
 //! To add a kind of text:
 //! - give it a [`TextKind`], and say what each way makes of it: [`question`], which tag a
