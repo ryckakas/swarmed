@@ -6,8 +6,10 @@ use std::process::Command;
 use std::sync::Arc;
 use std::time::Duration;
 
-use swarmed_core::agent::{AgentEvent, Answering, FakeBackend, TextAsked, TextKind};
-use swarmed_core::{CLAUDE, ChromeCaches, Core, Paths, SessionEvent};
+use swarmed_core::agent::{AgentEvent, Answering, Auth, FakeBackend, TextAsked, TextKind};
+use swarmed_core::{
+    AgentInfo, CLAUDE, Capabilities, ChromeCaches, Core, Paths, SessionEvent, SessionOptions,
+};
 use tempfile::TempDir;
 use tokio::sync::broadcast::Receiver;
 
@@ -127,6 +129,34 @@ pub async fn core_with_project(fx: &Fixture) -> Core {
         Core::with_backend(fx.paths.clone(), Arc::new(FakeBackend::default())).expect("test setup");
     core.project_add(&fx.repo, None).await.expect("test setup");
     core
+}
+
+/// Sets up the agent `id` beside Claude Code, run by a stand-in of which nothing is known. Its own
+/// files are read by its id, as the real one's are.
+pub fn another_agent(core: &mut Core, id: &str) {
+    let info = AgentInfo {
+        id: id.into(),
+        name: id.into(),
+        models: vec![],
+        model_default: None,
+        account_models: std::collections::BTreeMap::new(),
+        default_model: None,
+        capabilities: Capabilities::default(),
+        usage: None,
+    };
+    core.add_agent(info, Arc::new(FakeBackend::default()));
+}
+
+/// A session of the task `one` on `agent`, with its agent running.
+pub fn started_on(core: &Core, agent: &str) -> i64 {
+    let options = SessionOptions {
+        agent: Some(agent.into()),
+        ..SessionOptions::default()
+    };
+    let session = core.session_new("demo", "one", &options).expect("creates");
+    core.session_start(session.id, Auth::Subscription)
+        .expect("starts");
+    session.id
 }
 
 /// The next published event, failing the test instead of hanging if the agent goes quiet.

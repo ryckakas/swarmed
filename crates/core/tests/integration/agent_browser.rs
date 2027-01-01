@@ -11,7 +11,8 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use swarmed_core::agent::{AgentEvent, Auth};
 use swarmed_core::{
-    BrowserEvent, BrowserState, Core, NewTaskOptions, SessionOptions, Settings, Viewport, hooks,
+    BrowserEvent, BrowserState, CLAUDE, Core, NewTaskOptions, SessionOptions, Settings, Viewport,
+    hooks,
 };
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpStream, UnixStream};
@@ -451,4 +452,31 @@ async fn claude_code_is_handed_back_only_the_approved_browser_servers_of_a_repos
         let given = said(&core, session, &format!("mcp: {left}")).await;
         assert_eq!(given, "none", "{left}");
     }
+}
+
+#[tokio::test]
+async fn another_agent_is_handed_back_no_browser_server_of_its_own() {
+    let fx = fixture();
+    let codex = "[mcp_servers.playwright]\ncommand = \"npx\"\nargs = [\"@playwright/mcp\"]\n";
+    std::fs::write(&fx.paths.codex_config, codex).expect("writes");
+    let mut core = core_with_project(&fx).await;
+    common::another_agent(&mut core, "codex");
+    core.task_new("demo", "one", NewTaskOptions::default(), &hooks::discard)
+        .await
+        .expect("test setup");
+    let core = Arc::new(core);
+    core.serve_session_tools().expect("serves");
+
+    // It has the browser's address, and still Codex goes on with its own as it is set up.
+    let session = common::started_on(&core, "codex");
+    let address = said(&core, session, "env: SWARMED_BROWSER").await;
+    port_of(&address);
+    assert_eq!(said(&core, session, "mcp: playwright").await, "none");
+    // It is read, and one to point: Claude Code, which has none, is handed it pointed.
+    let session = common::started_on(&core, CLAUDE);
+    let address = said(&core, session, "env: SWARMED_BROWSER").await;
+    assert_eq!(
+        said(&core, session, "mcp: playwright").await,
+        format!("npx @playwright/mcp --cdp-endpoint {address}")
+    );
 }

@@ -392,6 +392,33 @@ async fn claude_code_is_handed_back_only_the_approved_simulator_servers_of_a_rep
 }
 
 #[tokio::test]
+async fn another_agent_is_handed_back_no_simulator_server_of_its_own() {
+    let fx = fixture();
+    let kit = kit(&fx);
+    let codex = "[mcp_servers.xcode]\ncommand = \"xcodebuildmcp\"\n";
+    std::fs::write(&fx.paths.codex_config, codex).expect("writes");
+    let mut core = core_on(&fx, &kit).await;
+    common::another_agent(&mut core, "codex");
+    core.device_open(task_id(&core), IOS).await.expect("opens");
+
+    // The simulator is made and told of, and still Codex goes on with its own as it is set up.
+    let session = common::started_on(&core, "codex");
+    let udid = id_of(&core, IOS);
+    assert_eq!(said(&core, session, "env: SWARMED_IOS_DEVICE").await, udid);
+    assert_eq!(said(&core, session, "mcp: xcode").await, "none");
+    // It is read, and one to give the simulator: Claude Code, which has none, is handed it.
+    let session = common::started_on(&core, CLAUDE);
+    let given = said(&core, session, "mcp: xcode").await;
+    assert_eq!(given, "xcodebuildmcp");
+    let told = said(&core, session, "instructions").await;
+    assert!(
+        told.contains("Your `xcode` server already uses it"),
+        "{told}"
+    );
+    core.device_stop(task_id(&core), IOS).await.expect("stops");
+}
+
+#[tokio::test]
 async fn a_sessions_simulator_servers_are_those_of_the_claude_code_it_starts() {
     let fx = fixture();
     let kit = kit(&fx);
