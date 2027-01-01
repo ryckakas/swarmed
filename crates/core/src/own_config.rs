@@ -36,10 +36,10 @@ use crate::paths::{ClaudeDirs, Paths};
 use crate::repolore::Registration;
 use crate::{mcp_claude, mcp_codex, mcp_cursor, mcp_grok, mcp_opencode, skills};
 
-/// What an agent's files are read for: a session's start, or a list no session asks for
-/// ([`Where::nowhere`]). Most agents only need `paths`. Whoever builds one says which Claude
-/// Code's files are meant, so that no reader can take the main account's for a session on
-/// another (`accounts.rs`).
+/// What an agent's files are read for: the repository and the worktree a session works in, or
+/// neither of them ([`Where::nowhere`]). Most agents only need `paths`. Whoever builds one says
+/// whose files of Claude Code are meant, so that no reader can take the main account's for a
+/// session on another (`accounts.rs`).
 #[derive(Clone, Copy)]
 pub(crate) struct Where<'a> {
     /// Where each agent keeps its own files.
@@ -54,7 +54,9 @@ pub(crate) struct Where<'a> {
 }
 
 impl<'a> Where<'a> {
-    /// For what no session asks for: no repository and no worktree.
+    /// No repository and no worktree: for a list no session asks for, and for the folders of the
+    /// skills, which depend on neither (`skills.rs`). Whose files of Claude Code are read is the
+    /// caller's to say: for the skills of a session on Claude Code, its own account's.
     pub(crate) fn nowhere(paths: &'a Paths, claude: &'a ClaudeDirs) -> Self {
         let none = Path::new("");
         Self {

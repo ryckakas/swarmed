@@ -33,7 +33,7 @@ to agents, sessions, roles or Swarmed's own tools keeps to.
   speaks is detected from what it says (`agent/acp.rs`), never looked up by id. Whoever asks says
   what for (`Where`): the repository, the worktree, and the files of the account. Claude Code's are
   read from the session's account's directory (`ClaudeDirs`, `accounts.rs`); only what no session
-  asks for (`Where::nowhere`) reads the main account's.
+  asks for reads the main account's.
 - **What an agent has is not what it may be handed.** A repository's file can hold a server the
   user never approved. It counts as had (`mcp_names`), so that no other takes its name; it is never
   given to another agent (`mcp_servers`) nor back to its own (`mcp_handed_back`), where it would

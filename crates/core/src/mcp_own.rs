@@ -2,9 +2,9 @@
 //!
 //! Each agent has its own list of servers, which Swarmed reads and never writes
 //! (`own_config.rs`). This is one more, kept in `mcp.toml` in the data directory, for servers the
-//! user wants in their Swarmed sessions whichever agent runs them. A server's secrets, the values of environment
-//! variables for a program or of headers for an address, are kept in the system's keychain:
-//! the file only names them, and nothing here returns, prints or logs a value.
+//! user wants in their Swarmed sessions whichever agent runs them. A server's secrets, the values
+//! of environment variables for a program or of headers for an address, are kept in the system's
+//! keychain: the file only names them, and nothing here returns, prints or logs a value.
 //!
 //! Swarmed's built-in servers join this list when the user turns one on and nothing stands in
 //! its way (`builtin_mcp.rs`): one set up here under a built-in's name, or with its program,
@@ -213,9 +213,10 @@ impl OwnServer {
     }
 }
 
-/// The names no server set up here may have. They are the words the list has said whose a server
-/// is by since it was there ([`McpServerView::origin`]): `claude` is one of those words here, and
-/// no agent's id, so another agent's is no reason to add one.
+/// The names no server set up here may have: the words the list has said whose a server is by
+/// since it was there ([`McpServerView::origin`]). `claude` is reserved as that word, which is
+/// also Claude Code's id. What is compared with it here is a server's name and never an agent, so
+/// another agent's id is no reason to add one.
 const RESERVED: [&str; 2] = [SERVER_NAME, "claude"];
 
 /// What a front end handed over, as an entry; an error says what is wrong with it.
