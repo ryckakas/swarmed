@@ -9,7 +9,10 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 use swarmed_core::agent::{AgentEvent, Auth};
-use swarmed_core::{CHATS, Core, DevicePlatform, NewTaskOptions, SessionOptions, Settings, hooks};
+use swarmed_core::{
+    AccountChoice, AgentInfo, CHATS, CLAUDE, Capabilities, Core, DevicePlatform, NewTaskOptions,
+    SessionOptions, Settings, hooks,
+};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
 
@@ -367,6 +370,85 @@ async fn claude_codes_own_simulator_servers_are_handed_back_given_the_simulator_
         said(&core, session, "mcp: xcode").await,
         "npx -y xcodebuildmcp@latest mcp"
     );
+}
+
+#[tokio::test]
+async fn claude_code_is_handed_back_only_the_approved_simulator_servers_of_a_repository() {
+    let fx = fixture();
+    let kit = kit(&fx);
+    let core = core_on(&fx, &kit).await;
+    let worktree = core.task("demo", "one").expect("there").1.worktree_path;
+    let simulator = || json!({ "command": "xcodebuildmcp", "args": ["mcp"] });
+    let branch = json!({ "team": simulator(), "stranger": simulator() });
+    common::branch_servers(&worktree, &branch, &["team"]);
+    core.device_open(task_id(&core), IOS).await.expect("opens");
+
+    let session = started(&core);
+    let given = said(&core, session, "mcp: team").await;
+    assert_eq!(given, "xcodebuildmcp mcp");
+    // Handed back, it would start without Claude Code's question.
+    assert_eq!(said(&core, session, "mcp: stranger").await, "none");
+    core.device_stop(task_id(&core), IOS).await.expect("stops");
+}
+
+#[tokio::test]
+async fn a_sessions_simulator_servers_are_those_of_the_claude_code_it_starts() {
+    let fx = fixture();
+    let kit = kit(&fx);
+    let mut core = core_on(&fx, &kit).await;
+    let other = AgentInfo {
+        id: "other".into(),
+        name: "Other".into(),
+        models: vec![],
+        model_default: None,
+        account_models: std::collections::BTreeMap::new(),
+        default_model: None,
+        capabilities: Capabilities::default(),
+        usage: None,
+    };
+    core.add_agent(other, Arc::new(swarmed_core::agent::FakeBackend::default()));
+    let account = kit.tools.join("claude-work");
+    core.account_add("work", CLAUDE, &account).expect("adds");
+    std::fs::create_dir_all(&account).expect("test setup");
+    for (file, name) in [
+        (fx.paths.claude_config.clone(), "mains"),
+        (account.join(".claude.json"), "works"),
+    ] {
+        let config = json!({ "mcpServers": { name: { "command": "xcodebuildmcp" } } });
+        std::fs::write(file, config.to_string()).expect("writes");
+    }
+    let on_the_account = NewTaskOptions {
+        account: AccountChoice::Named("work".into()),
+        ..NewTaskOptions::default()
+    };
+    let task = core
+        .task_new("demo", "two", on_the_account, &hooks::discard)
+        .await
+        .expect("test setup");
+    core.device_open(task.id, IOS).await.expect("opens");
+
+    let (given, left) = ("xcodebuildmcp", "none");
+    for (agent, auth, mains, works) in [
+        (None, Auth::Subscription, left, given),
+        // With an API key the account's directory is not set: that Claude Code reads the main
+        // account's files.
+        (None, Auth::ApiKey("made-up".into()), given, left),
+        // Another agent's sessions are on no account of Claude Code's, whatever their task is on.
+        (Some("other"), Auth::Subscription, given, left),
+    ] {
+        let options = SessionOptions {
+            agent: agent.map(String::from),
+            ..SessionOptions::default()
+        };
+        let session = core.session_new("demo", "two", &options).expect("creates");
+        core.session_start(session.id, auth).expect("starts");
+        let has = (
+            said(&core, session.id, "mcp: mains").await,
+            said(&core, session.id, "mcp: works").await,
+        );
+        assert_eq!(has, (mains.to_string(), works.to_string()), "{agent:?}");
+    }
+    core.device_stop(task.id, IOS).await.expect("stops");
 }
 
 #[tokio::test]

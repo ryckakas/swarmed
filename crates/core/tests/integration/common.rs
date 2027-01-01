@@ -93,6 +93,35 @@ pub fn write_config(fx: &Fixture, toml: &str) {
     std::fs::write(path, toml).expect("test setup");
 }
 
+/// Claude Code's folder for the main account in the fixture, beside its config file.
+pub fn claude_home(fx: &Fixture) -> PathBuf {
+    fx.paths.claude_config.with_file_name(".claude")
+}
+
+/// Installs a plugin called `plugin` for the user in Claude Code's folder `home`, the only one
+/// there, which brings the MCP servers `servers`.
+pub fn claude_plugin(home: &Path, plugin: &str, servers: &serde_json::Value) {
+    let root = home.join("plugins/cache").join(plugin);
+    std::fs::create_dir_all(&root).expect("test setup");
+    std::fs::write(root.join(".mcp.json"), servers.to_string()).expect("test setup");
+    let installed = serde_json::json!({ "plugins": {
+        format!("{plugin}@market"): [{ "scope": "user", "installPath": root }]
+    }});
+    let record = home.join("plugins/installed_plugins.json");
+    std::fs::write(record, installed.to_string()).expect("test setup");
+}
+
+/// Has the branch in `worktree` bring the MCP servers `servers` in its `.mcp.json`, of which the
+/// user approved `approved` in Claude Code: it writes that down where git does not track it.
+pub fn branch_servers(worktree: &Path, servers: &serde_json::Value, approved: &[&str]) {
+    let file = serde_json::json!({ "mcpServers": servers });
+    std::fs::write(worktree.join(".mcp.json"), file.to_string()).expect("test setup");
+    let settings = worktree.join(".claude");
+    std::fs::create_dir_all(&settings).expect("test setup");
+    let answers = serde_json::json!({ "enabledMcpjsonServers": approved });
+    std::fs::write(settings.join("settings.local.json"), answers.to_string()).expect("test setup");
+}
+
 pub async fn core_with_project(fx: &Fixture) -> Core {
     let core =
         Core::with_backend(fx.paths.clone(), Arc::new(FakeBackend::default())).expect("test setup");

@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use serde_json::json;
 use swarmed_core::agent::{
     AgentBackend, AgentEvent, AgentHandle, Auth, FakeBackend, SessionSpec, TextKind,
 };
@@ -677,6 +678,81 @@ async fn a_session_is_offered_skills_by_what_its_own_accounts_claude_code_has() 
         offered(&guidance, "deploy") && !offered(&guidance, "review"),
         "{guidance}"
     );
+}
+
+/// Gives the Claude Code whose config file is `config` and whose folder is `home` three servers:
+/// `<whose>-own`, a plugin's `<whose>-plugged` and, for the browser, `<whose>-browser`.
+fn claude_servers(config: &Path, home: &Path, whose: &str) {
+    std::fs::create_dir_all(home).expect("makes the folder");
+    let command = format!("claude-{whose}");
+    let servers = json!({ "mcpServers": {
+        format!("{whose}-own"): { "command": command },
+        format!("{whose}-browser"): { "command": "npx", "args": ["@playwright/mcp"] },
+    }});
+    std::fs::write(config, servers.to_string()).expect("writes");
+    let plugin = json!({ format!("{whose}-plugged"): { "command": command } });
+    common::claude_plugin(home, "tools", &plugin);
+}
+
+/// What the session `id` has of Claude Code's servers `names`, and of Codex's that go by them.
+async fn servers_of(core: &Core, id: i64, names: [&str; 6]) -> Vec<String> {
+    let mut runs = vec![];
+    for name in names {
+        runs.push(said(core, id, &format!("mcp: {name}")).await);
+    }
+    runs
+}
+
+#[tokio::test]
+async fn a_session_is_given_servers_by_what_its_own_accounts_claude_code_has() {
+    let fx = fixture();
+    let mut core = core_with_accounts(&fx, &["work"]).await;
+    other_agent(&mut core);
+    let core = Arc::new(core);
+    core.serve_session_tools().expect("serves");
+    claude_servers(&fx.paths.claude_config, &common::claude_home(&fx), "main");
+    let work = dir_of(&fx, "work");
+    claude_servers(&work.join(".claude.json"), &work, "work");
+    // Codex has one by each name but the browser's: what a session gets of these is not its own.
+    let names = ["main-own", "main-plugged", "work-own", "work-plugged"];
+    let table = |name: &&str| format!("[mcp_servers.{name}]\ncommand = \"codex\"\n");
+    let codex: String = names.iter().map(table).collect();
+    std::fs::write(&fx.paths.codex_config, codex).expect("writes");
+    task(&core, "one", AccountChoice::Named("work".into())).await;
+    let asked = [
+        "main-own",
+        "main-plugged",
+        "main-browser",
+        "work-own",
+        "work-plugged",
+        "work-browser",
+    ];
+    let pointed = |address: &str| format!("npx @playwright/mcp --cdp-endpoint {address}");
+
+    // On the account: nothing by a name it has there, and its own browser server handed back.
+    let on_work = session(&core, "one", None, AccountChoice::Default);
+    let address = said(&core, on_work.id, "env: SWARMED_BROWSER").await;
+    let given = servers_of(&core, on_work.id, asked).await;
+    let own = pointed(&address);
+    assert_eq!(given, ["codex", "codex", "none", "none", "none", &own]);
+
+    // With an API key the account's directory is not set: that Claude Code reads the main
+    // account's files, and so does what it is given.
+    let with_key = session(&core, "one", None, AccountChoice::Default);
+    core.session_start(with_key.id, Auth::ApiKey("made-up".into()))
+        .expect("starts");
+    let address = said(&core, with_key.id, "env: SWARMED_BROWSER").await;
+    let given = servers_of(&core, with_key.id, asked).await;
+    let own = pointed(&address);
+    assert_eq!(given, ["none", "none", &own, "codex", "codex", "none"]);
+
+    // Another agent's session is on no account of Claude Code's, whatever its task is on: what it
+    // gets of Claude Code's is the main account's.
+    let other = session(&core, "one", Some("other"), AccountChoice::Default);
+    let address = said(&core, other.id, "env: SWARMED_BROWSER").await;
+    let given = servers_of(&core, other.id, asked).await;
+    let (main, shared) = ("claude-main", pointed(&address));
+    assert_eq!(given, [main, main, &shared, "codex", "codex", "none"]);
 }
 
 /// A core whose `claude` is a stand-in that notes the configuration directory it was started

@@ -425,3 +425,30 @@ async fn claude_codes_own_browser_servers_are_handed_back_pointed_at_the_address
     // Pointing a server starts nothing.
     assert!(!core.browser_state(task.id).expect("reads").running);
 }
+
+#[tokio::test]
+async fn claude_code_is_handed_back_only_the_approved_browser_servers_of_a_repository() {
+    let fx = fixture();
+    let _ends = ends_browsers(&fx);
+    let browser = || json!({ "command": "npx", "args": ["@playwright/mcp"] });
+    let plugin = json!({ "stage": browser() });
+    common::claude_plugin(&common::claude_home(&fx), "design", &plugin);
+    let core = serving(&fx).await;
+    let (_, task) = core.task("demo", "one").expect("there");
+    let branch = json!({ "team": browser(), "stranger": browser() });
+    common::branch_servers(&task.worktree_path, &branch, &["team"]);
+    let session = started(&core);
+    let address = said(&core, session, "env: SWARMED_BROWSER").await;
+
+    // The plugin's goes back under the name Claude Code starts it by, which it takes the place of.
+    let pointed = format!("npx @playwright/mcp --cdp-endpoint {address}");
+    for own in ["team", "plugin:design:stage"] {
+        let given = said(&core, session, &format!("mcp: {own}")).await;
+        assert_eq!(given, pointed, "{own}");
+    }
+    // Handed back, the other would start without Claude Code's question.
+    for left in ["stranger", "stage"] {
+        let given = said(&core, session, &format!("mcp: {left}")).await;
+        assert_eq!(given, "none", "{left}");
+    }
+}

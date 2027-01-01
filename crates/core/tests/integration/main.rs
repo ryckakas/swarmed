@@ -53,6 +53,7 @@ mod inbox;
 mod issues;
 mod keep_awake;
 mod links;
+mod mcp_servers;
 mod memories;
 mod mentions;
 mod merging;
