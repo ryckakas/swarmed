@@ -29,7 +29,7 @@ use crate::Core;
 use crate::agent::AgentEvent;
 use crate::error::{Error, Result};
 use crate::peers::Starting;
-use crate::sessions::Session;
+use crate::sessions::{Brought, Session};
 use crate::store::{Store, Task};
 
 /// How far up a chain of parents is followed at most. No cycle can be made, but one written by
@@ -154,13 +154,16 @@ pub(crate) fn about(session: &Session, relations: &Relations) -> Option<String> 
 }
 
 /// Whether who works with a session changed since the last message its agent was sent, by
-/// `events`, its history so far: then it is told along with the next one.
-pub(crate) fn regrouped(events: &[AgentEvent]) -> bool {
-    events
-        .iter()
-        .rev()
-        .take_while(|event| !matches!(event, AgentEvent::UserMessage { .. }))
-        .any(|event| matches!(event, AgentEvent::ParentChanged { .. }))
+/// `events`, its history so far: then it is told along with the next one. A message that `brought`
+/// the model nothing is passed over.
+pub(crate) fn regrouped(events: &[AgentEvent], brought: &Brought) -> bool {
+    let told = |(at, event): &(usize, &AgentEvent)| {
+        matches!(event, AgentEvent::UserMessage { .. }) && brought.something(*at)
+    };
+    let since = events.iter().enumerate().rev();
+    since
+        .take_while(|event| !told(event))
+        .any(|(_, event)| matches!(event, AgentEvent::ParentChanged { .. }))
 }
 
 /// Whether following `parent_of` up from `start` reaches `target`, `start` itself included. A
@@ -501,6 +504,7 @@ pub(crate) mod tests {
     use std::collections::HashMap;
 
     use super::*;
+    use crate::sessions::Turn;
 
     /// A session of task 1 with nothing about it but its number and title.
     pub(crate) fn session(id: i64, title: &str) -> Session {
@@ -658,11 +662,21 @@ pub(crate) mod tests {
             title: "Fix it".into(),
         };
         assert!(
-            regrouped(std::slice::from_ref(&changed)),
+            regrouped(std::slice::from_ref(&changed), &Brought::default()),
             "before the first message"
         );
-        assert!(regrouped(&[message.clone(), changed.clone(), renamed]));
-        assert!(!regrouped(&[changed, message]), "told with that message");
-        assert!(!regrouped(&[]));
+        assert!(regrouped(
+            &[message.clone(), changed.clone(), renamed],
+            &Brought::default()
+        ));
+        assert!(
+            !regrouped(&[changed.clone(), message.clone()], &Brought::default()),
+            "told with that message"
+        );
+        assert!(!regrouped(&[], &Brought::default()));
+        // Not with a command, which goes alone.
+        let commands = [message.clone(), changed.clone(), message.clone()];
+        let brought = Brought::by(&commands, |_| Turn::Command);
+        assert!(regrouped(&commands, &brought));
     }
 }

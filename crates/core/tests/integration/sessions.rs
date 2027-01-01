@@ -864,7 +864,7 @@ async fn a_status_line_script_is_told_about_the_session_it_is_for() {
 
 /// Waits until the session's terminal has printed `wanted`, and returns where the last piece
 /// heard ends.
-async fn printed(output: &mut Receiver<TerminalOutput>, wanted: &str) -> u64 {
+pub(crate) async fn printed(output: &mut Receiver<TerminalOutput>, wanted: &str) -> u64 {
     let mut seen = String::new();
     let mut end = 0;
     let wait = async {
@@ -892,7 +892,7 @@ async fn ended(output: &mut Receiver<TerminalOutput>) {
 /// piece heard ends, or `end` if none was. A shell writes its prompt after a command's output,
 /// on a slow machine well after it, and a test that moves on at the output alone sees that
 /// prompt arrive as something new later.
-async fn settled(output: &mut Receiver<TerminalOutput>, mut end: u64) -> u64 {
+pub(crate) async fn settled(output: &mut Receiver<TerminalOutput>, mut end: u64) -> u64 {
     let quiet = std::time::Duration::from_millis(500);
     let wait = async {
         while let Ok(Ok(piece)) = tokio::time::timeout(quiet, output.recv()).await {

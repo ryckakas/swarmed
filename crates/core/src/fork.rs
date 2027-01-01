@@ -12,7 +12,7 @@ use crate::accounts::AccountChoice;
 use crate::agent::{AgentEvent, Supervision};
 use crate::agent_setup::plans_first;
 use crate::rewind;
-use crate::sessions::{Session, SessionOptions};
+use crate::sessions::{Brought, Session, SessionOptions};
 use crate::side::SideTurn;
 use crate::{Core, Result};
 
@@ -140,19 +140,21 @@ pub(crate) fn joined(turns: &[String], most: usize) -> String {
 /// from, until a turn in the fork itself has ended well. A message alone is not enough: an
 /// agent that died on the first one never heard the conversation, and the next try needs it.
 /// So is the agent of a session taken back to an earlier message that started a new
-/// conversation there ([`rewind::starts_anew`]): what was said up to that message.
-pub(crate) fn carried(events: &[AgentEvent]) -> Option<String> {
+/// conversation there ([`rewind::starts_anew`]): what was said up to that message. A turn that
+/// `brought` the model nothing does not count, however it ended.
+pub(crate) fn carried(events: &[AgentEvent], brought: &Brought) -> Option<String> {
     let forked = events.iter().rposition(rewind::starts_anew)?;
-    let ended_well = |event: &AgentEvent| {
-        matches!(
+    let ended_well = |(at, event): (usize, &AgentEvent)| {
+        let well = matches!(
             event,
             AgentEvent::TurnDone {
                 is_error: false,
                 ..
             }
-        )
+        );
+        well && brought.something(at)
     };
-    if events[forked..].iter().any(ended_well) {
+    if events.iter().enumerate().skip(forked).any(ended_well) {
         return None;
     }
     // Up to and with the mark, so that what a rewind there dropped is left out.
@@ -324,6 +326,7 @@ pub(crate) struct Fork<'a> {
 mod tests {
     use super::*;
     use crate::agents::CLAUDE;
+    use crate::sessions::Turn;
 
     fn user(text: &str) -> AgentEvent {
         AgentEvent::UserMessage {
@@ -446,7 +449,7 @@ mod tests {
         let forked = AgentEvent::Forked { from: 7 };
         let earlier = Some("User:\none\n\nAssistant:\ntwo");
         let fresh = [user("one"), reply("two"), forked.clone()];
-        assert_eq!(carried(&fresh).as_deref(), earlier);
+        assert_eq!(carried(&fresh, &Brought::default()).as_deref(), earlier);
         // The agent died on the first message, or its turn failed: the next try carries it too.
         let died = AgentEvent::Exited {
             code: Some(1),
@@ -467,7 +470,7 @@ mod tests {
                 user("three"),
                 ending,
             ];
-            assert_eq!(carried(&retried).as_deref(), earlier);
+            assert_eq!(carried(&retried, &Brought::default()).as_deref(), earlier);
         }
         let continued = [
             user("one"),
@@ -476,10 +479,33 @@ mod tests {
             user("three"),
             done(),
         ];
-        assert_eq!(carried(&continued), None);
-        assert_eq!(carried(&[user("one")]), None);
+        assert_eq!(carried(&continued, &Brought::default()), None);
+        assert_eq!(carried(&[user("one")], &Brought::default()), None);
         // A fork of nothing has nothing to hand on.
-        assert_eq!(carried(&[forked]), None);
+        assert_eq!(carried(&[forked], &Brought::default()), None);
+    }
+
+    #[test]
+    fn a_command_that_went_alone_did_not_hand_the_earlier_conversation_on() {
+        let commanded = |events: &[AgentEvent]| {
+            let brought = Brought::by(events, |text| match text {
+                "/compact" => Turn::Command,
+                "/goal green" => Turn::Goal,
+                _ => Turn::Model,
+            });
+            carried(events, &brought)
+        };
+        let fresh = [user("one"), reply("two"), AgentEvent::Forked { from: 7 }];
+        let earlier = Some("User:\none\n\nAssistant:\ntwo");
+        let compact = [user("/compact"), done()];
+        // Nor did what the agent was told while it worked on a goal.
+        let goal = [user("/goal green"), user("a hint"), done()];
+        for command in [&compact[..], &goal[..]] {
+            let first = [&fresh[..], command].concat();
+            assert_eq!(commanded(&first).as_deref(), earlier, "{command:?}");
+            let later = [&first[..], &[user("three"), done()], command].concat();
+            assert_eq!(commanded(&later), None, "{command:?}");
+        }
     }
 
     #[test]
@@ -505,7 +531,7 @@ mod tests {
         let mut events = vec![user("one"), reply("two"), done()];
         events.extend(side_said(&side));
         events.push(AgentEvent::Forked { from: 7 });
-        let carried = carried(&events).expect("carries the conversation");
+        let carried = carried(&events, &Brought::default()).expect("carries the conversation");
         assert!(
             carried.ends_with(
                 "User:\nwhat about the cache?\n\nAssistant:\nIt is dropped.\n\nUser:\nand then?"

@@ -54,7 +54,7 @@ use crate::deciding::{self, InPlace};
 use crate::error::{Error, Result};
 use crate::parents::{self, Relations};
 use crate::peers::{self, Starting};
-use crate::sessions::Session;
+use crate::sessions::{Brought, Session};
 use crate::settings::Settings;
 
 /// What a session made with a role starts on where nothing else was chosen for it: the role's
@@ -659,11 +659,16 @@ pub(crate) fn note(now: Option<&Role>, terms: Terms, previous: Option<&str>) -> 
 /// The latest change of role since the last message its agent was sent, by `events`, its
 /// history so far, as the role now and the role it had then: the agent is told it with the
 /// next message. A change before the first message is not: the agent starts with that role in
-/// its guidance.
-pub(crate) fn changed(events: &[AgentEvent]) -> Option<(Option<String>, Option<String>)> {
-    let last = events
-        .iter()
-        .rposition(|event| matches!(event, AgentEvent::UserMessage { .. }))?;
+/// its guidance. A message that `brought` the model nothing is passed over, but where no other was
+/// sent yet, the agent has started for the first of them all the same.
+pub(crate) fn changed(
+    events: &[AgentEvent],
+    brought: &Brought,
+) -> Option<(Option<String>, Option<String>)> {
+    let message = |event: &AgentEvent| matches!(event, AgentEvent::UserMessage { .. });
+    let last = (0..events.len())
+        .rfind(|at| message(&events[*at]) && brought.something(*at))
+        .or_else(|| events.iter().position(message))?;
     let changes: Vec<(&Option<String>, &Option<String>)> = events[last + 1..]
         .iter()
         .filter_map(|event| match event {
@@ -846,10 +851,15 @@ impl Core {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sessions::Turn;
 
     fn message() -> AgentEvent {
+        said("go on")
+    }
+
+    fn said(text: &str) -> AgentEvent {
         AgentEvent::UserMessage {
-            text: "go on".into(),
+            text: text.into(),
             remote: false,
             outside: false,
             at_reset: false,
@@ -942,24 +952,56 @@ mod tests {
     fn a_change_is_told_once_with_the_next_message() {
         let to_planner = changed_to(Some("planner"), None);
         assert_eq!(
-            changed(std::slice::from_ref(&to_planner)),
+            changed(std::slice::from_ref(&to_planner), &Brought::default()),
             None,
             "before any message"
         );
         assert_eq!(
-            changed(&[message(), to_planner.clone()]),
+            changed(&[message(), to_planner.clone()], &Brought::default()),
             Some((Some("planner".into()), None))
         );
-        assert_eq!(changed(&[message(), to_planner.clone(), message()]), None);
+        assert_eq!(
+            changed(
+                &[message(), to_planner.clone(), message()],
+                &Brought::default()
+            ),
+            None
+        );
         // Changed twice since: told the latest against what the agent last heard.
         let to_reviewer = changed_to(Some("reviewer"), Some("planner"));
         assert_eq!(
-            changed(&[message(), to_planner.clone(), to_reviewer]),
+            changed(
+                &[message(), to_planner.clone(), to_reviewer],
+                &Brought::default()
+            ),
             Some((Some("reviewer".into()), None))
         );
         // And back: nothing to tell.
         let back = changed_to(None, Some("planner"));
-        assert_eq!(changed(&[message(), to_planner, back]), None);
+        assert_eq!(
+            changed(&[message(), to_planner, back], &Brought::default()),
+            None
+        );
+    }
+
+    #[test]
+    fn a_change_is_still_to_be_told_after_a_command_sent_alone() {
+        let command = || said("/compact");
+        let told = |events: &[AgentEvent]| {
+            let turn = |text: &str| match text {
+                "/compact" => Turn::Command,
+                _ => Turn::Model,
+            };
+            changed(events, &Brought::by(events, turn))
+        };
+        let planner = Some((Some("planner".to_string()), None));
+        let change = || changed_to(Some("planner"), None);
+        assert_eq!(told(&[message(), change(), command()]), planner);
+        assert_eq!(told(&[message(), change(), command(), message()]), None);
+        // The agent was started for the command, with the role it had then.
+        assert_eq!(told(&[command(), change()]), planner);
+        assert_eq!(told(&[command(), change(), command()]), planner);
+        assert_eq!(told(&[change(), command()]), None);
     }
 
     #[test]

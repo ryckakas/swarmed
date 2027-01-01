@@ -2060,7 +2060,8 @@ only on the Mac itself." A repository's environments come with their variables' 
 never their values.
 
 What you ran in a session's terminal since the agent's last turn goes with your next message,
-and is part of the conversation from then on: a paired device reads it there, whichever way the
+or with the one after it if that is a command Claude Code carries out itself, such as `/compact`.
+It is part of the conversation from then on: a paired device reads it there, whichever way the
 switch below is.
 
 ### After Swarmed is updated

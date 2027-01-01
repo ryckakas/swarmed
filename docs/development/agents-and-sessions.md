@@ -18,9 +18,13 @@ to agents, sessions, roles or Swarmed's own tools keeps to.
   asks for reads the main account's.
 - **Guidance has one way in** (`Core::guidance`, `SessionSpec::append_system_prompt`): Claude
   Code takes it as its system prompt, an ACP agent with its first message after each start.
-- **A `UserMessage` is what the user typed** (`send_text` in `sessions.rs`). What Swarmed adds
-  for the agent (an earlier conversation after a fork or rewind, terminal output, a skill's
-  text, a change of role or parent) goes to the agent only.
+- **A `UserMessage` is what the user typed** (`send_text` in `sessions/handover.rs`). What Swarmed
+  adds for the agent (an earlier conversation after a fork or rewind, terminal output, a moved
+  worktree, a skill's text, a change of role or parent) goes to the agent only.
+- **A command that Claude Code carries out itself goes alone,** such as `/config verbose=true` or
+  `/compact`: it reads all that follows as part of the command. What would have been added waits
+  for the next message to the model. Each command in the table in `commands.rs` says which it is,
+  and `Turn::of` (`sessions/handover.rs`) is what every way to an agent asks.
 - **Whatever Swarmed starts** (hooks, stacks, the status command, agents) gets the `PATH` of the
   user's shell (`shellenv.rs`).
 - **Sub-agents are only events** (`AgentEvent::Sub`, read in `subagents.ts`): no table or row

@@ -12,6 +12,7 @@ use swarmed_core::{
 use tokio::sync::broadcast::Receiver;
 
 use crate::common::{self, core_with_project, fixture, next, turn};
+use crate::sessions::{printed, settled};
 
 async fn core_with_session(fx: &common::Fixture) -> (Core, Session) {
     let core = core_with_project(fx).await;
@@ -131,6 +132,93 @@ async fn a_screen_command_with_words_after_it_and_a_skill_are_sent_as_typed() {
         assert!(events.contains(&echoed), "{typed}: {events:?}");
     }
     assert_eq!(said(&core, session.id).len(), 3);
+}
+
+/// Has the session's terminal print `term-` and `number`, and waits until it is done.
+async fn prints(core: &Core, id: i64, number: u32) {
+    let mut output = core.subscribe_terminals();
+    core.terminal_open(id, 80, 24).expect("opens");
+    // The sum shows the command ran: its text alone is echoed by the terminal too.
+    let typed = format!("echo term-$(({number} + 0))\n");
+    core.terminal_write(id, &typed).expect("types");
+    let heard = printed(&mut output, &format!("term-{number}")).await;
+    settled(&mut output, heard).await;
+}
+
+/// What the agent was sent with the turn that ends next, as it says it back.
+async fn sent(bus: &mut Receiver<swarmed_core::SessionEvent>, id: i64) -> String {
+    let events = turn(bus, id).await;
+    let reply = events.iter().find_map(|event| match event {
+        AgentEvent::Text { text } => text.strip_prefix("echo: "),
+        _ => None,
+    });
+    reply.expect("the agent replied").to_string()
+}
+
+#[tokio::test]
+async fn a_command_goes_without_what_the_terminal_printed_and_the_next_message_with_it_once() {
+    let fx = fixture();
+    let (core, session) = core_with_session(&fx).await;
+    let mut bus = core.subscribe();
+    let sends = |text: &str| {
+        core.session_message(session.id, text, &Attached::default(), Auth::Subscription)
+            .expect("sends");
+    };
+    let typed = [
+        "/config thinking=false",
+        "/mcp reconnect docs",
+        "/compact keep the plan",
+    ];
+    for (number, typed) in (41..).zip(typed) {
+        prints(&core, session.id, number).await;
+        sends(typed);
+        assert_eq!(sent(&mut bus, session.id).await, typed);
+        sends("go on");
+        let told = sent(&mut bus, session.id).await;
+        assert!(
+            told.starts_with("go on\n\n<terminal>") && told.contains(&format!("term-{number}")),
+            "{typed}: {told}"
+        );
+        sends("and on");
+        assert_eq!(sent(&mut bus, session.id).await, "and on", "{typed}");
+    }
+
+    // So do the answers to Swarmed's own questions about those settings.
+    prints(&core, session.id, 51).await;
+    sends("/config");
+    let (request_id, questions) = asked(&mut bus).await;
+    let chosen = answers(&[(&questions[0].question, "Off")]);
+    core.session_command_answer(session.id, &request_id, Some(chosen), Auth::Subscription)
+        .expect("is passed on");
+    let told = sent(&mut bus, session.id).await;
+    assert_eq!(told, "/config autoCompact=false");
+    sends("go on");
+    let told = sent(&mut bus, session.id).await;
+    assert!(told.contains("term-51"), "{told}");
+}
+
+#[tokio::test]
+async fn a_prompt_to_the_model_and_a_skill_named_like_a_command_go_with_what_the_terminal_printed()
+{
+    let fx = fixture();
+    let (core, session) = core_with_session(&fx).await;
+    core.skill_save("compact", "Say less.", "Cut it down.")
+        .expect("saves");
+    let mut bus = core.subscribe();
+    for (number, typed, said) in [
+        (41, "/review this", "/review this"),
+        (42, "/compact this", "Cut it down."),
+    ] {
+        prints(&core, session.id, number).await;
+        core.session_message(session.id, typed, &Attached::default(), Auth::Subscription)
+            .expect("sends");
+        let told = sent(&mut bus, session.id).await;
+        let shown = format!("term-{number}");
+        assert!(told.contains(said) && told.contains(&shown), "{told}");
+        // It was told, so the next message does not repeat it.
+        core.session_send(session.id, "go on").expect("sends");
+        assert_eq!(sent(&mut bus, session.id).await, "go on", "{typed}");
+    }
 }
 
 #[tokio::test]

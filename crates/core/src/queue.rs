@@ -56,7 +56,7 @@ use crate::commands::leaves_mode_alone;
 use crate::error::{Error, Result};
 use crate::github_mentions::{addresses_in, fresh_list};
 use crate::paths::Paths;
-use crate::sessions::{Live, Origin, Reached, Told, send_text, skill_called};
+use crate::sessions::{Live, Origin, Reached, Told, Turn, in_a_command, send_text, skill_called};
 use crate::store::Store;
 use crate::terminal::Terminals;
 use crate::{Core, PullFix, Scheduled, Watched, lock};
@@ -1224,6 +1224,11 @@ impl Core {
     /// and an open request stays open. An agent between turns gets it as any message. A
     /// message no longer waiting is left alone.
     ///
+    /// In the turn of a command that the agent carries out itself, such as `/compact`, no message
+    /// is taken in: one told then is put first in the queue, and goes as that turn ends, with all
+    /// that its model is still to be told. Such a command goes as it is when told in another turn,
+    /// and what it had along waits for the next message (`sessions/handover.rs`).
+    ///
     /// As tried with Claude Code 2.1.330: a `user` line written mid-turn is taken in after the
     /// tool under way, answered in the same turn, and an open `can_use_tool` request stays open.
     pub fn session_tell_now(&self, id: i64, message: u64) -> Result<()> {
@@ -1237,6 +1242,10 @@ impl Core {
         if !busy {
             return self.send_between_turns(id, message);
         }
+        if in_a_command(&self.store, &self.paths, id)? {
+            self.live.queues.to_front(id, message);
+            return publish(&self.store, &self.live, id);
+        }
         let Some(taken) = self.live.queues.take(id, message) else {
             return Ok(());
         };
@@ -1244,14 +1253,20 @@ impl Core {
         let text = fresh_list(&taken.text, &self.live.github);
         // What differs for the agent, such as a watch's prompt filled in, is what it is told;
         // what is recorded is what was written.
-        let origin = taken.origin();
+        let mut origin = taken.origin();
         let filled = origin.told(&text).to_string();
         let may_go = leaves_mode_alone(&session.agent, &filled);
-        // A skill the agent would not know by name is told as what it says, like any message
-        // that calls one; what is recorded is what was typed.
-        let called = skill_called(&self.store, &self.paths, id, &filled);
+        let turn = Turn::of(&self.store, &self.paths, (id, &session.agent), &filled);
+        let (sent, held_back) = if turn == Turn::Model {
+            // A skill the agent would not know by name is told as what it says, like any message
+            // that calls one; what is recorded is what was typed.
+            let called = skill_called(&self.store, &self.paths, id, &filled);
+            (origin.with_along(called.unwrap_or(filled)), None)
+        } else {
+            (filled, origin.along.take())
+        };
         let message = Told {
-            sent: origin.with_along(called.unwrap_or(filled)),
+            sent,
             typed: text,
             origin,
         };
@@ -1259,6 +1274,7 @@ impl Core {
         if told.is_err() {
             self.live.queues.put_back(id, taken);
         } else {
+            self.live.hold_back(id, held_back);
             self.live.queues.unkeep(&self.store, id, taken.id)?;
         }
         publish(&self.store, &self.live, id)?;
