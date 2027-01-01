@@ -324,6 +324,19 @@ fn every_agent_has_its_own_skills_and_is_handed_the_others() {
     }
 }
 
+/// Any skill of the name may be the one that answers.
+#[test]
+fn on_an_agent_not_known_yet_a_skill_is_said_to_be_for_what_all_of_its_name_say() {
+    let files = files();
+    let said_of = |name: &str| {
+        let on = (None, Some(files.worktree.as_path()));
+        files.paths.skill_description(on, name, &files.claude)
+    };
+    // Three are called so, and each says something else.
+    assert_eq!(said_of("same"), None);
+    assert_eq!(said_of("codex").as_deref(), Some("codex/codex"));
+}
+
 /// The file is written as an earlier Swarmed left it: the words in it stay what they are.
 #[test]
 fn a_skill_kept_back_is_offered_to_no_other_agent_and_stays_its_own_agents() {
