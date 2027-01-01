@@ -304,9 +304,8 @@ function Told({ column, series, metric, at }: ToldProps) {
 }
 
 /**
- * Which colour is which model, and for a cost, on a line of their own, the models that reported
- * none, which the chart draws nothing of. One model needs no key: the line folding the table
- * names it.
+ * Which colour is which model, and for a cost, last and together, the models that reported none,
+ * which the chart draws nothing of. One model needs no key: the line folding the table names it.
  */
 function Legend({ series, rows, metric }: { series: Series[]; rows: ModelRow[]; metric: Metric }) {
     const { keyed, silent } = legendOf(series, rows, metric);
