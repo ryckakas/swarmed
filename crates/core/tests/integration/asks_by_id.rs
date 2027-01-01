@@ -86,7 +86,6 @@ const LISTED: &[(&str, usize, &str)] = &[
     ("core/src/mcp_grok.rs", 1, SKILLS),
     ("core/src/outside.rs", 3, OUTSIDE),
     ("core/src/paths.rs", 1, ACCOUNTS),
-    ("core/src/skills.rs", 2, SKILLS),
 ];
 
 /// The lines of the places each file has.
