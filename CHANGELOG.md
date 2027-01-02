@@ -30,6 +30,10 @@ notice adds its line under Unreleased.
   Code.** What any other agent asks is shown with all its details, to allow or deny. That goes for an
   adapter you set up by hand that runs Claude Code over ACP too: its plan is in the details of its
   request, and once you allow it, the session stays in Plan until you switch it.
+- **Claude Code's MCP servers are listed as its files have them.** Settings → MCP servers and
+  `swarmed mcp` show `${NAME}` as it is written there, as for the other agents. Sessions are given
+  each server with its variables filled in, as before. The list reads no repository's `.mcp.json`:
+  the servers in it belong to the sessions that work there.
 
 ### Fixed
 

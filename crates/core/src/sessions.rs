@@ -1719,7 +1719,7 @@ impl Core {
         let at = Where {
             paths: &self.paths,
             repo: &repo,
-            worktree: &task.worktree_path,
+            worktree: Some(&task.worktree_path),
             claude: &claude,
         };
         let can = self.agents_now().capabilities(&session.agent);

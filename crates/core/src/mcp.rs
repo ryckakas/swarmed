@@ -18,8 +18,13 @@
 //! readers answers which question about Claude Code is in `mcp_claude.rs`, and the rest of
 //! Swarmed asks there.
 //!
+//! A definition can name variables of the environment, as `${NAME}`. A server as its file has it
+//! (`Written`) and a server as an agent is handed it ([`McpServer`]) are two types: lists are
+//! made from the first, and only `Written::filled` makes the second of it.
+//!
 //! Server definitions hold secrets (tokens in `env` and `headers`). They are passed on and
-//! never logged, which is why [`McpServer`]'s `Debug` output leaves the values out.
+//! never logged, and [`McpServer`]'s `Debug` says its kind and the names of its variables and
+//! headers.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
@@ -51,7 +56,7 @@ pub enum McpTransport {
     },
 }
 
-/// One MCP server to give to an agent.
+/// One MCP server to give to an agent, with its variables filled in.
 #[derive(Clone, PartialEq, Eq)]
 pub struct McpServer {
     /// The name its tools appear under.
@@ -61,20 +66,16 @@ pub struct McpServer {
 }
 
 impl fmt::Debug for McpTransport {
-    /// Names the kind, where it points and which variables it sets, never their values.
+    /// Says the kind, the number of arguments and the names of the variables or headers.
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Stdio { command, args, env } => {
+            Self::Stdio { args, env, .. } => {
                 let keys: Vec<&String> = env.keys().collect();
-                write!(
-                    f,
-                    "stdio `{command}` with {} argument(s), sets {keys:?}",
-                    args.len()
-                )
+                write!(f, "stdio with {} argument(s), sets {keys:?}", args.len())
             }
-            Self::Http { url, headers } => {
+            Self::Http { headers, .. } => {
                 let keys: Vec<&String> = headers.keys().collect();
-                write!(f, "http {url}, sends {keys:?}")
+                write!(f, "http, sends {keys:?}")
             }
         }
     }
@@ -86,12 +87,58 @@ impl fmt::Debug for McpServer {
     }
 }
 
-/// The servers Claude Code would load for a session in `worktree` of the repository at `repo`.
+/// A server as one of Claude Code's files has it, each `${NAME}` in it as written.
+///
+/// Its fields are this module's alone, so that no server that was filled in becomes one.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Written {
+    name: String,
+    transport: McpTransport,
+}
+
+impl Written {
+    pub(crate) fn name(&self) -> &str {
+        &self.name
+    }
+
+    pub(crate) fn transport(&self) -> &McpTransport {
+        &self.transport
+    }
+
+    /// The server as an agent is handed it, with its variables filled in from the environment.
+    fn filled(&self) -> McpServer {
+        let pairs = |written: &BTreeMap<String, String>| {
+            let pairs = written.iter();
+            pairs.map(|(k, v)| (k.clone(), expand(v))).collect()
+        };
+        let transport = match &self.transport {
+            McpTransport::Stdio { command, args, env } => McpTransport::Stdio {
+                command: expand(command),
+                args: args.iter().map(|arg| expand(arg)).collect(),
+                env: pairs(env),
+            },
+            McpTransport::Http { url, headers } => McpTransport::Http {
+                url: expand(url),
+                headers: pairs(headers),
+            },
+        };
+        McpServer {
+            name: self.name.clone(),
+            transport,
+        }
+    }
+}
+
+/// The servers Claude Code would load for a session in `worktree` of the repository at `repo`, as
+/// its files have them. Without a worktree the repository's `.mcp.json` is not read.
 ///
 /// A file that is missing or cannot be parsed contributes nothing: a broken MCP config must
 /// not stop a session from starting.
-#[must_use]
-pub fn claude_code_servers(claude_config: &Path, repo: &Path, worktree: &Path) -> Vec<McpServer> {
+pub(crate) fn claude_code_servers(
+    claude_config: &Path,
+    repo: &Path,
+    worktree: Option<&Path>,
+) -> Vec<Written> {
     servers(claude_config, repo, worktree, None)
 }
 
@@ -104,23 +151,25 @@ pub fn claude_code_servers(claude_config: &Path, repo: &Path, worktree: &Path) -
 pub(crate) fn claude_code_servers_to_share(
     claude: &ClaudeDirs,
     repo: &Path,
-    worktree: &Path,
+    worktree: Option<&Path>,
 ) -> Vec<McpServer> {
-    let approvals = Approvals::read(claude, repo, worktree);
-    servers(&claude.config, repo, worktree, Some(&approvals))
+    let approvals = worktree.map(|worktree| Approvals::read(claude, repo, worktree));
+    let written = servers(&claude.config, repo, worktree, approvals.as_ref());
+    written.iter().map(Written::filled).collect()
 }
 
-/// The servers from the three places. With `approvals`, the repository's are only those
-/// approved; a definition that is not is not even read, so nothing of this process's
-/// environment is filled into it.
+/// The servers from the three places, as written, the repository's only with a `worktree`. With
+/// `approvals`, the repository's are only those approved; a definition that is not is not even
+/// read, so nothing of this process's environment is filled into it.
 fn servers(
     claude_config: &Path,
     repo: &Path,
-    worktree: &Path,
+    worktree: Option<&Path>,
     approvals: Option<&Approvals>,
-) -> Vec<McpServer> {
+) -> Vec<Written> {
     let user_file = read_json(claude_config);
-    let project_file = read_json(&worktree.join(".mcp.json"));
+    let of_branch = |worktree: &Path| read_json(&worktree.join(".mcp.json"));
+    let project_file = worktree.map_or(Value::Null, of_branch);
     let local = format!("{}/mcpServers", project_pointer(repo));
     let named = |servers: Option<&Value>| -> Vec<(String, Value)> {
         let entries = servers.and_then(Value::as_object).into_iter().flatten();
@@ -136,9 +185,9 @@ fn servers(
         named(user_file.pointer(&local)),
     ];
 
-    let mut by_name: BTreeMap<String, McpServer> = BTreeMap::new();
+    let mut by_name: BTreeMap<String, Written> = BTreeMap::new();
     for (name, definition) in ordered.into_iter().flatten() {
-        if let Some(server) = parse_server(&name, &definition) {
+        if let Some(server) = written(&name, &definition) {
             by_name.insert(name, server);
         }
     }
@@ -276,14 +325,22 @@ fn pointer_escape(key: &str) -> String {
     key.replace('~', "~0").replace('/', "~1")
 }
 
-/// One server as Claude Code's files write it, if it is of a kind every agent takes.
+/// One server of Claude Code's files, filled in, if it is of a kind every agent takes.
 pub(crate) fn parse_server(name: &str, definition: &Value) -> Option<McpServer> {
-    let text = |key: &str| definition.get(key).and_then(Value::as_str).map(expand);
+    written(name, definition).map(|server| server.filled())
+}
+
+/// One server as Claude Code's files write it, if it is of a kind every agent takes.
+fn written(name: &str, definition: &Value) -> Option<Written> {
+    let text = |key: &str| {
+        let text = definition.get(key).and_then(Value::as_str);
+        text.map(String::from)
+    };
     let map = |key: &str| {
         let entries = definition.get(key).and_then(Value::as_object);
         let pairs = entries.into_iter().flatten();
         pairs
-            .filter_map(|(k, v)| Some((k.clone(), expand(v.as_str()?))))
+            .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string())))
             .collect()
     };
     let kind = definition
@@ -297,7 +354,7 @@ pub(crate) fn parse_server(name: &str, definition: &Value) -> Option<McpServer> 
                 .into_iter()
                 .flatten()
                 .filter_map(Value::as_str)
-                .map(expand)
+                .map(String::from)
                 .collect();
             McpTransport::Stdio {
                 command: text("command")?,
@@ -312,7 +369,7 @@ pub(crate) fn parse_server(name: &str, definition: &Value) -> Option<McpServer> 
         // Server-sent events and anything newer: not every agent takes them, so they are left out.
         _ => return None,
     };
-    Some(McpServer {
+    Some(Written {
         name: name.to_string(),
         transport,
     })
@@ -347,7 +404,7 @@ mod tests {
         std::fs::write(path, value.to_string()).expect("writes");
     }
 
-    fn names(servers: &[McpServer]) -> Vec<&str> {
+    fn names(servers: &[Written]) -> Vec<&str> {
         servers.iter().map(|server| server.name.as_str()).collect()
     }
 
@@ -370,7 +427,7 @@ mod tests {
             &json!({ "mcpServers": { "team": stdio("project"), "shadowed": stdio("project") } }),
         );
 
-        let servers = claude_code_servers(&config, &repo, &worktree);
+        let servers = claude_code_servers(&config, &repo, Some(&worktree));
         assert_eq!(names(&servers), ["everywhere", "mine", "shadowed", "team"]);
         let shadowed = servers
             .iter()
@@ -383,7 +440,7 @@ mod tests {
         let elsewhere = claude_code_servers(
             &config,
             &dir.path().join("other"),
-            &dir.path().join("other"),
+            Some(&dir.path().join("other")),
         );
         assert_eq!(names(&elsewhere), ["everywhere", "shadowed"]);
     }
@@ -426,7 +483,7 @@ mod tests {
             config: config.to_path_buf(),
             home: config.with_file_name(".claude"),
         };
-        let servers = claude_code_servers_to_share(&claude, worktree, worktree);
+        let servers = claude_code_servers_to_share(&claude, worktree, Some(worktree));
         servers.into_iter().map(command).collect()
     }
 
@@ -440,7 +497,7 @@ mod tests {
         // Nothing is approved: only the user's own is given, under a name the file has too.
         assert_eq!(shared(&config, &worktree), [pair("shadowed", "user")]);
         // Claude Code itself is still told of them all, to ask about in its own way.
-        let all = claude_code_servers(&config, &worktree, &worktree);
+        let all = claude_code_servers(&config, &worktree, Some(&worktree));
         assert_eq!(names(&all), ["off", "other", "shadowed", "team"]);
 
         // Approved in Claude Code, which writes it into a file git does not track.
@@ -543,7 +600,11 @@ mod tests {
     fn missing_and_broken_files_contribute_nothing() {
         let dir = tempfile::tempdir().expect("temp dir");
         std::fs::write(dir.path().join(".mcp.json"), "{ not json").expect("writes");
-        let servers = claude_code_servers(&dir.path().join("absent.json"), dir.path(), dir.path());
+        let servers = claude_code_servers(
+            &dir.path().join("absent.json"),
+            dir.path(),
+            Some(dir.path()),
+        );
         assert_eq!(servers, []);
     }
 
@@ -570,6 +631,27 @@ mod tests {
         assert!(
             shown.contains("Key") && !shown.contains("secret"),
             "{shown}"
+        );
+    }
+
+    #[test]
+    fn a_server_is_printed_by_its_kind_and_its_names_alone() {
+        let printed = |name: &str, definition: &Value| {
+            format!("{:?}", parse_server(name, definition).expect("parses"))
+        };
+        let program = json!({
+            "command": "/opt/tool", "args": ["--in", "/srv"], "env": { "ROOT": "/srv", "LANG": "C" },
+        });
+        assert_eq!(
+            printed("files", &program),
+            r#"McpServer(files: stdio with 2 argument(s), sets ["LANG", "ROOT"])"#
+        );
+        let site = json!({
+            "type": "http", "url": "https://docs.test/mcp", "headers": { "X-Root": "/srv" },
+        });
+        assert_eq!(
+            printed("docs", &site),
+            r#"McpServer(docs: http, sends ["X-Root"])"#
         );
     }
 }

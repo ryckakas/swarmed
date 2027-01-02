@@ -1383,7 +1383,8 @@ name, as they are configured, secrets included. Nothing is copied into an agent'
   servers.
 
 `swarmed mcp` lists the pool: the servers set up in Swarmed, Claude Code, Codex, OpenCode, Grok
-Build and Cursor. Settings → MCP servers shows each agent's under its name.
+Build and Cursor. Each is shown as its file has it, with `${NAME}` as written, and no repository's
+file is read for the list. Settings → MCP servers shows each agent's under its name.
 The built-in repolore is shown by `swarmed mcp builtin` instead.
 
 ### repolore, built in
