@@ -49,7 +49,9 @@ differs between operating systems, chosen by `cfg` as the program is built, is n
 
 - A new kind is a new strategy and its place in the registry.
 - Some traits hold little, the cloud providers' first of all.
-- Devices, trackers, cloud providers and the UI
+- Devices ([#1022](https://github.com/ryckakas/swarmed/issues/1022)), trackers
+  ([#1023](https://github.com/ryckakas/swarmed/issues/1023)), cloud providers
+  ([#1024](https://github.com/ryckakas/swarmed/issues/1024)) and agents in the UI
   ([#1020](https://github.com/ryckakas/swarmed/issues/1020)) are brought in line by changes of their
   own. Until then no new arm or comparison joins those there: what needs one is moved first.
 - What else #1004 leaves with Claude Code, its accounts and the conversations started outside
