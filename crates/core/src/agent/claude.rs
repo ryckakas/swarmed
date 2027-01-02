@@ -25,8 +25,8 @@ use tokio::sync::mpsc;
 use super::process::AgentProcess;
 use super::{
     AgentBackend, AgentCommand, AgentEvent, AgentHandle, Answering, Auth, BackgroundState,
-    HelperHeard, HelperLaunch, McpServerInfo, ModelsAsking, Namer, RemoteState, SessionSpec,
-    Supervision, TextAsked, TextKind, TextWay, UsageLimit,
+    HelperHeard, HelperLaunch, McpServerInfo, ModelsAsking, RemoteState, SessionSpec, Supervision,
+    TextAsked, TextKind, TextWay, UsageLimit,
 };
 use crate::accounts::CONFIG_DIR_ENV;
 use crate::agent_setup::{default_tool_dirs, find_program};
@@ -68,15 +68,6 @@ const WRITING_MODEL: &str = "haiku";
 
 /// How long writing a commit message may take: the changes take longer to read than a prompt.
 const COMMIT_TIMEOUT: Duration = Duration::from_secs(60);
-
-/// Asks Claude Code which models it offers an account (`models.rs`).
-///
-/// It uses the account's stored login, as the call for a short text does. Unlike that one it reads
-/// the account's settings, which hold an organisation's `availableModels`, and calls no model.
-#[derive(Debug, Clone, Default)]
-pub struct ClaudeNamer {
-    backend: ClaudeBackend,
-}
 
 /// The sign-in of a call on the account whose configuration directory is `account`: Claude
 /// Code's own for none.
@@ -187,17 +178,6 @@ const GUIDE_PROMPT: &str = "Write the guided reading of the pull request given o
 /// side chat and the question come on its standard input.
 const SIDE_PROMPT: &str = "Answer the side question given on standard input, as your \
                            instructions say.";
-
-impl Namer for ClaudeNamer {
-    /// Asks Claude Code itself, with the account's settings read (`models.rs`).
-    fn models(&self, account: Option<PathBuf>) -> Option<ModelsAsking> {
-        let program = self.backend.resolved();
-        let auth = account_auth(account);
-        Some(Box::pin(
-            async move { models::offered(&program, &auth).await },
-        ))
-    }
-}
 
 /// What `command` printed, if it ended well within `limit`.
 async fn answer(mut command: Command, limit: Duration) -> Option<String> {
@@ -653,6 +633,17 @@ impl AgentBackend for ClaudeBackend {
         TextWay::OwnCall(Box::new(move |asked, account| {
             claude.written(asked, account)
         }))
+    }
+
+    /// Asked with the account's stored login, as the call for a short text is (`models.rs`). Unlike
+    /// that one it reads the account's settings, which hold an organisation's `availableModels`,
+    /// and calls no model.
+    fn models(&self, account: Option<PathBuf>) -> Option<ModelsAsking> {
+        let program = self.resolved();
+        let auth = account_auth(account);
+        Some(Box::pin(
+            async move { models::offered(&program, &auth).await },
+        ))
     }
 
     fn interactive(&self) -> Option<PathBuf> {

@@ -2822,7 +2822,7 @@ fn the_ui_can_ask_for_a_task_name_and_is_told_when_there_is_none() {
 
 // `agent_install` and `openrouter_models` are not called here: one would install software on
 // whoever runs the tests and the other needs the network. The core tests them with stand-ins.
-// `agent_models_refresh` is only asked about an agent there is none of: for a real one it
+// `models_refresh` is only asked about an agent there is none of here: for a real one it
 // would start that agent's program, if whoever runs the tests has it.
 #[test]
 fn the_ui_can_see_which_agents_can_be_set_up_and_choose_their_models() {
@@ -2881,44 +2881,64 @@ fn the_ui_can_see_which_agents_can_be_set_up_and_choose_their_models() {
         Err(json!("agent `nope` is not configured"))
     );
     assert_eq!(
-        app.invoke("agent_models_refresh", json!({ "id": "nope" })),
+        app.invoke(
+            "models_refresh",
+            json!({ "agent": "nope", "account": null })
+        ),
         Err(json!("agent `nope` is not configured"))
     );
 }
 
-/// Answers only which models Claude Code offers: the same short list on every account.
-#[derive(Debug)]
-struct ModelLister;
+#[test]
+fn the_ui_is_refused_an_account_for_an_agent_that_has_none() {
+    // No program is found here, so that none would be started even if it were not refused.
+    let app = app_built("https://127.0.0.1:9/latest.json", |core| {
+        core.set_tool_dirs(Vec::new());
+    });
+    assert_eq!(
+        app.invoke(
+            "models_refresh",
+            json!({ "agent": "codex", "account": "work" })
+        ),
+        Err(json!(
+            "accounts are for Claude Code only for now, not for `codex`"
+        ))
+    );
+}
 
-impl swarmed_core::agent::Namer for ModelLister {
-    fn models(&self, _account: Option<std::path::PathBuf>) -> Option<ModelsAsking> {
-        let fable = swarmed_core::ModelInfo {
-            name: "Fable 5.1".to_string(),
-            pinned: true,
-            ..swarmed_core::ModelInfo::plain("claude-fable-5-1")
-        };
-        let list = swarmed_core::ModelList {
-            default: None,
-            models: vec![fable],
-        };
-        let offered = ModelsOffered {
-            list,
-            version: Some("2.1.348".to_string()),
-        };
-        Some(Box::pin(async move { Ok(offered) }))
-    }
+/// What Claude Code answers when asked which models it offers: one short list.
+fn short_list() -> ModelsAsking {
+    let fable = swarmed_core::ModelInfo {
+        name: "Fable 5.1".to_string(),
+        pinned: true,
+        ..swarmed_core::ModelInfo::plain("claude-fable-5-1")
+    };
+    let list = swarmed_core::ModelList {
+        default: None,
+        models: vec![fable],
+    };
+    let offered = ModelsOffered {
+        list,
+        version: Some("2.1.348".to_string()),
+    };
+    Box::pin(async move { Ok(offered) })
 }
 
 #[test]
 fn the_ui_can_read_again_which_models_claude_code_offers_an_account() {
     let app = app_built("https://127.0.0.1:9/latest.json", |core| {
-        core.set_namer(Arc::new(ModelLister));
+        let claude = core.agents().into_iter().find(|agent| agent.id == "claude");
+        let lists = FakeBackend::listing(|_account| short_list());
+        core.add_agent(claude.expect("is there"), Arc::new(lists));
     });
     // Until a list is read, the four aliases.
     let agents = app.ok("agents", json!({}));
     assert_eq!(agents[0]["models"][0]["value"], "opus");
     assert_eq!(agents[0]["account_models"], json!({}));
-    let list = app.ok("claude_models_refresh", json!({ "account": null }));
+    let list = app.ok(
+        "models_refresh",
+        json!({ "agent": "claude", "account": null }),
+    );
     assert_eq!(list["models"][0]["value"], "claude-fable-5-1");
     assert_eq!(list["models"][0]["name"], "Fable 5.1");
     assert_eq!(list["models"][0]["pinned"], true);
@@ -2927,7 +2947,10 @@ fn the_ui_can_read_again_which_models_claude_code_offers_an_account() {
     assert_eq!(agents[0]["models"], list["models"]);
     assert_eq!(agents[0]["model_default"], json!(null));
     assert_eq!(
-        app.invoke("claude_models_refresh", json!({ "account": "nope" })),
+        app.invoke(
+            "models_refresh",
+            json!({ "agent": "claude", "account": "nope" })
+        ),
         Err(json!(
             "there is no account `nope`: add it again, or choose another account (`main` is \
              Claude Code's own sign-in)"

@@ -6,7 +6,9 @@ use std::process::Command;
 use std::sync::Arc;
 use std::time::Duration;
 
-use swarmed_core::agent::{AgentEvent, Answering, Auth, FakeBackend, TextAsked, TextKind};
+use swarmed_core::agent::{
+    AgentEvent, Answering, Auth, FakeBackend, ModelsAsking, TextAsked, TextKind,
+};
 use swarmed_core::{
     AgentInfo, CLAUDE, Capabilities, ChromeCaches, Core, Paths, SessionEvent, SessionOptions,
 };
@@ -213,6 +215,17 @@ pub fn names(core: &mut Core, answer: &'static str, asked: &Arc<std::sync::Mutex
         });
         answered(named)
     });
+}
+
+/// Has `answers` say from now on which models Claude Code offers, given the directory of the account
+/// it is asked on, `None` for its own sign-in.
+pub fn lists(
+    core: &mut Core,
+    answers: impl Fn(Option<PathBuf>) -> ModelsAsking + Send + Sync + 'static,
+) {
+    let claude = core.agents().into_iter().find(|agent| agent.id == CLAUDE);
+    let backend = Arc::new(FakeBackend::listing(answers));
+    core.add_agent(claude.expect("always there"), backend);
 }
 
 /// Waits until `folder` holds `count` entries at most, as the deletions moved out of the

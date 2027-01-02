@@ -888,7 +888,7 @@ pub(crate) const NOT_SERVED: &[&str] = &[
     "mcp_save", "mcp_remove", "builtin_mcp_servers", "builtin_mcp_check", "builtin_mcp_install",
     "builtin_mcp_turn_on", "builtin_mcp_turn_off", "builtin_mcp_remove_registration",
     "builtin_mcp_restart_sessions", "builtin_mcp_trash_old", "agent_install", "agent_configure",
-    "agent_models_refresh", "claude_models_refresh", "agent_default_model", "openrouter_models",
+    "models_refresh", "agent_default_model", "openrouter_models",
     "stylesheet_save", "stylesheet_accept", "stylesheet_left_out", "custom_layout_save",
     "terminal_config_save", "note", "set_note", "remote_status", "pairing_start",
     "pairing_devices", "pairing_revoke", "phone_status", "phone_pairing_start",

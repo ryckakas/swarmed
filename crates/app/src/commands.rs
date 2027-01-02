@@ -288,20 +288,15 @@ pub(crate) fn agent_default_model(
     Ok(core.agent_default_model(&id, &model)?)
 }
 
-/// Asks an agent that knows its own models which ones it offers, and offers those.
+/// Reads again which models `agent` offers `account`, the main account for none, keeps them and
+/// returns them.
 #[tauri::command]
-pub(crate) async fn agent_models_refresh(core: CoreState<'_>, id: String) -> Command<AgentSetup> {
-    Ok(core.agent_models_refresh(&id).await?)
-}
-
-/// Reads again which models Claude Code offers `account`, the main account for none, keeps
-/// them and returns them.
-#[tauri::command]
-pub(crate) async fn claude_models_refresh(
+pub(crate) async fn models_refresh(
     core: CoreState<'_>,
+    agent: String,
     account: Option<String>,
 ) -> Command<ModelList> {
-    Ok(core.claude_models_refresh(account.as_deref()).await?)
+    Ok(core.models_refresh(&agent, account.as_deref()).await?)
 }
 
 /// Every model OpenRouter offers right now, for choosing from.

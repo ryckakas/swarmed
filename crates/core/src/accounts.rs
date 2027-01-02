@@ -312,6 +312,13 @@ impl Core {
         self.store().accounts()
     }
 
+    /// The names of `agent`'s accounts besides the main one, in their order.
+    pub(crate) fn account_names(&self, agent: &str) -> Vec<String> {
+        let accounts = self.accounts().unwrap_or_default().into_iter();
+        let its = accounts.filter(|account| account.agent == agent);
+        its.map(|account| account.name).collect()
+    }
+
     /// Adds an account called `name` of `agent`, run with `dir`, and returns it. Nothing is
     /// written into `dir`, which need not be there yet: the user signs the account in with its
     /// [`Account::sign_in`]. Refused for a name that is not a plain one or is [`MAIN_ACCOUNT`],
@@ -327,9 +334,7 @@ impl Core {
             )));
         }
         if agent != CLAUDE {
-            return Err(invalid(format!(
-                "accounts are for Claude Code only for now, not for `{agent}`"
-            )));
+            return Err(without_accounts(agent));
         }
         if !dir.is_absolute() {
             return Err(invalid(format!(
@@ -535,6 +540,13 @@ fn named_account_for(store: &Store, name: &str, agent: &str) -> Result<String> {
         )));
     }
     Ok(account.name)
+}
+
+/// What is said to whoever names an account for `agent`, which has none.
+pub(crate) fn without_accounts(agent: &str) -> Error {
+    invalid(format!(
+        "accounts are for Claude Code only for now, not for `{agent}`"
+    ))
 }
 
 fn invalid(why: String) -> Error {

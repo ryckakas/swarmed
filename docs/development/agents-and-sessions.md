@@ -18,10 +18,12 @@ to agents, sessions, roles or Swarmed's own tools keeps to.
   - how a session on it runs, and what it is asked or sent there: a method of `AgentBackend`
     (`agent/mod.rs`);
   - what Swarmed reads of its own files: a method of `OwnConfig` (`own_config.rs`);
-  - a table that needs no running agent (usage, commands, models): a static registry by id, as
-    `READERS` (`account_usage/readers.rs`), `TABLES` (`commands.rs`) and `own_configs()`
-    (`own_config.rs`) are. `KNOWN` (`agent_setup.rs`) is one more, for how an agent is installed,
-    signed in to and brought up to date.
+  - where the models offered for it come from: a `ModelSource` (`model_sources.rs`), named in its
+    entry in `KNOWN` (`agent_setup.rs`);
+  - a table that needs no running agent (usage, commands): a static registry by id, as `READERS`
+    (`account_usage/readers.rs`), `TABLES` (`commands.rs`) and `own_configs()` (`own_config.rs`)
+    are. `KNOWN` (`agent_setup.rs`) is one more, for how an agent is installed, signed in to and
+    brought up to date.
 
   With a `Core` at hand, ask `agents_now().capabilities(id)`; without one,
   `agent_setup::capabilities(id)`, which says the same. The agent taken where none is named is

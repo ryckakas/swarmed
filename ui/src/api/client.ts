@@ -647,13 +647,12 @@ export interface Api {
     agentInstall(id: string): Promise<AgentSetup>;
     /** Makes an installed agent usable, offering `models` if given, else keeping its own. */
     agentConfigure(id: string, models: string[] | null): Promise<AgentSetup>;
-    /** Asks an agent that knows its own models which ones it offers, and offers those. */
-    agentModelsRefresh(id: string): Promise<AgentSetup>;
     /**
-     * Asks Claude Code again which models `account` offers (`null`: the main account), and keeps
-     * them: no message is sent, so no model is called. Refused, it keeps the list it had.
+     * Asks `agent` again which models it offers `account` (`null`: the main account), keeps them
+     * and returns what is offered from now on: no message is sent, so no model is called. Refused,
+     * it keeps the list it had. Only Claude Code has a list for each account.
      */
-    claudeModelsRefresh(account: string | null): Promise<ModelList>;
+    modelsRefresh(agent: string, account: string | null): Promise<ModelList>;
     /** Makes `model` what a session on the agent that picks none runs on, listing it first. */
     agentDefaultModel(id: string, model: string): Promise<AgentSetup>;
     /** Every model OpenRouter offers right now, named as agents take them. */

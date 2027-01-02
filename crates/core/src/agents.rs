@@ -1,9 +1,10 @@
 //! The agents sessions can run on: Claude Code, plus any ACP agent the user has configured.
 //!
-//! Each agent offers models ([`ModelInfo`]): an ACP agent those `agents.toml` lists for it, by
-//! their names alone; Claude Code those its account's `/model` picker offers, read from Claude
-//! Code itself and kept per account (`claude_models.rs`), which this module knows nothing of:
-//! here it has only the four aliases offered until a list is had ([`claude_fallback`]).
+//! Each agent offers models ([`ModelInfo`]), which its source says (`model_sources.rs`): an ACP
+//! agent those `agents.toml` lists for it, by their names alone; Claude Code those its account's
+//! `/model` picker offers, read from Claude Code itself and kept per account (`claude_models.rs`),
+//! which this module knows nothing of: here it has only the four aliases offered until a list is
+//! had ([`claude_fallback`]).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -220,8 +221,8 @@ pub struct AgentInfo {
     /// Code's `default` entry for the main account, for "Default model"'s tooltip and
     /// efforts. `None` where the agent says nothing of it.
     pub model_default: Option<ModelInfo>,
-    /// Every named account's models, read or the four aliases until they are: Claude Code's
-    /// alone (`claude_models.rs`), empty for any other agent.
+    /// Every named account's models, where each account has its own: Claude Code's alone, read or
+    /// the four aliases until they are (`claude_models.rs`), empty for any other agent.
     pub account_models: BTreeMap<String, ModelList>,
     /// What a session that leaves the model open runs on, where Swarmed decides that and not
     /// the agent: the first of `models`, for an agent whose own default is not one to go by

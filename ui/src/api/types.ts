@@ -2759,7 +2759,10 @@ export interface AgentSetup {
     sign_in: string;
     /** Whether it is Claude Code: nothing to set up beyond installing, and no models to choose. */
     built_in: boolean;
-    /** Where its models come from: built in, picked from OpenRouter's list, or told by the agent. */
+    /**
+     * Where its models come from: listed by the agent itself for each account (`built_in`), picked
+     * from OpenRouter's list, or told by the agent, one list for all.
+     */
     model_source: "built_in" | "openrouter" | "agent";
     /** How Swarmed keeps it up to date by itself, and how that last went. */
     upkeep: AgentUpkeep;

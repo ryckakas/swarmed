@@ -3,13 +3,13 @@
 //! is ever used, and time goes by in the database.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
-use swarmed_core::agent::{Auth, FakeBackend};
+use swarmed_core::agent::{Auth, FakeBackend, ModelsAsking, ModelsOffered};
 use swarmed_core::{
-    AgentUpkeep, Core, Error, NewTaskOptions, Session, SessionOptions, Settings, UpdateMethod,
-    UpkeepHeld, UpkeepOutcome, UpkeepWhy, hooks,
+    AgentUpkeep, CLAUDE, Core, Error, ModelInfo, ModelList, NewTaskOptions, Session,
+    SessionOptions, Settings, UpdateMethod, UpkeepHeld, UpkeepOutcome, UpkeepWhy, hooks,
 };
 
 use crate::common::{self, executable, fixture};
@@ -144,6 +144,15 @@ esac
 "#;
         executable(&self.at("brew/bin/brew"), &self.rooted(brew));
         self.write("outdated", &newer_codex(NOT_PINNED));
+        self
+    }
+
+    /// `program`, put there in a way Swarmed does not know how to update, so that a look at it has
+    /// only its models to read.
+    fn with_program(self, program: &str) -> Self {
+        let script = format!("#!/bin/sh\necho \"{program} $*\" >>'ROOT/log'\n");
+        let path = format!("home/.local/bin/{program}");
+        executable(&self.at(&path), &self.rooted(&script));
         self
     }
 
@@ -729,7 +738,7 @@ fn assert_cursor_choice_kept(core: &Core) {
 async fn refreshing_cursor_by_hand_rejects_a_partial_list_of_models() {
     let machine = Machine::empty().with_cursor();
     let core = machine.opened();
-    core.agent_models_refresh("cursor").await.expect("asks");
+    core.models_refresh("cursor", None).await.expect("asks");
     core.agent_default_model("cursor", "gpt").expect("chooses");
 
     for models in [
@@ -737,7 +746,7 @@ async fn refreshing_cursor_by_hand_rejects_a_partial_list_of_models() {
         r#"{"value":42},{"value":"available"}"#,
     ] {
         machine.write("models", models);
-        let failed = core.agent_models_refresh("cursor").await;
+        let failed = core.models_refresh("cursor", None).await;
         assert!(
             matches!(&failed, Err(Error::Install { reason, .. })
                 if reason == "its models could not be read: Cursor listed a model without a valid ID"),
@@ -785,10 +794,157 @@ async fn models_that_cannot_be_read_stay_and_one_read_by_hand_clears_the_failure
         "{failed:?}"
     );
     machine.offers(&["auto", "new"]);
-    let setup = core.agent_models_refresh("cursor").await.expect("asks");
-    assert_eq!(setup.models, ["auto", "new"]);
-    let look = setup.upkeep.models.expect("read");
-    assert_eq!(look.outcome, UpkeepOutcome::Read);
+    core.models_refresh("cursor", None).await.expect("asks");
+    assert_eq!(offered(&core, "cursor"), ["auto", "new"]);
+    assert_eq!(read(&core, "cursor"), Some(UpkeepOutcome::Read));
+}
+
+#[tokio::test]
+async fn opencode_is_never_asked_and_keeps_the_models_the_user_picked() {
+    let machine = Machine::empty().with_program("opencode");
+    let core = machine.house(&[]);
+    // Reading them by hand sets it up, with a few to start from.
+    core.models_refresh("opencode", None)
+        .await
+        .expect("sets up");
+    assert_ne!(offered(&core, "opencode"), Vec::<String>::new());
+    look(&core).await;
+
+    let picked = ["openrouter/x-ai/grok-4.7", "openrouter/a/one"];
+    core.agent_configure("opencode", Some(picked.map(String::from).to_vec()))
+        .expect("picks");
+    core.models_refresh("opencode", None).await.expect("keeps");
+    assert_eq!(offered(&core, "opencode"), picked);
+    machine.passes(DAY);
+    look(&core).await;
+    assert_eq!(offered(&core, "opencode"), picked);
+    assert_eq!(read(&core, "opencode"), None);
+    assert!(machine.ran_nothing());
+}
+
+/// The accounts Claude Code is asked on, by the names of their directories (`main` for its own
+/// sign-in), and those of them that are signed out.
+#[derive(Clone, Default)]
+struct Accounts {
+    asked: Arc<Mutex<Vec<String>>>,
+    signed_out: Arc<Mutex<Vec<&'static str>>>,
+}
+
+impl Accounts {
+    /// The accounts asked since this was last called.
+    fn asked(&self) -> Vec<String> {
+        std::mem::take(&mut *self.asked.lock().expect("not poisoned"))
+    }
+
+    fn sign_out(&self, accounts: &[&'static str]) {
+        *self.signed_out.lock().expect("not poisoned") = accounts.to_vec();
+    }
+
+    /// What Claude Code answers on the account in `dir`: a model named after the account.
+    fn answer(&self, dir: Option<&Path>) -> ModelsAsking {
+        let name = dir.and_then(Path::file_name);
+        let name = name.map_or_else(|| "main".into(), |name| name.to_string_lossy());
+        let mut asked = self.asked.lock().expect("not poisoned");
+        asked.push(name.to_string());
+        let signed_out = self.signed_out.lock().expect("not poisoned");
+        let is_out = signed_out.iter().any(|out| *out == name);
+        let list = ModelList {
+            default: None,
+            models: vec![ModelInfo::plain(&format!("of-{name}"))],
+        };
+        let version = None;
+        let answer = if is_out {
+            Err(format!("{name} is signed out"))
+        } else {
+            Ok(ModelsOffered { list, version })
+        };
+        Box::pin(std::future::ready(answer))
+    }
+}
+
+/// A core that keeps house on `machine`, with the accounts `work` and `home` of Claude Code beside
+/// the main one, and one of Codex, which no Swarmed can add yet but a newer one may have.
+fn house_with_accounts(machine: &Machine, accounts: &Accounts) -> Core {
+    let mut core = machine.house(&[]);
+    for name in ["work", "home"] {
+        core.account_add(name, CLAUDE, &machine.at(name))
+            .expect("adds");
+    }
+    let theirs = "INSERT INTO accounts (name, agent, dir) VALUES ('of-codex', 'codex', ?1)";
+    let dir = machine.at("of-codex").display().to_string();
+    machine.db().execute(theirs, [dir]).expect("writes");
+    let accounts = accounts.clone();
+    common::lists(&mut core, move |dir| accounts.answer(dir.as_deref()));
+    core
+}
+
+#[tokio::test]
+async fn claude_code_s_models_are_read_daily_for_each_of_its_accounts() {
+    let machine = Machine::empty().with_program("claude");
+    let accounts = Accounts::default();
+    let core = house_with_accounts(&machine, &accounts);
+    look(&core).await;
+    assert_eq!(accounts.asked(), ["main", "home", "work"]);
+    assert_eq!(read(&core, CLAUDE), Some(UpkeepOutcome::Read));
+    for (account, model) in [
+        (None, "of-main"),
+        (Some("home"), "of-home"),
+        (Some("work"), "of-work"),
+    ] {
+        let offered = core.models_offered(CLAUDE, account).models;
+        assert_eq!(offered, [ModelInfo::plain(model)]);
+    }
+
+    // Not again until a day has gone by.
+    machine.passes(DAY - 60);
+    look(&core).await;
+    assert_eq!(accounts.asked(), Vec::<String>::new());
+    machine.passes(60);
+    look(&core).await;
+    assert_eq!(accounts.asked(), ["main", "home", "work"]);
+    // It is asked as the account's own, and not by what is set up to run as an ACP agent is.
+    assert!(machine.ran_nothing());
+}
+
+#[tokio::test]
+async fn an_account_that_cannot_be_read_holds_back_no_other_and_is_named() {
+    let machine = Machine::empty().with_program("claude");
+    let accounts = Accounts::default();
+    let core = house_with_accounts(&machine, &accounts);
+    let why = |name: &str| format!("Claude Code's models could not be read: {name} is signed out");
+    // The first that failed is the failure, which names its account unless that is the main one.
+    for (signed_out, expected) in [
+        (&["work"][..], format!("account `work`: {}", why("work"))),
+        (
+            &["home", "work"],
+            format!("account `home`: {}", why("home")),
+        ),
+        (&["main", "work"], why("main")),
+    ] {
+        accounts.sign_out(signed_out);
+        look(&core).await;
+        assert_eq!(accounts.asked(), ["main", "home", "work"]);
+        let failed = read(&core, CLAUDE);
+        assert!(
+            matches!(&failed, Some(UpkeepOutcome::Failed { reason, .. }) if *reason == expected),
+            "{failed:?}"
+        );
+        machine.passes(DAY);
+    }
+
+    // Read by hand, one says nothing of the others: all are read at the next look.
+    accounts.sign_out(&[]);
+    core.models_refresh(CLAUDE, None).await.expect("reads");
+    assert_eq!(accounts.asked(), ["main"]);
+    let failed = read(&core, CLAUDE);
+    assert!(
+        matches!(failed, Some(UpkeepOutcome::Failed { .. })),
+        "{failed:?}"
+    );
+    assert!(machine.models_are_due(CLAUDE));
+    look(&core).await;
+    assert_eq!(accounts.asked(), ["main", "home", "work"]);
+    assert_eq!(read(&core, CLAUDE), Some(UpkeepOutcome::Read));
 }
 
 /// Puts another file, or another version of it, in place of the one at `path`: written a while

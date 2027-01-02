@@ -8,9 +8,9 @@
 //!
 //! Where Swarmed decides what a session that picks no model runs on (`picks_first`), that
 //! default is the first model in the agent's entry. The user chooses it by moving another to
-//! the front (`agent_default_model`), and reading the agent's models again keeps it there
-//! while the agent still offers it. It has no key of its own, so that a Swarmed of another
-//! version sharing the data directory reads the same default from the same file.
+//! the front (`agent_default_model`), and reading the agent's models again (`model_sources.rs`)
+//! keeps it there while the agent still offers it. It has no key of its own, so that a Swarmed of
+//! another version sharing the data directory reads the same default from the same file.
 
 use std::ffi::OsStr;
 use std::ops::Deref;
@@ -23,13 +23,13 @@ use toml::{Table, Value};
 
 use crate::Core;
 use crate::agent::{InAuto, KEPT_FROM_CLAUDE};
-use crate::agent_models;
 use crate::agent_upkeep::AgentUpkeep;
 use crate::agent_upkeep::updating::{Updates, Version};
 use crate::agents::{Agents, CLAUDE, Capabilities, picks_first};
-use crate::config::edit;
+use crate::claude_models::PerAccount;
 use crate::error::{Error, Result};
 use crate::hooks::{self, OutputSink};
+use crate::model_sources::{KnownSource, Picked, ToldByAgent};
 use crate::shellenv;
 use crate::whole_file;
 
@@ -56,10 +56,10 @@ pub(crate) struct Known {
     pub(crate) env: &'static [(&'static str, &'static str)],
     /// What installs it.
     install: Install,
-    /// Where the models offered for it come from.
-    pub(crate) models: Models,
+    /// Where the models offered for it come from (`model_sources.rs`).
+    pub(crate) models: &'static dyn KnownSource,
     /// Whether a session that leaves the model open is started on the first model listed for
-    /// it, as one whose models come from OpenRouter always is (`defaults_to_first_listed`).
+    /// it, as one whose source says so always is (`defaults_to_first_listed`).
     first_listed: bool,
     /// What it can do that not every agent can ([`capabilities`]), which front ends are told with
     /// the agent (`AgentInfo`).
@@ -73,35 +73,6 @@ pub(crate) struct Known {
     sign_in: &'static str,
     /// Whether it is the agent Swarmed runs by itself, with no entry in `agents.toml`.
     pub(crate) built_in: bool,
-}
-
-/// Where the models offered for an agent come from.
-pub(crate) enum Models {
-    /// Swarmed knows them: nothing to choose or look up.
-    BuiltIn,
-    /// The user picks from what OpenRouter lists, starting with these.
-    OpenRouter(&'static [&'static str]),
-    /// The agent says which it offers, and is asked.
-    Agent,
-}
-
-impl Models {
-    /// What a front end is told, to show the right way of choosing.
-    fn source(&self) -> &'static str {
-        match self {
-            Self::BuiltIn => "built_in",
-            Self::OpenRouter(_) => "openrouter",
-            Self::Agent => "agent",
-        }
-    }
-
-    /// The models to offer before anything is known or chosen.
-    fn starting(&self) -> Vec<String> {
-        match self {
-            Self::OpenRouter(models) => models.iter().map(ToString::to_string).collect(),
-            Self::BuiltIn | Self::Agent => vec![],
-        }
-    }
 }
 
 /// How an agent gets onto this machine.
@@ -139,7 +110,7 @@ pub(crate) const KNOWN: &[Known] = &[
         args: &[],
         env: &[],
         install: Install::Script("curl -fsSL https://claude.ai/install.sh | bash"),
-        models: Models::BuiltIn,
+        models: &PerAccount,
         first_listed: false,
         capabilities: Capabilities {
             hears_mid_turn: true,
@@ -177,7 +148,7 @@ pub(crate) const KNOWN: &[Known] = &[
         args: &[],
         env: &[],
         install: Install::Brew("codex-acp"),
-        models: Models::Agent,
+        models: &ToldByAgent,
         first_listed: false,
         capabilities: Capabilities {
             // It runs in its mode `agent`, which its adapter (codex-acp) describes as "Only ask for
@@ -205,7 +176,7 @@ pub(crate) const KNOWN: &[Known] = &[
         args: &["acp"],
         env: &[],
         install: Install::Brew("anomalyco/tap/opencode-v2"),
-        models: Models::OpenRouter(&[
+        models: &Picked(&[
             "openrouter/openai/gpt-6.2-sol",
             "openrouter/google/gemini-3.8-flash",
             "openrouter/anthropic/claude-sonnet-5.5",
@@ -235,7 +206,7 @@ pub(crate) const KNOWN: &[Known] = &[
         args: &["acp"],
         env: &[],
         install: Install::Script("curl -fsSL https://antigravity.google/cli/install.sh | bash"),
-        models: Models::Agent,
+        models: &ToldByAgent,
         first_listed: false,
         capabilities: Capabilities {
             // It has a mode `auto`, but was never seen to ask in it (pull request 142), and with
@@ -270,7 +241,7 @@ pub(crate) const KNOWN: &[Known] = &[
             ("GROK_AUTO_PERMISSION_MODE", "false"),
         ],
         install: Install::Script("curl -fsSL https://x.ai/cli/install.sh | bash"),
-        models: Models::Agent,
+        models: &ToldByAgent,
         first_listed: false,
         capabilities: Capabilities {
             // It has no modes at all, so Swarmed allows every request in Auto, as for OpenCode.
@@ -300,7 +271,7 @@ pub(crate) const KNOWN: &[Known] = &[
         args: &["acp"],
         env: &[],
         install: Install::Script("curl https://cursor.com/install -fsS | bash"),
-        models: Models::Agent,
+        models: &ToldByAgent,
         // Cursor starts on the model last chosen in any of its windows or sessions; the first
         // it lists is Auto, whose id differs from one account to another.
         first_listed: true,
@@ -348,11 +319,12 @@ pub struct AgentSetup {
     pub install_command: String,
     /// How the user signs in to it, which is never done from Swarmed.
     pub sign_in: String,
-    /// Whether it is Claude Code, which needs no setting up beyond being installed and has its
-    /// models built in.
+    /// Whether it is Claude Code, which needs no setting up beyond being installed and lists its
+    /// models itself.
     pub built_in: bool,
-    /// Where its models come from: `built_in`, `openrouter` (the user picks from OpenRouter's
-    /// list) or `agent` (the agent itself is asked).
+    /// Where its models come from (`model_sources.rs`): `built_in` (the agent lists them for each
+    /// account), `openrouter` (the user picks from OpenRouter's list) or `agent` (the agent itself
+    /// is asked, for one list).
     pub model_source: String,
     /// How Swarmed keeps it up to date by itself, and how that last went.
     pub upkeep: AgentUpkeep,
@@ -365,11 +337,21 @@ pub(crate) struct Runs {
     pub(crate) program: PathBuf,
     /// Whether it is a command of the user's own rather than the program Swarmed looks for.
     pub(crate) custom: bool,
-    args: Vec<String>,
-    env: Vec<(String, String)>,
+    pub(crate) args: Vec<String>,
+    pub(crate) env: Vec<(String, String)>,
 }
 
 impl Runs {
+    /// `agent`'s own program, found at `program`, as Swarmed sets it up: with the arguments and
+    /// variables it writes into a new entry.
+    pub(crate) fn set_up(agent: &Known, program: PathBuf) -> Self {
+        Self {
+            args: agent.args.iter().map(ToString::to_string).collect(),
+            env: owned(agent.env),
+            ..Self::found(program)
+        }
+    }
+
     /// The agent's own program, found at `program`, on its own.
     pub(crate) fn found(program: PathBuf) -> Self {
         Self {
@@ -411,8 +393,7 @@ impl Runs {
 /// And so for an agent marked `first_listed`, such as Cursor, whose own default is whatever
 /// was chosen last anywhere.
 pub(crate) fn defaults_to_first_listed(id: &str) -> bool {
-    let picked =
-        |agent: &&Known| agent.first_listed || matches!(agent.models, Models::OpenRouter(_));
+    let picked = |agent: &&Known| agent.first_listed || agent.models.first_is_default();
     KNOWN.iter().filter(picked).any(|agent| agent.id == id)
 }
 
@@ -578,7 +559,7 @@ fn write_env(entry: &mut Table, env: &[(&str, &str)]) {
 
 /// `models` with `model` moved to the front, the others in their order; as they were if
 /// `model` is not among them.
-fn put_first(mut models: Vec<String>, model: &str) -> Vec<String> {
+pub(crate) fn put_first(mut models: Vec<String>, model: &str) -> Vec<String> {
     if let Some(at) = models.iter().position(|listed| listed == model) {
         models[..=at].rotate_right(1);
     }
@@ -620,6 +601,13 @@ impl Core {
             .collect())
     }
 
+    /// Agent `id` as it can be set up from here, and how far along that is.
+    pub fn agent_setup(&self, id: &str) -> Result<AgentSetup> {
+        let agent = known(id)?;
+        let config = read_config(&self.paths.agents_config())?;
+        Ok(self.setup_of(agent, &config))
+    }
+
     fn setup_of(&self, agent: &Known, config: &Table) -> AgentSetup {
         let entry = config.get(agent.id).and_then(Value::as_table);
         let models = models_listed(config, agent.id);
@@ -636,7 +624,7 @@ impl Core {
             install_command: agent.install.shown(),
             sign_in: agent.sign_in.to_string(),
             built_in: agent.built_in,
-            model_source: agent.models.source().to_string(),
+            model_source: agent.models.told().to_string(),
             upkeep: self.upkeep_of(agent, config),
         }
     }
@@ -684,96 +672,22 @@ impl Core {
                 agent.program
             )));
         }
-        let configured = self.agent_configure(id, None)?;
-        // Not being able to list its models yet, say before the user has signed in, is no
-        // reason to call the install a failure.
-        Ok(self.agent_models_refresh(id).await.unwrap_or(configured))
+        self.set_up_installed(agent).await
     }
 
-    /// Asks an agent that knows its own models which ones it offers, and offers those from now
-    /// on, in its order, but for the default the user chose, which stays first while it is
-    /// offered. For any other agent nothing changes. It is asked with what a session on it is
-    /// started with: its own variables and the stored API keys (`key_env`), one of which may
-    /// be how the user signed in to it.
-    pub async fn agent_models_refresh(&self, id: &str) -> Result<AgentSetup> {
-        let agent = known(id)?;
-        let Some(program) = find_program(agent.program, &self.tool_dirs) else {
-            return Err(Error::AgentMissing(agent.program.to_string()));
-        };
-        if !matches!(agent.models, Models::Agent) {
-            return self.agent_configure(id, None);
+    /// What follows `agent`'s installer: its entry is written, if it needs one, and its models are
+    /// read, where it has one list for everybody. Where each account has its own, its first
+    /// session asks for it (`claude_models.rs`), which comes once somebody has signed in to it.
+    /// The others have no such moment, and so are asked here.
+    async fn set_up_installed(&self, agent: &'static Known) -> Result<AgentSetup> {
+        let configured = self.agent_configure(agent.id, None)?;
+        if !agent.models.per_account() {
+            // Not being able to list its models yet, say before the user has signed in, is no
+            // reason to call the install a failure.
+            self.models_refresh(agent.id, None).await.ok();
         }
-        let runs = Runs {
-            args: agent.args.iter().map(ToString::to_string).collect(),
-            env: owned(agent.env),
-            ..Runs::found(program)
-        };
-        let models = self.models_of(&runs).await?;
-        let models = models.map_err(|reason| Error::Install {
-            agent: agent.name.to_string(),
-            reason: format!("its models could not be read: {reason}"),
-        })?;
-        let config = read_config(&self.paths.agents_config())?;
-        self.agent_configure(id, Some(self.default_kept(agent, &config, models)))?;
-        self.upkeep_read_by_hand(agent.id)?;
-        let config = read_config(&self.paths.agents_config())?;
-        Ok(self.setup_of(agent, &config))
-    }
-
-    /// The models an agent offers when it is started as `runs` says, with the stored API keys, or
-    /// why they could not be had.
-    async fn models_of(&self, runs: &Runs) -> Result<std::result::Result<Vec<String>, String>> {
-        let keys = self.key_env()?;
-        let env = keys.0.iter().chain(&runs.env);
-        let env: Vec<(&str, &str)> = env
-            .map(|(name, value)| (name.as_str(), value.as_str()))
-            .collect();
-        Ok(agent_models::offered(&runs.program, &runs.args, &env).await)
-    }
-
-    /// `models`, as `agent` offers them, with the default the user chose in `config` still first.
-    fn default_kept(&self, agent: &Known, config: &Table, models: Vec<String>) -> Vec<String> {
-        let chosen = models_listed(config, agent.id).into_iter().next();
-        let ours = picks_first(agent.id, &self.paths);
-        match chosen.filter(|_| ours) {
-            Some(chosen) => put_first(models, &chosen),
-            None => models,
-        }
-    }
-
-    /// Asks `agent` which models it offers, started as its sessions are (`runs`), and offers those
-    /// from now on: what the upkeep does by itself (`agent_upkeep.rs`). Unlike
-    /// [`Core::agent_models_refresh`], whose user is there to see it, it writes nothing in
-    /// `agents.toml` but the entry's `models`, and that only if they changed: a command, arguments
-    /// and comments of the user's own stay. The `Err` within says why they could not be had, and
-    /// nothing changed then.
-    pub(crate) async fn agent_models_reread(
-        &self,
-        agent: &Known,
-        runs: &Runs,
-    ) -> Result<std::result::Result<(), String>> {
-        let models = match self.models_of(runs).await? {
-            Ok(models) => models,
-            Err(reason) => return Ok(Err(reason)),
-        };
-        // Read only now: the user may have changed it while the agent was asked.
-        let path = self.paths.agents_config();
-        let config = read_config(&path)?;
-        let models = self.default_kept(agent, &config, models);
-        if !config.contains_key(agent.id) || models_listed(&config, agent.id) == models {
-            return Ok(Ok(()));
-        }
-        let unchanged = |message| Error::Config {
-            path: path.clone(),
-            message,
-        };
-        let text = std::fs::read_to_string(&path)?;
-        let models: toml_edit::Value = models.into_iter().collect();
-        let text = edit::with(&text, (Some(agent.id), "models"), models).map_err(unchanged)?;
-        whole_file::write(&path, &text)?;
-        // What of another entry cannot be read is said where the user sees it, not here.
-        self.reload_agents().ok();
-        Ok(Ok(()))
+        // Nor is not being able to read again what was just set up.
+        Ok(self.agent_setup(agent.id).unwrap_or(configured))
     }
 
     /// Makes `model` what a session on agent `id` that picks no model runs on, by listing it
@@ -880,9 +794,15 @@ impl Core {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::{Arc, Mutex};
+
     use serde_json::json;
 
     use super::*;
+    use crate::agent::FakeBackend;
+    use crate::agent_upkeep::tests::put;
+    use crate::lock;
+    use crate::own_config::tests::paths_in;
 
     #[test]
     fn programs_are_looked_for_in_the_shells_folders_once_it_has_said_them() {
@@ -917,6 +837,55 @@ mod tests {
             find_program("opencode", &dirs),
             Some(second.join("opencode"))
         );
+    }
+
+    /// A Claude Code that nobody is signed in to, which notes in `asked` the account it is asked for
+    /// its models on.
+    fn signed_out(asked: Arc<Mutex<Vec<Option<PathBuf>>>>) -> FakeBackend {
+        FakeBackend::listing(move |account| {
+            lock(&asked).push(account);
+            Box::pin(std::future::ready(Err("not signed in".to_string())))
+        })
+    }
+
+    /// Where agent `id` is, whether it is set up, and its models, once its installer is done.
+    async fn installed(core: &Core, id: &str) -> (Option<PathBuf>, bool, Vec<String>) {
+        let setup = core.set_up_installed(known(id).expect("known")).await;
+        let setup = setup.expect("sets up");
+        (setup.installed, setup.configured, setup.models)
+    }
+
+    #[tokio::test]
+    async fn an_agent_just_installed_is_asked_for_its_models_but_not_claude_code() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let tools = dir.path().join("tools");
+        let lists = r#"#!/bin/sh
+read greeting
+echo '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}'
+read session
+echo '{"jsonrpc":"2.0","id":2,"result":{"configOptions":[{"id":"model","options":[{"value":"gpt-a"}]}]}}'
+"#;
+        put(&tools.join("claude"), "#!/bin/sh\n");
+        put(&tools.join("codex-acp"), lists);
+        put(&tools.join("grok"), "#!/bin/sh\nexit 1\n");
+        let asked = Arc::new(Mutex::new(Vec::new()));
+        let claude = Arc::new(signed_out(Arc::clone(&asked)));
+        let mut core = Core::with_backend(paths_in(dir.path()), claude).expect("opens");
+        core.set_tool_dirs(vec![tools.clone()]);
+
+        let claude = installed(&core, CLAUDE).await;
+        assert_eq!(claude, (Some(tools.join("claude")), true, vec![]));
+        assert_eq!(*lock(&asked), []);
+        // Asked for it, it would have been.
+        assert!(core.models_refresh(CLAUDE, None).await.is_err());
+        assert_eq!(*lock(&asked), [None]);
+
+        let codex = installed(&core, "codex").await;
+        let told = vec!["gpt-a".to_string()];
+        assert_eq!(codex, (Some(tools.join("codex-acp")), true, told));
+        // One that lists none yet, say before the user has signed in, is installed all the same.
+        let grok = installed(&core, "grok").await;
+        assert_eq!(grok, (Some(tools.join("grok")), true, vec![]));
     }
 
     /// All of it, so that a change to any is made on purpose. The UI offers by it an effort, a fast

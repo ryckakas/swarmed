@@ -3,8 +3,8 @@
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use swarmed_core::agent::FakeBackend;
-use swarmed_core::{AgentSetup, Core, Error, ModelInfo};
+use swarmed_core::agent::{FakeBackend, ModelsOffered};
+use swarmed_core::{AgentSetup, CLAUDE, Core, Error, ModelInfo, ModelList};
 
 use crate::common::{self, fixture};
 
@@ -93,7 +93,8 @@ echo '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s","configOptions":[{"id":"
 sleep 5"#;
     executable(&tools.join("codex-acp"), answers);
 
-    let setup = core.agent_models_refresh("codex").await.expect("asks");
+    core.models_refresh("codex", None).await.expect("asks");
+    let setup = setup_of(&core, "codex");
     assert_eq!(setup.models, ["gpt-a", "gpt-b"]);
     assert_eq!(setup.model_source, "agent");
     let codex = core.agents().into_iter().find(|agent| agent.id == "codex");
@@ -113,7 +114,7 @@ echo '{"jsonrpc":"2.0","id":1,"result":{}}'
 read session
 echo '{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"sign in first"}}'"#;
     executable(&tools.join("codex-acp"), unwilling);
-    let refused = core.agent_models_refresh("codex").await;
+    let refused = core.models_refresh("codex", None).await;
     assert!(
         matches!(&refused, Err(Error::Install { reason, .. }) if reason.ends_with("sign in first")),
         "{refused:?}"
@@ -121,7 +122,8 @@ echo '{"jsonrpc":"2.0","id":2,"error":{"code":-32000,"message":"sign in first"}}
     assert_eq!(setup_of(&core, "codex").models, ["gpt-a", "gpt-b"]);
     // Nothing to ask of an agent whose models the user picks.
     executable(&tools.join("opencode"), "exit 0");
-    let picked = core.agent_models_refresh("opencode").await.expect("keeps");
+    core.models_refresh("opencode", None).await.expect("keeps");
+    let picked = setup_of(&core, "opencode");
     assert_eq!(picked.model_source, "openrouter");
     assert_eq!(picked.models.len(), 3);
 }
@@ -155,7 +157,8 @@ read session
 echo '{"jsonrpc":"2.0","id":2,"result":{"sessionId":"s","configOptions":[{"id":"model","options":[{"value":"grok-'"$GROK_AUTO_PERMISSION_MODE-$GROK_LOG"'"}]}]}}'
 sleep 5"#;
     executable(&tools.join("grok"), answers);
-    let setup = core.agent_models_refresh("grok").await.expect("asks");
+    core.models_refresh("grok", None).await.expect("asks");
+    let setup = setup_of(&core, "grok");
     // Asked with what it is started with, and nothing of the user's.
     assert_eq!(setup.models, ["grok-false-"]);
 
@@ -239,13 +242,14 @@ fi
 echo '{"jsonrpc":"2.0","id":2,"result":{"models":[{"value":"auto-smart","name":"Auto"},{"value":"'"$model"'","configOptions":[]}]}}'
 sleep 5"#;
     executable(&tools.join("cursor-agent"), answers);
-    let unsigned = core.agent_models_refresh("cursor").await;
+    let unsigned = core.models_refresh("cursor", None).await;
     let refused =
         matches!(&unsigned, Err(Error::Install { reason, .. }) if reason.contains("not signed in"));
     assert!(refused, "{unsigned:?}");
     core.set_api_key("CURSOR_API_KEY", "cursor-key-test")
         .expect("stores");
-    let setup = core.agent_models_refresh("cursor").await.expect("asks");
+    core.models_refresh("cursor", None).await.expect("asks");
+    let setup = setup_of(&core, "cursor");
     assert_eq!(setup.models, ["auto-smart", "gpt-5.5"]);
 
     let written = std::fs::read_to_string(fx.paths.agents_config()).expect("written");
@@ -285,14 +289,15 @@ case "$request" in *'"method":"session/new"'*) ;; *) exit 1 ;; esac
 echo '{"jsonrpc":"2.0","id":3,"result":{"configOptions":[{"id":"model","options":[{"value":"auto"}]}]}}'"#;
     let text_code = answers.replace("-32601", r#""-32601""#);
     executable(&tools.join("cursor-agent"), &text_code);
-    let refused = core.agent_models_refresh("cursor").await;
+    let refused = core.models_refresh("cursor", None).await;
     assert!(
         matches!(&refused, Err(Error::Install { reason, .. }) if reason.ends_with("Method not found")),
         "{refused:?}"
     );
 
     executable(&tools.join("cursor-agent"), answers);
-    let setup = core.agent_models_refresh("cursor").await.expect("asks");
+    core.models_refresh("cursor", None).await.expect("asks");
+    let setup = setup_of(&core, "cursor");
     assert_eq!(setup.models, ["auto"]);
 }
 
@@ -326,7 +331,7 @@ sleep 5"#,
         executable(&tools.join("cursor-agent"), &answers);
     };
     offering("auto-smart gpt-5.5 grok-4.7");
-    core.agent_models_refresh("cursor").await.expect("asks");
+    core.models_refresh("cursor", None).await.expect("asks");
     assert_eq!(cursor_default(&core).as_deref(), Some("auto-smart"));
 
     // Chosen, it is listed first, and the rest keep the agent's order.
@@ -343,12 +348,14 @@ sleep 5"#,
 
     // Reading the models again keeps it first while the agent still offers it.
     offering("auto-smart gpt-5.6 grok-4.7");
-    let again = core.agent_models_refresh("cursor").await.expect("asks");
+    core.models_refresh("cursor", None).await.expect("asks");
+    let again = setup_of(&core, "cursor");
     assert_eq!(again.models, ["grok-4.7", "auto-smart", "gpt-5.6"]);
     assert_eq!(cursor_default(&core).as_deref(), Some("grok-4.7"));
     // Gone from what it offers, the agent's own order is taken as it is.
     offering("auto-smart gpt-5.6");
-    let gone = core.agent_models_refresh("cursor").await.expect("asks");
+    core.models_refresh("cursor", None).await.expect("asks");
+    let gone = setup_of(&core, "cursor");
     assert_eq!(gone.models, ["auto-smart", "gpt-5.6"]);
     assert_eq!(cursor_default(&core).as_deref(), Some("auto-smart"));
 
@@ -442,6 +449,175 @@ fn the_models_offered_are_the_users_to_choose() {
         core.agent_configure("nope", None),
         Err(Error::AgentNotFound(id)) if id == "nope"
     ));
+}
+
+#[tokio::test]
+async fn an_agent_added_by_hand_offers_what_its_entry_lists_and_is_never_asked() {
+    let fx = fixture();
+    let tools = fx.paths.data_dir.join("tools");
+    let core = core_with_tools(&fx, &tools);
+    let started = fx.paths.data_dir.join("started");
+    let logs = format!("echo started >>'{}'", started.display());
+    executable(&tools.join("goose"), &logs);
+    let config = fx.paths.agents_config();
+    let goose = "[goose]\ncommand = \"goose\"\nmodels = [\"own\", \"gpt-a\"]\n";
+    std::fs::write(&config, goose).expect("writes");
+    core.agent_configure("codex", Some(vec!["gpt-a".into(), "gpt-b".into()]))
+        .expect("configures");
+
+    // By their names alone, in its order, whatever the account: only Claude Code has accounts.
+    let plain = |names: &[&str]| ModelList {
+        default: None,
+        models: names.iter().copied().map(ModelInfo::plain).collect(),
+    };
+    let expected = [
+        ("goose", plain(&["own", "gpt-a"])),
+        ("codex", plain(&["gpt-a", "gpt-b"])),
+        ("nobody", plain(&[])),
+    ];
+    for (id, offered) in &expected {
+        assert_eq!(core.models_offered(id, None), *offered, "{id}");
+        assert_eq!(core.models_offered(id, Some("work")), *offered, "{id}");
+    }
+
+    let written = || std::fs::read_to_string(&config).expect("reads");
+    let before = written();
+    let refused = core.models_refresh("goose", None).await;
+    assert!(refused.is_err(), "{refused:?}");
+    assert_eq!(written(), before);
+    assert_eq!(core.models_offered("goose", None), expected[0].1);
+    assert!(!started.exists());
+}
+
+/// Puts a stand-in for each agent but Claude Code into `tools`, which notes in `started` that it ran,
+/// and says as an ACP agent does that it offers two models, named after its program.
+fn with_every_program(tools: &Path, started: &Path) {
+    for program in ["codex-acp", "opencode", "agy", "grok", "cursor-agent"] {
+        let answers = r#"echo PROGRAM >>'STARTED'
+read greeting
+echo '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":1}}'
+read session
+echo '{"jsonrpc":"2.0","id":2,"result":{"configOptions":[{"id":"model","options":[{"value":"PROGRAM-a"},{"value":"PROGRAM-b"}]}]}}'"#;
+        let answers = answers.replace("STARTED", &started.to_string_lossy());
+        executable(&tools.join(program), &answers.replace("PROGRAM", program));
+    }
+}
+
+#[tokio::test]
+async fn reading_any_agent_s_models_again_returns_what_it_offers_from_then_on() {
+    let fx = fixture();
+    let tools = fx.paths.data_dir.join("tools");
+    let mut core = core_with_tools(&fx, &tools);
+    let started = fx.paths.data_dir.join("started");
+    with_every_program(&tools, &started);
+    let claude = |names: [&str; 2]| ModelList {
+        default: Some(ModelInfo::plain("default")),
+        models: names.map(ModelInfo::plain).to_vec(),
+    };
+    let (main, work) = (claude(["opus", "fable"]), claude(["opus", "haiku"]));
+    let lists = [main.clone(), work.clone()];
+    common::lists(&mut core, move |account| {
+        let list = lists[usize::from(account.is_some())].clone();
+        let version = None;
+        Box::pin(std::future::ready(Ok(ModelsOffered { list, version })))
+    });
+    core.account_add("work", CLAUDE, &fx.paths.data_dir.join("work"))
+        .expect("adds");
+
+    let told = |program: &str| ModelList {
+        default: None,
+        models: ["a", "b"]
+            .map(|name| ModelInfo::plain(&format!("{program}-{name}")))
+            .to_vec(),
+    };
+    // The user picks OpenCode's: these are what a new entry starts with.
+    let picked = [
+        "openrouter/openai/gpt-6.2-sol",
+        "openrouter/google/gemini-3.8-flash",
+        "openrouter/anthropic/claude-sonnet-5.5",
+    ];
+    let picked = ModelList {
+        default: None,
+        models: picked.map(ModelInfo::plain).to_vec(),
+    };
+    let expected = [
+        (CLAUDE, main),
+        ("codex", told("codex-acp")),
+        ("opencode", picked),
+        ("antigravity", told("agy")),
+        ("grok", told("grok")),
+        ("cursor", told("cursor-agent")),
+    ];
+    let setups = core.agent_setups().expect("reads");
+    let ids: Vec<&str> = setups.iter().map(|setup| setup.id.as_str()).collect();
+    assert_eq!(ids, expected.each_ref().map(|(id, _)| *id));
+    for (id, offered) in expected {
+        let read = core.models_refresh(id, None).await.expect("reads");
+        assert_eq!(read, offered, "{id}");
+        assert_eq!(core.models_offered(id, None), offered, "{id}");
+    }
+    let read = core.models_refresh(CLAUDE, Some("work")).await;
+    assert_eq!(read.expect("reads"), work);
+    assert_eq!(core.models_offered(CLAUDE, Some("work")), work);
+    // Each once, and OpenCode never.
+    let started = std::fs::read_to_string(started).expect("reads");
+    let started: Vec<&str> = started.lines().collect();
+    assert_eq!(started, ["codex-acp", "agy", "grok", "cursor-agent"]);
+}
+
+/// What is said to whoever has the models of agent `id` read for `account`, which it cannot have.
+async fn account_refused(core: &Core, id: &str, account: &str) -> String {
+    let refused = core.models_refresh(id, Some(account)).await;
+    let refused = refused.expect_err("refused");
+    assert!(matches!(refused, Error::AccountInvalid(_)), "{refused:?}");
+    refused.to_string()
+}
+
+#[tokio::test]
+async fn an_account_named_for_an_agent_that_has_none_is_refused_before_anything_is_started() {
+    let fx = fixture();
+    let tools = fx.paths.data_dir.join("tools");
+    let core = core_with_tools(&fx, &tools);
+    let started = fx.paths.data_dir.join("started");
+    with_every_program(&tools, &started);
+    let dir = fx.paths.data_dir.join("work");
+    core.account_add("work", CLAUDE, &dir).expect("adds");
+    for id in ["codex", "opencode", "antigravity", "grok", "cursor"] {
+        let words = format!("accounts are for Claude Code only for now, not for `{id}`");
+        assert_eq!(account_refused(&core, id, "work").await, words);
+        assert_eq!(account_refused(&core, id, "nope").await, words);
+        // As it is said to whoever adds one for it.
+        let added = core.account_add("more", id, &fx.paths.data_dir.join("more"));
+        assert_eq!(added.expect_err("refused").to_string(), words);
+    }
+    // Nothing is known of this one, its accounts neither.
+    let unknown = core.models_refresh("nobody", Some("work")).await;
+    assert!(
+        matches!(&unknown, Err(Error::AgentNotFound(id)) if id == "nobody"),
+        "{unknown:?}"
+    );
+    assert!(!started.exists());
+    assert!(!fx.paths.agents_config().exists());
+}
+
+#[tokio::test]
+async fn an_agent_that_is_not_here_is_neither_asked_for_its_models_nor_set_up() {
+    let fx = fixture();
+    let core = core_with_tools(&fx, &fx.paths.data_dir.join("tools"));
+    for (id, program) in [
+        ("codex", "codex-acp"),
+        ("opencode", "opencode"),
+        ("antigravity", "agy"),
+        ("grok", "grok"),
+        ("cursor", "cursor-agent"),
+    ] {
+        let refused = core.models_refresh(id, None).await;
+        assert!(
+            matches!(&refused, Err(Error::AgentMissing(missing)) if missing == program),
+            "{refused:?}"
+        );
+    }
+    assert!(!fx.paths.agents_config().exists());
 }
 
 #[tokio::test]

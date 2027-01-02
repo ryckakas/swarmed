@@ -246,7 +246,7 @@ struct Claim {
 
 /// Why a look came to nothing.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Unfinished {
+pub(crate) enum Unfinished {
     /// It failed, for this reason.
     Failed(String),
     /// The setting was turned off or Swarmed quits: as if it had not begun.
@@ -626,7 +626,7 @@ pub async fn follow_agent_upkeep(core: Weak<Core>) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::path::Path;
     use std::sync::Arc;
     use std::time::Instant;
@@ -649,7 +649,7 @@ mod tests {
 
     /// Puts `script` at `path`, to be run. By a child process: a file this process had open for
     /// writing could not be run on Linux while a process another test started then still has it too.
-    fn put(path: &Path, script: &str) {
+    pub(crate) fn put(path: &Path, script: &str) {
         std::fs::create_dir_all(path.parent().expect("a folder")).expect("test setup");
         let source = path.with_extension("source");
         std::fs::write(&source, script).expect("test setup");
