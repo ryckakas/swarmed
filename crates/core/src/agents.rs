@@ -177,6 +177,9 @@ pub struct Capabilities {
     /// to it as it was typed, and it picks among those of one name. Any other agent takes no skill
     /// by name, so Swarmed hands it what the skill says in the message's place (`skills.rs`).
     pub answers_to_own_skills: bool,
+    /// Whether it is given Swarmed's own tool server as `swarmed` alone. Any other agent is given
+    /// it under a name of this installation's own (`server_name.rs`).
+    pub plain_server_name: bool,
 }
 
 impl Capabilities {
@@ -197,6 +200,7 @@ impl Capabilities {
         compact_window: false,
         reports_servers: false,
         answers_to_own_skills: false,
+        plain_server_name: false,
     };
 
     /// Whether it is never given a variable of this name.

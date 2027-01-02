@@ -846,6 +846,20 @@ pub enum Error {
         /// What is wrong with it, for the user. Nothing of what it holds.
         reason: String,
     },
+    /// The name that agents other than Claude Code are given Swarmed's tool server under is there
+    /// and cannot be used (`server_name.rs`): it cannot be read, or is not one Swarmed made.
+    #[error(
+        "the name of Swarmed's own tools for agents other than Claude Code, in {}, cannot be used: \
+         {reason}. Delete the file: a new name is then made, which a rule in such an agent's own \
+         settings has to name from then on",
+        .path.display()
+    )]
+    ToolServerNameUnusable {
+        /// The name's file.
+        path: PathBuf,
+        /// What is wrong with it, for the user.
+        reason: String,
+    },
     /// Notices to phones are off, or not sent from here (`phone_push.rs`).
     #[error("notices on a locked phone are off")]
     PhonePushOff,

@@ -15,6 +15,15 @@ notice adds its line under Unreleased.
 
 ## [Unreleased]
 
+### Changed
+
+- **Swarmed's own tools have a name of their own on every agent but Claude Code.** Codex, OpenCode,
+  Antigravity, Grok Build, Cursor and agents you set up by hand get them as `swarmed_` and eight
+  characters, such as `swarmed_k7m2qd9x`, made once for each installation and the same in every
+  session. If a rule in such an agent's own settings names the server `swarmed`, change it to the
+  new name, which is in `tool-server.name` in the data directory. On Claude Code they are still
+  called `swarmed`.
+
 ### Fixed
 
 - **The activity chart names every model you used.** Only the first four models ever used had a

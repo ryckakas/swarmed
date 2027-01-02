@@ -1,5 +1,7 @@
 //! A key of Swarmed's own in a file of the data directory: the one that phones know this host by
-//! (`phone_app.rs`), and the one that pushes to them are signed with (`phone_push/signing.rs`).
+//! (`phone_app.rs`), and the one that pushes to them are signed with (`phone_push/signing.rs`). The
+//! name that agents are given Swarmed's tool server under is kept the same way, though it is no
+//! secret (`server_name.rs`).
 //!
 //! - **Only the user can read it.** One that others can read, such as one put back from a backup, is
 //!   set back to the user alone as it is read, and not used if that fails. Not the keychain, which
@@ -65,7 +67,7 @@ pub(crate) fn put_if_none(path: &Path, key: &[u8]) -> Result<()> {
     std::fs::create_dir_all(folder)?;
     // Only the user can read a file made this way, from its first moment.
     let mut beside = tempfile::Builder::new()
-        .prefix(".phone-key")
+        .prefix(".key")
         .tempfile_in(folder)?;
     beside.write_all(key)?;
     // On the disk before it has its name, so that no crash leaves half a key under it.

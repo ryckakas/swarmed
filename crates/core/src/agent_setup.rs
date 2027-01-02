@@ -129,6 +129,7 @@ pub(crate) const KNOWN: &[Known] = &[
             compact_window: true,
             reports_servers: true,
             answers_to_own_skills: true,
+            plain_server_name: true,
             ..Capabilities::NONE
         },
         sign_in: "To sign in, run `claude` in a terminal once and follow /login. Swarmed uses \
@@ -908,6 +909,7 @@ echo '{"jsonrpc":"2.0","id":2,"result":{"configOptions":[{"id":"model","options"
             compact_window: false,
             reports_servers: false,
             answers_to_own_skills: false,
+            plain_server_name: false,
         };
         let claude = Capabilities {
             hears_mid_turn: true,
@@ -925,6 +927,7 @@ echo '{"jsonrpc":"2.0","id":2,"result":{"configOptions":[{"id":"model","options"
             compact_window: true,
             reports_servers: true,
             answers_to_own_skills: true,
+            plain_server_name: true,
         };
         let codex = Capabilities {
             in_auto: InAuto::Asks,
@@ -984,6 +987,7 @@ echo '{"jsonrpc":"2.0","id":2,"result":{"configOptions":[{"id":"model","options"
                 "compact_window": true,
                 "reports_servers": true,
                 "answers_to_own_skills": true,
+                "plain_server_name": true,
             })
         );
         let by_hand = told("goose");

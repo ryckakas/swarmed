@@ -127,6 +127,7 @@ mod roles;
 mod schedules;
 mod search;
 pub mod secrets;
+mod server_name;
 mod session_times;
 mod sessions;
 mod settings;

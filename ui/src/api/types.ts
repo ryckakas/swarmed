@@ -3729,6 +3729,11 @@ export interface Capabilities {
      * to it as it was typed. Any other agent is handed what the skill says in the message's place.
      */
     answers_to_own_skills: boolean;
+    /**
+     * Whether it is given Swarmed's own tool server as `swarmed` alone. Any other agent is given it
+     * under a name of this installation's own.
+     */
+    plain_server_name: boolean;
 }
 
 /** Which side of a usage window is stated: how much is used, or how much remains. */

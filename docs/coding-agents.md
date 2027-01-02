@@ -1653,7 +1653,10 @@ member task's own: see [What a turn changed](configuration.md#what-a-turn-change
 
 ## What Swarmed gives every agent
 
-Every session gets an MCP server named `swarmed`, with these tools:
+Every session gets an MCP server of Swarmed's own, named `swarmed` on Claude Code, with the tools
+below. On any other agent, a request for one of them names the server `swarmed_` and eight
+characters, such as `swarmed_k7m2qd9x`: the same in every session, and written down in
+`tool-server.name` in the [data directory](configuration.md#where-things-are).
 
 | Tool | What it does |
 | --- | --- |
