@@ -24,7 +24,8 @@ const MOST_BYTES: u64 = 1024 * 1024;
 /// The most characters of a server's name that are shown.
 const SHOWN_CHARS: usize = 40;
 
-/// Where a file keeps its servers by name: under one of these keys, each inside the one before it.
+/// Where a file keeps its servers by name: under one of these keys, each inside the one before it,
+/// and each in capitals or not ([`under`]).
 const PLACES: [&[&str]; 4] = [
     &["mcpServers"],
     &["mcp_servers"],
@@ -48,14 +49,20 @@ pub(crate) fn refuse_kept_names(agent: &str, worktree: &Path) -> Result<()> {
 /// The name of a server that the file at `path` sets up, if one is kept for Swarmed's own tools.
 fn kept_name_in(path: &Path) -> Option<String> {
     let config = config_in(path)?;
-    let servers = PLACES.iter().filter_map(|place| {
-        let held = place
-            .iter()
-            .try_fold(&config, |within, key| within.get(key));
-        held?.as_object()
-    });
-    let mut names = servers.flat_map(Map::keys);
+    let places = PLACES.iter().flat_map(|place| under(&config, place));
+    let mut names = places.filter_map(Value::as_object).flat_map(Map::keys);
     names.find(|name| is_kept(name)).cloned()
+}
+
+/// All that `config` has under the keys of `place`, in capitals or not. Every entry that matches,
+/// since readers differ in which of several spellings they take.
+fn under<'a>(config: &'a Value, place: &[&str]) -> Vec<&'a Value> {
+    place.iter().fold(vec![config], |within, key| {
+        let entries = within.into_iter().filter_map(Value::as_object).flatten();
+        // Compared in capitals, so that letters with the same capital are one, as `ſ` and `s` are.
+        let meant = entries.filter(|(name, _)| name.to_uppercase() == key.to_uppercase());
+        meant.map(|(_, held)| held).collect()
+    })
 }
 
 /// What the file at `path` holds, TOML or else JSON with comments, if it can be read as that.
@@ -150,6 +157,30 @@ mod tests {
         for agent in ["codex", "claude", "mine"] {
             assert_eq!(refused(agent, with(".mcp.json", json).path()), None);
         }
+    }
+
+    #[test]
+    fn the_keys_that_servers_are_under_count_in_capitals_or_not() {
+        let found = |text: &str| {
+            let worktree = with(".agents/mcp_config.json", text);
+            refused("antigravity", worktree.path()).is_some()
+        };
+        let set_up = [
+            r#"{ "McpServers": { "swarmed": {} } }"#,
+            r#"{ "MCPSERVERS": { "swarmed": {} } }"#,
+            r#"{ "mcp\u017fervers": { "swarmed": {} } }"#,
+            r#"{ "Mcp": { "Servers": { "swarmed": {} } } }"#,
+            // In two spellings, each of them is looked at.
+            r#"{ "mcpServers": { "notes": {} }, "McpServers": { "swarmed": {} } }"#,
+            r#"{ "mcpServers": { "swarmed": {} }, "McpServers": { "notes": {} } }"#,
+            r#"{ "mcp": { "SERVERS": { "swarmed": {} }, "servers": 1 } }"#,
+        ];
+        assert_eq!(set_up.map(found), [true; 7]);
+        let others = [
+            r#"{ "McpServers": { "notes": {} } }"#,
+            r#"{ "servers": { "swarmed": {} } }"#,
+        ];
+        assert_eq!(others.map(found), [false; 2]);
     }
 
     #[test]
