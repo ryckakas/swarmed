@@ -54,8 +54,9 @@ What an agent says becomes `AgentEvent`s. The core stores each one before publis
 stream (`Core::subscribe`) for every session, which the front end reads. The pieces of a reply
 still being written are only published, never stored: the whole reply follows them.
 
-Events are kept as JSON in a SQLite database, `swarmed.db` in the data directory. How the two may
-change is in [Data and compatibility](development/core.md#data-and-compatibility).
+Each event is a row of its own in a SQLite database, `swarmed.db` in the data directory, with its
+contents as JSON. How the two may change is in
+[Data and compatibility](development/core.md#data-and-compatibility).
 
 ## What runs where
 

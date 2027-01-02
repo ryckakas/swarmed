@@ -27,7 +27,7 @@ a device platform, a cloud provider.
 - **Shared code asks what a kind can do or how it does it, never which one it is.** It holds no
   comparison with a kind's id or enum, no `match` on it, and no rule of one kind's business.
 - **One place for each set turns the stored name into its strategy.** That is the only `match` on
-  it. The name itself stays as it is stored ([4](0004-events-as-json-in-sqlite.md)).
+  it. The name itself stays as it is stored ([4](0004-events-as-rows-in-sqlite.md)).
 - **This holds for fixed sets too,** even where a single `match` in one file would do.
 - **The same goes for the UI.** What a kind can do comes from the core; its words and its icon are
   in one table with an entry for each kind.

@@ -10,7 +10,7 @@ the ones your change touches before you propose another way.
 | [1](0001-one-core-thin-front-ends.md) | One core, with thin front ends over it | 2026-11-19 |
 | [2](0002-tauri-with-a-web-ui.md) | Tauri with a web UI, not a native Rust one | 2026-11-19 |
 | [3](0003-git-and-gh-programs.md) | The `git` and `gh` programs, not libraries | 2026-11-19 |
-| [4](0004-events-as-json-in-sqlite.md) | Session events as JSON in SQLite, only ever added to | 2026-11-19 |
+| [4](0004-events-as-rows-in-sqlite.md) | Session events as one row each in SQLite, only ever added to | 2026-11-19 |
 | [5](0005-an-agent-trait-of-our-own.md) | An agent trait of our own, with Claude Code over `stream-json` | 2026-11-19 |
 | [6](0006-phone-app-over-iroh.md) | The phone app over iroh, apart from the server for browsers | 2026-12-24 |
 | [7](0007-strategies-for-what-differs.md) | What differs by kind goes behind a strategy | 2027-01-02 |

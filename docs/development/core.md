@@ -71,12 +71,12 @@ How it is built is in [Architecture](../architecture.md). These are the rules a 
 
 ## Data and compatibility
 
-- **Session events are stored as JSON** (`AgentEvent`): variants and fields are only added, never
-  renamed. Front ends act on a session by its id and hear every session's events on one stream,
-  `Core::subscribe`. Events are stored before they are published, except those only shown
-  (`TextDelta` and the like); one published on session id 0 is never stored. So a front end's
-  list is longer than the core's: point into a conversation by message number (`session_fork`),
-  never by event index.
+- **Session events are stored one row each, their contents as JSON** (`AgentEvent`): variants and
+  fields are only added, never renamed ([why](../decisions/0004-events-as-rows-in-sqlite.md)). Front
+  ends act on a session by its id and hear every session's events on one stream, `Core::subscribe`.
+  Events are stored before they are published, except those only shown (`TextDelta` and the like);
+  one published on session id 0 is never stored. So a front end's list is longer than the core's:
+  point into a conversation by message number (`session_fork`), never by event index.
 - **The store is SQLite** (`store.rs`): schema changes are appended to `MIGRATIONS`, never
   edited. Every table's integer id is `INTEGER PRIMARY KEY AUTOINCREMENT`, so no id is given
   twice; a test holds every table to it.
