@@ -26,6 +26,10 @@ notice adds its line under Unreleased.
 - **A session on Codex, OpenCode, Antigravity, Grok Build or Cursor does not start where the
   repository sets up an MCP server whose name begins with `swarmed`.** It says which file does, so
   that you can rename or remove the server there.
+- **A plan to approve is shown as one on Claude Code and Cursor, and a question to answer on Claude
+  Code.** What any other agent asks is shown with all its details, to allow or deny. That goes for an
+  adapter you set up by hand that runs Claude Code over ACP too: its plan is in the details of its
+  request, and once you allow it, the session stays in Plan until you switch it.
 
 ### Fixed
 

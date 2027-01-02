@@ -736,6 +736,8 @@ tasks gets: [Secrets an agent asks for](#secrets-an-agent-asks-for).
 Swarmed picks the first of those modes the agent has. A mode named `ask` is not taken for Ask:
 Cursor's only answers questions, and refuses to change anything. The app offers Plan for Claude
 Code and Cursor alone, the agents whose plans Swarmed asks you to approve.
+Any other agent's plan is its reply, or a request like its others: allowing that leaves the
+session in Plan until you switch it.
 An agent with neither an agent nor an auto mode has its permission requests allowed by Swarmed
 in Auto, so it runs unsupervised there: use Ask for it. Codex and Cursor are never allowed
 everything that way: what they ask for in Auto is shown to you even if a later version names its

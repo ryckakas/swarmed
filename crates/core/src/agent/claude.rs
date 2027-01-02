@@ -1779,7 +1779,7 @@ mod tests {
 
     use super::*;
     use crate::agent::{
-        COMMIT_INSTRUCTIONS, ContextCategory, GUIDE_INSTRUCTIONS, NAMING_INSTRUCTIONS,
+        ACTED_ON, COMMIT_INSTRUCTIONS, ContextCategory, GUIDE_INSTRUCTIONS, NAMING_INSTRUCTIONS,
         PULL_INSTRUCTIONS, SIDE_INSTRUCTIONS,
     };
     use crate::roles::{Role, find, uses_unasked};
@@ -2028,6 +2028,38 @@ mod tests {
             request["input"] = input.clone();
         }
         json!({ "type": "control_request", "request_id": "r1", "request": request })
+    }
+
+    #[test]
+    fn claude_code_s_plans_and_questions_keep_their_names() {
+        let input = json!({
+            "plan": "1. Look it up.",
+            "questions": [{ "question": "Which one?" }],
+            "note": "Kept whole.",
+        });
+        for name in ACTED_ON {
+            let request = parse(&asking(name, Some(&input)));
+            assert!(
+                matches!(
+                    request.as_slice(),
+                    [AgentEvent::PermissionRequest { tool_name, input: asked, .. }]
+                        if tool_name == name && *asked == input
+                ),
+                "{request:?}"
+            );
+            let call = parse(&json!({
+                "type": "assistant", "parent_tool_use_id": null,
+                "message": { "content": [
+                    { "type": "tool_use", "id": "toolu_1", "name": name, "input": input },
+                ] },
+            }));
+            let shown = AgentEvent::ToolUse {
+                id: "toolu_1".into(),
+                name: name.into(),
+                input: input.clone(),
+            };
+            assert_eq!(call, [shown]);
+        }
     }
 
     const UNASKED: bool = true;

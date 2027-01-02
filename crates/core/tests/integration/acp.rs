@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use serde_json::{Value, json};
 use swarmed_core::agent::{
-    AcpBackend, AgentEvent, Auth, BackgroundState, Effort, FakeBackend, InAuto, PLAN_TOOL,
-    Supervision, Tokens,
+    ACTED_ON, AcpBackend, AgentEvent, Auth, BackgroundState, Effort, FakeBackend, InAuto,
+    PLAN_TOOL, Supervision, Tokens,
 };
 use swarmed_core::{
     AgentInfo, CLAUDE, Capabilities, Core, Error, LineRange, McpServerInput, NewTaskOptions,
@@ -2783,6 +2783,164 @@ async fn a_role_s_session_tools_are_asked_about_however_an_agent_over_acp_shows_
         unasked.extend(let_through(supervision).await);
     }
     assert_eq!(unasked, [], "let through with nobody asked");
+}
+
+/// Which words of a call the scripted agent's "called" sets to a name, with what a request for
+/// such a call is shown as.
+const CALLED: [(&str, &str); 4] = [
+    ("title", "execute"),
+    ("name", "execute"),
+    ("kind", "tool"),
+    ("all", "tool"),
+];
+
+/// What a request for such a call, with `word` set to `name`, says of it: all it is handed, and
+/// its title if it has one.
+fn called_details(word: &str, name: &str) -> Value {
+    let handed = json!({
+        "plan": "1. Look it up.",
+        "questions": [{
+            "question": "Which one?", "header": "Pick", "multiSelect": false,
+            "options": [
+                { "label": "A", "description": "The first" },
+                { "label": "B", "description": "The second" },
+            ],
+        }],
+        "note": "Kept whole.",
+    });
+    if ["title", "all"].contains(&word) {
+        return json!({ "title": name, "arguments": handed });
+    }
+    handed
+}
+
+/// Has session `id`'s agent ask for a call with `word` set to `name`, and gives the request's id
+/// once it is seen to be shown as `shown`, with all it holds.
+async fn asked_called(
+    core: &Core,
+    bus: &mut Receiver<SessionEvent>,
+    id: i64,
+    [word, name, shown]: [&str; 3],
+) -> String {
+    core.session_send(id, &format!("called {word} {name}"))
+        .expect("sends");
+    let (asked, tool_name) = asked_permission(bus).await;
+    assert_eq!(tool_name, shown, "{word} {name}");
+    let notice = core.notice_for(&asked).expect("reads").expect("tells");
+    let wants = format!("Wants to use {shown}");
+    assert!(notice.body.ends_with(&wants), "{notice:?}");
+    let AgentEvent::PermissionRequest {
+        request_id, input, ..
+    } = asked.event
+    else {
+        unreachable!("asked_permission ends on a request");
+    };
+    assert_eq!(input, called_details(word, name), "{word} {name}");
+    request_id
+}
+
+/// Allows session `id`'s agent a call with these words, then denies it one, and checks that the
+/// agent is told so each time and that the session stays in Plan: only a plan that is approved has
+/// it leave.
+async fn allowed_then_denied(
+    core: &Core,
+    bus: &mut Receiver<SessionEvent>,
+    id: i64,
+    called: [&str; 3],
+) {
+    let request = asked_called(core, bus, id, called).await;
+    core.session_allow(id, &request).expect("allows");
+    let rest = turn(bus, id).await;
+    assert!(rest.contains(&text("ran it")), "{called:?}: {rest:?}");
+    let request = asked_called(core, bus, id, called).await;
+    core.session_deny(id, &request, "Not now").expect("denies");
+    let rest = turn(bus, id).await;
+    assert!(rest.contains(&text("not allowed")), "{called:?}: {rest:?}");
+    let supervision = core.session(id).expect("exists").supervision;
+    assert_eq!(supervision, Supervision::Plan, "{called:?}");
+}
+
+/// The names of the calls that session `id` shows.
+fn calls_shown(core: &Core, id: i64) -> Vec<String> {
+    let events = core.session_events(id).expect("reads").into_iter();
+    let name = |event| match event {
+        AgentEvent::ToolUse { name, .. } => Some(name),
+        _ => None,
+    };
+    events.filter_map(name).collect()
+}
+
+/// Has a session in Plan, with this role if any, go through every such call.
+async fn every_call_is_asked_about(role: Option<&str>) {
+    let fx = fixture();
+    let core = core_with(&fx, scripted_agent(&[])).await;
+    let mut bus = core.subscribe();
+    let id = started_as(&core, Supervision::Plan, role);
+    let calls = ACTED_ON.map(|name| CALLED.map(|(word, shown)| [word, name, shown]));
+    for called in calls.iter().flatten() {
+        allowed_then_denied(&core, &mut bus, id, *called).await;
+    }
+    // Each call is in the conversation twice, by the same name as its request.
+    let shown = calls.iter().flatten().flat_map(|[.., shown]| [*shown; 2]);
+    assert_eq!(calls_shown(&core, id), shown.collect::<Vec<_>>());
+}
+
+#[tokio::test]
+async fn a_request_over_acp_is_allowed_or_denied_whatever_it_is_called() {
+    for role in [None, Some("planner")] {
+        every_call_is_asked_about(role).await;
+    }
+}
+
+/// What reaches session `to` of what session `from` asks, which it decides.
+async fn put_to(bus: &mut Receiver<SessionEvent>, to: i64, from: i64) -> String {
+    loop {
+        let published = next(bus).await;
+        if let AgentEvent::UserMessage {
+            text,
+            from_session: Some(asking),
+            ..
+        } = published.event
+            && (published.session_id, asking) == (to, from)
+        {
+            return text;
+        }
+    }
+}
+
+#[tokio::test]
+async fn an_architect_is_asked_about_a_request_over_acp_with_all_it_holds() {
+    for name in ACTED_ON {
+        let fx = fixture();
+        let mut core = core_with(&fx, scripted_agent(&[])).await;
+        core.set_tool_server("/usr/local/bin/swarmed".into());
+        let core = Arc::new(core);
+        core.serve_session_tools().expect("serves");
+        let mut bus = core.subscribe();
+        let options = SessionOptions {
+            role: Some("architect".into()),
+            ..SessionOptions::default()
+        };
+        let architect = core.session_new("demo", "one", &options).expect("creates");
+        // In Auto, as once its plan is approved.
+        supervise(&core, architect.id, Supervision::Auto);
+        core.session_start(architect.id, Auth::Subscription)
+            .expect("starts");
+        let worker = started_as(&core, Supervision::Plan, Some("implementer"));
+        core.session_set_parent(worker, Some(architect.id))
+            .expect("works for it");
+        // Told by now whom it works for, which comes along with the first message.
+        core.session_send(worker, "hello").expect("sends");
+        turn(&mut bus, worker).await;
+
+        core.session_send(worker, &format!("called title {name}"))
+            .expect("sends");
+        let asked = put_to(&mut bus, architect.id, worker).await;
+        assert!(asked.contains("to use the tool `execute`"), "{asked}");
+        let details = called_details("title", name);
+        let details = serde_json::to_string_pretty(&details).expect("writes");
+        assert!(asked.contains(&details), "{asked}");
+    }
 }
 
 #[tokio::test]

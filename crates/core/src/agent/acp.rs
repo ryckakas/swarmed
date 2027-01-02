@@ -25,6 +25,10 @@
 //! carrying the plan out, which its own app starts a turn for: here it is told to, in the same
 //! turn (`carry_out_plan`).
 //!
+//! That plan is the only call named here by a name the core and front ends act on ([`ACTED_ON`]).
+//! Any other goes by the agent's own words for it, its title, name or kind: the first that is not
+//! such a name (`said`).
+//!
 //! What the agent thinks (`agent_thought_chunk`) is passed on whole as `Thinking`, as its reply
 //! is as `Text`: each is passed on when the other starts, so that they keep their order. A
 //! sub-agent's thoughts are not followed.
@@ -54,8 +58,8 @@ use self::shells::Shells;
 use self::spend::Spend;
 use super::process::AgentProcess;
 use super::{
-    AgentBackend, AgentCommand, AgentEvent, AgentHandle, Effort, InAuto, Listing, McpServerInfo,
-    PLAN_TOOL, Replay, SessionSpec, Supervision, Tokens,
+    ACTED_ON, AgentBackend, AgentCommand, AgentEvent, AgentHandle, Effort, InAuto, Listing,
+    McpServerInfo, PLAN_TOOL, Replay, SessionSpec, Supervision, Tokens,
 };
 use crate::agent_models::{ANSWER_TIMEOUT, in_time, models_in};
 use crate::error::{Error, Result};
@@ -1213,8 +1217,7 @@ impl Conversation {
             merge_permission(call, tool);
             known = call;
         }
-        let name = str_of(known, "name").unwrap_or_else(|| tool_name(known));
-        let details = (name.to_string(), permission_input(known, name));
+        let details = request_shown(known);
         if let Some(id) = id {
             self.announce_tool(id, child);
         }
@@ -2027,6 +2030,13 @@ fn merge_tool_fields(known: &mut Value, later: &Value) {
     }
 }
 
+/// What a request to use `tool` is shown by, its programmatic name or else what the call goes by,
+/// and its details.
+fn request_shown(tool: &Value) -> (String, Value) {
+    let name = said(tool, "name").unwrap_or_else(|| tool_name(tool));
+    (name.to_string(), permission_input(tool, name))
+}
+
 /// The arguments and the ACP fields that can describe an operation before it runs.
 fn permission_input(tool: &Value, name: &str) -> Value {
     let input = raw_input(tool);
@@ -2063,12 +2073,13 @@ fn permission_input(tool: &Value, name: &str) -> Value {
     Value::Object(shown)
 }
 
-/// The title can carry the action when the heading uses a separate tool name.
+/// The title can carry the action when the heading uses a separate tool name. It is given as the
+/// agent wrote it.
 fn permission_title<'a>(tool: &'a Value, name: &str) -> Option<&'a str> {
     str_of(tool, "title").filter(|title| {
         !title.trim().is_empty()
             && !title.eq_ignore_ascii_case(name)
-            && !str_of(tool, "kind").is_some_and(|kind| title.eq_ignore_ascii_case(kind))
+            && !said(tool, "kind").is_some_and(|kind| title.eq_ignore_ascii_case(kind))
             && Some(*title) != tool_command(tool)
     })
 }
@@ -2111,19 +2122,26 @@ fn tool_command(tool: &Value) -> Option<&str> {
         .and_then(|input| str_of(input, "command").or_else(|| str_of(input, "CommandLine")))
 }
 
-/// A tool call's display name: its title, or failing that its programmatic name or kind.
+/// One of the agent's words for a call, its `title`, `name` or `kind`, unless it is a name that
+/// is acted on ([`ACTED_ON`]), which only a backend gives.
+fn said<'a>(tool: &'a Value, key: &str) -> Option<&'a str> {
+    str_of(tool, key).filter(|word| !ACTED_ON.contains(word))
+}
+
+/// A tool call's display name: its title, or failing that its programmatic name or kind, each as
+/// [`said`] reads it.
 ///
 /// Some agents title a shell call with the command itself. That is an argument, not a name:
 /// the arguments already say it, and a name goes where arguments must not, such as into a
 /// notification. Such a call uses its programmatic name or kind.
 fn tool_name(tool: &Value) -> &str {
-    let title = str_of(tool, "title");
+    let title = said(tool, "title");
     let repeats_command = title.is_some() && title == tool_command(tool);
-    let kind = str_of(tool, "kind");
+    let kind = said(tool, "kind");
     let name = if repeats_command {
-        str_of(tool, "name").or(kind)
+        said(tool, "name").or(kind)
     } else {
-        title.or_else(|| str_of(tool, "name")).or(kind)
+        title.or_else(|| said(tool, "name")).or(kind)
     };
     name.unwrap_or("tool")
 }
@@ -2583,6 +2601,127 @@ mod tests {
         // With no kind to go by, the command still does not stand in for a name.
         let bare = json!({ "title": "rm -rf build", "rawInput": { "command": "rm -rf build" } });
         assert_eq!(tool_name(&bare), "tool");
+    }
+
+    /// What a made-up call is handed: what a plan and questions hold, and a path besides.
+    fn plan_questions_and_path() -> Value {
+        json!({
+            "plan": "1. Look it up.",
+            "questions": [{ "question": "Which one?" }],
+            "path": "notes.txt",
+        })
+    }
+
+    /// The name and the input that the call `tool` is shown with.
+    fn call_shown(tool: &Value) -> (String, Value) {
+        match tool_use(tool) {
+            AgentEvent::ToolUse { name, input, .. } => (name, input),
+            other => panic!("not a tool use: {other:?}"),
+        }
+    }
+
+    /// The words of calls that have `name` among them, each with what the call goes by, and a
+    /// request to make it.
+    fn calls_with(name: &str) -> Vec<(Value, &'static str, &'static str)> {
+        let look = "Look it up";
+        vec![
+            (json!({ "title": name, "kind": "read" }), "read", "read"),
+            (
+                json!({ "title": name, "name": "search", "kind": "read" }),
+                "search",
+                "search",
+            ),
+            (json!({ "name": name, "kind": "read" }), "read", "read"),
+            (
+                json!({ "title": look, "name": name, "kind": "read" }),
+                look,
+                look,
+            ),
+            (json!({ "kind": name }), "tool", "tool"),
+            (
+                json!({ "title": look, "name": "search", "kind": name }),
+                look,
+                "search",
+            ),
+            (
+                json!({ "title": name, "name": name, "kind": name }),
+                "tool",
+                "tool",
+            ),
+            // With the title and the kind alike, the title is in the details.
+            (json!({ "title": name, "kind": name }), "tool", "tool"),
+            (
+                json!({ "title": name, "name": "x", "kind": name }),
+                "x",
+                "x",
+            ),
+        ]
+    }
+
+    /// How a call with these words and a request to make it are shown, unless each goes by what is
+    /// said beside them, with all the call is handed, and the request with the title wherever
+    /// that is not the name shown.
+    fn shown_otherwise((words, call, request): (Value, &str, &str)) -> Option<String> {
+        let input = plan_questions_and_path();
+        let mut tool = words.clone();
+        tool["rawInput"] = input.clone();
+        let title = words.get("title").filter(|title| *title != request);
+        let details = match title {
+            Some(title) => json!({ "title": title, "arguments": input }),
+            None => input.clone(),
+        };
+        let expected = [(call.to_string(), input), (request.to_string(), details)];
+        let shown = [call_shown(&tool), request_shown(&tool)];
+        (shown != expected).then(|| format!("{words} is shown as {}", json!(shown)))
+    }
+
+    #[test]
+    fn a_call_goes_by_the_first_of_its_words_that_is_not_acted_on() {
+        let calls = ACTED_ON.into_iter().flat_map(calls_with);
+        let differ: Vec<String> = calls.filter_map(shown_otherwise).collect();
+        assert!(differ.is_empty(), "{differ:#?}");
+    }
+
+    #[test]
+    fn a_title_that_repeats_the_command_gives_way_to_the_first_word_that_is_a_name() {
+        let input = json!({ "command": "ls notes" });
+        for acted_on in ACTED_ON {
+            let tool = json!({
+                "title": "ls notes", "name": acted_on, "kind": "execute", "rawInput": input,
+            });
+            let shown = ("execute".to_string(), input.clone());
+            assert_eq!(call_shown(&tool), shown);
+            assert_eq!(request_shown(&tool), shown);
+        }
+    }
+
+    #[test]
+    fn a_sub_agent_s_call_goes_by_the_words_left_without_its_own_title() {
+        let input = plan_questions_and_path();
+        for acted_on in ACTED_ON {
+            let titled = format!("Find the notes: {acted_on}");
+            let call = json!({ "title": titled, "kind": "read", "rawInput": input });
+            let call = children::untitled(&call, "Find the notes");
+            assert_eq!(call["title"], acted_on);
+            assert_eq!(call_shown(&call), ("read".to_string(), input.clone()));
+            let details = json!({ "title": acted_on, "arguments": input });
+            assert_eq!(request_shown(&call), ("read".to_string(), details));
+        }
+    }
+
+    #[test]
+    fn a_plan_that_a_request_brings_is_in_its_details() {
+        let plan = "# Add a README\n\n1. Write README.md.";
+        let tool = json!({
+            "toolCallId": "call-1",
+            "name": "ExitPlanMode",
+            "title": "Approve Plan",
+            "kind": "switch_mode",
+            "rawInput": { "plan": plan },
+            "content": [{ "type": "content", "content": { "type": "text", "text": plan } }],
+        });
+        let details = json!({ "arguments": { "plan": plan }, "content": [plan] });
+        assert_eq!(request_shown(&tool), ("Approve Plan".to_string(), details));
     }
 
     #[test]

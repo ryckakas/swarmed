@@ -52,7 +52,7 @@ use serde_json::Value;
 use tokio::sync::broadcast::Receiver;
 use tokio::sync::broadcast::error::RecvError;
 
-use crate::agent::{AgentCommand, AgentEvent, PLAN_TOOL, Supervision};
+use crate::agent::{AgentCommand, AgentEvent, PLAN_TOOL, QUESTION_TOOL, Supervision};
 use crate::error::{Error, Result};
 use crate::from_device::supervision_from_device;
 use crate::peers::{Access, Called};
@@ -61,8 +61,6 @@ use crate::store::Store;
 use crate::watches::tags_escaped;
 use crate::{Core, parents, roles};
 
-/// The tool an agent puts questions to the user with, as Claude Code names it.
-const QUESTION_TOOL: &str = "AskUserQuestion";
 /// The tag what a session asks is put in.
 const TAG: &str = "request";
 /// How much of what a session asks its architect is given, in characters. More than a plan
