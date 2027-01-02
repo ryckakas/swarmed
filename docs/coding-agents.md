@@ -1255,7 +1255,8 @@ Which servers are pointed:
   connects to; a
   server reached over HTTP, which runs apart and takes no argument from Swarmed; other browser
   servers, such as Puppeteer's or Browserbase's; and a server of the repository's `.mcp.json`
-  that you have not approved in Claude Code, which Swarmed hands to no agent.
+  that you have not approved in Claude Code, which Swarmed hands to no agent, though Claude Code
+  may start it by itself.
 - **An agent's own server stays its own.** Codex keeps a server of its own configuration even
   when Swarmed hands it one of the same name, so its own Playwright MCP opens its own browser.
   To have Codex act in the task's browser, take the server out of `~/.codex/config.toml` and
