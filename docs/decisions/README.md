@@ -57,9 +57,14 @@ One page at most, in `NNNN-short-title.md` with the next number, and a row in th
 ```
 
 - **Under "Rejected" goes only what was really considered,** each with its reason.
-- **The maintainer decides.** What an agent writes down before that has the status `proposed`.
-- **An accepted record is not rewritten.** A later decision gets a record of its own, and the old
-  one's status becomes `superseded by N`, with a link. Only a broken link or a slip is mended.
+- **A human approves every change to a record,** before it is written: a new one, an amended one, a
+  superseded one. An agent never does it alone. It says in the conversation or in an issue what it
+  would write, and waits. Another agent's yes, an architect's or a planner's included, is no
+  approval.
+- **A record is amended where a part of it changes.** Its text then says what holds now, and its
+  status gets `amended YYYY-MM-DD`.
+- **A record is superseded only where all of it is outdated.** The new decision gets a record of its
+  own, and the old one's status becomes `superseded by N`, with a link.
 - **The repository is public:** a record names no private project and no person.
 
 The first fifteen were written on 2027-01-02, from the docs, the closed issues and the first plan,

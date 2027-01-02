@@ -63,8 +63,8 @@ Each fact has one place, and changes there in the same change as the code:
 - **How a feature works and why:** its module's doc comment.
 - **A rule that holds across an area:** that area's doc in `docs/development`.
 - **A decision that is costly to reverse or holds across several areas,** where there was a real
-  alternative: a record in [`docs/decisions`](docs/decisions/README.md), never rewritten once
-  accepted.
+  alternative: a record in [`docs/decisions`](docs/decisions/README.md). You never create, amend or
+  supersede one without a human's approval: say what you would write, and wait.
 - **A command:** `docs/development/commands.md`.
 - **What users read:** `README.md`, `SECURITY.md` and `docs/`. A change that makes a claim there
   untrue updates it.
