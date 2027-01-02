@@ -25,8 +25,8 @@ use tokio::sync::mpsc;
 use super::process::AgentProcess;
 use super::{
     AgentBackend, AgentCommand, AgentEvent, AgentHandle, Answering, Auth, BackgroundState,
-    HelperHeard, HelperLaunch, McpServerInfo, ModelsAsking, RemoteState, SessionSpec, Supervision,
-    TextAsked, TextKind, TextWay, UsageLimit,
+    HelperHeard, HelperLaunch, McpCall, McpServerInfo, ModelsAsking, RemoteState, SessionSpec,
+    Supervision, TextAsked, TextKind, TextWay, UsageLimit,
 };
 use crate::accounts::CONFIG_DIR_ENV;
 use crate::agent_setup::{default_tool_dirs, find_program};
@@ -1662,6 +1662,7 @@ fn parse_control_request(message: &Value, pending: &Pending) -> AgentEvent {
         kind_of(request, "description").map(String::from)
     };
     AgentEvent::PermissionRequest {
+        mcp_call: McpCall::named(&tool_name, &input),
         request_id,
         tool_name,
         input,
@@ -2127,7 +2128,7 @@ mod tests {
             Supervision::Bypass,
         ]
         .map(|under| {
-            matches!(asked, PermissionRequest { tool_name, input, .. } if uses_unasked(role, under, tool_name, input))
+            matches!(asked, PermissionRequest { mcp_call, .. } if uses_unasked(role, under, mcp_call.as_ref()))
         })
     }
 

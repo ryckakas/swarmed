@@ -1377,6 +1377,7 @@ async fn a_decision_on_a_request_that_went_with_its_agent_is_not_recorded() {
         tool_name: "Bash".into(),
         input: serde_json::json!({ "command": "ls" }),
         description: None,
+        mcp_call: None,
     });
     bench
         .heard(|event| matches!(event, AgentEvent::PermissionRequest { .. }))

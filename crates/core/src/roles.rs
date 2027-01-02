@@ -47,10 +47,9 @@
 //! `READING_TOOLS_TOLD`), and an edit there is asked about, not refused.
 
 use serde::Serialize;
-use serde_json::Value;
 
 use crate::Core;
-use crate::agent::{AgentEvent, Effort, Supervision};
+use crate::agent::{AgentEvent, Effort, McpCall, Supervision};
 use crate::agent_setup::capabilities;
 use crate::deciding::{self, InPlace};
 use crate::error::{Error, Result};
@@ -58,6 +57,7 @@ use crate::parents::{self, Relations};
 use crate::peers::{self, Starting};
 use crate::sessions::{Brought, Session};
 use crate::settings::Settings;
+use crate::toolserver::SERVER_NAME;
 
 /// What a session made with a role starts on where nothing else was chosen for it: the role's
 /// defaults in the user's settings (`Settings::role_defaults`), the model only where the
@@ -405,36 +405,43 @@ deployment or deleting data.";
 const DECIDES_NOTHING: &str = "The plans, permissions and questions of the sessions that work \
 for you are the user's to answer, and so is merging: run nothing that changes anything.";
 
-/// Swarmed's session tools, as Claude Code names them: by server, then by tool. Each is a
-/// role's work: seeing and reading the others, telling them, starting them and closing them.
-/// What a role may start is checked when it starts one, not here.
+/// Swarmed's session tools, as its tool server names them. Each is a role's work: seeing and
+/// reading the others, telling them, starting them and closing them. What a role may start is
+/// checked when it starts one, not here.
 const SESSION_TOOLS: [&str; 6] = [
-    "mcp__swarmed__list_sessions",
-    "mcp__swarmed__read_session",
-    "mcp__swarmed__send_message",
-    "mcp__swarmed__spawn_session",
-    "mcp__swarmed__start_task",
-    "mcp__swarmed__close_session",
+    "list_sessions",
+    "read_session",
+    "send_message",
+    "spawn_session",
+    "start_task",
+    "close_session",
 ];
 
 /// The session tools that start a session, which then works by its own supervision and may
 /// change files: the user is asked about these while the session that calls them is in plan
 /// mode, where nothing it proposed was approved yet.
-const STARTING_TOOLS: [&str; 2] = ["mcp__swarmed__spawn_session", "mcp__swarmed__start_task"];
+const STARTING_TOOLS: [&str; 2] = ["spawn_session", "start_task"];
 
 /// The session tool that reopens a closed session when its input asks to
 /// ([`peers::reopens`]), which then starts as one of [`STARTING_TOOLS`] would.
-const REOPENING_TOOL: &str = "mcp__swarmed__send_message";
+const REOPENING_TOOL: &str = "send_message";
 
 /// The session tool that decides a request in the user's place when its input names one
 /// ([`deciding::decides`]).
 const DECIDING_TOOL: &str = REOPENING_TOOL;
 
-/// Whether a call of `tool_name` with `input` starts a session: one of [`STARTING_TOOLS`], or a
-/// message that reopens one. A reopen of a session that is open already starts nothing, but
-/// only the core knows whether it is, so in plan mode the user is asked about that one too.
-fn starts_one(tool_name: &str, input: &Value) -> bool {
-    STARTING_TOOLS.contains(&tool_name) || (tool_name == REOPENING_TOOL && peers::reopens(input))
+/// Whether `call` is of one of Swarmed's session tools. The server's name and the tool's have to
+/// be exactly Swarmed's, since a match means that nobody is asked.
+fn is_session_tool(call: &McpCall) -> bool {
+    call.server == SERVER_NAME && SESSION_TOOLS.contains(&call.tool.as_str())
+}
+
+/// Whether `call`, of a session tool, starts a session: one of [`STARTING_TOOLS`], or a message
+/// that reopens one. A reopen of a session that is open already starts nothing, but only the
+/// core knows whether it is, so in plan mode the user is asked about that one too.
+fn starts_one(call: &McpCall) -> bool {
+    STARTING_TOOLS.contains(&call.tool.as_str())
+        || (call.tool == REOPENING_TOOL && peers::reopens(&call.arguments))
 }
 
 /// How a role works in a session by the user's settings, as its agent is told.
@@ -503,10 +510,10 @@ pub(crate) fn approval(role: &Role, by: &str) -> Option<String> {
     ))
 }
 
-/// Whether the agent of a session with `role`, supervised as `supervision`, may call
-/// `tool_name` with `input` without the user being asked: one of Swarmed's session tools, for
-/// a session with a role, whose work they are. A session with no role is asked about them as
-/// before.
+/// Whether the agent of a session with `role`, supervised as `supervision`, may make `call`
+/// without the user being asked: one of Swarmed's session tools, for a session with a role,
+/// whose work they are. A session with no role is asked about them as before, and so is any
+/// session whose agent's backend does not say for sure what the call is (`None`).
 ///
 /// In plan mode the two that start a session are still put to the user, and so is a message
 /// that reopens a closed one, which starts its agent again ([`starts_one`]). An architect or a
@@ -524,16 +531,16 @@ pub(crate) fn approval(role: &Role, by: &str) -> Option<String> {
 pub(crate) fn uses_unasked(
     role: Option<&Role>,
     supervision: Supervision,
-    tool_name: &str,
-    input: &Value,
+    call: Option<&McpCall>,
 ) -> bool {
-    if role.is_none() || !SESSION_TOOLS.contains(&tool_name) {
+    let own = call.filter(|call| role.is_some() && is_session_tool(call));
+    let Some(call) = own else {
         return false;
-    }
-    if tool_name == DECIDING_TOOL && deciding::decides(input) {
+    };
+    if call.tool == DECIDING_TOOL && deciding::decides(&call.arguments) {
         return decides_unasked(supervision);
     }
-    supervision != Supervision::Plan || !starts_one(tool_name, input)
+    supervision != Supervision::Plan || !starts_one(call)
 }
 
 /// Whether an architect supervised as `supervision` decides in the user's place without being
@@ -855,6 +862,8 @@ impl Core {
 
 #[cfg(test)]
 mod tests {
+    use serde_json::Value;
+
     use super::*;
     use crate::sessions::Turn;
 
@@ -1249,34 +1258,60 @@ mod tests {
         }
     }
 
+    /// A call of `tool` of the MCP server `server` with `arguments`.
+    fn call_of(server: &str, tool: &str, arguments: Value) -> McpCall {
+        McpCall {
+            server: server.to_string(),
+            tool: tool.to_string(),
+            arguments,
+        }
+    }
+
+    /// Whether a call of Swarmed's own `tool` with `arguments` goes unasked.
+    fn unasked(
+        role: Option<&Role>,
+        supervision: Supervision,
+        tool: &str,
+        arguments: &Value,
+    ) -> bool {
+        let call = call_of(SERVER_NAME, tool, arguments.clone());
+        uses_unasked(role, supervision, Some(&call))
+    }
+
     /// The session tools the user is asked about in a session with `role` supervised as
     /// `supervision`.
     fn put_to_user(role: &Role, supervision: Supervision) -> Vec<&'static str> {
-        let asked = |tool: &&str| !uses_unasked(Some(role), supervision, tool, &Value::Null);
+        let asked = |tool: &&str| !unasked(Some(role), supervision, tool, &Value::Null);
         SESSION_TOOLS.into_iter().filter(asked).collect()
     }
 
     #[test]
     fn only_a_session_with_a_role_uses_the_session_tools_unasked() {
         let others = [
-            "Bash",
-            "mcp__swarmed__configure",
-            "mcp__swarmed__delegate_to_cloud",
-            "mcp__swarmed__show_browser",
-            "mcp__other__send_message",
-        ];
+            (SERVER_NAME, "configure"),
+            (SERVER_NAME, "delegate_to_cloud"),
+            (SERVER_NAME, "show_browser"),
+            (SERVER_NAME, "unknown"),
+            (SERVER_NAME, "Send_Message"),
+            ("other", "send_message"),
+            ("Swarmed", "send_message"),
+            ("", "send_message"),
+        ]
+        .map(|(server, tool)| call_of(server, tool, Value::Null));
         let (ask, auto, plan) = (Supervision::Ask, Supervision::Auto, Supervision::Plan);
         for role in ROLES {
-            let asked = |tool: &&str| !uses_unasked(Some(&role), auto, tool, &Value::Null);
+            let asked = |call: &McpCall| !uses_unasked(Some(&role), auto, Some(call));
             assert!(others.iter().all(asked), "{}", role.name);
+            // And so is what the agent's backend does not say for sure.
+            assert!(!uses_unasked(Some(&role), auto, None), "{}", role.name);
             // Out of plan mode, every session tool; in it, all but the two that start.
             assert_eq!(put_to_user(&role, ask), [""; 0], "{}", role.name);
             assert_eq!(put_to_user(&role, auto), [""; 0], "{}", role.name);
             assert_eq!(put_to_user(&role, plan), STARTING_TOOLS, "{}", role.name);
         }
         let (spawn, send, none) = (STARTING_TOOLS[0], REOPENING_TOOL, &Value::Null);
-        assert!(!uses_unasked(None, auto, spawn, none));
-        assert!(!uses_unasked(None, plan, send, none));
+        assert!(!unasked(None, auto, spawn, none));
+        assert!(!unasked(None, plan, send, none));
     }
 
     /// A message that reopens a closed session starts its agent again, so plan mode puts it to
@@ -1289,14 +1324,14 @@ mod tests {
         let (send, plan, auto) = (REOPENING_TOOL, Supervision::Plan, Supervision::Auto);
         for role in ROLES {
             let role = Some(&role);
-            assert!(!uses_unasked(role, plan, send, &reopening));
-            assert!(!uses_unasked(role, plan, STARTING_TOOLS[0], &message));
-            assert!(uses_unasked(role, plan, send, &message));
-            assert!(uses_unasked(role, plan, send, &not_asked));
-            assert!(uses_unasked(role, auto, send, &reopening));
+            assert!(!unasked(role, plan, send, &reopening));
+            assert!(!unasked(role, plan, STARTING_TOOLS[0], &message));
+            assert!(unasked(role, plan, send, &message));
+            assert!(unasked(role, plan, send, &not_asked));
+            assert!(unasked(role, auto, send, &reopening));
         }
         // Without a role every session tool is asked about anyway.
-        assert!(!uses_unasked(None, auto, send, &message));
+        assert!(!unasked(None, auto, send, &message));
         assert!(SESSION_TOOLS.contains(&REOPENING_TOOL));
     }
 
@@ -1306,9 +1341,9 @@ mod tests {
     fn a_decision_for_another_session_goes_unasked_only_in_auto_and_bypass() {
         let architect = find("architect");
         let decision = serde_json::json!({ "session_id": 7, "request": "r", "decision": "allow" });
-        let unasked = |supervision| uses_unasked(architect, supervision, DECIDING_TOOL, &decision);
-        assert!(unasked(Supervision::Auto) && unasked(Supervision::Bypass));
-        assert!(!unasked(Supervision::Plan) && !unasked(Supervision::Ask));
+        let decides = |supervision| unasked(architect, supervision, DECIDING_TOOL, &decision);
+        assert!(decides(Supervision::Auto) && decides(Supervision::Bypass));
+        assert!(!decides(Supervision::Plan) && !decides(Supervision::Ask));
     }
 
     #[test]
@@ -1363,11 +1398,9 @@ mod tests {
 
     /// Every session tool a role uses unasked is one the tool server serves, by that name.
     #[test]
-    fn the_session_tools_are_named_as_claude_code_names_them() {
-        let prefix = format!("mcp__{}__", crate::toolserver::SERVER_NAME);
+    fn the_session_tools_are_named_as_the_tool_server_names_them() {
         for tool in SESSION_TOOLS {
-            let name = tool.strip_prefix(&prefix).expect("Swarmed's server");
-            assert!(crate::toolserver::serves(name), "{name}");
+            assert!(crate::toolserver::serves(tool), "{tool}");
         }
     }
 

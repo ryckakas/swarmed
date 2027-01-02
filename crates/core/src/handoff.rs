@@ -124,6 +124,7 @@ mod tests {
             tool_name: tool.into(),
             input,
             description: None,
+            mcp_call: None,
         }
     }
 

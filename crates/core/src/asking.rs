@@ -298,6 +298,7 @@ mod tests {
                 tool_name: "Read".to_string(),
                 input: json!({ "file_path": "/etc/hosts" }),
                 description: None,
+                mcp_call: None,
             }];
         }
         let text = "Said without it.".to_string();

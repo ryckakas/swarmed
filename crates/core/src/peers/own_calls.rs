@@ -474,6 +474,7 @@ mod tests {
             tool_name: name.clone(),
             input: input.clone(),
             description: None,
+            mcp_call: None,
         };
         let answers = |request: &str, allowed: bool| AgentEvent::PermissionAnswered {
             request_id: request.to_string(),

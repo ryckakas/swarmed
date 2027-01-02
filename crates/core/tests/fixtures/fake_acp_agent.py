@@ -4,6 +4,8 @@
 - plain text: streams "echo: <text>" in two chunks;
 - "run: <command>": reports a tool call, asks permission, then reports the outcome;
 - "permission details": asks about interleaved edit, MCP and sparse tool calls;
+- "session tool <way>": asks to use Swarmed's `read_session`, or `list_sessions` for "codex
+  elicitation", in one of the ways in SESSION_TOOL_ASKS, then reports the outcome as "run:" does;
 - "slow": works until the turn is cancelled;
 - "git: <arguments>": runs git with them in its worktree, with its own variables, and says how
   it ended and what it printed;
@@ -400,6 +402,67 @@ def permission_details(session):
             "sessionId": session, "toolCall": call,
             "options": [{"optionId": "allow-" + call_id, "name": "Allow", "kind": "allow_once"},
                         {"optionId": "reject-" + call_id, "name": "Reject", "kind": "reject_once"}]}})
+
+
+CODEX_CALL = {"toolCallId": "call_1", "kind": "execute", "title": "swarmed: read_session",
+              "rawInput": {"server": "swarmed", "tool": "read_session", "arguments": {"session_id": 7}},
+              "_meta": {"is_mcp_tool_call": True}}
+CODEX_ASKS = {"is_mcp_tool_approval": True}
+# How a request for one of Swarmed's session tools can look: the call reported before it, if one is,
+# the request's own `toolCall`, and its `_meta`. First one with a title and one with a `name` as Claude
+# Code names the tool, then as agents send it, with made-up values: codex-acp 2.18.0, Grok Build
+# 1.0.122, Antigravity 1.6.7 and OpenCode 2.7.0.
+SESSION_TOOL_ASKS = {
+    "titled": (None, {"toolCallId": "call_1", "kind": "other", "status": "pending",
+                      "title": "mcp__swarmed__read_session", "rawInput": {"session_id": 7}}, None),
+    "named": (None, {"toolCallId": "call_1", "kind": "other", "status": "pending",
+                     "name": "mcp__swarmed__read_session", "title": "Read a session",
+                     "rawInput": {"session_id": 7}}, None),
+    "codex": (CODEX_CALL, {"toolCallId": "call_1", "kind": "execute", "status": "pending"}, CODEX_ASKS),
+    "codex elicitation": (None, {
+        "toolCallId": "elicitation:s1:swarmed:1", "kind": "execute", "status": "pending",
+        "title": "MCP tool call approval",
+        "rawInput": {"serverName": "swarmed",
+                     "description": "Allow the swarmed MCP server to run tool \"list_sessions\"?",
+                     "schema": {"type": "object", "properties": {}}}}, CODEX_ASKS),
+    "grok": (None, {
+        "toolCallId": "call_1", "kind": "other", "title": "swarmed__read_session",
+        "rawInput": {"variant": "UseTool", "tool_name": "swarmed__read_session",
+                     "tool_input": {"session_id": 7}},
+        "_meta": {"x.ai/tool": {"name": "use_tool", "namespace": "grok_build"}}}, None),
+    "grok direct": (None, {
+        "toolCallId": "call_1", "kind": "other", "title": "swarmed__read_session",
+        "rawInput": {"variant": "MCPTool", "tool_name": "swarmed__read_session",
+                     "tool_input": {"session_id": 7}},
+        "_meta": {"x.ai/tool": {"name": "swarmed__read_session", "namespace": "mcp"}}}, None),
+    "antigravity": (None, {
+        "toolCallId": "call_1", "name": "call_mcp_tool", "kind": "execute",
+        "title": "MCP Tool read_session",
+        "rawInput": {"ServerName": "swarmed", "ToolName": "read_session",
+                     "Arguments": {"session_id": 7}}}, None),
+    "opencode": (None, {
+        "toolCallId": "call_1", "name": "execute", "title": "execute", "kind": "other", "status": "pending",
+        "rawInput": {"code": "return await tools.swarmed.read_session({ session_id: 7 })"}}, None),
+    "opencode direct": (None, {
+        "toolCallId": "call_1", "name": "swarmed_read_session", "title": "swarmed_read_session",
+        "kind": "other", "status": "pending", "rawInput": {"session_id": 7}}, None),
+}
+
+
+def session_tool(session, way):
+    earlier, call, meta = SESSION_TOOL_ASKS[way]
+    if earlier:
+        update(session, {"sessionUpdate": "tool_call", **earlier})
+    state["requests"] += 1
+    state["permission_id"] = state["requests"]
+    state["session"] = session
+    state["tool"] = call["toolCallId"]
+    params = {"sessionId": session, "toolCall": call,
+              "options": [{"optionId": "allow", "name": "Allow", "kind": "allow_once"},
+                          {"optionId": "reject", "name": "Reject", "kind": "reject_once"}]}
+    if meta:
+        params["_meta"] = meta
+    send({"id": state["requests"], "method": "session/request_permission", "params": params})
 
 
 def detail_answered(request_id, result):
@@ -848,6 +911,8 @@ def on_prompt(request_id, params):
         grok_cost(session, text[len("grok cost"):].strip())
     elif text == "permission details":
         permission_details(session)
+    elif text.startswith("session tool "):
+        session_tool(session, text[len("session tool "):])
     elif text == "fail":
         send({"id": request_id, "error": {"code": -32000, "message": "auth_required"}})
         state["pending_prompt"] = None

@@ -66,6 +66,7 @@ fn of_a_session(id: i64) -> Events {
         tool_name: "Bash".to_string(),
         input: json!({ "command": "ls" }),
         description: None,
+        mcp_call: None,
     };
     let done = AgentEvent::TurnDone {
         is_error: false,

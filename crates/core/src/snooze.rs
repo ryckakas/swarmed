@@ -134,6 +134,7 @@ mod tests {
             tool_name: "Bash".to_string(),
             input: Value::Null,
             description: None,
+            mcp_call: None,
         };
         let failed = AgentEvent::Exited {
             code: Some(1),
@@ -334,6 +335,7 @@ mod tests {
             tool_name: "AskUserQuestion".to_string(),
             input: Value::Null,
             description: None,
+            mcp_call: None,
         };
         record(request, Some(SessionStatus::Waiting));
         assert_eq!(snoozed(), None, "a question wakes it");

@@ -306,6 +306,7 @@ mod tests {
             tool_name: "Bash".into(),
             input: json!({ "command": "ls" }),
             description: None,
+            mcp_call: None,
         }
     }
 
@@ -639,6 +640,7 @@ mod tests {
             tool_name: "Write".into(),
             input: json!({ "file_path": "notes.txt", "content": long }),
             description: None,
+            mcp_call: None,
         };
         let turn = [typed(), write("w"), decided("w"), result, turn_done()];
         let mut events: Vec<AgentEvent> = std::iter::repeat_n(turn, 100).flatten().collect();

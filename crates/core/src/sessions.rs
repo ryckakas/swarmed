@@ -4384,8 +4384,7 @@ fn take(shared: &Shared, (id, run): (i64, u64), ending: &Ending, event: AgentEve
 fn allow_unasked(shared: &Shared, id: i64, event: &AgentEvent) -> bool {
     let AgentEvent::PermissionRequest {
         request_id,
-        tool_name,
-        input,
+        mcp_call,
         ..
     } = event
     else {
@@ -4395,7 +4394,7 @@ fn allow_unasked(shared: &Shared, id: i64, event: &AgentEvent) -> bool {
         return false;
     };
     let role = session.role.as_deref().and_then(roles::find);
-    if !roles::uses_unasked(role, session.supervision, tool_name, input) {
+    if !roles::uses_unasked(role, session.supervision, mcp_call.as_ref()) {
         return false;
     }
     let request_id = request_id.clone();
@@ -5000,6 +4999,7 @@ mod tests {
             tool_name: "Bash".into(),
             input: Value::Null,
             description: None,
+            mcp_call: None,
         };
         let answered = |id: &str| AgentEvent::PermissionAnswered {
             request_id: id.into(),
@@ -5179,6 +5179,7 @@ mod tests {
             tool_name: "Bash".into(),
             input: Value::Null,
             description: None,
+            mcp_call: None,
         };
         let decided = AgentEvent::PermissionAnswered {
             request_id: "p".into(),

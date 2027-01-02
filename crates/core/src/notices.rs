@@ -708,6 +708,7 @@ mod tests {
                 tool_name: "Bash".to_string(),
                 input: json!({ "command": "curl -H 'Authorization: secret-token'" }), // gitleaks:allow
                 description: description.map(str::to_string),
+                mcp_call: None,
             };
             wording(&event(Some(SessionStatus::Waiting), request), false)
         };

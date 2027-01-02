@@ -59,6 +59,9 @@ notice adds its line under Unreleased.
   [Supervision](docs/coding-agents.md#supervision).
 - **A permission request of a sub-agent that Grok Build started says which sub-agent asks.**
   Before, it looked as if Grok itself had asked.
+- **Only Swarmed's own session tools go unasked in a session with a role.** Swarmed goes by what the
+  agent's program says a call is, and no longer by the title shown for it. So far that is Claude
+  Code: what any other agent asks about these tools is treated like the rest of its requests.
 
 ## [0.4.42] - 2027-01-01
 

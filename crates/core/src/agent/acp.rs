@@ -1196,6 +1196,9 @@ impl Conversation {
             tool_name,
             input,
             description,
+            // Only what an agent's program says for sure may go here (`McpCall`): on the strength
+            // of it a call can go ahead with nobody asked.
+            mcp_call: None,
         });
         self.permissions.insert(request_id, pending);
     }
