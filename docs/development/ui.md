@@ -18,6 +18,11 @@ The front end is React and TypeScript, in `ui/`. These are the rules a change to
   [#1020](https://github.com/ryckakas/swarmed/issues/1020) for agents,
   [#1022](https://github.com/ryckakas/swarmed/issues/1022) for devices and
   [#1023](https://github.com/ryckakas/swarmed/issues/1023) for trackers: add none.
+- **A value from a set is a named union, never a `string`**
+  ([why](../decisions/0016-closed-sets-are-types.md)), and no TypeScript `enum`: the compiler then
+  refuses a word that is not in it. `bareWords.test.ts` reads the sources with their types, and
+  fails for a plain `string` compared with a word such as `"changes_requested"`. Its two lists are
+  kept as [the core's](core.md#where-things-go) are. The mock is left out.
 - **One place each:** a shortcut in the `ui/src/hotkeys.ts` table, never a key handler of its
   own; every dialog is `Dialog` (`Dialog.tsx`, the one `<dialog>`, as `dialogs.test.ts` checks),
   never a frame or class of its own.

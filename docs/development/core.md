@@ -18,6 +18,13 @@ How it is built is in [Architecture](../architecture.md). These are the rules a 
   ([#1024](https://github.com/ryckakas/swarmed/issues/1024)) still have a `match` on their enum
   wherever they differ. Add no arm and no comparison to those: put the part that needs it behind a
   strategy first.
+- **A value from a set is an enum, never a bare string**
+  ([why](../decisions/0016-closed-sets-are-types.md)). Text from outside becomes one where it is
+  read, in a function of the type's own that is given the `&str` and gives `Self`; free text, names
+  and ids stay strings. The core's test `bare_words.rs` fails for a comparison with a word such as
+  `"changes_requested"` in any crate. A file that only reads what others wrote goes on its first
+  list, with the reason. Its second has the places still to be given a type, and only gets shorter:
+  add no word to those, give the value its type first.
 - **The app crate holds no logic.** A command in `crates/app/src/commands.rs` calls one core
   function; anything new is added to the core and tested there first. A command that reads much
   or waits runs off the main thread (`#[tauri::command(async)]`); one whose order matters stays

@@ -12,6 +12,7 @@
 //! <file>::`.
 
 mod common;
+mod sources;
 
 mod accounts;
 mod acp;
@@ -22,6 +23,7 @@ mod agent_setup;
 mod agent_upkeep;
 mod apps;
 mod asks_by_id;
+mod bare_words;
 mod beside;
 mod browser;
 mod browser_sites;
