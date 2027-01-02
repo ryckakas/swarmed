@@ -35,6 +35,10 @@
 //! starts changes files, and nothing of a plan was approved yet. So is a message that reopens a
 //! closed session (`send_message` with `reopen`), whose agent starts again just as well.
 //!
+//! Only a call that the agent's backend names for sure ([`McpCall`]) goes unasked, never one that
+//! is only shown as one of these. So far that is on Claude Code: on any other agent the user may
+//! be asked about each, and the agent is told so.
+//!
 //! An architect also decides in the user's place for the sessions that work for it, and lands
 //! their work, unless the user turned that off (`Settings::architect_decides`): what it is told
 //! of it is here ([`DECIDES`]), and how it does is in `deciding.rs`. It does so unasked only in
@@ -336,11 +340,10 @@ from changing files there, so keep to them.";
 const SESSION_TOOLS_TOLD: &str = "Swarmed's session tools (`list_sessions`, `read_session`, \
 `send_message`, `spawn_session`, `start_task`, `close_session`) change none of your files and are \
 your role's work, so they are yours to use, in plan mode too, even where it says to run nothing \
-that changes anything, and the user is not asked about them, but for one thing: while you are in \
-plan mode the user is asked about each session or task you start (`spawn_session`, \
-`start_task`), since what you start changes files. Swarmed knows them by the names Claude Code \
-gives them, so if your agent asks about one under another name, the user may be asked after all. \
-When a plan you present is approved, you are told how to hand it on: an approval is never \
+that changes anything. On Claude Code the user is not asked about them, but for one thing: while \
+you are in plan mode the user is asked about each session or task you start (`spawn_session`, \
+`start_task`), since what you start changes files. On any other agent the user may be asked about \
+each. When a plan you present is approved, you are told how to hand it on: an approval is never \
 a go-ahead to make its changes yourself.";
 
 /// What a role that changes no files and starts no sessions, as a reviewer, is told of
@@ -348,10 +351,9 @@ a go-ahead to make its changes yourself.";
 const READING_TOOLS_TOLD: &str = "Swarmed's session tools for seeing, reading and telling the \
 others (`list_sessions`, `read_session`, `send_message`) change none of your files and are your \
 role's work, so they are yours to use, in plan mode too, even where it says to run nothing that \
-changes anything, and the user is not asked about them. Swarmed knows them by the names Claude \
-Code gives them, so if your agent asks about one under another name, the user may be asked after \
-all. When a plan you present is approved, you are told how to go on: an approval is never a \
-go-ahead to change anything yourself.";
+changes anything. On Claude Code the user is not asked about them. On any other agent the user \
+may be asked about each. When a plan you present is approved, you are told how to go on: an \
+approval is never a go-ahead to change anything yourself.";
 
 /// How a role that changes no files is kept to it, as its agent is told, when its role holds
 /// it in `holds`: by plan mode, or by its rules alone in Auto; then which of Swarmed's session

@@ -86,7 +86,9 @@ to agents, sessions, roles or Swarmed's own tools keeps to.
   as hooks and their variables change.
 - **Only `show_html` is on Claude Code's allow list** (`spec_for` in `sessions.rs`). Session
   tools, `start_task` and `show_browser` are asked about; a session with a role uses its session
-  tools unasked, but for a start in plan mode, a reopen too (`roles::uses_unasked`).
+  tools unasked, but for a start in plan mode, a reopen too (`roles::uses_unasked`). A request
+  counts as one for a session tool only where the agent's backend says so for sure (`mcp_call`),
+  never by its `tool_name`, which can be a title.
 
 ## Sessions that work together
 

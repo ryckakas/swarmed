@@ -2060,9 +2060,9 @@ they plan Swarmed keeps them from it, not only tells them:
   a closed one with `send_message`, is the exception: what is started changes files, so in plan
   mode, where you approved nothing yet, you are asked about each start. Out of plan mode a start
   goes through unasked like the rest. In plan mode Claude Code still asks you about anything
-  else that would change a file. Swarmed knows these tools by the
-  names Claude Code gives them (`mcp__swarmed__send_message` and the like), so an agent that
-  names them otherwise when it asks may still ask you about them.
+  else that would change a file. All of this holds on Claude Code. What Codex, Antigravity,
+  OpenCode, Cursor, Grok Build or an agent set up by hand asks about these tools is treated like
+  any other request of theirs.
 - **Approving their plan does not send them building.** Approving the plan of an architect, a
   planner or a reviewer tells its agent to hand the plan on instead of the usual go-ahead: an
   architect starts a task for each part, a planner hands each change to an implementer, a
