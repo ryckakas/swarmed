@@ -10,8 +10,8 @@ use tokio::sync::mpsc;
 
 use super::{
     AgentBackend, AgentCommand, AgentEvent, AgentHandle, Answering, Auth, BackgroundState, Effort,
-    ModelsAsking, PLAN_TOOL, RemoteState, ScreenKind, ScreenRow, ScreenSection, SessionSpec,
-    Supervision, TextAsked, TextWay, UsageLimit,
+    McpCall, ModelsAsking, PLAN_TOOL, RemoteState, ScreenKind, ScreenRow, ScreenSection,
+    SessionSpec, Supervision, TextAsked, TextWay, UsageLimit,
 };
 use crate::apps::AppCsp;
 use crate::error::Result;
@@ -1033,9 +1033,11 @@ impl Script {
             name: tool.to_string(),
             input: input.clone(),
         });
+        // It stands in for Claude Code, whose names for tools the tests have it call.
         self.emit(AgentEvent::PermissionRequest {
             request_id: request_id.clone(),
             tool_name: tool.to_string(),
+            mcp_call: McpCall::named(tool, &input),
             input,
             description: None,
         });

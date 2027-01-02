@@ -2005,9 +2005,10 @@ asked for, and what cannot be undone or reaches further, such as a release or a 
   decides from then on goes to that one.
 - While something else in a session waits for you, such as a site its browser may open, what the
   session asks next is yours too.
-- The architect's supervision says how much you leave to it. In Auto and Bypass it decides
-  unasked. In plan mode, or in Ask before commands, you are asked about each decision, in the
-  architect's session, and a decision you did not allow there does not count.
+- The architect's supervision says how much you leave to it. On Claude Code it decides unasked in
+  Auto and Bypass. Another agent that asks in Auto asks you about these decisions there too, as
+  about anything else. In plan mode, or in Ask before commands, you are asked about each decision,
+  in the architect's session, and a decision you did not allow there does not count.
 
 How often the architect is asked depends on the supervision of the sessions below it: one in Ask
 before commands puts every step to it, one in Auto only what Claude Code does not decide itself.
@@ -2052,17 +2053,17 @@ they plan Swarmed keeps them from it, not only tells them:
   plan mode, and back to Auto on Claude Code. While such a role is chosen in the new-task view,
   its supervision menu shows that mode and cannot be changed; change it once the session runs. A
   supervision you choose yourself wins: taking the role off later leaves it as you chose.
-- **Their session tools do not ask, but for a start in plan mode.** Reading, telling and
-  closing the sessions they work with is what these roles are for, so a session with a role
-  uses Swarmed's session tools without asking you, in plan mode too. Allow rules of your own
-  cannot do this: in plan mode Claude Code asks before every MCP tool that is not read-only,
-  whatever they say. Starting a session or a task (`spawn_session`, `start_task`), or reopening
-  a closed one with `send_message`, is the exception: what is started changes files, so in plan
-  mode, where you approved nothing yet, you are asked about each start. Out of plan mode a start
-  goes through unasked like the rest. In plan mode Claude Code still asks you about anything
-  else that would change a file. Swarmed knows these tools by the
-  names Claude Code gives them (`mcp__swarmed__send_message` and the like), so an agent that
-  names them otherwise when it asks may still ask you about them.
+- **On Claude Code their session tools do not ask, but for a start in plan mode.** Reading,
+  telling and closing the sessions they work with is what these roles are for, so on Claude Code
+  a session with a role uses Swarmed's session tools without asking you, in plan mode too. Allow
+  rules of your own cannot do this: in plan mode it asks before every MCP tool that is not
+  read-only, whatever they say. Starting a session or a task (`spawn_session`, `start_task`), or
+  reopening a closed one with `send_message`, is the exception: what is started changes files, so
+  in plan mode, where you approved nothing yet, you are asked about each start there. Out of plan
+  mode a start on Claude Code goes through unasked like the rest. In plan mode it still asks you
+  about anything else that would change a file. What Codex, Antigravity, OpenCode, Cursor, Grok
+  Build or an agent set up by hand asks about these tools is treated like any other request of
+  theirs.
 - **Approving their plan does not send them building.** Approving the plan of an architect, a
   planner or a reviewer tells its agent to hand the plan on instead of the usual go-ahead: an
   architect starts a task for each part, a planner hands each change to an implementer, a

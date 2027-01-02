@@ -25,8 +25,8 @@ use tokio::sync::mpsc;
 use super::process::AgentProcess;
 use super::{
     AgentBackend, AgentCommand, AgentEvent, AgentHandle, Answering, Auth, BackgroundState,
-    HelperHeard, HelperLaunch, McpServerInfo, ModelsAsking, RemoteState, SessionSpec, Supervision,
-    TextAsked, TextKind, TextWay, UsageLimit,
+    HelperHeard, HelperLaunch, McpCall, McpServerInfo, ModelsAsking, RemoteState, SessionSpec,
+    Supervision, TextAsked, TextKind, TextWay, UsageLimit,
 };
 use crate::accounts::CONFIG_DIR_ENV;
 use crate::agent_setup::{default_tool_dirs, find_program};
@@ -1662,6 +1662,7 @@ fn parse_control_request(message: &Value, pending: &Pending) -> AgentEvent {
         kind_of(request, "description").map(String::from)
     };
     AgentEvent::PermissionRequest {
+        mcp_call: McpCall::named(&tool_name, &input),
         request_id,
         tool_name,
         input,
@@ -1781,6 +1782,7 @@ mod tests {
         COMMIT_INSTRUCTIONS, ContextCategory, GUIDE_INSTRUCTIONS, NAMING_INSTRUCTIONS,
         PULL_INSTRUCTIONS, SIDE_INSTRUCTIONS,
     };
+    use crate::roles::{Role, find, uses_unasked};
 
     /// The line `command` is told as, for a command that is told.
     fn line_of(command: AgentCommand, pending: &Pending, requests: &mut u64) -> Value {
@@ -2008,6 +2010,155 @@ mod tests {
             Some(&json!({ "behavior": "allow", "updatedInput": { "command": "git push" } }))
         );
         assert_eq!(pending.take("r1"), None);
+    }
+
+    /// The line on which Claude Code asks about a call of the tool `name` with `input`, where the
+    /// line has one. For a tool of an MCP server's it also names that server in `mcp_server`, as
+    /// seen with Claude Code 2.1.358. Swarmed does not read that.
+    fn asking(name: &str, input: Option<&Value>) -> Value {
+        let mut request = json!({ "subtype": "can_use_tool", "tool_name": name });
+        request["tool_use_id"] = json!("toolu_1");
+        let of_server = name
+            .strip_prefix("mcp__")
+            .and_then(|of| of.split_once("__"));
+        if let Some((server, _)) = of_server {
+            request["mcp_server"] = json!({ "name": server, "source": "dynamic" });
+        }
+        if let Some(input) = input {
+            request["input"] = input.clone();
+        }
+        json!({ "type": "control_request", "request_id": "r1", "request": request })
+    }
+
+    const UNASKED: bool = true;
+    const ASKED: bool = false;
+
+    /// Some tools, the inputs each of them is tried with, and whether such a call goes ahead
+    /// with nobody asked in a session with a role: in Ask, in Auto, in plan mode and in Bypass.
+    type Row = (Vec<String>, Vec<Option<Value>>, [bool; 4]);
+
+    /// What holds for Claude Code, written out.
+    fn session_tools_on_claude_code() -> Vec<Row> {
+        let of = |server: &str, tools: &[&str]| -> Vec<String> {
+            let named = tools.iter().map(|tool| format!("mcp__{server}__{tool}"));
+            named.collect()
+        };
+        let ours = |tools: &[&str]| of("swarmed", tools);
+        let session_tools = [
+            "list_sessions",
+            "read_session",
+            "send_message",
+            "spawn_session",
+            "start_task",
+            "close_session",
+        ];
+        let any = || vec![Some(json!({ "session_id": 7, "text": "done" })), None];
+        let asked = [ASKED, ASKED, ASKED, ASKED];
+        vec![
+            (
+                ours(&["list_sessions", "read_session", "close_session"]),
+                any(),
+                [UNASKED, UNASKED, UNASKED, UNASKED],
+            ),
+            (
+                ours(&["send_message"]),
+                vec![
+                    Some(json!({ "session_id": 7, "text": "done" })),
+                    Some(json!({ "session_id": 7, "text": "done", "reopen": false })),
+                    Some(json!({})),
+                    None,
+                ],
+                [UNASKED, UNASKED, UNASKED, UNASKED],
+            ),
+            (
+                ours(&["send_message"]),
+                vec![Some(json!({ "session_id": 7, "reopen": true }))],
+                [UNASKED, UNASKED, ASKED, UNASKED],
+            ),
+            (
+                ours(&["send_message"]),
+                vec![
+                    Some(json!({ "session_id": 7, "request": "r", "decision": "allow" })),
+                    Some(json!({ "session_id": 7, "request": "r", "answers": ["SQLite"] })),
+                    Some(json!({ "session_id": 7, "request": "" })),
+                    Some(json!({ "session_id": 7, "decision": "allow", "reopen": true })),
+                    Some(json!({ "session_id": 7, "answers": ["SQLite"], "reopen": true })),
+                ],
+                [ASKED, UNASKED, ASKED, UNASKED],
+            ),
+            (
+                ours(&["spawn_session", "start_task"]),
+                any(),
+                [UNASKED, UNASKED, ASKED, UNASKED],
+            ),
+            (
+                ours(&["configure", "delegate_to_cloud", "show_browser"]),
+                any(),
+                asked,
+            ),
+            (vec!["Bash".to_string()], any(), asked),
+            (of("other", &session_tools), any(), asked),
+            (of("not-swarmed", &session_tools), any(), asked),
+            (of("swarmed_read", &session_tools), any(), asked),
+            (of("Swarmed", &session_tools), any(), asked),
+            // Names close to those of Swarmed's own.
+            (
+                vec![
+                    "mcp__swarmed__x__read_session".to_string(),
+                    "mcp__plugin_swarmed__read_session".to_string(),
+                    "mcp__swarmed___read_session".to_string(),
+                    "mcp__swarmed__read_session ".to_string(),
+                    "mcp__swarmed__send_message_x".to_string(),
+                    "MCP__swarmed__read_session".to_string(),
+                    "mcp__swarmed__".to_string(),
+                    "mcp____read_session".to_string(),
+                ],
+                any(),
+                asked,
+            ),
+        ]
+    }
+
+    /// Whether the call that Claude Code asks about on `line` goes ahead with nobody asked, in a
+    /// session with `role`: in Ask, in Auto, in plan mode and in Bypass.
+    fn goes_unasked(role: Option<&Role>, line: &Value) -> [bool; 4] {
+        use AgentEvent::PermissionRequest;
+        let said = parse(line);
+        let [asked @ PermissionRequest { .. }] = said.as_slice() else {
+            panic!("not one request: {said:?}");
+        };
+        [
+            Supervision::Ask,
+            Supervision::Auto,
+            Supervision::Plan,
+            Supervision::Bypass,
+        ]
+        .map(|under| {
+            matches!(asked, PermissionRequest { mcp_call, .. } if uses_unasked(role, under, mcp_call.as_ref()))
+        })
+    }
+
+    /// Each call of `row` as the line Claude Code asks about it on, with what holds for it.
+    fn lines_of((names, inputs, expected): Row) -> Vec<(Value, [bool; 4])> {
+        let calls = names
+            .iter()
+            .flat_map(|name| inputs.iter().map(move |input| (name, input)));
+        calls
+            .map(|(name, input)| (asking(name, input.as_ref()), expected))
+            .collect()
+    }
+
+    /// A match means that the user is not asked, so what matches is held cell by cell, from the
+    /// line Claude Code writes on.
+    #[test]
+    fn a_role_s_session_tools_go_unasked_on_claude_code_and_nothing_else_does() {
+        let rows = session_tools_on_claude_code().into_iter();
+        for (line, expected) in rows.flat_map(lines_of) {
+            let roles = ["architect", "planner", "implementer", "reviewer"];
+            let with_a_role = roles.map(|name| goes_unasked(find(name), &line));
+            assert_eq!(with_a_role, [expected; 4], "{line}");
+            assert_eq!(goes_unasked(None, &line), [ASKED; 4], "{line}");
+        }
     }
 
     #[test]

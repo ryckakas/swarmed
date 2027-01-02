@@ -311,6 +311,7 @@ impl Asked {
             tool_name: tool,
             input,
             description,
+            ..
         } = event
         else {
             return None;
@@ -850,6 +851,7 @@ mod tests {
             tool_name: "Bash".to_string(),
             input: json!({ "command": "ls" }),
             description: None,
+            mcp_call: None,
         };
         core.live.note(&core.store, id, asked).expect("notes");
     }

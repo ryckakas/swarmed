@@ -66,6 +66,7 @@ fn asks(id: &str, tool: &str, input: serde_json::Value) -> AgentEvent {
         tool_name: tool.to_string(),
         input,
         description: Some(marked("description")),
+        mcp_call: None,
     }
 }
 

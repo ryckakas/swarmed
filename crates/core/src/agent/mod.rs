@@ -401,6 +401,39 @@ pub struct AskedOption {
     pub description: String,
 }
 
+/// A call of an MCP server's tool, where the agent's program says for sure that it is one.
+///
+/// On the strength of it a call of Swarmed's own session tools can go ahead with nobody asked
+/// (`roles::uses_unasked`), so in any doubt a backend says nothing.
+///
+/// Whoever fills it in for an agent over ACP one day: a `send_message` whose arguments are
+/// missing, empty or no object has to be asked about, since what cannot be read might reopen a
+/// session or decide a request.
+#[derive(Debug, Clone, PartialEq)]
+pub struct McpCall {
+    /// The server, as the agent names it.
+    pub server: String,
+    /// The server's name for the tool.
+    pub tool: String,
+    /// What the tool is handed, without anything the agent wraps it in.
+    pub arguments: Value,
+}
+
+impl McpCall {
+    /// The call of the tool that Claude Code names `name`, with `arguments`: a tool of an MCP
+    /// server's is `mcp__<server>__<tool>` there, and any other is no such call. Split at the
+    /// first `__` after the prefix, so that each of a server's tools comes of one name alone,
+    /// and none of a name that is only close to it.
+    fn named(name: &str, arguments: &Value) -> Option<Self> {
+        let (server, tool) = name.strip_prefix("mcp__")?.split_once("__")?;
+        Some(Self {
+            server: server.to_string(),
+            tool: tool.to_string(),
+            arguments: arguments.clone(),
+        })
+    }
+}
+
 /// What an agent session reports.
 ///
 /// Events are stored as JSON, so variants and fields are only ever added, never renamed.
@@ -552,6 +585,12 @@ pub enum AgentEvent {
         input: Value,
         /// The agent's own summary of the action, if it gave one.
         description: Option<String>,
+        /// The MCP server's tool this is a call of, where the agent's program says so for sure.
+        /// `tool_name` can be a title, which is text for people and never counts as this. Left
+        /// out wherever the event is written, so it is neither stored nor sent to a front end: a
+        /// request read back says nothing here.
+        #[serde(skip)]
+        mcp_call: Option<McpCall>,
     },
     /// The user decided a [`AgentEvent::PermissionRequest`], or the architect the session works
     /// for did in their place (`deciding.rs`). Recorded by the core, not produced by a backend.
@@ -1889,6 +1928,63 @@ mod tests {
             serde_json::from_value::<AgentEvent>(written).expect("reads"),
             update
         );
+    }
+
+    #[test]
+    fn what_a_request_is_a_call_of_is_never_written_and_one_read_back_is_asked_about() {
+        let name = "mcp__swarmed__read_session";
+        let input = serde_json::json!({ "session_id": 7 });
+        let request = |mcp_call| AgentEvent::PermissionRequest {
+            request_id: "r1".into(),
+            tool_name: name.into(),
+            input: input.clone(),
+            description: None,
+            mcp_call,
+        };
+        let stored = r#"{"type":"permission_request","request_id":"r1","tool_name":"mcp__swarmed__read_session","input":{"session_id":7},"description":null}"#;
+        let call = McpCall::named(name, &input);
+        assert!(call.is_some());
+        let written = serde_json::to_string(&request(call));
+        assert_eq!(written.expect("writes"), stored);
+
+        let read: AgentEvent = serde_json::from_str(stored).expect("reads");
+        assert_eq!(read, request(None));
+        let AgentEvent::PermissionRequest { mcp_call, .. } = read else {
+            panic!("not a request: {read:?}");
+        };
+        let role = crate::roles::find("implementer");
+        let unasked = |under| crate::roles::uses_unasked(role, under, mcp_call.as_ref());
+        assert!(!unasked(Supervision::Ask) && !unasked(Supervision::Auto));
+    }
+
+    #[test]
+    fn a_call_of_swarmed_s_comes_of_one_name_alone() {
+        let arguments = serde_json::json!({ "session_id": 7 });
+        let call = McpCall {
+            server: "swarmed".into(),
+            tool: "read_session".into(),
+            arguments: arguments.clone(),
+        };
+        let named = |name: &str| McpCall::named(name, &arguments);
+        assert_eq!(named("mcp__swarmed__read_session"), Some(call.clone()));
+        for other in [
+            "mcp__swarmed__x__read_session",
+            "mcp__plugin_swarmed__read_session",
+            "mcp___swarmed__read_session",
+            "mcp__swarmed___read_session",
+            "mcp__swarmed__read_session__",
+            "mcp__swarmed__read_session ",
+            " mcp__swarmed__read_session",
+            "mcp__Swarmed__read_session",
+            "mcp__swarmed__Read_Session",
+            "mcp_swarmed_read_session",
+            "swarmed__read_session",
+            "read_session",
+            "",
+        ] {
+            assert_ne!(named(other), Some(call.clone()), "{other:?}");
+        }
+        assert_eq!(named("Bash"), None);
     }
 
     #[test]

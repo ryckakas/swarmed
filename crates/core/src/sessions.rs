@@ -4378,14 +4378,14 @@ fn take(shared: &Shared, (id, run): (i64, u64), ending: &Ending, event: AgentEve
 /// Allows what `event` asks at once, instead of putting it to the user, if it asks to use one
 /// of Swarmed's session tools in a session whose role makes them its work
 /// ([`roles::uses_unasked`]): all of them out of plan mode, as for a reviewer in Auto from its
-/// start, and in it all but the two that start a session and a message that reopens one. Says
-/// whether it did: the agent was then sent its answer, and nothing of the request is stored;
-/// the call and its result are.
+/// start, and in it all but the two that start a session and a message that reopens one. Only a
+/// call that the agent's backend names for sure counts ([`McpCall`](crate::agent::McpCall)).
+/// Says whether it did: the agent was then sent its answer, and nothing of the request is
+/// stored; the call and its result are.
 fn allow_unasked(shared: &Shared, id: i64, event: &AgentEvent) -> bool {
     let AgentEvent::PermissionRequest {
         request_id,
-        tool_name,
-        input,
+        mcp_call,
         ..
     } = event
     else {
@@ -4395,7 +4395,7 @@ fn allow_unasked(shared: &Shared, id: i64, event: &AgentEvent) -> bool {
         return false;
     };
     let role = session.role.as_deref().and_then(roles::find);
-    if !roles::uses_unasked(role, session.supervision, tool_name, input) {
+    if !roles::uses_unasked(role, session.supervision, mcp_call.as_ref()) {
         return false;
     }
     let request_id = request_id.clone();
@@ -5000,6 +5000,7 @@ mod tests {
             tool_name: "Bash".into(),
             input: Value::Null,
             description: None,
+            mcp_call: None,
         };
         let answered = |id: &str| AgentEvent::PermissionAnswered {
             request_id: id.into(),
@@ -5179,6 +5180,7 @@ mod tests {
             tool_name: "Bash".into(),
             input: Value::Null,
             description: None,
+            mcp_call: None,
         };
         let decided = AgentEvent::PermissionAnswered {
             request_id: "p".into(),

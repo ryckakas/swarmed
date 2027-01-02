@@ -57,13 +57,26 @@ async fn core_with(fx: &common::Fixture, backend: AcpBackend) -> Core {
 
 /// A started session on the scripted agent.
 fn started(core: &Core, supervision: Supervision) -> i64 {
+    started_as(core, supervision, None)
+}
+
+/// A started session on the scripted agent, with this role if any.
+fn started_as(core: &Core, supervision: Supervision, role: Option<&str>) -> i64 {
     let options = SessionOptions {
         agent: Some(AGENT.into()),
         supervision,
+        role: role.map(String::from),
         ..Default::default()
     };
     let session = core.session_new("demo", "one", &options).expect("creates");
-    assert_eq!(session.agent, AGENT);
+    assert_eq!(
+        (
+            session.agent.as_str(),
+            session.supervision,
+            session.role.as_deref()
+        ),
+        (AGENT, supervision, role)
+    );
     core.session_start(session.id, Auth::Subscription)
         .expect("starts");
     session.id
@@ -2509,6 +2522,7 @@ fn plan_request(before: &[AgentEvent], asked: &AgentEvent) -> String {
         tool_name,
         input,
         description,
+        ..
     } = asked
     else {
         panic!("not a request: {asked:?}");
@@ -2700,6 +2714,71 @@ async fn an_agent_not_known_to_ask_in_auto_is_allowed_all_there_without_a_mode_f
         let (core, mut bus, id) = known_as(&fx, not_known, modes, Supervision::Auto).await;
         runs_unasked(&core, &mut bus, id).await;
     }
+}
+
+/// The ways in which the scripted agent asks to use one of Swarmed's session tools: with a title
+/// or a `name` as Claude Code names the tool, and as these agents send it.
+const SESSION_TOOL_ASKS: [&str; 9] = [
+    "titled",
+    "named",
+    "codex",
+    "codex elicitation",
+    "grok",
+    "grok direct",
+    "antigravity",
+    "opencode",
+    "opencode direct",
+];
+
+/// Whether session `id` puts it to the user when its agent asks for a session tool in this
+/// `way`. They refuse, and the agent is told so.
+async fn puts_to_user(core: &Core, bus: &mut Receiver<SessionEvent>, id: i64, way: &str) -> bool {
+    core.session_send(id, &format!("session tool {way}"))
+        .expect("sends");
+    loop {
+        match next(bus).await.event {
+            AgentEvent::PermissionRequest { request_id, .. } => {
+                core.session_deny(id, &request_id, "Not now")
+                    .expect("sends");
+                let rest = turn(bus, id).await;
+                assert!(rest.contains(&text("not allowed")), "{way}: {rest:?}");
+                return true;
+            }
+            AgentEvent::TurnDone { .. } => return false,
+            _ => {}
+        }
+    }
+}
+
+/// The ways of asking for a session tool that are let through with nobody asked, in a session
+/// with a role under `supervision`, on an agent known to ask in Auto.
+async fn let_through(supervision: Supervision) -> Vec<(&'static str, &'static str)> {
+    let fx = fixture();
+    let agent = AcpBackend {
+        in_auto: InAuto::Asks,
+        ..scripted_agent(&[])
+    };
+    let core = core_with(&fx, agent).await;
+    let mut bus = core.subscribe();
+    let id = started_as(&core, supervision, Some("implementer"));
+    let mut unasked = vec![];
+    for way in SESSION_TOOL_ASKS {
+        if !puts_to_user(&core, &mut bus, id, way).await {
+            unasked.push((supervision.as_str(), way));
+        }
+    }
+    unasked
+}
+
+/// A title is not a name: also in a session with a role, whatever an agent over ACP asks about
+/// Swarmed's session tools is put to the user wherever it asks at all.
+#[tokio::test]
+async fn a_role_s_session_tools_are_asked_about_however_an_agent_over_acp_shows_them() {
+    let mut unasked = vec![];
+    for supervision in [Supervision::Ask, Supervision::Plan, Supervision::Auto] {
+        unasked.extend(let_through(supervision).await);
+    }
+    assert_eq!(unasked, [], "let through with nobody asked");
 }
 
 #[tokio::test]

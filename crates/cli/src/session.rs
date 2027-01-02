@@ -2259,6 +2259,7 @@ mod tests {
             tool_name: "Terminal".into(),
             input: json!({ "command": "cat README.md" }),
             description: Some("Asked by the sub-agent Explorer 1".into()),
+            mcp_call: None,
         };
         assert_eq!(
             describe(&asked).as_deref(),
