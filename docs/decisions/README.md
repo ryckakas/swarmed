@@ -22,6 +22,7 @@ the ones your change touches before you propose another way.
 | [13](0013-not-an-editor.md) | Swarmed is not an editor | 2026-12-11 |
 | [14](0014-few-general-tools.md) | Agents get few tools, and general ones | 2026-11-26 |
 | [15](0015-tests-hold-the-rules.md) | A rule that a test can hold is held by one | 2027-01-02 |
+| [16](0016-closed-sets-are-types.md) | A closed set of values is a type, never a bare string | 2027-01-02 |
 
 ## When one is due
 
