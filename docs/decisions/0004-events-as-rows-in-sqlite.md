@@ -2,7 +2,7 @@
 
 [← All decisions](README.md)
 
-**Status:** accepted, 2026-11-19, amended 2027-01-02. **From:** the first plan.
+**Status:** accepted, 2026-11-19. **From:** the first plan.
 
 ## Context
 
