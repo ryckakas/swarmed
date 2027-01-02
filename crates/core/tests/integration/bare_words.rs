@@ -142,6 +142,7 @@ const READS: &[(&str, &[&str])] = &[
             "core/src/background.rs",
             "core/src/git_hooks.rs",
             "core/src/notices.rs",
+            "core/src/repo_servers.rs",
             "core/src/usage.rs",
         ],
     ),
