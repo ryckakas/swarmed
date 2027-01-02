@@ -44,7 +44,7 @@ use crate::agent_setup::{Known, Runs};
 use crate::agent_upkeep::Unfinished;
 use crate::agents::{ModelList, claude_fallback};
 use crate::error::{Error, Result};
-use crate::model_sources::{ModelSource, Reading, models_of};
+use crate::model_sources::{KnownSource, ModelSource, Reading, models_of};
 use crate::sessions::Live;
 use crate::settings::Settings;
 use crate::store::Store;
@@ -114,19 +114,24 @@ fn claude_list(store: &Store, account: Option<&str>) -> ModelList {
 }
 
 /// Claude Code lists its models itself, for each of its accounts ([`AgentBackend::models`]).
+///
+/// Neither the table `claude_models` nor [`Asked`] has the agent in its key, so a second agent with
+/// accounts needs it there before this can be its source too.
 pub(crate) struct PerAccount;
 
 impl ModelSource for PerAccount {
-    fn told(&self) -> &'static str {
-        "built_in"
-    }
-
     fn per_account(&self) -> bool {
         true
     }
 
     fn offered(&self, core: &Core, _agent: &str, account: Option<&str>) -> ModelList {
         claude_list(&core.store(), account)
+    }
+}
+
+impl KnownSource for PerAccount {
+    fn told(&self) -> &'static str {
+        "built_in"
     }
 
     fn read_by_hand<'a>(

@@ -8,13 +8,16 @@
 //! - **[`Picked`]:** the user picks from what OpenRouter lists, and the agent is never asked.
 //! - **[`ByHand`]:** the user wrote them into `agents.toml`, for an agent Swarmed does not know.
 //!
-//! **Read by hand and by itself are two ways.** By hand ([`Core::models_refresh`]) somebody is there
-//! to see what becomes of it, and the agent's whole entry in `agents.toml` is written as Swarmed sets
-//! it up, its command and arguments too. By itself (`agent_upkeep/reading.rs`) the agent is started as
-//! its entry says, and nothing of that is written but `models`.
+//! Only an agent with an entry has a setup to show and can be asked, so what goes with that is a
+//! trait of its own, [`KnownSource`], which the last of them is not.
 //!
-//! **No source is asked under a lock.** Each takes the agents there are or the store for itself, and
-//! may be asking a program for most of a minute. So whoever holds either lets go of it first.
+//! **Read by hand and by itself are two ways.** By hand ([`Core::models_refresh`]) somebody is
+//! there to see what becomes of it, and the agent's whole entry in `agents.toml` is written as
+//! Swarmed sets it up, its command and arguments too. By itself (`agent_upkeep/reading.rs`) the
+//! agent is started as its entry says, and nothing of that is written but `models`.
+//!
+//! **No source is asked under a lock.** Each takes the agents there are or the store for itself,
+//! and may be asking a program for most of a minute. So whoever holds either lets go of it first.
 
 use std::collections::HashSet;
 use std::path::PathBuf;
@@ -37,25 +40,11 @@ use crate::whole_file;
 pub(crate) type Reading<'a, E> =
     Pin<Box<dyn Future<Output = std::result::Result<(), E>> + Send + 'a>>;
 
-/// Where the models offered for an agent come from. What a method does by itself holds for most:
-/// one list for the agent, in its entry in `agents.toml`.
+/// Where the models offered for an agent come from, as asked of any agent there is. What a method
+/// does by itself holds for most: one list for the agent, in its entry in `agents.toml`.
 pub(crate) trait ModelSource: Sync {
-    /// What a front end is told, to show the right way of choosing (`AgentSetup::model_source`).
-    fn told(&self) -> &'static str;
-
     /// Whether each of the agent's accounts has a list of its own.
     fn per_account(&self) -> bool {
-        false
-    }
-
-    /// The models to offer before anything is known or chosen.
-    fn starting(&self) -> Vec<String> {
-        vec![]
-    }
-
-    /// Whether a session that leaves the model open is started on the first one listed
-    /// (`defaults_to_first_listed`, which is the one to ask).
-    fn first_is_default(&self) -> bool {
         false
     }
 
@@ -73,6 +62,24 @@ pub(crate) trait ModelSource: Sync {
             default: None,
             models,
         }
+    }
+}
+
+/// The source of an agent in `KNOWN`, which Swarmed sets up, and so can show, start with models of
+/// its choice, and ask.
+pub(crate) trait KnownSource: ModelSource {
+    /// What a front end is told, to show the right way of choosing (`AgentSetup::model_source`).
+    fn told(&self) -> &'static str;
+
+    /// The models to offer before anything is known or chosen.
+    fn starting(&self) -> Vec<String> {
+        vec![]
+    }
+
+    /// Whether a session that leaves the model open is started on the first one listed
+    /// (`defaults_to_first_listed`, which is the one to ask).
+    fn first_is_default(&self) -> bool {
+        false
     }
 
     /// Reads them because the user asked for it, `account`'s where each has its own.
@@ -105,12 +112,14 @@ pub(crate) fn models_of(id: &str) -> &'static dyn ModelSource {
 pub(crate) struct ToldByAgent;
 
 impl ModelSource for ToldByAgent {
-    fn told(&self) -> &'static str {
-        "agent"
-    }
-
     fn heard_from_sessions(&self) -> bool {
         true
+    }
+}
+
+impl KnownSource for ToldByAgent {
+    fn told(&self) -> &'static str {
+        "agent"
     }
 
     fn read_by_hand<'a>(
@@ -135,7 +144,9 @@ impl ModelSource for ToldByAgent {
 /// The user picks from what OpenRouter lists, starting with these.
 pub(crate) struct Picked(pub(crate) &'static [&'static str]);
 
-impl ModelSource for Picked {
+impl ModelSource for Picked {}
+
+impl KnownSource for Picked {
     fn told(&self) -> &'static str {
         "openrouter"
     }
@@ -163,39 +174,25 @@ impl ModelSource for Picked {
 }
 
 /// The user lists them in `agents.toml`, for an agent Swarmed does not know. It has no entry in
-/// `KNOWN`, and so neither a setup to be told with nor anything to ask.
+/// `KNOWN`, and so is no [`KnownSource`].
 pub(crate) struct ByHand;
 
-impl ModelSource for ByHand {
-    fn told(&self) -> &'static str {
-        "by_hand"
-    }
-
-    fn read_by_hand<'a>(
-        &self,
-        _core: &'a Core,
-        agent: &'static Known,
-        _account: Option<&'a str>,
-    ) -> Reading<'a, Error> {
-        Box::pin(std::future::ready(Err(Error::AgentNotFound(
-            agent.id.to_string(),
-        ))))
-    }
-}
+impl ModelSource for ByHand {}
 
 impl Core {
-    /// Reads again which models `agent` offers, `account`'s where each account has its own, the main
-    /// account's for `None`, and returns what is offered from now on.
+    /// Reads again which models `agent` offers, `account`'s where each account has its own, the
+    /// main account's for `None`, and returns what is offered from now on.
     ///
-    /// Claude Code is started briefly on the account and asked, without calling a model; if it cannot
-    /// be asked, or does not answer, the list kept before stays, and the refusal says why
-    /// ([`Error::ModelsUnread`]). An agent that knows its own models is asked with what a session on
-    /// it is started with: its own variables and the stored API keys (`key_env`), one of which may be
-    /// how the user signed in to it. Its models are then offered in its order, but for the default the
-    /// user chose, which stays first while it is offered. One whose models the user picks keeps them.
+    /// Claude Code is started briefly on the account and asked, without calling a model; if it
+    /// cannot be asked, or does not answer, the list kept before stays, and the refusal says why
+    /// ([`Error::ModelsUnread`]). An agent that knows its own models is asked with what a session
+    /// on it is started with: its own variables and the stored API keys (`key_env`), one of which
+    /// may be how the user signed in to it. Its models are then offered in its order, but for the
+    /// default the user chose, which stays first while it is offered. One whose models the user
+    /// picks keeps them.
     ///
-    /// Refused for an agent that cannot be set up from here, for an account of an agent that has none,
-    /// and for an account that is not there or is another agent's.
+    /// Refused for an agent that cannot be set up from here, for an account of an agent that has
+    /// none, and for an account that is not there or is another agent's.
     pub async fn models_refresh(&self, agent: &str, account: Option<&str>) -> Result<ModelList> {
         let agent = known(agent)?;
         if account.is_some() && !agent.models.per_account() {
@@ -270,8 +267,8 @@ impl Core {
         }
     }
 
-    /// Asks `agent` which models it offers, started as Swarmed sets it up, and writes its entry with
-    /// them.
+    /// Asks `agent` which models it offers, started as Swarmed sets it up, and writes its entry
+    /// with them.
     async fn models_asked(&self, agent: &'static Known) -> Result<()> {
         let runs = Runs::set_up(agent, self.program_of(agent)?);
         let models = self.models_said(&runs).await?;
@@ -285,9 +282,9 @@ impl Core {
     }
 
     /// Asks `agent` which models it offers, started as its sessions are (`runs`), and offers those
-    /// from now on. Unlike [`Core::models_asked`], whose user is there to see it, it writes nothing in
-    /// `agents.toml` but the entry's `models`, and that only if they changed: a command, arguments
-    /// and comments of the user's own stay.
+    /// from now on. Unlike [`Core::models_asked`], whose user is there to see it, it writes nothing
+    /// in `agents.toml` but the entry's `models`, and that only if they changed: a command,
+    /// arguments and comments of the user's own stay.
     async fn models_reread(
         &self,
         agent: &'static Known,

@@ -1273,9 +1273,11 @@ async fn an_agent_is_listed_with_its_models_its_default_and_those_of_its_account
     assert_eq!((claude.models, claude.model_default), (models, default));
 }
 
-/// The trap for whatever would start the Claude Code of the machine the tests run on. One that
-/// writes down each start is where programs are looked for, and the scripted agent runs in its
-/// place without saying what it offers.
+/// Nothing asks the Claude Code of the machine the tests run on, where the scripted agent runs in
+/// its place without saying what it offers. What shows it is the reason the look failed for, that
+/// nobody here can be asked, and that no list is kept. `started` shows less: nothing ran the
+/// program in the folder the core looks in. The real backend looks on the shell's `PATH` and in
+/// the usual folders instead, and would not come by it.
 #[tokio::test]
 async fn nothing_starts_claude_code_where_the_scripted_agent_stands_in_for_it() {
     let fx = fixture();

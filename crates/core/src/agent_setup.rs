@@ -9,8 +9,8 @@
 //! Where Swarmed decides what a session that picks no model runs on (`picks_first`), that
 //! default is the first model in the agent's entry. The user chooses it by moving another to
 //! the front (`agent_default_model`), and reading the agent's models again (`model_sources.rs`)
-//! keeps it there while the agent still offers it. It has no key of its own, so that a Swarmed of another
-//! version sharing the data directory reads the same default from the same file.
+//! keeps it there while the agent still offers it. It has no key of its own, so that a Swarmed of
+//! another version sharing the data directory reads the same default from the same file.
 
 use std::ffi::OsStr;
 use std::ops::Deref;
@@ -29,7 +29,7 @@ use crate::agents::{Agents, CLAUDE, Capabilities, picks_first};
 use crate::claude_models::PerAccount;
 use crate::error::{Error, Result};
 use crate::hooks::{self, OutputSink};
-use crate::model_sources::{ModelSource, Picked, ToldByAgent};
+use crate::model_sources::{KnownSource, Picked, ToldByAgent};
 use crate::shellenv;
 use crate::whole_file;
 
@@ -57,7 +57,7 @@ pub(crate) struct Known {
     /// What installs it.
     install: Install,
     /// Where the models offered for it come from (`model_sources.rs`).
-    pub(crate) models: &'static dyn ModelSource,
+    pub(crate) models: &'static dyn KnownSource,
     /// Whether a session that leaves the model open is started on the first model listed for
     /// it, as one whose source says so always is (`defaults_to_first_listed`).
     first_listed: bool,
@@ -676,16 +676,18 @@ impl Core {
     }
 
     /// What follows `agent`'s installer: its entry is written, if it needs one, and its models are
-    /// read, where it has one list for everybody. Not where each account has its own: nobody is
-    /// signed in yet, and an account's first session asks for its list (`claude_models.rs`).
+    /// read, where it has one list for everybody. Where each account has its own, its first
+    /// session asks for it (`claude_models.rs`), which comes once somebody has signed in to it.
+    /// The others have no such moment, and so are asked here.
     async fn set_up_installed(&self, agent: &'static Known) -> Result<AgentSetup> {
-        self.agent_configure(agent.id, None)?;
+        let configured = self.agent_configure(agent.id, None)?;
         if !agent.models.per_account() {
             // Not being able to list its models yet, say before the user has signed in, is no
             // reason to call the install a failure.
             self.models_refresh(agent.id, None).await.ok();
         }
-        self.agent_setup(agent.id)
+        // Nor is not being able to read again what was just set up.
+        Ok(self.agent_setup(agent.id).unwrap_or(configured))
     }
 
     /// Makes `model` what a session on agent `id` that picks no model runs on, by listing it
