@@ -1631,11 +1631,7 @@ pub(crate) fn describe(event: &AgentEvent) -> Option<String> {
         AgentEvent::PermissionRequest {
             tool_name, input, ..
         } if tool_name == PLAN_TOOL => {
-            let plan = input
-                .get("plan")
-                .and_then(Value::as_str)
-                .unwrap_or_default();
-            Some(format!("{}\n? approve this plan [y/N]", plan.trim_end()))
+            Some(format!("{}\n? approve this plan [y/N]", plan_in(input)))
         }
         // A sub-agent's request names the sub-agent; another agent's says what it is for.
         AgentEvent::PermissionRequest {
@@ -1732,6 +1728,13 @@ fn compacted(auto: bool, before: Option<u64>) -> String {
         format!(", from {} tokens", short(before))
     });
     format!("— compacted {how}{from}")
+}
+
+/// The plan in `input`, which an agent asks to have approved, or that it gave none.
+fn plan_in(input: &Value) -> &str {
+    let plan = input.get("plan").and_then(Value::as_str);
+    let plan = plan.map(str::trim_end).filter(|plan| !plan.is_empty());
+    plan.unwrap_or("The agent gave no plan.")
 }
 
 fn permission_details(input: &Value) -> String {
@@ -2267,6 +2270,34 @@ mod tests {
                 r#"? allow Terminal: {"command":"cat README.md"} (Asked by the sub-agent Explorer 1) [y/N]"#
             )
         );
+    }
+
+    #[test]
+    fn a_plan_to_approve_is_printed_whole_or_said_to_be_none() {
+        let asked = |input: Value| {
+            describe(&AgentEvent::PermissionRequest {
+                request_id: "1".into(),
+                tool_name: PLAN_TOOL.into(),
+                input,
+                description: None,
+                mcp_call: None,
+            })
+        };
+        let plan = json!({ "plan": "# Add a README\n\n1. Write README.md.\n" });
+        assert_eq!(
+            asked(plan).as_deref(),
+            Some("# Add a README\n\n1. Write README.md.\n? approve this plan [y/N]")
+        );
+        for none in [
+            json!({ "plan": "" }),
+            json!({ "plan": " \n\t\n" }),
+            json!({}),
+        ] {
+            assert_eq!(
+                asked(none).as_deref(),
+                Some("The agent gave no plan.\n? approve this plan [y/N]")
+            );
+        }
     }
 
     #[test]

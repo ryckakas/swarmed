@@ -13,10 +13,12 @@ untrue updates it. These are the rules that keep the promises.
   tokens are never returned, logged, written to Swarmed's files or handed to an agent; the store
   keeps only the signed-in name. No agent can reach signing in.
 - **MCP server definitions hold secrets** (`mcp.rs`, `mcp_pool.rs`, `mcp_own.rs`): passed on,
-  never logged, and `McpServer`'s `Debug` leaves values out. Secrets of Swarmed's own servers are
-  in the keychain: a front end sets one and never reads it. Claude Code gets its servers in a file
-  only the user can read (`run/agents/<session>/`), never on its command line, where `ps` shows
-  them. Nothing is written into an agent's own files.
+  never logged, and `McpServer`'s `Debug` says its kind and the names of its variables and headers.
+  A list shows a server as its file has it, with nothing filled in from the environment: only what
+  an agent is handed is filled in (`Written` in `mcp.rs`). Secrets of Swarmed's own servers are in
+  the keychain: a front end sets one and never reads it. Claude Code gets its servers in a file only
+  the user can read (`run/agents/<session>/`), never on its command line, where `ps` shows them.
+  Nothing is written into an agent's own files.
 - **A repository's `.mcp.json` is the branch author's, not the user's**: a server in it is handed
   to an agent only once the user approved it in Claude Code (`claude_code_servers_to_share`). That
   goes for the other agents (`OwnConfig::mcp_servers`) and for Claude Code itself

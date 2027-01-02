@@ -529,6 +529,13 @@ describe("planOf", () => {
         expect(planOf({ plan: 3 })).toBe("");
         expect(planOf(null)).toBe("");
     });
+
+    it("takes a plan of blanks for none, and leaves the blanks of any other", () => {
+        for (const plan of ["", "  ", " \n\t\n"]) {
+            expect(planOf({ plan })).toBe("");
+        }
+        expect(planOf({ plan: "\n1. Do it\n" })).toBe("\n1. Do it\n");
+    });
 });
 
 describe("views handed over by the tool", () => {

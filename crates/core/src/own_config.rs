@@ -46,8 +46,9 @@ pub(crate) struct Where<'a> {
     pub(crate) paths: &'a Paths,
     /// The top of the task's repository, or its worktree where it has none (`sessions.rs`).
     pub(crate) repo: &'a Path,
-    /// Where the session works.
-    pub(crate) worktree: &'a Path,
+    /// Where the session works; `None` where no session asks: there is then no folder whose files
+    /// are read.
+    pub(crate) worktree: Option<&'a Path>,
     /// Claude Code's files: those of the Claude Code a session starts, or the main account's
     /// where no session asks.
     pub(crate) claude: &'a ClaudeDirs,
@@ -58,11 +59,10 @@ impl<'a> Where<'a> {
     /// skills, which depend on neither (`skills.rs`). Whose files of Claude Code are read is the
     /// caller's to say: for the skills of a session on Claude Code, its own account's.
     pub(crate) fn nowhere(paths: &'a Paths, claude: &'a ClaudeDirs) -> Self {
-        let none = Path::new("");
         Self {
             paths,
-            repo: none,
-            worktree: none,
+            repo: Path::new(""),
+            worktree: None,
             claude,
         }
     }
@@ -88,8 +88,9 @@ pub(crate) trait OwnConfig: Sync {
     /// The place its servers are kept, as a sentence names it ("Codex's config.toml").
     fn mcp_place(&self) -> &'static str;
 
-    /// Every server in its configuration, switched on or off, as a front end shows it: without
-    /// what the agent said of it, which `mcp_own.rs` adds.
+    /// Every server in its configuration, switched on or off, as a front end shows it: as its
+    /// file has it, with nothing filled in, and without what the agent said of it, which
+    /// `mcp_own.rs` adds.
     fn mcp_views(&self, at: Where<'_>) -> Vec<McpServerView>;
 
     /// The names of every server it has, switched on or off: none is given it again.
@@ -201,6 +202,63 @@ pub(crate) mod tests {
             grok_config: dir.join("grok.toml"),
             cursor_mcp: dir.join("cursor.json"),
             chrome_caches: None,
+        }
+    }
+
+    #[test]
+    fn every_agents_servers_are_listed_as_its_file_has_them() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let paths = paths_in(dir.path());
+        let claude = paths.main_claude();
+        // For each agent a server in its own file that names the variable `HOME` as that agent
+        // has it, and what is listed of it: the target and the names of its secrets.
+        let files = [
+            (
+                CLAUDE,
+                claude.config.clone(),
+                r#"{ "mcpServers": { "tool": { "command": "${HOME}/tool" } } }"#,
+                ("${HOME}/tool", vec![]),
+            ),
+            (
+                mcp_codex::ORIGIN,
+                paths.codex_config.clone(),
+                "[mcp_servers.tool]\nurl = \"https://tool.test\"\nbearer_token_env_var = \"HOME\"\n",
+                ("https://tool.test", vec!["HOME"]),
+            ),
+            (
+                mcp_opencode::ORIGIN,
+                paths.opencode_config_dir.join("opencode.json"),
+                r#"{ "mcp": { "tool": { "type": "local", "command": ["{env:HOME}/tool"] } } }"#,
+                ("{env:HOME}/tool", vec![]),
+            ),
+            (
+                mcp_grok::ORIGIN,
+                paths.grok_config.clone(),
+                "[mcp_servers.tool]\ncommand = \"${HOME}/tool\"\n",
+                ("${HOME}/tool", vec![]),
+            ),
+            (
+                mcp_cursor::ORIGIN,
+                paths.cursor_mcp.clone(),
+                r#"{ "mcpServers": { "tool": { "command": "${env:HOME}/tool", "args": ["${userHome}"] } } }"#,
+                ("${env:HOME}/tool ${userHome}", vec![]),
+            ),
+        ];
+        std::fs::create_dir(&paths.opencode_config_dir).expect("folder");
+        for (_, file, text, _) in &files {
+            std::fs::write(file, text).expect("written");
+        }
+        let listed_here: Vec<&str> = files.iter().map(|(id, ..)| *id).collect();
+        let ids: Vec<&str> = own_configs().iter().map(|config| config.id()).collect();
+        assert_eq!(
+            listed_here, ids,
+            "each agent has a file here, in the pool's order"
+        );
+        for (config, (id, _, _, (target, secrets))) in own_configs().iter().zip(files) {
+            let views = config.mcp_views(Where::nowhere(&paths, &claude));
+            assert_eq!(views.len(), 1, "{id}: {views:?}");
+            assert_eq!(views[0].target, target, "{id}");
+            assert_eq!(views[0].secrets, secrets, "{id}");
         }
     }
 

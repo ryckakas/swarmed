@@ -168,7 +168,7 @@ mod tests {
             Where {
                 paths,
                 repo: &paths.data_dir.join("repo"),
-                worktree: &paths.data_dir.join("worktree"),
+                worktree: Some(&paths.data_dir.join("worktree")),
                 claude: &claude,
             },
         )

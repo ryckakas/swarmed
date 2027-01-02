@@ -3163,6 +3163,233 @@ async fn a_cursor_plan_sent_back_is_told_why_and_one_stopped_is_cancelled() {
     ));
 }
 
+/// The plan of the scripted agent, and the one it asks about second with "twice".
+const PLAN: &str = "# Add a README\n\n1. Write README.md.\n";
+const LATER_PLAN: &str = "# Add a README\n\n1. Write README.md.\n2. Link to it.\n";
+
+/// The prompts for a plan whose request names no call, or one that is shown already, which may have
+/// ended.
+const APART: [&str; 3] = [
+    "make a plan unnamed",
+    "make a plan shown",
+    "make a plan ended",
+];
+/// These, and the one for a plan whose request names the call that made it, as Cursor's does.
+const PLANNING: [&str; 4] = ["make a plan", APART[0], APART[1], APART[2]];
+
+/// The rows among `events` that show a plan, each by its id and with what it shows.
+fn plan_rows(events: &[AgentEvent]) -> Vec<(String, Value)> {
+    let row = |event: &AgentEvent| match event {
+        AgentEvent::ToolUse { id, name, input } if name == PLAN_TOOL => {
+            Some((id.clone(), input.clone()))
+        }
+        _ => None,
+    };
+    events.iter().filter_map(row).collect()
+}
+
+/// The ids of every row among `events`, whatever it shows.
+fn row_ids(events: &[AgentEvent]) -> Vec<&str> {
+    let rows = events.iter().filter_map(|event| match event {
+        AgentEvent::ToolUse { id, .. } => Some(id.as_str()),
+        _ => None,
+    });
+    rows.collect()
+}
+
+/// The ids of the row and of the request of the plan that is `asked` about after `before`, having
+/// checked that there is one row above the request, that no other row has its id, and that both
+/// have the whole `plan`.
+fn presented(before: &[AgentEvent], asked: &AgentEvent, plan: &str) -> (String, String) {
+    let AgentEvent::PermissionRequest {
+        request_id,
+        tool_name,
+        input,
+        ..
+    } = asked
+    else {
+        panic!("not a request: {asked:?}");
+    };
+    let plan = json!({ "plan": plan });
+    assert_eq!((tool_name.as_str(), input), (PLAN_TOOL, &plan));
+    let rows = plan_rows(before);
+    let shown: Vec<&Value> = rows.iter().map(|(_, shown)| shown).collect();
+    assert_eq!(shown, [&plan], "{before:?}");
+    let row = rows[0].0.clone();
+    let of_this_id = row_ids(before).iter().filter(|id| **id == row).count();
+    assert_eq!(of_this_id, 1, "rows with the id of the plan's: {before:?}");
+    (row, request_id.clone())
+}
+
+/// How each call `id` among `events` ended: with what, and whether it failed.
+fn endings<'a>(events: &'a [AgentEvent], id: &str) -> Vec<(&'a str, bool)> {
+    let ending = |event: &'a AgentEvent| match event {
+        AgentEvent::ToolResult {
+            tool_use_id,
+            content,
+            is_error,
+            ..
+        } if tool_use_id == id => Some((content.as_str(), *is_error)),
+        _ => None,
+    };
+    events.iter().filter_map(ending).collect()
+}
+
+/// Checks that the plan the scripted agent makes of `prompt` has one row above its request, with
+/// the whole `plan`.
+async fn has_its_row(prompt: &str, plan: &str) {
+    let fx = fixture();
+    let (core, mut bus, id) = cursor_session(&fx, &[], Supervision::Plan).await;
+    core.session_send(id, prompt).expect("sends");
+    let (before, asked) = until_asked(&mut bus, id).await;
+    presented(&before, &asked, plan);
+}
+
+#[tokio::test]
+async fn a_plan_has_one_row_with_its_whole_text_above_its_request() {
+    for prompt in PLANNING {
+        has_its_row(prompt, PLAN).await;
+    }
+}
+
+#[tokio::test]
+async fn a_plan_without_a_text_has_its_row_too() {
+    for prompt in PLANNING {
+        has_its_row(&format!("{prompt} empty"), "").await;
+    }
+}
+
+#[tokio::test]
+async fn a_plan_in_a_row_of_its_own_is_carried_out_in_the_same_turn_once_approved() {
+    for prompt in APART {
+        let fx = fixture();
+        let (core, mut bus, id) = cursor_session(&fx, &[], Supervision::Plan).await;
+        core.session_send(id, prompt).expect("sends");
+        let (before, asked) = until_asked(&mut bus, id).await;
+        let (row, request) = presented(&before, &asked, PLAN);
+        core.session_allow(id, &request).expect("sends");
+        let rest = turn(&mut bus, id).await;
+        assert_eq!(endings(&rest, &row), [("", false)], "{rest:?}");
+        assert!(row_ids(&rest).is_empty(), "{rest:?}");
+        let carried = "echo: The plan is approved. Carry it out now. (mode: agent)";
+        assert!(own_words(&rest).contains(&carried), "{rest:?}");
+        assert_eq!(turns_ended(&before) + turns_ended(&rest), 1, "{rest:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_plan_in_a_row_of_its_own_is_sent_back_with_why_or_cancelled() {
+    for prompt in APART {
+        let fx = fixture();
+        let (core, mut bus, id) = cursor_session(&fx, &[], Supervision::Plan).await;
+        core.session_send(id, prompt).expect("sends");
+        let (before, asked) = until_asked(&mut bus, id).await;
+        let (row, request) = presented(&before, &asked, PLAN);
+        core.session_deny(id, &request, "Write it in Rust.")
+            .expect("sends");
+        let rest = turn(&mut bus, id).await;
+        assert_eq!(endings(&rest, &row), [("Write it in Rust.", true)]);
+        assert!(row_ids(&rest).is_empty(), "{rest:?}");
+        let words = own_words(&rest);
+        assert!(words.contains(&"plan rejected: Write it in Rust."));
+        assert!(!words.iter().any(|said| said.contains("Carry it out")));
+        let session = core.session(id).expect("exists");
+        assert_eq!(session.supervision, Supervision::Plan);
+
+        core.session_send(id, prompt).expect("sends");
+        let (before, asked) = until_asked(&mut bus, id).await;
+        let (row, _) = presented(&before, &asked, PLAN);
+        core.session_interrupt(id).expect("sends");
+        let rest = turn(&mut bus, id).await;
+        // The end of the turn ends the row, as it does that of a call.
+        assert!(endings(&rest, &row).is_empty(), "{rest:?}");
+        assert_eq!(own_words(&rest), ["plan: cancelled"]);
+        assert!(
+            matches!(
+                rest.last(),
+                Some(AgentEvent::TurnDone { is_error: true, .. })
+            ),
+            "{rest:?}"
+        );
+    }
+}
+
+/// The id of the row of a plan whose request names no call, which is then sent back.
+async fn row_of_a_plan(core: &Core, bus: &mut Receiver<SessionEvent>, id: i64) -> String {
+    core.session_send(id, "make a plan unnamed").expect("sends");
+    let (before, asked) = until_asked(bus, id).await;
+    let (row, request) = presented(&before, &asked, PLAN);
+    core.session_deny(id, &request, "Not yet.").expect("sends");
+    turn(bus, id).await;
+    row
+}
+
+#[tokio::test]
+async fn no_two_plans_in_a_conversation_have_a_row_of_the_same_id() {
+    let fx = fixture();
+    let (core, mut bus, id) = cursor_session(&fx, &[], Supervision::Plan).await;
+    let first = row_of_a_plan(&core, &mut bus, id).await;
+    let second = row_of_a_plan(&core, &mut bus, id).await;
+    assert_ne!(first, second);
+
+    core.session_stop(id);
+    while !matches!(next(&mut bus).await.event, AgentEvent::Exited { .. }) {}
+    core.session_start(id, Auth::Subscription)
+        .expect("restarts");
+    let of_a_later_start = row_of_a_plan(&core, &mut bus, id).await;
+    assert!(![first, second].contains(&of_a_later_start));
+}
+
+#[tokio::test]
+async fn a_call_that_starts_anew_after_it_ended_is_the_row_of_the_plan_it_makes() {
+    let fx = fixture();
+    let (core, mut bus, id) = cursor_session(&fx, &[], Supervision::Plan).await;
+    for (prompt, by_its_call) in [("make a plan ended", false), ("make a plan", true)] {
+        core.session_send(id, prompt).expect("sends");
+        let (before, asked) = until_asked(&mut bus, id).await;
+        let (row, request) = presented(&before, &asked, PLAN);
+        assert_eq!(row == "call-plan", by_its_call, "{before:?}");
+        core.session_deny(id, &request, "Not yet.").expect("sends");
+        turn(&mut bus, id).await;
+    }
+}
+
+#[tokio::test]
+async fn each_of_two_requests_about_one_plan_has_a_row_of_its_own() {
+    let fx = fixture();
+    let (core, mut bus, id) = cursor_session(&fx, &[], Supervision::Plan).await;
+    core.session_send(id, "make a plan twice").expect("sends");
+    let (before, asked) = until_asked(&mut bus, id).await;
+    let (first, first_request) = presented(&before, &asked, PLAN);
+    let (between, asked) = until_asked(&mut bus, id).await;
+    let (second, second_request) = presented(&between, &asked, LATER_PLAN);
+    assert_eq!(first, "call-plan");
+    assert_ne!(second, first);
+    for request in [first_request, second_request] {
+        core.session_deny(id, &request, "Not yet.").expect("sends");
+    }
+    let rest = turn(&mut bus, id).await;
+    assert_eq!(endings(&rest, &first), [("", true)], "{rest:?}");
+    assert_eq!(endings(&rest, &second), [("Not yet.", true)], "{rest:?}");
+}
+
+#[tokio::test]
+async fn a_plan_that_nobody_is_asked_about_has_its_row_too() {
+    for prompt in PLANNING {
+        let fx = fixture();
+        let (core, mut bus, id) = cursor_session(&fx, &[], Supervision::Bypass).await;
+        core.session_send(id, prompt).expect("sends");
+        let events = turn(&mut bus, id).await;
+        let asks = |event: &AgentEvent| matches!(event, AgentEvent::PermissionRequest { .. });
+        assert!(!events.iter().any(asks), "{events:?}");
+        let rows = plan_rows(&events);
+        assert_eq!(rows.len(), 1, "{prompt}: {events:?}");
+        assert_eq!(rows[0].1, json!({ "plan": PLAN }));
+        let ended = endings(&events, &rows[0].0);
+        assert!(matches!(ended[..], [(_, false)]), "{prompt}: {events:?}");
+    }
+}
+
 #[tokio::test]
 async fn a_cursor_sub_agent_hangs_from_its_task_call_and_hands_back_what_it_found() {
     let fx = fixture();

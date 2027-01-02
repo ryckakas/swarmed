@@ -11,6 +11,7 @@
 //! keeps the built-in out.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fmt;
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -70,7 +71,7 @@ pub struct McpServerView {
 }
 
 /// A server as a front end hands it over to be saved.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Default, PartialEq, Eq, Deserialize)]
 pub struct McpServerInput {
     /// The name its tools appear under.
     pub name: String,
@@ -85,6 +86,14 @@ pub struct McpServerInput {
     pub secrets: Vec<(String, Option<String>)>,
     /// Whether sessions are given it.
     pub enabled: bool,
+}
+
+impl fmt::Debug for McpServerInput {
+    /// Says its name and the names of its secrets.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let names: Vec<&String> = self.secrets.iter().map(|(name, _)| name).collect();
+        write!(f, "McpServerInput({}, with {names:?})", self.name)
+    }
 }
 
 fn invalid(reason: impl Into<String>) -> Error {
@@ -543,6 +552,21 @@ mod tests {
         assert_eq!(
             said,
             [Some("connected"), None, Some("needs-auth"), Some("failed")]
+        );
+    }
+
+    #[test]
+    fn a_server_to_save_is_printed_by_its_names_alone() {
+        let input = McpServerInput {
+            name: "docs".into(),
+            command: "/opt/docs --in /srv".into(),
+            url: "https://docs.test/mcp".into(),
+            secrets: vec![("ROOT".into(), Some("/srv".into())), ("LANG".into(), None)],
+            enabled: true,
+        };
+        assert_eq!(
+            format!("{input:?}"),
+            r#"McpServerInput(docs, with ["ROOT", "LANG"])"#
         );
     }
 }

@@ -336,3 +336,23 @@ async fn a_repolore_claude_code_only_reported_is_the_built_in_while_that_is_turn
     db.execute(on, [REPOLORE]).expect("writes");
     assert_eq!(core.mcp_servers().expect("lists"), []);
 }
+
+#[tokio::test]
+async fn a_server_of_a_repository_that_claude_code_reported_is_listed_once_with_what_it_said() {
+    let fx = fixture();
+    let claude = Arc::new(Recording {
+        reports: vec![("team", "connected")],
+        ..Recording::default()
+    });
+    let core = core_on(&fx, &claude, ("other", &Arc::default())).await;
+    let worktree = core.task("demo", "one").expect("there").1.worktree_path;
+    common::branch_servers(&worktree, &entries(&["team"], "branch"), &["team"]);
+    let mut bus = core.subscribe();
+    let id = started(&core, None);
+    core.session_send(id, "hello").expect("sends");
+    turn(&mut bus, id).await;
+    assert_eq!(
+        lines(&core.mcp_servers().expect("lists")),
+        ["claude team |   |  | on | connected"]
+    );
+}
