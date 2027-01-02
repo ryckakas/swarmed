@@ -41,6 +41,11 @@ to agents, sessions, roles or Swarmed's own tools keeps to.
   user never approved. It counts as had (`mcp_names`), so that no other takes its name; it is never
   given to another agent (`mcp_servers`) nor back to its own (`mcp_handed_back`), where it would
   start without being asked about. A new use of an agent's servers asks the method that is for it.
+- **A plan and a question are named by a backend, never by an agent's words for a call.** The core
+  and the front ends act on two names (`ACTED_ON` in `agent/mod.rs`). The ACP backend gives one only
+  to what it makes into one itself (`on_plan`); of the title, the name and the kind that an agent
+  sends, it takes the first that is not on the list (`tool_name`). A new name that is acted on goes
+  on the list, which the tests go through.
 - **Guidance has one way in** (`Core::guidance`, `SessionSpec::append_system_prompt`): Claude
   Code takes it as its system prompt, an ACP agent with its first message after each start.
 - **A short text outside every session is asked for through `Core::asks` alone** (`asking.rs`): a

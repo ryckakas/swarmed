@@ -68,6 +68,16 @@ pub enum InAuto {
 /// plan, which is the `plan` of its input.
 pub const PLAN_TOOL: &str = "ExitPlanMode";
 
+/// The tool an agent puts questions to the user with, as Claude Code names it.
+pub const QUESTION_TOOL: &str = "AskUserQuestion";
+
+/// The names of a call that the core and the front ends act on.
+///
+/// Only a backend gives a call one of them, for what its agent's program says is a plan or a
+/// question. The words an agent has for a call, such as its title, are for show and never become
+/// one. A new name that is acted on goes in here, which the tests go through.
+pub const ACTED_ON: [&str; 2] = [PLAN_TOOL, QUESTION_TOOL];
+
 impl Supervision {
     /// The value stored in the database and shown to the user.
     #[must_use]
@@ -1898,6 +1908,27 @@ impl fmt::Debug for HelperLaunch {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Where the UI has the name of the tool a plan is presented with.
+    const TRANSCRIPT_TS: &str = include_str!("../../../../ui/src/transcript.ts");
+
+    /// Where the UI has the name of the tool questions are asked with.
+    const QUESTIONS_TS: &str = include_str!("../../../../ui/src/questions.ts");
+
+    /// The text that `constant` stands for in `source`, in TypeScript.
+    fn text_of<'a>(source: &'a str, constant: &str) -> Option<&'a str> {
+        let (_, rest) = source.split_once(&format!("export const {constant} = \""))?;
+        rest.split_once('"').map(|(text, _)| text)
+    }
+
+    #[test]
+    fn the_ui_acts_on_the_same_names() {
+        let ui = [
+            text_of(TRANSCRIPT_TS, "PLAN_TOOL"),
+            text_of(QUESTIONS_TS, "QUESTION_TOOL"),
+        ];
+        assert_eq!(ui, ACTED_ON.map(Some));
+    }
 
     #[test]
     fn a_view_says_only_what_it_has_and_old_ones_still_read() {

@@ -6,6 +6,9 @@
 - "permission details": asks about interleaved edit, MCP and sparse tool calls;
 - "session tool <way>": asks to use Swarmed's `read_session`, or `list_sessions` for "codex
   elicitation", in one of the ways in SESSION_TOOL_ASKS, then reports the outcome as "run:" does;
+- "called <word> <name>": reports a call whose `title`, `name` or `kind`, as <word> says, or with
+  "all" each of them, is <name>, then asks permission for it and reports the outcome as "run:"
+  does. Its kind is `execute` where <word> is another, and it is handed CALLED_WITH;
 - "reads <id> as <server>": reports, as Codex does, a call of `read_session` of that server's on
   that session, and works until the turn is cancelled; the call is only reported, never made;
 - "slow": works until the turn is cancelled;
@@ -455,6 +458,23 @@ SESSION_TOOL_ASKS = {
 }
 
 
+CALL_WORDS = ["title", "name", "kind"]
+# What the call of "called" is handed: what a plan and questions hold, and a note besides.
+CALLED_WITH = {"plan": "1. Look it up.",
+               "questions": [{"question": "Which one?", "header": "Pick", "multiSelect": False,
+                              "options": [{"label": "A", "description": "The first"},
+                                          {"label": "B", "description": "The second"}]}],
+               "note": "Kept whole."}
+
+
+def called(session, word, name):
+    words = {key: name for key in CALL_WORDS if word in (key, "all")}
+    call = {"toolCallId": "call-1", "kind": "execute", **words, "status": "pending",
+            "rawInput": CALLED_WITH}
+    update(session, {"sessionUpdate": "tool_call", **call})
+    asks_to_use(session, call)
+
+
 def reads(session, read, server):
     update(session, {"sessionUpdate": "tool_call", "toolCallId": "read", "kind": "execute",
                      "title": "mcp.%s.read_session" % server, "status": "in_progress",
@@ -467,6 +487,11 @@ def session_tool(session, way):
     earlier, call, meta = SESSION_TOOL_ASKS[way]
     if earlier:
         update(session, {"sessionUpdate": "tool_call", **earlier})
+    asks_to_use(session, call, meta)
+
+
+def asks_to_use(session, call, meta=None):
+    """Asks permission for `call`, whose outcome `on_permission_answer` reports."""
     state["requests"] += 1
     state["permission_id"] = state["requests"]
     state["session"] = session
@@ -925,6 +950,8 @@ def on_prompt(request_id, params):
         grok_cost(session, text[len("grok cost"):].strip())
     elif text == "permission details":
         permission_details(session)
+    elif text.startswith("called "):
+        called(session, *text.split(" ")[1:])
     elif text.startswith("reads "):
         reads(session, *text[len("reads "):].split(" as "))
     elif text.startswith("session tool "):
