@@ -8,6 +8,16 @@ How it is built is in [Architecture](../architecture.md). These are the rules a 
 
 - **Core first.** Everything lands in `swarmed-core`, as typed operations that know nothing of
   their front ends, and is driven from the CLI before any UI touches it.
+- **What differs by kind goes behind a strategy**
+  ([why](../decisions/0007-strategies-for-what-differs.md)). An agent, an issue tracker, a device
+  platform and a cloud provider are kinds. Shared code asks what one can do or how it does it, never
+  which one it is, and one place for each set turns the stored name into its strategy. For agents,
+  [Speaking to agents](agents-and-sessions.md#speaking-to-agents) says where each thing goes. Devices
+  ([#1022](https://github.com/ryckakas/swarmed/issues/1022)), trackers
+  ([#1023](https://github.com/ryckakas/swarmed/issues/1023)) and cloud providers
+  ([#1024](https://github.com/ryckakas/swarmed/issues/1024)) still have a `match` on their enum
+  wherever they differ. Add no arm and no comparison to those: put the part that needs it behind a
+  strategy first.
 - **The app crate holds no logic.** A command in `crates/app/src/commands.rs` calls one core
   function; anything new is added to the core and tested there first. A command that reads much
   or waits runs off the main thread (`#[tauri::command(async)]`); one whose order matters stays
@@ -61,12 +71,12 @@ How it is built is in [Architecture](../architecture.md). These are the rules a 
 
 ## Data and compatibility
 
-- **Session events are stored as JSON** (`AgentEvent`): variants and fields are only added, never
-  renamed. Front ends act on a session by its id and hear every session's events on one stream,
-  `Core::subscribe`. Events are stored before they are published, except those only shown
-  (`TextDelta` and the like); one published on session id 0 is never stored. So a front end's
-  list is longer than the core's: point into a conversation by message number (`session_fork`),
-  never by event index.
+- **Session events are stored one row each, their contents as JSON** (`AgentEvent`): variants and
+  fields are only added, never renamed ([why](../decisions/0004-events-as-rows-in-sqlite.md)). Front
+  ends act on a session by its id and hear every session's events on one stream, `Core::subscribe`.
+  Events are stored before they are published, except those only shown (`TextDelta` and the like);
+  one published on session id 0 is never stored. So a front end's list is longer than the core's:
+  point into a conversation by message number (`session_fork`), never by event index.
 - **The store is SQLite** (`store.rs`): schema changes are appended to `MIGRATIONS`, never
   edited. Every table's integer id is `INTEGER PRIMARY KEY AUTOINCREMENT`, so no id is given
   twice; a test holds every table to it.
