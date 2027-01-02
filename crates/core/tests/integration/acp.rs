@@ -70,8 +70,12 @@ fn started_as(core: &Core, supervision: Supervision, role: Option<&str>) -> i64 
     };
     let session = core.session_new("demo", "one", &options).expect("creates");
     assert_eq!(
-        (session.agent.as_str(), session.supervision),
-        (AGENT, supervision)
+        (
+            session.agent.as_str(),
+            session.supervision,
+            session.role.as_deref()
+        ),
+        (AGENT, supervision, role)
     );
     core.session_start(session.id, Auth::Subscription)
         .expect("starts");

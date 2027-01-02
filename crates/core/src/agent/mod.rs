@@ -1949,8 +1949,12 @@ mod tests {
 
         let read: AgentEvent = serde_json::from_str(stored).expect("reads");
         assert_eq!(read, request(None));
+        let AgentEvent::PermissionRequest { mcp_call, .. } = read else {
+            panic!("not a request: {read:?}");
+        };
         let role = crate::roles::find("implementer");
-        assert!(!crate::roles::uses_unasked(role, Supervision::Ask, None));
+        let unasked = |under| crate::roles::uses_unasked(role, under, mcp_call.as_ref());
+        assert!(!unasked(Supervision::Ask) && !unasked(Supervision::Auto));
     }
 
     #[test]

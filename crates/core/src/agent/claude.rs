@@ -2013,7 +2013,8 @@ mod tests {
     }
 
     /// The line on which Claude Code asks about a call of the tool `name` with `input`, where the
-    /// line has one. For a tool of an MCP server's it names that server beside it.
+    /// line has one. For a tool of an MCP server's it also names that server in `mcp_server`, as
+    /// seen with Claude Code 2.1.358. Swarmed does not read that.
     fn asking(name: &str, input: Option<&Value>) -> Value {
         let mut request = json!({ "subtype": "can_use_tool", "tool_name": name });
         request["tool_use_id"] = json!("toolu_1");
@@ -2079,6 +2080,7 @@ mod tests {
                 vec![
                     Some(json!({ "session_id": 7, "request": "r", "decision": "allow" })),
                     Some(json!({ "session_id": 7, "request": "r", "answers": ["SQLite"] })),
+                    Some(json!({ "session_id": 7, "request": "" })),
                     Some(json!({ "session_id": 7, "decision": "allow", "reopen": true })),
                     Some(json!({ "session_id": 7, "answers": ["SQLite"], "reopen": true })),
                 ],
@@ -2106,6 +2108,10 @@ mod tests {
                     "mcp__plugin_swarmed__read_session".to_string(),
                     "mcp__swarmed___read_session".to_string(),
                     "mcp__swarmed__read_session ".to_string(),
+                    "mcp__swarmed__send_message_x".to_string(),
+                    "MCP__swarmed__read_session".to_string(),
+                    "mcp__swarmed__".to_string(),
+                    "mcp____read_session".to_string(),
                 ],
                 any(),
                 asked,

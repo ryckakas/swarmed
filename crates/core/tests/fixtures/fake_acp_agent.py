@@ -411,7 +411,7 @@ CODEX_ASKS = {"is_mcp_tool_approval": True}
 # How a request for one of Swarmed's session tools can look: the call reported before it, if one is,
 # the request's own `toolCall`, and its `_meta`. First one with a title and one with a `name` as Claude
 # Code names the tool, then as agents send it, with made-up values: codex-acp 2.18.0, Grok Build
-# 1.0.122, Antigravity 1.6.7 and OpenCode 2.7.0.
+# 1.0.122, Antigravity 1.6.7 and OpenCode 2.7.0. Grok names the session that asks: here its own.
 SESSION_TOOL_ASKS = {
     "titled": (None, {"toolCallId": "call_1", "kind": "other", "status": "pending",
                       "title": "mcp__swarmed__read_session", "rawInput": {"session_id": 7}}, None),
@@ -429,12 +429,16 @@ SESSION_TOOL_ASKS = {
         "toolCallId": "call_1", "kind": "other", "title": "swarmed__read_session",
         "rawInput": {"variant": "UseTool", "tool_name": "swarmed__read_session",
                      "tool_input": {"session_id": 7}},
-        "_meta": {"x.ai/tool": {"name": "use_tool", "namespace": "grok_build"}}}, None),
+        "_meta": {"x.ai/tool": {"version": 1, "name": "use_tool", "kind": "use_tool",
+                                "namespace": "grok_build", "label": "Use Tool", "read_only": False},
+                  "x.ai/requestingSessionId": "acp-1"}}, None),
     "grok direct": (None, {
         "toolCallId": "call_1", "kind": "other", "title": "swarmed__read_session",
         "rawInput": {"variant": "MCPTool", "tool_name": "swarmed__read_session",
                      "tool_input": {"session_id": 7}},
-        "_meta": {"x.ai/tool": {"name": "swarmed__read_session", "namespace": "mcp"}}}, None),
+        "_meta": {"x.ai/tool": {"version": 1, "name": "swarmed__read_session", "kind": "other",
+                                "namespace": "mcp", "label": "Tool", "read_only": False},
+                  "x.ai/requestingSessionId": "acp-1"}}, None),
     "antigravity": (None, {
         "toolCallId": "call_1", "name": "call_mcp_tool", "kind": "execute",
         "title": "MCP Tool read_session",
