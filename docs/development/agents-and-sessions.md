@@ -23,7 +23,8 @@ to agents, sessions, roles or Swarmed's own tools keeps to.
   - a table that needs no running agent (usage, commands): a static registry by id, as `READERS`
     (`account_usage/readers.rs`), `TABLES` (`commands.rs`) and `own_configs()` (`own_config.rs`)
     are. `KNOWN` (`agent_setup.rs`) is one more, for how an agent is installed, signed in to and
-    brought up to date.
+    brought up to date, and for the files of a repository that it sets up MCP servers from, which
+    are looked at before each start (`repo_servers.rs`).
 
   With a `Core` at hand, ask `agents_now().capabilities(id)`; without one,
   `agent_setup::capabilities(id)`, which says the same. The agent taken where none is named is

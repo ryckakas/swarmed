@@ -860,6 +860,19 @@ pub enum Error {
         /// What is wrong with it, for the user.
         reason: String,
     },
+    /// A file of the repository sets up an MCP server under a name that is kept for Swarmed's own
+    /// tools on the session's agent (`repo_servers.rs`).
+    #[error(
+        "{file} sets up an MCP server called {name}. Names that begin with `swarmed` are kept for \
+         Swarmed's own tools on this agent: rename or remove the server there, then start the \
+         session again"
+    )]
+    ServerNameKept {
+        /// The file, as its path in the worktree.
+        file: String,
+        /// The server's name, or as much of it as may be shown.
+        name: String,
+    },
     /// Notices to phones are off, or not sent from here (`phone_push.rs`).
     #[error("notices on a locked phone are off")]
     PhonePushOff,

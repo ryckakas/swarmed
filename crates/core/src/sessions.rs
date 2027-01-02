@@ -57,7 +57,7 @@ use crate::toolserver::{
 };
 use crate::{
     Core, PullFix, Scheduled, Watched, elsewhere, git, lock, mcp_pool, outside, parents, peers,
-    publish, remote, returned, roles, snooze, views,
+    publish, remote, repo_servers, returned, roles, snooze, views,
 };
 
 mod handover;
@@ -1627,7 +1627,8 @@ impl Core {
     /// whose Claude Code runs in its terminal (`helpers.rs`). And so is one that took in a
     /// conversation of Claude Code's while another Claude Code has it open
     /// ([`Error::OpenElsewhere`], `outside.rs`), or whether one has cannot be checked
-    /// ([`Error::OpenUnchecked`]).
+    /// ([`Error::OpenUnchecked`]), and one in whose worktree a file sets up an MCP server under a
+    /// name kept for Swarmed's own tools ([`Error::ServerNameKept`], `repo_servers.rs`).
     ///
     /// Every event is stored before it is published, so history survives a front end that
     /// stops listening. Must be called from within a tokio runtime.
@@ -4047,6 +4048,9 @@ enum Launched {
 /// end. Must be called from within a tokio runtime.
 fn launch(mut shared: Shared, id: i64, how: Launch) -> Result<Launched> {
     let live = Arc::clone(&shared.live);
+    // Refused beside a server of the repository's whose name is kept for Swarmed's own tools. Here,
+    // so that restarts are covered, and before any lock is taken, as for what follows.
+    repo_servers::refuse_kept_names(&shared.agent, &shared.spec.cwd)?;
     // A conversation the session took in (`outside.rs`): a copy's first start forks it, and a
     // start of one moved in is refused while another Claude Code, such as one in a terminal,
     // holds it. Here, so that restarts are covered too. Before the running sessions are

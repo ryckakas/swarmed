@@ -49,6 +49,10 @@ pub(crate) struct Known {
     /// Programs that decide which models it offers besides its own, each looked for like it and
     /// none of them needed: its models are read again when one changes.
     pub(crate) beside: &'static [&'static str],
+    /// The files of a repository that it sets up MCP servers from, which are looked at before a
+    /// session on it starts there (`repo_servers.rs`): none for an agent that has Swarmed's tools
+    /// under their plain name (`Capabilities::plain_server_name`).
+    repo_servers: &'static [&'static str],
     /// The arguments that put it into ACP mode.
     args: &'static [&'static str],
     /// The environment variables it is started with, written into its `agents.toml` entry,
@@ -107,6 +111,7 @@ pub(crate) const KNOWN: &[Known] = &[
         ],
         updates_off: &["DISABLE_AUTOUPDATER", "DISABLE_UPDATES"],
         beside: &[],
+        repo_servers: &[],
         args: &[],
         env: &[],
         install: Install::Script("curl -fsSL https://claude.ai/install.sh | bash"),
@@ -146,6 +151,7 @@ pub(crate) const KNOWN: &[Known] = &[
         // The Codex CLI, which the adapter does without: it carries a Codex of its own. Both keep
         // the models OpenAI offers the account in `~/.codex`, and a newer one is told of more.
         beside: &["codex"],
+        repo_servers: &[".codex/config.toml"],
         args: &[],
         env: &[],
         install: Install::Brew("codex-acp"),
@@ -174,6 +180,12 @@ pub(crate) const KNOWN: &[Known] = &[
         )],
         updates_off: &["OPENCODE_DISABLE_AUTOUPDATE"],
         beside: &[],
+        repo_servers: &[
+            "opencode.json",
+            "opencode.jsonc",
+            ".opencode/opencode.json",
+            ".opencode/opencode.jsonc",
+        ],
         args: &["acp"],
         env: &[],
         install: Install::Brew("anomalyco/tap/opencode-v2"),
@@ -204,6 +216,7 @@ pub(crate) const KNOWN: &[Known] = &[
         )],
         updates_off: &["AGY_CLI_DISABLE_AUTO_UPDATE"],
         beside: &[],
+        repo_servers: &[".agents/mcp_config.json", ".agent/mcp_config.json"],
         args: &["acp"],
         env: &[],
         install: Install::Script("curl -fsSL https://antigravity.google/cli/install.sh | bash"),
@@ -233,6 +246,7 @@ pub(crate) const KNOWN: &[Known] = &[
         updates_off: &["GROK_DISABLE_AUTOUPDATER"],
         beside: &[],
         // `--no-leader` keeps one process per session, even with Grok's leader mode turned on.
+        repo_servers: &[".grok/config.toml", ".mcp.json", ".cursor/mcp.json"],
         args: &["--no-auto-update", "agent", "--no-leader", "stdio"],
         env: &[
             // Its own reviewer would otherwise decide what runs unasked, and never ask. This
@@ -269,6 +283,7 @@ pub(crate) const KNOWN: &[Known] = &[
         )],
         updates_off: &[],
         beside: &[],
+        repo_servers: &[".cursor/mcp.json"],
         args: &["acp"],
         env: &[],
         install: Install::Script("curl https://cursor.com/install -fsS | bash"),
@@ -422,6 +437,13 @@ pub(crate) fn in_auto(id: &str) -> InAuto {
 /// The variables that turn an agent's own updates off, of every agent (`Known::updates_off`).
 pub(crate) fn updates_off() -> impl Iterator<Item = &'static str> {
     KNOWN.iter().flat_map(|agent| agent.updates_off).copied()
+}
+
+/// The files of a repository that are looked at before a session on agent `id` starts there
+/// (`Known::repo_servers`): none for an agent the user set up by hand, of which nothing is known.
+pub(crate) fn repo_servers(id: &str) -> &'static [&'static str] {
+    let known = KNOWN.iter().find(|agent| agent.id == id);
+    known.map_or(&[], |agent| agent.repo_servers)
 }
 
 /// What agent `id` is called; its id, for one the user set up by hand.
@@ -887,6 +909,15 @@ echo '{"jsonrpc":"2.0","id":2,"result":{"configOptions":[{"id":"model","options"
         // One that lists none yet, say before the user has signed in, is installed all the same.
         let grok = installed(&core, "grok").await;
         assert_eq!(grok, (Some(tools.join("grok")), true, vec![]));
+    }
+
+    #[test]
+    fn a_repository_s_servers_are_looked_at_for_each_agent_that_has_the_tools_by_another_name() {
+        for agent in KNOWN {
+            let plain = agent.capabilities.plain_server_name;
+            assert_eq!(repo_servers(agent.id).is_empty(), plain, "{}", agent.id);
+        }
+        assert_eq!(repo_servers("mine"), [""; 0]);
     }
 
     /// All of it, so that a change to any is made on purpose. The UI offers by it an effort, a fast

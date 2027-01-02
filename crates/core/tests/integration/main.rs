@@ -77,6 +77,7 @@ mod project_secrets;
 mod publish_hooks;
 mod put_away;
 mod remote;
+mod repo_servers;
 mod returned;
 mod reviews;
 mod rewind;

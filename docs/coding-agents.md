@@ -1672,6 +1672,11 @@ characters, such as `swarmed_k7m2qd9x`: the same in every session, and written d
 | `set_mark` | put a colour and a few words on its own session in the sidebar |
 | `configure` | change Swarmed's own settings, within limits |
 
+Names of MCP servers that begin with `swarmed` are kept for these tools on Codex, OpenCode,
+Antigravity, Grok Build and Cursor. Where the repository sets up a server of such a name for the
+agent, as in Codex's `.codex/config.toml`, the session does not start and says which file does:
+rename or remove the server there, then start the session again.
+
 A message to a busy session waits in its queue and arrives when its turn ends, one message at
 a time, and no turn is interrupted for it unless you send it at once yourself. That is how
 agents are told messages arrive: they are told to end their turn with a brief status when only

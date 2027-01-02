@@ -23,6 +23,9 @@ notice adds its line under Unreleased.
   session. If a rule in such an agent's own settings names the server `swarmed`, change it to the
   new name, which is in `tool-server.name` in the data directory. On Claude Code they are still
   called `swarmed`.
+- **A session on Codex, OpenCode, Antigravity, Grok Build or Cursor does not start where the
+  repository sets up an MCP server whose name begins with `swarmed`.** It says which file does, so
+  that you can rename or remove the server there.
 
 ### Fixed
 
