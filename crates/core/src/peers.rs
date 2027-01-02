@@ -58,6 +58,7 @@ use crate::devices::agents as device_agents;
 use crate::error::{Error, Result};
 use crate::queue::Handed;
 use crate::roles::Role;
+use crate::server_name::{self, ServerName};
 use crate::sessions::{
     ClosedBy, Origin, Reached, Session, SessionOptions, SessionStatus, is_busy_status,
 };
@@ -103,13 +104,28 @@ const HANDED_AT_ONCE: usize = 5;
 /// Those left out are counted, and can still be reopened.
 const CLOSED_LISTED: usize = 10;
 
-/// What agents are told about these tools, as part of Swarmed's guidance.
-pub(crate) const INSTRUCTIONS: &str = "\
+/// What an agent that has the server under a name of this installation's own is told of that name.
+const NAME_KEPT: &str = ". That name is this installation's own: leave it out of files, commits \
+and pull requests. Its tools";
+
+/// What an agent given the tool server as `server` is told about these tools, as part of Swarmed's
+/// guidance.
+pub(crate) fn instructions(server: &ServerName) -> String {
+    let kept = match server {
+        ServerName::Plain => "",
+        ServerName::Own(_) => NAME_KEPT,
+    };
+    INSTRUCTIONS
+        .replace(server_name::PLACE, &server.told("tool server", "…"))
+        .replace("{kept}", kept)
+}
+
+/// What [`instructions`] says, with `{kept}` where [`NAME_KEPT`] goes.
+const INSTRUCTIONS: &str = "\
 # Other sessions
 
 You are one of possibly several agent sessions the user runs side by side in Swarmed, each in \
-a task with its own git worktree. The `swarmed` tool server (in Claude Code: `mcp__swarmed__…`) \
-lets you work with the others:
+a task with its own git worktree. The {server} lets you work with the others{kept}:
 - `list_sessions`: who else is there, in which task, whether they are busy, and which session \
 each works for; also the sessions you started that are closed, which you can reopen.
 - `read_session`: the latest messages of another session; it also returns what that session \

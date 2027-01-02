@@ -32,7 +32,7 @@ Ask what the agent can do or how it does it, never which agent it is. What is sp
 - how a session on it runs, and what it is asked or sent there: a method of `AgentBackend` (agent/mod.rs)
 - what Swarmed reads of its own files: a method of `OwnConfig` (own_config.rs)
 - where the models offered for it come from: a `ModelSource` (model_sources.rs), named in its entry in `KNOWN` (agent_setup.rs)
-- a table that needs no running agent (usage, commands): a static registry by id, as `READERS` (account_usage/readers.rs), `TABLES` (commands.rs) and `own_configs()` (own_config.rs) are, and as `KNOWN` (agent_setup.rs) is for how an agent is installed, signed in to and brought up to date";
+- a table that needs no running agent (usage, commands): a static registry by id, as `READERS` (account_usage/readers.rs), `TABLES` (commands.rs) and `own_configs()` (own_config.rs) are, and as `KNOWN` (agent_setup.rs) is for how an agent is installed, signed in to and brought up to date, and for the files of a repository that it sets up MCP servers from";
 
 /// Why a place stays, for good.
 const OUTSIDE: &str = "stays (#1004): each agent keeps the conversations started outside Swarmed \

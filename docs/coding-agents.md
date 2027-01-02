@@ -42,9 +42,8 @@ Swarmed's Ask no longer holds it back. Grok runs only on the sign-in
 it, so an xAI API key is not enough. A session started before you signed in says so. Grok also
 runs Claude Code's hooks and reads `CLAUDE.md` and its rules by itself, as part of its Claude
 Code compatibility; Swarmed leaves that as it is. In a folder Grok trusts (a task's worktree is
-one once its repository is), 1.0.92 runs the repository's hooks and starts the servers in its
-`.mcp.json` and `.grok/config.toml` as a session opens, without asking, and in a folder it does
-not trust it does neither: mind that before you run it on a branch someone else wrote.
+one once its repository is), 1.0.92 also runs the repository's own hooks as a session opens,
+without asking, and in a folder it does not trust it runs none of them.
 
 Cursor's installer puts `cursor-agent` in `~/.local/bin`, with an `agent` beside it that is the
 same program. Swarmed always runs `cursor-agent`, never `agent`: Grok Build installs an `agent`
@@ -76,6 +75,13 @@ Swarmed turns fast mode off in a session that does not ask for it, so that a fas
 elsewhere never carries over at its higher price. Its `context` option, the size of the context
 window, is left as the model has it. Each time a Cursor session starts again, Cursor reloads its
 conversation and goes on with it.
+
+**Servers that a repository sets up.** Most agents start the MCP servers that a repository's
+files name as a session opens, without asking: Codex those in `.codex/config.toml`, OpenCode in
+`opencode.json` and `.opencode/`, Antigravity in `.agents/mcp_config.json`, Claude Code in
+`.mcp.json`, also in a folder you have not decided about, and Grok Build in `.mcp.json` and
+`.grok/config.toml` in a folder it trusts. Such a server is a program that runs as you: mind that
+before you run an agent on a branch someone else wrote. Cursor was not tried.
 
 An agent other than Claude Code is offered for a session only while its program can be found: on
 your shell's `PATH`, or in `/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin`,
@@ -1249,8 +1255,8 @@ Which servers are pointed:
   connects to; a
   server reached over HTTP, which runs apart and takes no argument from Swarmed; other browser
   servers, such as Puppeteer's or Browserbase's; and a server of the repository's `.mcp.json`
-  that Claude Code has not been allowed to start, which would start unasked if Swarmed handed
-  it over.
+  that you have not approved in Claude Code, which Swarmed hands to no agent, though Claude Code
+  may start it by itself.
 - **An agent's own server stays its own.** Codex keeps a server of its own configuration even
   when Swarmed hands it one of the same name, so its own Playwright MCP opens its own browser.
   To have Codex act in the task's browser, take the server out of `~/.codex/config.toml` and
@@ -1362,9 +1368,9 @@ name, as they are configured, secrets included. Nothing is copied into an agent'
   those over server-sent events, one with a `${...}` Swarmed cannot fill (a `${env:NAME}` that is
   not set, `${workspaceFolder}` and the like), and one with an `envFile`, which Swarmed does not
   read. Every one counts as switched on: Cursor keeps which are off for each project, which
-  Swarmed does not read. A repository's own `.cursor/mcp.json` is not read. Should one entry in
-  the file be one that Cursor's own checks reject, Cursor loads none of the file, while Swarmed
-  still reads the entries it can.
+  Swarmed does not read. Servers of a repository's own `.cursor/mcp.json` are not handed on.
+  Should one entry in the file be one that Cursor's own checks reject, Cursor loads none of the
+  file, while Swarmed still reads the entries it can.
 - Servers set up in Swarmed go to every agent, Claude Code included, in place of any of the same
   name. Their secrets are kept in the Keychain, and `mcp.toml` holds only their names.
 - A server from the repository's `.mcp.json` goes to other agents only after you approved it in
@@ -1653,7 +1659,10 @@ member task's own: see [What a turn changed](configuration.md#what-a-turn-change
 
 ## What Swarmed gives every agent
 
-Every session gets an MCP server named `swarmed`, with these tools:
+Every session gets an MCP server of Swarmed's own, named `swarmed` on Claude Code, with the tools
+below. On any other agent, a request for one of them names the server `swarmed_` and eight
+characters, such as `swarmed_k7m2qd9x`: the same in every session, and written down in
+`tool-server.name` in the [data directory](configuration.md#where-things-are).
 
 | Tool | What it does |
 | --- | --- |
@@ -1668,6 +1677,11 @@ Every session gets an MCP server named `swarmed`, with these tools:
 | `use_skill` | read a skill Swarmed offers |
 | `set_mark` | put a colour and a few words on its own session in the sidebar |
 | `configure` | change Swarmed's own settings, within limits |
+
+Names of MCP servers that begin with `swarmed` are kept for these tools on Codex, OpenCode,
+Antigravity, Grok Build and Cursor. Where the repository sets up a server of such a name for the
+agent, as in Codex's `.codex/config.toml`, the session does not start and says which file does:
+rename or remove the server there, then start the session again.
 
 A message to a busy session waits in its queue and arrives when its turn ends, one message at
 a time, and no turn is interrupted for it unless you send it at once yourself. That is how
@@ -1696,8 +1710,8 @@ session gets the conversation alone, and the messages wait for the turn's end. O
 agent's hands over once. Where messages wait, a call Swarmed has not yet seen the agent report
 waits up to half a second for it, since the two arrive by different ways. An agent whose
 sub-agents' calls look like its own (Antigravity tells of no sub-agents) can be handed them by
-a sub-agent's call, and one that names the call otherwise than after the `swarmed` server and
-`read_session` is never handed any.
+a sub-agent's call, and one that names the call otherwise than after the server, by the name it
+was given it under, and `read_session` is never handed any.
 
 Claude Code may call `show_html` without asking; in Ask mode you are asked about the rest. A
 session with a [role](#roles) uses `list_sessions`, `read_session`, `send_message`,

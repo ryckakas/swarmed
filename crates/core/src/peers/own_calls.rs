@@ -28,9 +28,11 @@
 //!
 //! A call is known by what the agent says, never by which agent it is: a tool named after the
 //! server and the tool, `mcp__swarmed__read_session` as Claude Code says or
-//! `mcp.swarmed.read_session` as Codex does, or any input that names them apart, as Codex's
-//! (`{server, tool, arguments}`); the session it is about is its `session_id`, among the input or
-//! its `arguments`. A call an agent names in some other way is never accounted for.
+//! `mcp.swarmed_k7m2qd9x.read_session` as Codex does, or any input that names them apart, as
+//! Codex's (`{server, tool, arguments}`); the session it is about is its `session_id`, among the
+//! input or its `arguments`. The server is the one of the name that the session's agent was given
+//! Swarmed's under as it started (`server_name.rs`), and no other. A call an agent names in some
+//! other way is never accounted for.
 //!
 //! The call on the socket and the event that shows it come by different ways: Claude Code
 //! writes the call on its output and asks the tool server, which asks the core; codex-acp
@@ -46,7 +48,7 @@ use std::time::Duration;
 use serde_json::Value;
 
 use crate::agent::AgentEvent;
-use crate::toolserver::{SEND_MESSAGE, SERVER_NAME};
+use crate::toolserver::SEND_MESSAGE;
 use crate::{Core, deciding, lock};
 
 use super::READ_SESSION;
@@ -65,6 +67,7 @@ const SEPARATORS: [char; 6] = ['_', '.', '/', ':', '-', ' '];
 /// as their events show them.
 #[derive(Debug, Default)]
 pub(crate) struct OwnCalls {
+    /// Of each session whose agent was started here.
     sessions: Mutex<HashMap<i64, UnderWay>>,
 }
 
@@ -85,6 +88,8 @@ pub(crate) enum Called {
 /// What one session's agent and its sub-agents have under way.
 #[derive(Debug, Default)]
 struct UnderWay {
+    /// What the agent was given Swarmed's tool server as.
+    given: String,
     calls: Vec<Call>,
     /// What the user was asked about decisions among the calls.
     asks: Vec<Ask>,
@@ -126,17 +131,26 @@ enum Claim {
 }
 
 impl OwnCalls {
-    /// Follows an event of session `id`'s agent, or of a sub-agent of its.
+    /// Notes that session `id`'s agent was started with Swarmed's tool server as `given`, which
+    /// its calls are known by from now on. Nothing of a run that it takes the place of is under
+    /// way any more: how that one's calls end is never followed.
+    pub(crate) fn started(&self, id: i64, given: &str) {
+        let anew = UnderWay {
+            given: given.to_string(),
+            ..UnderWay::default()
+        };
+        lock(&self.sessions).insert(id, anew);
+    }
+
+    /// Follows an event of session `id`'s agent, or of a sub-agent of its. Of an agent that was
+    /// not started here it is not known what a call of Swarmed's tools looks like, so none counts.
     pub(crate) fn follow(&self, id: i64, event: &AgentEvent) {
         let (sub, event) = match event {
             AgentEvent::Sub { event, .. } => (true, &**event),
             event => (false, event),
         };
-        let mut sessions = lock(&self.sessions);
-        let open = sessions.entry(id).or_default();
-        open.follow(event, sub);
-        if open.calls.is_empty() && open.asks.is_empty() {
-            sessions.remove(&id);
+        if let Some(open) = lock(&self.sessions).get_mut(&id) {
+            open.follow(event, sub);
         }
     }
 
@@ -159,7 +173,13 @@ impl UnderWay {
     fn follow(&mut self, event: &AgentEvent, sub: bool) {
         match event {
             AgentEvent::ToolUse { id, name, input } => {
-                self.calls.extend(Call::of(id, name, input, sub));
+                let called = Called::of(name, input, &self.given);
+                self.calls.extend(called.map(|called| Call {
+                    id: id.clone(),
+                    called,
+                    sub,
+                    used: false,
+                }));
             }
             AgentEvent::ToolResult { tool_use_id, .. } => {
                 self.calls.retain(|call| !call.is(tool_use_id, sub));
@@ -169,7 +189,11 @@ impl UnderWay {
                 tool_name,
                 input,
                 ..
-            } => self.asks.extend(Ask::of(request_id, tool_name, input)),
+            } => {
+                let called = Called::of(tool_name, input, &self.given);
+                self.asks
+                    .extend(called.and_then(|called| Ask::of(request_id, called)));
+            }
             AgentEvent::PermissionAnswered {
                 request_id,
                 allowed,
@@ -180,7 +204,10 @@ impl UnderWay {
                 self.calls.retain(|call| call.sub);
                 self.asks.clear();
             }
-            AgentEvent::Exited { .. } => *self = Self::default(),
+            AgentEvent::Exited { .. } => {
+                self.calls.clear();
+                self.asks.clear();
+            }
             _ => {}
         }
     }
@@ -234,38 +261,28 @@ impl Call {
     fn is(&self, id: &str, sub: bool) -> bool {
         self.sub == sub && self.id == id
     }
-
-    /// The call `id` of tool `name` with `input`, if it is one that matters ([`Called`]);
-    /// `sub` if a sub-agent makes it.
-    fn of(id: &str, name: &str, input: &Value, sub: bool) -> Option<Self> {
-        Some(Self {
-            id: id.to_string(),
-            called: Called::of(name, input)?,
-            sub,
-            used: false,
-        })
-    }
 }
 
 impl Ask {
-    /// Request `request` for the use of tool `name` with `input`, if that is a decision.
-    fn of(request: &str, name: &str, input: &Value) -> Option<Self> {
-        let called = Called::of(name, input);
-        Some(Self {
+    /// Request `request` for a call for `called`, if that is a decision.
+    fn of(request: &str, called: Called) -> Option<Self> {
+        matches!(called, Called::Decide { .. }).then(|| Self {
             request: request.to_string(),
-            called: called.filter(|called| matches!(called, Called::Decide { .. }))?,
+            called,
             allowed: false,
         })
     }
 }
 
 impl Called {
-    /// What a tool call is for, if it is one of Swarmed's that matters.
-    fn of(name: &str, input: &Value) -> Option<Self> {
-        if let Some(read) = arguments(READ_SESSION, name, input) {
+    /// What a call of tool `name` with `input` is for, if it is one of Swarmed's that matters,
+    /// made by an agent that was given Swarmed's tool server as `given`.
+    fn of(name: &str, input: &Value, given: &str) -> Option<Self> {
+        let arguments = |tool| arguments((given, tool), name, input);
+        if let Some(read) = arguments(READ_SESSION) {
             return Some(Self::Read(read.get("session_id")?.as_i64()?));
         }
-        Self::decision(arguments(SEND_MESSAGE, name, input)?)
+        Self::decision(arguments(SEND_MESSAGE)?)
     }
 
     /// The decision a call of `send_message` with `arguments` makes, if it makes one.
@@ -277,39 +294,44 @@ impl Called {
     }
 }
 
-/// What a tool call hands Swarmed's `tool`, if it is a call of that as its agent names it:
+/// What a tool call hands `tool` of `server`, if it is a call of that as its agent names it:
 /// named after the server and the tool, or with an input that names them apart.
-fn arguments<'a>(tool: &str, name: &str, input: &'a Value) -> Option<&'a Value> {
+fn arguments<'a>((server, tool): (&str, &str), name: &str, input: &'a Value) -> Option<&'a Value> {
     let word = |key: &str| input.get(key).and_then(Value::as_str);
-    let apart = word("server") == Some(SERVER_NAME) && word("tool") == Some(tool);
-    let given = if apart {
+    let apart = word("server") == Some(server) && word("tool") == Some(tool);
+    let handed = if apart {
         input.get("arguments")?
-    } else if names(tool, name) {
+    } else if names((server, tool), name) {
         input
     } else {
         return None;
     };
-    let nested = given.get("arguments");
+    let nested = handed.get("arguments");
     Some(
         nested
-            .filter(|_| given.get("session_id").is_none())
-            .unwrap_or(given),
+            .filter(|_| handed.get("session_id").is_none())
+            .unwrap_or(handed),
     )
 }
 
-/// Whether a tool's name is Swarmed's server's name and `tool`, with something such as `__` or
-/// `.` between them and perhaps `mcp` before: `mcp__swarmed__read_session`,
+/// Whether a tool's name is that of `server` and `tool`, with something such as `__` or `.`
+/// between them and perhaps `mcp` before: `mcp__swarmed__read_session`,
 /// `mcp.swarmed.read_session`, `swarmed_read_session`. Anything else before them is another
-/// server's name, one that only ends as Swarmed's does.
-fn names(tool: &str, name: &str) -> bool {
+/// server's name, one that only ends as this one does. A name that begins with `mcp__` is always
+/// joined by `__`, so whatever else is in it is a part of the server's name or the tool's.
+fn names((server, tool): (&str, &str), name: &str) -> bool {
+    if let Some(named) = name.strip_prefix("mcp__") {
+        let called = named.strip_prefix(server);
+        return called.and_then(|rest| rest.strip_prefix("__")) == Some(tool);
+    }
     let Some(before) = name.strip_suffix(tool) else {
         return false;
     };
     if !before.ends_with(SEPARATORS) {
         return false;
     }
-    let server = before.trim_end_matches(SEPARATORS);
-    let Some(prefix) = server.strip_suffix(SERVER_NAME) else {
+    let before = before.trim_end_matches(SEPARATORS);
+    let Some(prefix) = before.strip_suffix(server) else {
         return false;
     };
     let of_mcp = prefix.strip_prefix("mcp").filter(|rest| !rest.is_empty());
@@ -354,6 +376,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::toolserver::SERVER_NAME;
 
     fn call(id: &str, name: &str, input: Value) -> AgentEvent {
         AgentEvent::ToolUse {
@@ -390,13 +413,119 @@ mod tests {
         }
     }
 
+    /// The session that a call of tool `name` with `input` reads, if it is Swarmed's
+    /// `read_session`, by an agent that was given the server as `given`.
+    fn read_by(name: &str, input: &Value, given: &str) -> Option<i64> {
+        match Called::of(name, input, given) {
+            Some(Called::Read(read)) => Some(read),
+            _ => None,
+        }
+    }
+
+    /// The calls of sessions whose agents have the server as [`SERVER_NAME`].
+    fn of_plain_names() -> OwnCalls {
+        let calls = OwnCalls::default();
+        for id in [1, 2] {
+            calls.started(id, SERVER_NAME);
+        }
+        calls
+    }
+
+    /// What the calls of `read_session` of the server `server` read, in each shape a call can have,
+    /// by an agent that was given Swarmed's server as `given`.
+    fn each_read_by(server: &str, given: &str) -> [Option<i64>; 4] {
+        let read = json!({ "session_id": 7 });
+        let apart = json!({ "server": server, "tool": "read_session", "arguments": read });
+        [
+            read_by(&format!("mcp.{server}.read_session"), &apart, given),
+            read_by("Read another session", &apart, given),
+            read_by(&format!("mcp__{server}__read_session"), &read, given),
+            read_by(&format!("{server}_read_session"), &read, given),
+        ]
+    }
+
+    #[test]
+    fn a_call_counts_only_by_the_name_its_agent_was_given_the_server_as() {
+        let own = "swarmed_k7m2qd9x";
+        for given in [own, SERVER_NAME] {
+            assert_eq!(each_read_by(given, given), [Some(7); 4], "{given}");
+        }
+        for server in [
+            "swarmed",
+            "swarmed_k7m2qd9",
+            "swarmed_2345abcd",
+            "x_swarmed_k7m2qd9x",
+        ] {
+            assert_eq!(each_read_by(server, own), [None; 4], "{server}");
+        }
+        for server in [own, "Swarmed", "x_swarmed"] {
+            assert_eq!(each_read_by(server, SERVER_NAME), [None; 4], "{server}");
+        }
+    }
+
+    #[test]
+    fn a_session_s_calls_count_by_the_name_of_its_latest_start_and_none_before_one() {
+        let calls = OwnCalls::default();
+        let reads = |id: &str, server: &str| {
+            let input = json!({ "session_id": 7 });
+            call(id, &format!("mcp__{server}__read_session"), input)
+        };
+        let claimed = || calls.claim(1, &Called::Read(7), false);
+        calls.follow(1, &reads("a", SERVER_NAME));
+        assert_eq!(claimed(), Claim::Unseen, "no start yet");
+        calls.started(1, "swarmed_k7m2qd9x");
+        calls.follow(1, &reads("b", SERVER_NAME));
+        assert_eq!(claimed(), Claim::Unseen, "another name");
+        calls.follow(1, &reads("c", "swarmed_k7m2qd9x"));
+        assert_eq!(claimed(), Claim::Own);
+        // The name outlasts a turn and the agent, and goes with the next start.
+        calls.follow(1, &turn_done());
+        calls.follow(1, &reads("d", "swarmed_k7m2qd9x"));
+        assert_eq!(claimed(), Claim::Own);
+        calls.started(1, "swarmed_2345abcd");
+        calls.follow(1, &reads("e", "swarmed_k7m2qd9x"));
+        assert_eq!(claimed(), Claim::Unseen, "an earlier name");
+    }
+
+    #[test]
+    fn a_start_begins_with_nothing_under_way() {
+        let calls = of_plain_names();
+        let input = json!({ "session_id": 7 });
+        let reads = call("a", "mcp__swarmed__read_session", input);
+        let claimed = || calls.claim(1, &Called::Read(7), false);
+        let after_a_start = [reads.clone(), of_sub(reads.clone())].map(|under_way| {
+            calls.follow(1, &under_way);
+            calls.started(1, SERVER_NAME);
+            claimed()
+        });
+        assert_eq!(after_a_start, [Claim::Unseen; 2]);
+        calls.follow(1, &reads);
+        assert_eq!(claimed(), Claim::Own, "the new agent's");
+    }
+
+    #[test]
+    fn a_name_that_begins_with_mcp_and_two_underscores_is_read_exactly() {
+        let given = [SERVER_NAME, "swarmed_k7m2qd9x"];
+        let read = json!({ "session_id": 7 });
+        let others = given.map(|given| {
+            let names = [
+                format!("mcp__{given}___read_session"),
+                format!("mcp__-{given}__read_session"),
+                format!("mcp___{given}__read_session"),
+                format!("mcp__{given}_read_session"),
+            ];
+            names.map(|name| read_by(&name, &read, given))
+        });
+        assert_eq!(others, [[None; 4]; 2]);
+        // No other form is held to one way of joining them.
+        let titles = given.map(|given| read_by(&format!("{given}: read_session"), &read, given));
+        assert_eq!(titles, [Some(7); 2]);
+    }
+
     #[test]
     fn a_call_of_read_session_is_known_as_each_agent_names_it() {
         let read = json!({ "session_id": 7 });
-        let reads = |name: &str, input: &Value| match Called::of(name, input) {
-            Some(Called::Read(read)) => Some(read),
-            _ => None,
-        };
+        let reads = |name: &str, input: &Value| read_by(name, input, SERVER_NAME);
         assert_eq!(reads("mcp__swarmed__read_session", &read), Some(7));
         assert_eq!(reads("swarmed_read_session", &read), Some(7));
         let codex = json!({ "server": "swarmed", "tool": "read_session", "arguments": read });
@@ -429,18 +558,19 @@ mod tests {
             session: 7,
             said: json!({ "request": "r1", "decision": "allow" }),
         });
-        assert_eq!(Called::of("mcp__swarmed__send_message", &decides), called);
+        let of = |name: &str, input: &Value| Called::of(name, input, SERVER_NAME);
+        assert_eq!(of("mcp__swarmed__send_message", &decides), called);
         let codex = json!({ "server": "swarmed", "tool": "send_message", "arguments": decides });
-        assert_eq!(Called::of("Send a message", &codex), called);
+        assert_eq!(of("Send a message", &codex), called);
         let plain = json!({ "session_id": 7, "text": "hello" });
-        assert_eq!(Called::of("mcp__swarmed__send_message", &plain), None);
-        assert_eq!(Called::of("mcp__other__send_message", &decides), None);
-        assert_eq!(Called::of("mcp__my_swarmed__send_message", &decides), None);
+        assert_eq!(of("mcp__swarmed__send_message", &plain), None);
+        assert_eq!(of("mcp__other__send_message", &decides), None);
+        assert_eq!(of("mcp__my_swarmed__send_message", &decides), None);
     }
 
     #[test]
     fn a_decision_is_accounted_for_only_by_a_call_that_says_all_of_the_same() {
-        let calls = OwnCalls::default();
+        let calls = of_plain_names();
         let refuses = json!({ "request": "r1", "decision": "refuse", "text": "Smaller." });
         let (made, refusal) = decision(refuses);
         calls.follow(1, &made);
@@ -464,7 +594,7 @@ mod tests {
 
     #[test]
     fn a_decision_the_user_is_asked_about_counts_only_once_they_allow_it() {
-        let calls = OwnCalls::default();
+        let calls = of_plain_names();
         let (made, called) = decision(json!({ "request": "r1", "decision": "allow" }));
         let AgentEvent::ToolUse { name, input, .. } = made.clone() else {
             unreachable!("a call");
@@ -515,7 +645,7 @@ mod tests {
 
     #[test]
     fn one_call_of_the_agents_own_accounts_for_one_hand_over() {
-        let calls = OwnCalls::default();
+        let calls = of_plain_names();
         assert_eq!(calls.claim(1, &Called::Read(7), false), Claim::Unseen);
         let name = "mcp__swarmed__read_session";
         calls.follow(1, &call("a", name, json!({ "session_id": 7 })));
@@ -536,7 +666,7 @@ mod tests {
 
     #[test]
     fn a_sub_agents_call_on_the_same_session_leaves_it_to_neither() {
-        let calls = OwnCalls::default();
+        let calls = of_plain_names();
         let name = "mcp__swarmed__read_session";
         calls.follow(1, &of_sub(call("s", name, json!({ "session_id": 7 }))));
         assert_eq!(calls.claim(1, &Called::Read(7), false), Claim::Shared);

@@ -2134,7 +2134,7 @@ mod tests {
             Supervision::Bypass,
         ]
         .map(|under| {
-            matches!(asked, PermissionRequest { mcp_call, .. } if uses_unasked(role, under, mcp_call.as_ref()))
+            matches!(asked, PermissionRequest { mcp_call, .. } if uses_unasked(role, under, "swarmed", mcp_call.as_ref()))
         })
     }
 

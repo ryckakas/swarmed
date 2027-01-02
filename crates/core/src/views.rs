@@ -28,6 +28,8 @@ pub use policy::{DocumentPolicy, NO_CONNECTIONS};
 pub use rule::{PageFound, VIEW_CHECK, ViewAnswer, ViewRule};
 
 use crate::error::Result;
+use crate::server_name::{self, ServerName};
+use crate::toolserver::SHOW_HTML;
 use crate::{Core, lock, open};
 
 /// What a document an agent wrote may do wherever it is shown: run its own inline code and
@@ -50,11 +52,17 @@ const MAX_VIEWS: usize = 200;
 /// handed over outlives its revoke. Their number alone would let it fill this machine's memory.
 const MAX_VIEW_BYTES: usize = 64 * 1024 * 1024;
 
-/// The instructions that tell an agent it can answer with HTML, and how.
+/// What tells an agent, given Swarmed's tool server as `server`, that it can answer with HTML, and
+/// how.
+pub(crate) fn instructions(server: &ServerName) -> String {
+    INSTRUCTIONS.replace(server_name::PLACE, &server.told("server", SHOW_HTML))
+}
+
+/// What [`instructions`] says.
 ///
 /// They are firm about what not to do: left to themselves, agents build a page in a file, check
 /// it in a browser and open it there, which takes minutes and lands outside the conversation.
-pub(crate) const INSTRUCTIONS: &str = "\
+const INSTRUCTIONS: &str = "\
 # Showing things to the user
 
 You are running inside Swarmed, a desktop app. It shows your replies as Markdown and renders \
@@ -79,9 +87,9 @@ or a published page, or when the page is part of the project's code. This holds 
 instructions or skills suggest a more elaborate way to present results.
 
 If you would rather call a tool, or find yourself looking for one that renders HTML, it is \
-`show_html` from the `swarmed` server (in Claude Code: `mcp__swarmed__show_html`). It takes the \
-same HTML and shows it the same way. There is no other preview or artifact tool here, so do \
-not search further and do not tell the user it cannot be done.
+`show_html` from the {server}. It takes the same HTML and shows it the same way. There is no \
+other preview or artifact tool here, so do not search further and do not tell the user it \
+cannot be done.
 
 To show something you will keep up to date (a dashboard of errors or logs, a build's progress), \
 call `show_html` with an `id`. Calling it again with that `id` updates the view in place: \
