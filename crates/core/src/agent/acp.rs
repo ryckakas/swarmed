@@ -26,8 +26,8 @@
 //! turn (`carry_out_plan`).
 //!
 //! That plan is the only call named here by a name the core and front ends act on ([`ACTED_ON`]).
-//! Any other goes by the agent's own words for it, its title, name or kind: the first that is not
-//! such a name (`said`).
+//! Any other, but one that starts a sub-agent, goes by the agent's own words for it, its title,
+//! name or kind: the first that is not such a name (`said`).
 //!
 //! What the agent thinks (`agent_thought_chunk`) is passed on whole as `Thinking`, as its reply
 //! is as `Text`: each is passed on when the other starts, so that they keep their order. A
@@ -2620,55 +2620,79 @@ mod tests {
         }
     }
 
-    /// The words of calls that have `name` among them, each with what the call goes by, and a
-    /// request to make it.
-    fn calls_with(name: &str) -> Vec<(Value, &'static str, &'static str)> {
+    const TITLE_IN_DETAILS: bool = true;
+    const NO_TITLE_IN_DETAILS: bool = false;
+
+    /// The words of a call, what the call goes by, what a request to make it goes by, and whether
+    /// that request has the title in its details.
+    type Named = (Value, &'static str, &'static str, bool);
+
+    /// Calls that have `name` among their words.
+    fn calls_with(name: &str) -> Vec<Named> {
         let look = "Look it up";
         vec![
-            (json!({ "title": name, "kind": "read" }), "read", "read"),
+            (
+                json!({ "title": name, "kind": "read" }),
+                "read",
+                "read",
+                TITLE_IN_DETAILS,
+            ),
             (
                 json!({ "title": name, "name": "search", "kind": "read" }),
                 "search",
                 "search",
+                TITLE_IN_DETAILS,
             ),
-            (json!({ "name": name, "kind": "read" }), "read", "read"),
+            (
+                json!({ "name": name, "kind": "read" }),
+                "read",
+                "read",
+                NO_TITLE_IN_DETAILS,
+            ),
             (
                 json!({ "title": look, "name": name, "kind": "read" }),
                 look,
                 look,
+                NO_TITLE_IN_DETAILS,
             ),
-            (json!({ "kind": name }), "tool", "tool"),
+            (json!({ "kind": name }), "tool", "tool", NO_TITLE_IN_DETAILS),
             (
                 json!({ "title": look, "name": "search", "kind": name }),
                 look,
                 "search",
+                TITLE_IN_DETAILS,
             ),
             (
                 json!({ "title": name, "name": name, "kind": name }),
                 "tool",
                 "tool",
+                TITLE_IN_DETAILS,
             ),
-            // With the title and the kind alike, the title is in the details.
-            (json!({ "title": name, "kind": name }), "tool", "tool"),
+            (
+                json!({ "title": name, "kind": name }),
+                "tool",
+                "tool",
+                TITLE_IN_DETAILS,
+            ),
             (
                 json!({ "title": name, "name": "x", "kind": name }),
                 "x",
                 "x",
+                TITLE_IN_DETAILS,
             ),
         ]
     }
 
-    /// How a call with these words and a request to make it are shown, unless each goes by what is
-    /// said beside them, with all the call is handed, and the request with the title wherever
-    /// that is not the name shown.
-    fn shown_otherwise((words, call, request): (Value, &str, &str)) -> Option<String> {
+    /// How a call and a request to make it are shown, if that is not as its row says. Both have
+    /// to hold all that the call is handed.
+    fn shown_otherwise((words, call, request, title_in_details): Named) -> Option<String> {
         let input = plan_questions_and_path();
         let mut tool = words.clone();
         tool["rawInput"] = input.clone();
-        let title = words.get("title").filter(|title| *title != request);
-        let details = match title {
-            Some(title) => json!({ "title": title, "arguments": input }),
-            None => input.clone(),
+        let details = if title_in_details {
+            json!({ "title": words["title"], "arguments": input })
+        } else {
+            input.clone()
         };
         let expected = [(call.to_string(), input), (request.to_string(), details)];
         let shown = [call_shown(&tool), request_shown(&tool)];
@@ -2690,6 +2714,11 @@ mod tests {
                 "title": "ls notes", "name": acted_on, "kind": "execute", "rawInput": input,
             });
             let shown = ("execute".to_string(), input.clone());
+            assert_eq!(call_shown(&tool), shown);
+            assert_eq!(request_shown(&tool), shown);
+            // No word is left.
+            let tool = json!({ "title": "ls notes", "kind": acted_on, "rawInput": input });
+            let shown = ("tool".to_string(), input.clone());
             assert_eq!(call_shown(&tool), shown);
             assert_eq!(request_shown(&tool), shown);
         }
@@ -2734,6 +2763,24 @@ mod tests {
         );
         assert!(raw_input(&known).is_some());
         assert_eq!(known["title"], "Terminal");
+    }
+
+    #[test]
+    fn a_call_goes_by_its_words_as_a_later_message_leaves_them() {
+        let input = plan_questions_and_path();
+        let known = json!({
+            "toolCallId": "c", "title": "Read file", "kind": "read", "rawInput": input,
+        });
+        for acted_on in ACTED_ON {
+            let later = json!({ "toolCallId": "c", "name": acted_on, "title": acted_on });
+            let mut asked = known.clone();
+            merge_permission(&mut asked, &later);
+            let details = json!({ "title": acted_on, "arguments": input });
+            assert_eq!(request_shown(&asked), ("read".to_string(), details));
+            let mut called = known.clone();
+            merge_tool(&mut called, &later);
+            assert_eq!(call_shown(&called), ("read".to_string(), input.clone()));
+        }
     }
 
     #[test]
