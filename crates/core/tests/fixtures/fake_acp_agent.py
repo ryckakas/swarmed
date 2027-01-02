@@ -6,6 +6,8 @@
 - "permission details": asks about interleaved edit, MCP and sparse tool calls;
 - "session tool <way>": asks to use Swarmed's `read_session`, or `list_sessions` for "codex
   elicitation", in one of the ways in SESSION_TOOL_ASKS, then reports the outcome as "run:" does;
+- "reads <id> as <server>": reports, as Codex does, a call of `read_session` of that server's on
+  that session, and works until the turn is cancelled; the call is only reported, never made;
 - "slow": works until the turn is cancelled;
 - "git: <arguments>": runs git with them in its worktree, with its own variables, and says how
   it ended and what it printed;
@@ -451,6 +453,14 @@ SESSION_TOOL_ASKS = {
         "toolCallId": "call_1", "name": "swarmed_read_session", "title": "swarmed_read_session",
         "kind": "other", "status": "pending", "rawInput": {"session_id": 7}}, None),
 }
+
+
+def reads(session, read, server):
+    update(session, {"sessionUpdate": "tool_call", "toolCallId": "read", "kind": "execute",
+                     "title": "mcp.%s.read_session" % server, "status": "in_progress",
+                     "rawInput": {"server": server, "tool": "read_session",
+                                  "arguments": {"session_id": int(read)}},
+                     "_meta": {"is_mcp_tool_call": True}})
 
 
 def session_tool(session, way):
@@ -915,6 +925,8 @@ def on_prompt(request_id, params):
         grok_cost(session, text[len("grok cost"):].strip())
     elif text == "permission details":
         permission_details(session)
+    elif text.startswith("reads "):
+        reads(session, *text[len("reads "):].split(" as "))
     elif text.startswith("session tool "):
         session_tool(session, text[len("session tool "):])
     elif text == "fail":

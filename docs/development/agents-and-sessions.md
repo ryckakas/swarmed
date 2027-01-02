@@ -23,7 +23,8 @@ to agents, sessions, roles or Swarmed's own tools keeps to.
   - a table that needs no running agent (usage, commands): a static registry by id, as `READERS`
     (`account_usage/readers.rs`), `TABLES` (`commands.rs`) and `own_configs()` (`own_config.rs`)
     are. `KNOWN` (`agent_setup.rs`) is one more, for how an agent is installed, signed in to and
-    brought up to date.
+    brought up to date, and for the files of a repository that it sets up MCP servers from, which
+    are looked at before each start (`repo_servers.rs`).
 
   With a `Core` at hand, ask `agents_now().capabilities(id)`; without one,
   `agent_setup::capabilities(id)`, which says the same. The agent taken where none is named is
@@ -68,6 +69,13 @@ to agents, sessions, roles or Swarmed's own tools keeps to.
   in every session. Widen a tool there is before adding one. There is no browser tool of
   Swarmed's: agents drive a task's Chrome with their own Playwright or Chrome DevTools MCP,
   pointed at it (`browser/agents.rs`); `show_browser` only opens the pane.
+- **Claude Code has Swarmed's tool server as `swarmed`, any other agent under a name of the
+  installation's own** (`Capabilities::plain_server_name`, `server_name.rs`). A text for agents
+  that names the server has `{server}` there, filled in with the name that the session's agent was
+  given, and a call counts as one of Swarmed's only by that name (`peers/own_calls.rs`,
+  `roles::uses_unasked`), never by `swarmed` for every agent. An agent with a name of the
+  installation's own is handed no shared server that is called `swarmed` or by that name
+  (`mcp_servers_for` in `sessions.rs`).
 - **Configuration through `configure` alone, in three kinds** (`configure.rs`): done at once,
   proposed to the user, not reachable. A new setting goes into one on purpose; when unsure,
   propose. Out of reach: what widens what an agent may do or spend, what lets other devices in

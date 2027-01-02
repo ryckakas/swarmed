@@ -42,6 +42,8 @@ use crate::front_matter::{front_matter, without_front_matter};
 use crate::lenient::{self, Problems};
 use crate::own_config::{Where, own_config, own_configs};
 use crate::paths::{self, ClaudeDirs, Paths};
+use crate::server_name::{self, ServerName};
+use crate::toolserver::USE_SKILL;
 use crate::{Core, Session, whole_file};
 
 /// The file a skill is written in, inside its folder.
@@ -509,12 +511,14 @@ impl Core {
     }
 
     /// What a session on `agent` is told about the skills it is offered, with Claude Code's
-    /// files in `claude`, the session's account's, or `None` if there are none.
+    /// files in `claude`, the session's account's, or `None` if there are none. It is given the
+    /// tool server as `server`.
     pub(crate) fn skills_guidance(
         &self,
         agent: &str,
         worktree: &Path,
         claude: &ClaudeDirs,
+        server: &ServerName,
     ) -> Option<String> {
         let offered = self.paths.skills_offered(agent, Some(worktree), claude);
         if offered.is_empty() {
@@ -522,7 +526,9 @@ impl Core {
         }
         let line = |skill: &Skill| format!("- `{}`: {}", skill.name, told(&skill.description));
         let list: Vec<String> = offered.iter().map(line).collect();
-        Some(format!("{SKILLS_HEADING}\n{}", list.join("\n")))
+        let named = server.told("tool server", USE_SKILL);
+        let heading = SKILLS_HEADING.replace(server_name::PLACE, &named);
+        Some(format!("{heading}\n{}", list.join("\n")))
     }
 
     /// The skill session `from`'s agent asked to start another session on, by its name without
@@ -616,8 +622,8 @@ const SKILLS_HEADING: &str = "\
 # Skills from Swarmed
 
 Besides any skills of your own, the user has these. Each is a set of instructions for one kind \
-of task. Before doing work that one of them covers, call `use_skill` on the `swarmed` tool \
-server (in Claude Code: `mcp__swarmed__use_skill`) with its name, and follow what it says:";
+of task. Before doing work that one of them covers, call `use_skill` on the {server} \
+with its name, and follow what it says:";
 
 fn no_skill(name: &str) -> Error {
     Error::Skill(format!("there is no skill called `{name}`"))

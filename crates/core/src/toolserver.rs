@@ -2,7 +2,8 @@
 //! output.
 //!
 //! Each front end's executable becomes this server when started with [`TOOL_SERVER_ARG`], and
-//! every agent is given it under the name [`SERVER_NAME`]. [`SHOW_HTML`] leaves the view, with
+//! every agent is given it, Claude Code under the name [`SERVER_NAME`] and any other under one of
+//! this installation's own (`server_name.rs`). [`SHOW_HTML`] leaves the view, with
 //! its `id`, `title` and `data`, in the session's spool, which the core records it from when
 //! the call's result arrives. It exists because an agent asked for something visual goes
 //! looking for a tool, and should find one that puts the result in the conversation. A view
@@ -32,7 +33,8 @@ use crate::git_hooks::{self, GIT_HOOK_ENV};
 
 /// The argument that makes a front end's executable serve the tools instead of starting up.
 pub const TOOL_SERVER_ARG: &str = "tool-server";
-/// The name the server is given to agents under.
+/// The name the server is given to Claude Code under, and what the name that any other agent has it
+/// under begins with (`server_name.rs`).
 pub const SERVER_NAME: &str = "swarmed";
 /// The tool that shows HTML to the user in the conversation. Its input has the HTML as `html`,
 /// and an `id` for a view to keep up to date.
@@ -44,6 +46,8 @@ pub const SHOW_HTML: &str = "show_html";
 /// may have to start first. Never on Claude Code's allow list: it navigates with the task's
 /// logins.
 pub const SHOW_BROWSER: &str = "show_browser";
+/// The tool that reads out a skill Swarmed offers. Answered by the core, as the session tools are.
+pub(crate) const USE_SKILL: &str = "use_skill";
 /// The tool that hands work to a cloud agent. Answered by the core, as the session tools are,
 /// but not at once: the provider is asked first.
 pub(crate) const DELEGATE_TO_CLOUD: &str = "delegate_to_cloud";
@@ -690,7 +694,7 @@ fn mark_tool() -> Value {
 /// The tool that hands over a skill the user has with another agent or with Swarmed.
 fn skill_tool() -> Value {
     json!({
-        "name": "use_skill",
+        "name": USE_SKILL,
         "title": "Use one of the user's skills",
         "description": "Gives you the instructions of a skill named in the list of skills \
             from Swarmed you were given at the start: skills the user keeps with another \

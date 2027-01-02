@@ -1,0 +1,3 @@
+# Skills from Swarmed
+
+Besides any skills of your own, the user has these. Each is a set of instructions for one kind of task. Before doing work that one of them covers, call `use_skill` on the `swarmed` tool server (in Claude Code: `mcp__swarmed__use_skill`) with its name, and follow what it says:

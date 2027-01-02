@@ -32,6 +32,7 @@ In the data directory:
 | `guides/<project>/<number>.json` | the guide to each pull request you had one written for, below, readable by you alone; deleted with the repository |
 | `snapshots/` | snapshots, below, readable by you alone |
 | `checkpoints/<task id>/` | what each turn changed in a task's worktree, below; deleted with the task |
+| `tool-server.name` | the name that every agent but Claude Code gets [Swarmed's own tools](coding-agents.md#what-swarmed-gives-every-agent) under, such as `swarmed_k7m2qd9x`, made once and readable by you alone. If you delete it, the next session on such an agent makes another, which a rule in that agent's own settings then has to name |
 | `spool/` | HTML views, and updates to them, that agents hand over through Swarmed's `show_html` tool |
 | `attachments/<session id>/` | images pasted into a session's messages, those its tools returned, and the elements picked for it in the task's browser with their pictures, readable by you alone; deleted with the session |
 | `schedules/<schedule id>/` | images pasted for a schedule into a new task, kept until its run starts the task, readable by you alone; deleted with the schedule |

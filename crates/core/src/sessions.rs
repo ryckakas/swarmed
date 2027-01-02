@@ -47,17 +47,17 @@ use crate::paths::{ClaudeDirs, Paths};
 use crate::queue::{self, Queues};
 use crate::rewind;
 use crate::secrets::SecretEnv;
+use crate::server_name::ServerName;
 use crate::settings::Settings;
 use crate::store::{Store, Task};
 use crate::switching;
 use crate::terminal::Terminals;
 use crate::toolserver::{
-    SERVER_NAME, SESSION_ENV, SHOW_HTML_FOR_CLAUDE, SOCKET_ENV, TOOL_SERVER_ARG, VIEW_SPOOL_ENV,
-    take_views,
+    SESSION_ENV, SHOW_HTML_FOR_CLAUDE, SOCKET_ENV, TOOL_SERVER_ARG, VIEW_SPOOL_ENV, take_views,
 };
 use crate::{
     Core, PullFix, Scheduled, Watched, elsewhere, git, lock, mcp_pool, outside, parents, peers,
-    publish, remote, returned, roles, snooze, views,
+    publish, remote, repo_servers, returned, roles, snooze, views,
 };
 
 mod handover;
@@ -554,6 +554,8 @@ struct Guided<'a> {
     hooks: Option<&'a GitHooks>,
     /// Where Claude Code keeps its files for the session's account, its skills among them.
     claude: &'a ClaudeDirs,
+    /// What it is given Swarmed's tool server as.
+    server: &'a ServerName,
 }
 
 /// The order the sidebar lists a task's sessions in: the pinned ones first, then as the user
@@ -1625,7 +1627,8 @@ impl Core {
     /// whose Claude Code runs in its terminal (`helpers.rs`). And so is one that took in a
     /// conversation of Claude Code's while another Claude Code has it open
     /// ([`Error::OpenElsewhere`], `outside.rs`), or whether one has cannot be checked
-    /// ([`Error::OpenUnchecked`]).
+    /// ([`Error::OpenUnchecked`]), and one in whose worktree a file sets up an MCP server under a
+    /// name kept for Swarmed's own tools ([`Error::ServerNameKept`], `repo_servers.rs`).
     ///
     /// Every event is stored before it is published, so history survives a front end that
     /// stops listening. Must be called from within a tokio runtime.
@@ -1662,6 +1665,7 @@ impl Core {
             spec,
             repolore,
             devices,
+            server,
         } = self.worked_out(session, task, &spool, auth)?;
         let reread = self.reread_for(on, &backend, &spec.auth);
         let shared = Shared {
@@ -1675,6 +1679,7 @@ impl Core {
             spec,
             repolore,
             devices,
+            server,
             reread,
         };
         launch(shared, id, Launch::UnlessRunning)?;
@@ -1717,7 +1722,9 @@ impl Core {
             worktree: &task.worktree_path,
             claude: &claude,
         };
-        let mut mcp_servers = self.mcp_servers_for(&session.agent, at)?;
+        let can = self.agents_now().capabilities(&session.agent);
+        let server = ServerName::of(&can, &self.paths)?;
+        let mut mcp_servers = self.mcp_servers_for(&session.agent, at, &server)?;
         let mut own = self.own_mcp_servers()?;
         // Before any is left out by name, so that every other repolore is seen.
         let repolore = builtin_mcp::repolore_use(&session.agent, at, &mcp_servers, &mut own);
@@ -1729,7 +1736,7 @@ impl Core {
         let browser = self.browser_for_agent((&session, at), &task, &mut mcp_servers);
         // Its simulator servers use the task's simulator, once it is made.
         let devices = self.devices_for_agent((&session, at), (&task, &settings), &mut mcp_servers);
-        mcp_servers.extend(self.own_tools(session.id, spool));
+        mcp_servers.extend(self.own_tools(session.id, spool, &server));
         let endpoint = browser.as_ref().map(|browser| browser.endpoint.as_str());
         // The variables name the devices the servers and the guidance do: one reading of them.
         let ids = devices.as_ref().map(|devices| &devices.ids);
@@ -1759,6 +1766,7 @@ impl Core {
             copied: copied.as_deref(),
             hooks: hooks.as_ref(),
             claude: &claude,
+            server: &server,
         };
         let guidance = self.guidance(&settings, &session.agent, &task, told)?;
         let spec = SessionSpec {
@@ -1789,6 +1797,7 @@ impl Core {
             spec,
             repolore,
             devices: devices.map(|devices| devices.ids),
+            server,
         })
     }
 
@@ -1912,17 +1921,19 @@ impl Core {
             copied,
             hooks,
             claude,
+            server,
         } = told;
         let rules = settings.rules.trim();
         let rules = (!rules.is_empty()).then(|| format!("{RULES_HEADING}\n{rules}"));
         let branch = self.where_it_works(task)?;
-        let sessions = self.tool_server.as_ref().map(|_| peers::INSTRUCTIONS);
+        let tools = self.tool_server.as_ref();
+        let sessions = tools.map(|_| peers::instructions(server));
         // Handed over through the tool server, so only worth naming when there is one.
-        let skills =
-            sessions.and_then(|_| self.skills_guidance(agent, &task.worktree_path, claude));
+        let worktree = &task.worktree_path;
+        let skills = tools.and_then(|_| self.skills_guidance(agent, worktree, claude, server));
         // Not only with session tools: it tells Claude Code to use its `Artifact` tools.
         let helpers = self.helpers_guidance(agent, helper_of, settings.claude_artifacts);
-        let views = settings.html_views.then_some(views::INSTRUCTIONS);
+        let views = settings.html_views.then(|| views::instructions(server));
         let browser = browser.map(|browser| browser::instructions(browser, settings.browser_sites));
         let devices = devices.and_then(device_agents::instructions);
         let hooks = hooks.map(GitHooks::guidance);
@@ -1931,13 +1942,13 @@ impl Core {
             Some(branch.as_str()),
             hooks.as_deref(),
             copied,
-            sessions,
+            sessions.as_deref(),
             team,
             helpers.as_deref(),
             skills.as_deref(),
             browser.as_deref(),
             devices.as_deref(),
-            views,
+            views.as_deref(),
         ];
         let parts: Vec<&str> = parts.into_iter().flatten().collect();
         Ok(parts.join("\n\n"))
@@ -1958,9 +1969,10 @@ impl Core {
         Ok(publish::worktree_instructions(&task.branch))
     }
 
-    /// Swarmed's own tool server, for every agent, when a front end said where it is. It is
-    /// told which session it serves, where to leave views, and where the core listens.
-    fn own_tools(&self, session: i64, spool: &Path) -> Option<McpServer> {
+    /// Swarmed's own tool server, for every agent, when a front end said where it is, under the
+    /// name `server`. It is told which session it serves, where to leave views, and where the core
+    /// listens.
+    fn own_tools(&self, session: i64, spool: &Path, server: &ServerName) -> Option<McpServer> {
         let executable = self.tool_server.as_ref()?;
         // An empty value overrides any socket inherited from an enclosing Swarmed session.
         let socket = lock(&self.session_tools)
@@ -1974,7 +1986,7 @@ impl Core {
             (SOCKET_ENV, socket),
         ];
         Some(McpServer {
-            name: SERVER_NAME.to_string(),
+            name: server.as_str().to_string(),
             transport: McpTransport::Stdio {
                 command: executable.to_string_lossy().into_owned(),
                 args: vec![TOOL_SERVER_ARG.to_string()],
@@ -1988,12 +2000,23 @@ impl Core {
 
     /// The MCP servers of the other agents that a session on `agent` lacks: see `mcp_pool`.
     /// Each agent's are read from its own configuration now, so one added there since is in;
-    /// Claude Code's from its files in `at`, the session's account's for its own sessions.
-    fn mcp_servers_for(&self, agent: &str, at: Where<'_>) -> Result<Vec<McpServer>> {
+    /// Claude Code's from its files in `at`, the session's account's for its own sessions. An
+    /// agent that has Swarmed's own under a name of this installation's own, `server`, gets none
+    /// of a name that is Swarmed's ([`ServerName::is_own`]); Claude Code gets them all.
+    fn mcp_servers_for(
+        &self,
+        agent: &str,
+        at: Where<'_>,
+        server: &ServerName,
+    ) -> Result<Vec<McpServer>> {
         if !self.agents_now().gets_shared_mcp_servers(agent)? {
             return Ok(vec![]);
         }
-        Ok(mcp_pool::shared_mcp_servers(agent, at))
+        let mut shared = mcp_pool::shared_mcp_servers(agent, at);
+        if *server != ServerName::Plain {
+            shared.retain(|other| !server.is_own(&other.name));
+        }
+        Ok(shared)
     }
 
     /// The repository `task` is in, for what an agent keeps by folder. A chat and a group have
@@ -3080,6 +3103,8 @@ struct Renewed {
     guidance: Option<String>,
     /// The ids of the task's devices these name; `None` in a chat.
     devices: Option<DeviceIds>,
+    /// What Swarmed's own tool server is called among the servers.
+    server: ServerName,
 }
 
 impl From<Worked> for Renewed {
@@ -3089,6 +3114,7 @@ impl From<Worked> for Renewed {
             mcp_servers: worked.spec.mcp_servers,
             guidance: worked.spec.append_system_prompt,
             devices: worked.devices,
+            server: worked.server,
         }
     }
 }
@@ -3100,6 +3126,8 @@ struct Worked {
     repolore: RepoloreUse,
     /// The ids of the task's devices `spec` names; `None` in a chat.
     devices: Option<DeviceIds>,
+    /// What `spec` gives it Swarmed's own tool server as.
+    server: ServerName,
 }
 
 /// The sessions whose agent is running, and the channel their events are published on.
@@ -3977,6 +4005,9 @@ struct Shared {
     repolore: RepoloreUse,
     /// The ids of the task's devices `spec` names; `None` in a chat.
     devices: Option<DeviceIds>,
+    /// What `spec` gives the agent Swarmed's own tool server as, which its calls of Swarmed's tools
+    /// are known by.
+    server: ServerName,
     /// What has the models of the session's account read again when its agent reports a new
     /// Claude Code: only for a session on Claude Code on a subscription sign-in
     /// (`claude_models.rs`).
@@ -4017,6 +4048,9 @@ enum Launched {
 /// end. Must be called from within a tokio runtime.
 fn launch(mut shared: Shared, id: i64, how: Launch) -> Result<Launched> {
     let live = Arc::clone(&shared.live);
+    // Refused beside a server of the repository's whose name is kept for Swarmed's own tools. Here,
+    // so that restarts are covered, and before any lock is taken, as for what follows.
+    repo_servers::refuse_kept_names(&shared.agent, &shared.spec.cwd)?;
     // A conversation the session took in (`outside.rs`): a copy's first start forks it, and a
     // start of one moved in is refused while another Claude Code, such as one in a terminal,
     // holds it. Here, so that restarts are covered too. Before the running sessions are
@@ -4066,6 +4100,7 @@ fn launch(mut shared: Shared, id: i64, how: Launch) -> Result<Launched> {
     // A new process has heard nothing yet and has nothing turned on.
     lock(&live.sent).remove(&id);
     live.remote_ends(id);
+    live.own_calls.started(id, shared.server.as_str());
     // Nor does it answer a tool call an app asked of a run this takes the place of, whose end
     // forgets nobody while this one runs: who waits hears now, not when the wait is over.
     live.apps.end(id);
@@ -4133,6 +4168,7 @@ fn relaunch(shared: &Shared, id: i64, why: Restart) -> Result<Launched> {
         next.spec.mcp_servers = renewed.mcp_servers;
         next.spec.append_system_prompt = renewed.guidance;
         next.devices = renewed.devices;
+        next.server = renewed.server;
     }
     next.spec.model = session.model;
     next.spec.supervision = session.supervision;
@@ -4395,7 +4431,8 @@ fn allow_unasked(shared: &Shared, id: i64, event: &AgentEvent) -> bool {
         return false;
     };
     let role = session.role.as_deref().and_then(roles::find);
-    if !roles::uses_unasked(role, session.supervision, mcp_call.as_ref()) {
+    let given = shared.server.as_str();
+    if !roles::uses_unasked(role, session.supervision, given, mcp_call.as_ref()) {
         return false;
     }
     let request_id = request_id.clone();
@@ -4649,6 +4686,7 @@ mod tests {
             mcp_servers: vec![],
             guidance: Some("# The task's devices".into()),
             devices: Some(DeviceIds::default()),
+            server: ServerName::Plain,
         })
     }
 
@@ -4854,6 +4892,7 @@ mod tests {
             mcp_servers: vec![],
             guidance: None,
             devices: Some(ids("new")),
+            server: ServerName::Plain,
         };
         lock(&live.restarts).insert(7, Restart::Renewed(anew));
         assert_eq!(live.devices_known(7), Some(ids("new")));

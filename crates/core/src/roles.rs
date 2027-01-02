@@ -61,7 +61,6 @@ use crate::parents::{self, Relations};
 use crate::peers::{self, Starting};
 use crate::sessions::{Brought, Session};
 use crate::settings::Settings;
-use crate::toolserver::SERVER_NAME;
 
 /// What a session made with a role starts on where nothing else was chosen for it: the role's
 /// defaults in the user's settings (`Settings::role_defaults`), the model only where the
@@ -432,10 +431,11 @@ const REOPENING_TOOL: &str = "send_message";
 /// ([`deciding::decides`]).
 const DECIDING_TOOL: &str = REOPENING_TOOL;
 
-/// Whether `call` is of one of Swarmed's session tools. The server's name and the tool's have to
-/// be exactly Swarmed's, since a match means that nobody is asked.
-fn is_session_tool(call: &McpCall) -> bool {
-    call.server == SERVER_NAME && SESSION_TOOLS.contains(&call.tool.as_str())
+/// Whether `call` is of one of Swarmed's session tools, by an agent that was given Swarmed's tool
+/// server as `given`. The server's name has to be exactly that, and the tool's exactly Swarmed's,
+/// since a match means that nobody is asked.
+fn is_session_tool(call: &McpCall, given: &str) -> bool {
+    call.server == given && SESSION_TOOLS.contains(&call.tool.as_str())
 }
 
 /// Whether `call`, of a session tool, starts a session: one of [`STARTING_TOOLS`], or a message
@@ -513,9 +513,10 @@ pub(crate) fn approval(role: &Role, by: &str) -> Option<String> {
 }
 
 /// Whether the agent of a session with `role`, supervised as `supervision`, may make `call`
-/// without the user being asked: one of Swarmed's session tools, for a session with a role,
-/// whose work they are. A session with no role is asked about them as before, and so is any
-/// session whose agent's backend does not say for sure what the call is (`None`).
+/// without the user being asked: one of Swarmed's session tools, by the name `given` that the
+/// agent was given their server under, for a session with a role, whose work they are. A session
+/// with no role is asked about them as before, and so is any session whose agent's backend does
+/// not say for sure what the call is (`None`).
 ///
 /// In plan mode the two that start a session are still put to the user, and so is a message
 /// that reopens a closed one, which starts its agent again ([`starts_one`]). An architect or a
@@ -533,9 +534,10 @@ pub(crate) fn approval(role: &Role, by: &str) -> Option<String> {
 pub(crate) fn uses_unasked(
     role: Option<&Role>,
     supervision: Supervision,
+    given: &str,
     call: Option<&McpCall>,
 ) -> bool {
-    let own = call.filter(|call| role.is_some() && is_session_tool(call));
+    let own = call.filter(|call| role.is_some() && is_session_tool(call, given));
     let Some(call) = own else {
         return false;
     };
@@ -868,6 +870,7 @@ mod tests {
 
     use super::*;
     use crate::sessions::Turn;
+    use crate::toolserver::SERVER_NAME;
 
     fn message() -> AgentEvent {
         said("go on")
@@ -1277,7 +1280,7 @@ mod tests {
         arguments: &Value,
     ) -> bool {
         let call = call_of(SERVER_NAME, tool, arguments.clone());
-        uses_unasked(role, supervision, Some(&call))
+        uses_unasked(role, supervision, SERVER_NAME, Some(&call))
     }
 
     /// The session tools the user is asked about in a session with `role` supervised as
@@ -1285,6 +1288,23 @@ mod tests {
     fn put_to_user(role: &Role, supervision: Supervision) -> Vec<&'static str> {
         let asked = |tool: &&str| !unasked(Some(role), supervision, tool, &Value::Null);
         SESSION_TOOLS.into_iter().filter(asked).collect()
+    }
+
+    #[test]
+    fn the_session_tools_go_unasked_only_by_the_name_the_agent_was_given_their_server_as() {
+        let role = find("implementer");
+        let own = "swarmed_k7m2qd9x";
+        let servers = [SERVER_NAME, own, "swarmed_2345abcd", "SWARMED_K7M2QD9X", ""];
+        let messages = |server: &str, given: &str| {
+            let call = call_of(server, "send_message", Value::Null);
+            uses_unasked(role, Supervision::Ask, given, Some(&call))
+        };
+        let unasked_as = |given: &str| {
+            let unasked = servers.into_iter().filter(|server| messages(server, given));
+            unasked.collect::<Vec<_>>()
+        };
+        assert_eq!(unasked_as(SERVER_NAME), [SERVER_NAME]);
+        assert_eq!(unasked_as(own), [own]);
     }
 
     #[test]
@@ -1302,10 +1322,11 @@ mod tests {
         .map(|(server, tool)| call_of(server, tool, Value::Null));
         let (ask, auto, plan) = (Supervision::Ask, Supervision::Auto, Supervision::Plan);
         for role in ROLES {
-            let asked = |call: &McpCall| !uses_unasked(Some(&role), auto, Some(call));
+            let asked = |call: &McpCall| !uses_unasked(Some(&role), auto, SERVER_NAME, Some(call));
             assert!(others.iter().all(asked), "{}", role.name);
             // And so is what the agent's backend does not say for sure.
-            assert!(!uses_unasked(Some(&role), auto, None), "{}", role.name);
+            let unsure = uses_unasked(Some(&role), auto, SERVER_NAME, None);
+            assert!(!unsure, "{}", role.name);
             // Out of plan mode, every session tool; in it, all but the two that start.
             assert_eq!(put_to_user(&role, ask), [""; 0], "{}", role.name);
             assert_eq!(put_to_user(&role, auto), [""; 0], "{}", role.name);

@@ -17,6 +17,7 @@ use crate::agent::{
 };
 use crate::builtin_mcp::RepoloreUse;
 use crate::schedules::{RunKind, Went};
+use crate::server_name::ServerName;
 use crate::sessions::{
     Launched, Restart, SessionOptions, SessionSettings, SessionStatus, Shared, relaunch,
 };
@@ -538,6 +539,7 @@ fn replaces(bench: &Bench, agent: &Agent) -> Launched {
         spec: agent.spec.clone(),
         repolore: RepoloreUse::None,
         devices: None,
+        server: ServerName::Plain,
         reread: None,
     };
     relaunch(&shared, bench.id, Restart::Settings).expect("starts, or need not")

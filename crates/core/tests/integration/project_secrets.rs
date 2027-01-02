@@ -42,7 +42,7 @@ fn started_in(core: &Core, project: &str, task: &str) -> Session {
 }
 
 /// One request to the core as the tool server makes it, and the core's answer.
-async fn asked(socket: &Path, request: Value) -> Value {
+pub(super) async fn asked(socket: &Path, request: Value) -> Value {
     let mut stream = UnixStream::connect(socket).await.expect("connects");
     stream
         .write_all(format!("{request}\n").as_bytes())
@@ -57,7 +57,7 @@ async fn asked(socket: &Path, request: Value) -> Value {
 }
 
 /// Calls the `configure` tool for `session` and returns whether it worked and what it said.
-async fn configure(socket: &Path, session: i64, arguments: Value) -> (bool, String) {
+pub(super) async fn configure(socket: &Path, session: i64, arguments: Value) -> (bool, String) {
     let request = json!({ "session": session, "tool": "configure", "arguments": arguments });
     let reply = asked(socket, request).await;
     let text = reply["text"].as_str().unwrap_or_default().to_string();
@@ -65,15 +65,15 @@ async fn configure(socket: &Path, session: i64, arguments: Value) -> (bool, Stri
 }
 
 /// A proposed change as the conversation shows it.
-struct Proposed {
-    request_id: String,
+pub(super) struct Proposed {
+    pub(super) request_id: String,
     title: String,
     detail: String,
     secret: Option<String>,
 }
 
 /// Skips ahead to the next proposed change.
-async fn proposed(bus: &mut Receiver<SessionEvent>) -> Proposed {
+pub(super) async fn proposed(bus: &mut Receiver<SessionEvent>) -> Proposed {
     loop {
         if let AgentEvent::ConfigProposed {
             request_id,
@@ -151,7 +151,7 @@ fn files_under(dir: &Path) -> Vec<std::path::PathBuf> {
     found
 }
 
-fn save(name: &str) -> Value {
+pub(super) fn save(name: &str) -> Value {
     json!({ "kind": "secret", "op": "save", "name": name, "why": WHY })
 }
 

@@ -219,6 +219,13 @@ impl Paths {
         self.data_dir.join("phone-push.key")
     }
 
+    /// The file with the name that agents other than Claude Code are given Swarmed's tool server
+    /// under (`server_name.rs`).
+    #[must_use]
+    pub fn tool_server_name(&self) -> PathBuf {
+        self.data_dir.join("tool-server.name")
+    }
+
     /// The file that lists the ACP agents sessions can run on, besides Claude Code.
     #[must_use]
     pub fn agents_config(&self) -> PathBuf {
