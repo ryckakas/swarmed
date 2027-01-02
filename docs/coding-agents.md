@@ -42,9 +42,8 @@ Swarmed's Ask no longer holds it back. Grok runs only on the sign-in
 it, so an xAI API key is not enough. A session started before you signed in says so. Grok also
 runs Claude Code's hooks and reads `CLAUDE.md` and its rules by itself, as part of its Claude
 Code compatibility; Swarmed leaves that as it is. In a folder Grok trusts (a task's worktree is
-one once its repository is), 1.0.92 runs the repository's hooks and starts the servers in its
-`.mcp.json` and `.grok/config.toml` as a session opens, without asking, and in a folder it does
-not trust it does neither: mind that before you run it on a branch someone else wrote.
+one once its repository is), 1.0.92 also runs the repository's own hooks as a session opens,
+without asking, and in a folder it does not trust it runs none of them.
 
 Cursor's installer puts `cursor-agent` in `~/.local/bin`, with an `agent` beside it that is the
 same program. Swarmed always runs `cursor-agent`, never `agent`: Grok Build installs an `agent`
@@ -76,6 +75,13 @@ Swarmed turns fast mode off in a session that does not ask for it, so that a fas
 elsewhere never carries over at its higher price. Its `context` option, the size of the context
 window, is left as the model has it. Each time a Cursor session starts again, Cursor reloads its
 conversation and goes on with it.
+
+**Servers that a repository sets up.** Most agents start the MCP servers that a repository's
+files name as a session opens, without asking: Codex those in `.codex/config.toml`, OpenCode in
+`opencode.json` and `.opencode/`, Antigravity in `.agents/mcp_config.json`, Claude Code in
+`.mcp.json`, also in a folder you have not decided about, and Grok Build in `.mcp.json` and
+`.grok/config.toml` in a folder it trusts. Such a server is a program that runs as you: mind that
+before you run an agent on a branch someone else wrote. Cursor was not tried.
 
 An agent other than Claude Code is offered for a session only while its program can be found: on
 your shell's `PATH`, or in `/opt/homebrew/bin`, `/usr/local/bin`, `~/.local/bin`,
@@ -1249,8 +1255,7 @@ Which servers are pointed:
   connects to; a
   server reached over HTTP, which runs apart and takes no argument from Swarmed; other browser
   servers, such as Puppeteer's or Browserbase's; and a server of the repository's `.mcp.json`
-  that Claude Code has not been allowed to start, which would start unasked if Swarmed handed
-  it over.
+  that you have not approved in Claude Code, which Swarmed hands to no agent.
 - **An agent's own server stays its own.** Codex keeps a server of its own configuration even
   when Swarmed hands it one of the same name, so its own Playwright MCP opens its own browser.
   To have Codex act in the task's browser, take the server out of `~/.codex/config.toml` and
@@ -1362,9 +1367,9 @@ name, as they are configured, secrets included. Nothing is copied into an agent'
   those over server-sent events, one with a `${...}` Swarmed cannot fill (a `${env:NAME}` that is
   not set, `${workspaceFolder}` and the like), and one with an `envFile`, which Swarmed does not
   read. Every one counts as switched on: Cursor keeps which are off for each project, which
-  Swarmed does not read. A repository's own `.cursor/mcp.json` is not read. Should one entry in
-  the file be one that Cursor's own checks reject, Cursor loads none of the file, while Swarmed
-  still reads the entries it can.
+  Swarmed does not read. Servers of a repository's own `.cursor/mcp.json` are not handed on.
+  Should one entry in the file be one that Cursor's own checks reject, Cursor loads none of the
+  file, while Swarmed still reads the entries it can.
 - Servers set up in Swarmed go to every agent, Claude Code included, in place of any of the same
   name. Their secrets are kept in the Keychain, and `mcp.toml` holds only their names.
 - A server from the repository's `.mcp.json` goes to other agents only after you approved it in
