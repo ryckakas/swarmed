@@ -2,7 +2,7 @@
 
 [← All decisions](README.md)
 
-**Status:** proposed, 2027-01-02. **From:** what the repository has done since December 2026.
+**Status:** accepted, 2027-01-02. **From:** what the repository has done since December 2026.
 
 ## Context
 

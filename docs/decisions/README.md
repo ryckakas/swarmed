@@ -21,7 +21,7 @@ the ones your change touches before you propose another way.
 | [12](0012-sign-ins-stay-with-their-programs.md) | Sign-ins stay with the programs that hold them | 2026-11-19 |
 | [13](0013-not-an-editor.md) | Swarmed is not an editor | 2026-12-11 |
 | [14](0014-few-general-tools.md) | Agents get few tools, and general ones | 2026-11-26 |
-| [15](0015-tests-hold-the-rules.md) | A rule that a test can hold is held by one | proposed, 2027-01-02 |
+| [15](0015-tests-hold-the-rules.md) | A rule that a test can hold is held by one | 2027-01-02 |
 
 ## When one is due
 
