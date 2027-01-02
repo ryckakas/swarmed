@@ -1699,8 +1699,8 @@ session gets the conversation alone, and the messages wait for the turn's end. O
 agent's hands over once. Where messages wait, a call Swarmed has not yet seen the agent report
 waits up to half a second for it, since the two arrive by different ways. An agent whose
 sub-agents' calls look like its own (Antigravity tells of no sub-agents) can be handed them by
-a sub-agent's call, and one that names the call otherwise than after the `swarmed` server and
-`read_session` is never handed any.
+a sub-agent's call, and one that names the call otherwise than after the server, by the name it
+was given it under, and `read_session` is never handed any.
 
 Claude Code may call `show_html` without asking; in Ask mode you are asked about the rest. A
 session with a [role](#roles) uses `list_sessions`, `read_session`, `send_message`,

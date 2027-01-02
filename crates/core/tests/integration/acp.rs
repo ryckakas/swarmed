@@ -44,7 +44,11 @@ async fn core_with(fx: &common::Fixture, backend: AcpBackend) -> Core {
         model_default: None,
         account_models: std::collections::BTreeMap::new(),
         default_model: None,
-        capabilities: Capabilities::default(),
+        // By which its script names Swarmed's server.
+        capabilities: Capabilities {
+            plain_server_name: true,
+            ..Capabilities::default()
+        },
         usage: None,
     };
     core.add_agent(info, Arc::new(backend));

@@ -71,8 +71,10 @@ to agents, sessions, roles or Swarmed's own tools keeps to.
 - **Claude Code has Swarmed's tool server as `swarmed`, any other agent under a name of the
   installation's own** (`Capabilities::plain_server_name`, `server_name.rs`). A text for agents
   that names the server has `{server}` there, filled in with the name that the session's agent was
-  given. An agent with such a name is handed no shared server that is called `swarmed` or by that
-  name (`mcp_servers_for` in `sessions.rs`).
+  given, and a call counts as one of Swarmed's only by that name (`peers/own_calls.rs`,
+  `roles::uses_unasked`), never by `swarmed` for every agent. An agent with a name of the
+  installation's own is handed no shared server that is called `swarmed` or by that name
+  (`mcp_servers_for` in `sessions.rs`).
 - **Configuration through `configure` alone, in three kinds** (`configure.rs`): done at once,
   proposed to the user, not reachable. A new setting goes into one on purpose; when unsure,
   propose. Out of reach: what widens what an agent may do or spend, what lets other devices in

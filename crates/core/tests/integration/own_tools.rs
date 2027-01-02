@@ -15,9 +15,13 @@ use swarmed_core::{
 use tokio::sync::broadcast::Receiver;
 
 use crate::common::{self, fixture, next, started_on, turn};
+use crate::project_secrets::{asked, configure, proposed, save};
 
 /// An agent other than Claude Code, of which nothing is known.
 const OTHER: &str = "other";
+
+/// This installation's name for the server, where a test says which it is.
+const GIVEN: &str = "swarmed_k7m2qd9x";
 
 /// Where Swarmed's own executable is.
 const SWARMED: &str = "/usr/local/bin/swarmed";
@@ -90,6 +94,23 @@ fn scripted() -> Arc<AcpBackend> {
     })
 }
 
+/// Where this installation's name for the server is written down.
+fn name_file(fx: &common::Fixture) -> PathBuf {
+    fx.paths.data_dir.join("tool-server.name")
+}
+
+/// Has this installation's name for the server be `name`, as if it was made before.
+fn is_named(fx: &common::Fixture, name: &str) {
+    std::fs::create_dir_all(&fx.paths.data_dir).expect("test setup");
+    std::fs::write(name_file(fx), name).expect("test setup");
+}
+
+/// This installation's name for the server.
+fn written_down(fx: &common::Fixture) -> String {
+    let kept = std::fs::read_to_string(name_file(fx));
+    kept.expect("is written down").trim_end().to_string()
+}
+
 /// The names of the servers `given` has.
 fn names(given: &SessionSpec) -> Vec<&str> {
     let servers = given.mcp_servers.iter();
@@ -144,6 +165,57 @@ async fn server_once_replaced(core: &Core, bus: &mut Receiver<SessionEvent>, id:
     named_in(&queued)
 }
 
+/// An implementer on `agent` with its agent running, which uses its session tools unasked.
+fn implementer_on(core: &Core, agent: &str) -> i64 {
+    let options = SessionOptions {
+        agent: Some(agent.into()),
+        role: Some("implementer".into()),
+        ..SessionOptions::default()
+    };
+    let session = core.session_new("demo", "one", &options).expect("creates");
+    core.session_start(session.id, Auth::Subscription)
+        .expect("starts");
+    session.id
+}
+
+/// What the stand-in agent is sent to call `send_message` of the server it calls `server`.
+fn calls(server: &str) -> String {
+    format!("call: mcp__{server}__send_message")
+}
+
+/// Skips ahead to the end of the next `count` turns of session `id`.
+async fn turns(bus: &mut Receiver<SessionEvent>, id: i64, count: usize) {
+    for _ in 0..count {
+        turn(bus, id).await;
+    }
+}
+
+/// Skips ahead to the next call that an agent reports.
+async fn called(bus: &mut Receiver<SessionEvent>) {
+    while !matches!(next(bus).await.event, AgentEvent::ToolUse { .. }) {}
+}
+
+/// Whether the user is asked about that call of session `id`'s agent. They refuse it.
+async fn is_asked(
+    core: &Core,
+    bus: &mut Receiver<SessionEvent>,
+    (id, server): (i64, &str),
+) -> bool {
+    core.session_send(id, &calls(server)).expect("sends");
+    loop {
+        match next(bus).await.event {
+            AgentEvent::PermissionRequest { request_id, .. } => {
+                core.session_deny(id, &request_id, "Not now.")
+                    .expect("refuses");
+                turn(bus, id).await;
+                return true;
+            }
+            AgentEvent::TurnDone { .. } => return false,
+            _ => {}
+        }
+    }
+}
+
 /// To the byte, since a rule in the user's own settings for Claude Code goes by the server's name.
 #[tokio::test]
 async fn claude_code_is_given_and_told_of_the_server_as_swarmed() {
@@ -175,8 +247,7 @@ async fn any_other_agent_is_given_the_server_under_one_name_however_its_session_
     let first = started_on(&core, OTHER);
     let given = server_of(&core, &mut bus, first).await;
 
-    let kept = std::fs::read_to_string(fx.paths.data_dir.join("tool-server.name"));
-    assert_eq!(kept.expect("is written down").trim_end(), given);
+    assert_eq!(written_down(&fx), given);
     let letters = given.strip_prefix("swarmed_").expect("says whose it is");
     let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit();
     assert!(letters.len() == 8 && letters.chars().all(plain), "{given}");
@@ -237,10 +308,8 @@ async fn any_other_agent_is_told_of_the_server_by_the_name_it_was_given() {
 #[tokio::test]
 async fn a_server_shared_with_any_other_agent_has_no_name_of_swarmed_s_own() {
     let fx = fixture();
-    std::fs::create_dir_all(&fx.paths.data_dir).expect("test setup");
-    let name = "swarmed_k7m2qd9x";
-    std::fs::write(fx.paths.data_dir.join("tool-server.name"), name).expect("test setup");
-    let codex = ["SWARMED", "swarmed", "swarmed-notes", name, "tracker"]
+    is_named(&fx, GIVEN);
+    let codex = ["SWARMED", "swarmed", "swarmed-notes", GIVEN, "tracker"]
         .map(|server| format!("[mcp_servers.{server}]\ncommand = \"{server}\"\n"))
         .concat();
     std::fs::write(&fx.paths.codex_config, codex).expect("test setup");
@@ -250,13 +319,90 @@ async fn a_server_shared_with_any_other_agent_has_no_name_of_swarmed_s_own() {
 
     started_on(&core, OTHER);
     let given = other.last();
-    assert_eq!(names(&given), ["swarmed-notes", "tracker", name]);
+    assert_eq!(names(&given), ["swarmed-notes", "tracker", GIVEN]);
     let own = given.mcp_servers.last().map(|server| &server.transport);
     assert!(
         matches!(own, Some(McpTransport::Stdio { command, .. }) if command == SWARMED),
         "{own:?}"
     );
     started_on(&core, CLAUDE);
-    let shared = ["SWARMED", "swarmed", "swarmed-notes", name, "tracker"];
+    let shared = ["SWARMED", "swarmed", "swarmed-notes", GIVEN, "tracker"];
     assert_eq!(names(&claude.last()), [&shared[..], &["swarmed"]].concat());
+}
+
+#[tokio::test]
+async fn a_role_s_session_tools_go_unasked_by_the_name_its_agent_was_given() {
+    let fx = fixture();
+    is_named(&fx, GIVEN);
+    let core = core_with(&fx, Arc::new(FakeBackend::default())).await;
+    let core = with_other(core, Arc::new(FakeBackend::default()));
+    let mut bus = core.subscribe();
+    for (agent, given, another) in [(CLAUDE, "swarmed", GIVEN), (OTHER, GIVEN, "swarmed")] {
+        let id = implementer_on(&core, agent);
+        assert!(!is_asked(&core, &mut bus, (id, given)).await, "{agent}");
+        assert!(is_asked(&core, &mut bus, (id, another)).await, "{agent}");
+    }
+}
+
+/// An agent started again in place of itself is given what a start works out then.
+#[tokio::test]
+async fn a_name_made_anew_counts_for_an_agent_from_its_next_start() {
+    let fx = fixture();
+    is_named(&fx, GIVEN);
+    let core = core_with(&fx, Arc::new(FakeBackend::default())).await;
+    let core = Arc::new(with_other(core, Arc::new(FakeBackend::default())));
+    let socket = core.serve_session_tools().expect("serves");
+    let mut bus = core.subscribe();
+    let id = implementer_on(&core, OTHER);
+    core.session_send(id, "slow").expect("sends");
+
+    std::fs::remove_file(name_file(&fx)).expect("is there");
+    configure(&socket, id, save("MADE_UP_KEY")).await;
+    let secret = proposed(&mut bus).await;
+    core.config_answer_secret(&secret.request_id, "a made-up value")
+        .expect("keeps");
+    let anew = written_down(&fx);
+    assert_ne!(anew, GIVEN);
+    core.session_enqueue(id, &calls(&anew)).expect("queues");
+    core.session_interrupt(id).expect("interrupts");
+    turn(&mut bus, id).await;
+
+    let events = turn(&mut bus, id).await;
+    let put_to_user = |event: &AgentEvent| matches!(event, AgentEvent::PermissionRequest { .. });
+    assert!(!events.iter().any(put_to_user), "{events:?}");
+    let called = AgentEvent::Text {
+        text: "called it".into(),
+    };
+    assert!(events.contains(&called), "{events:?}");
+    assert!(is_asked(&core, &mut bus, (id, GIVEN)).await);
+}
+
+#[tokio::test]
+async fn what_waits_is_handed_to_a_call_that_names_the_server_as_its_agent_was_given_it() {
+    let fx = fixture();
+    is_named(&fx, GIVEN);
+    let core = core_with(&fx, Arc::new(FakeBackend::default())).await;
+    let core = Arc::new(with_other(core, scripted()));
+    let socket = core.serve_session_tools().expect("serves");
+    let mut bus = core.subscribe();
+    let (reader, writer) = (started_on(&core, OTHER), started_on(&core, CLAUDE));
+    let mut read_as = async |server: &str| {
+        core.session_send(reader, &format!("reads {writer} as {server}"))
+            .expect("sends");
+        called(&mut bus).await;
+        core.peer_message(writer, reader, "a report")
+            .expect("queues");
+        let read = serde_json::json!({
+            "session": reader, "tool": "read_session", "arguments": { "session_id": writer }
+        });
+        let answer = asked(&socket, read).await;
+        let waits = core.session_queue(reader).expect("reads").len();
+        core.session_interrupt(reader).expect("interrupts");
+        // What still waits arrives in a turn of its own.
+        turns(&mut bus, reader, 1 + waits).await;
+        let text = answer["text"].as_str().expect("answers");
+        (text.contains("a report"), waits)
+    };
+    assert_eq!(read_as("swarmed").await, (false, 1));
+    assert_eq!(read_as(GIVEN).await, (true, 0));
 }

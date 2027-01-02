@@ -1953,7 +1953,7 @@ mod tests {
             panic!("not a request: {read:?}");
         };
         let role = crate::roles::find("implementer");
-        let unasked = |under| crate::roles::uses_unasked(role, under, mcp_call.as_ref());
+        let unasked = |under| crate::roles::uses_unasked(role, under, "swarmed", mcp_call.as_ref());
         assert!(!unasked(Supervision::Ask) && !unasked(Supervision::Auto));
     }
 

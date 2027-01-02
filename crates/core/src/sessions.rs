@@ -1664,6 +1664,7 @@ impl Core {
             spec,
             repolore,
             devices,
+            server,
         } = self.worked_out(session, task, &spool, auth)?;
         let reread = self.reread_for(on, &backend, &spec.auth);
         let shared = Shared {
@@ -1677,6 +1678,7 @@ impl Core {
             spec,
             repolore,
             devices,
+            server,
             reread,
         };
         launch(shared, id, Launch::UnlessRunning)?;
@@ -1794,6 +1796,7 @@ impl Core {
             spec,
             repolore,
             devices: devices.map(|devices| devices.ids),
+            server,
         })
     }
 
@@ -3099,6 +3102,8 @@ struct Renewed {
     guidance: Option<String>,
     /// The ids of the task's devices these name; `None` in a chat.
     devices: Option<DeviceIds>,
+    /// What Swarmed's own tool server is called among the servers.
+    server: ServerName,
 }
 
 impl From<Worked> for Renewed {
@@ -3108,6 +3113,7 @@ impl From<Worked> for Renewed {
             mcp_servers: worked.spec.mcp_servers,
             guidance: worked.spec.append_system_prompt,
             devices: worked.devices,
+            server: worked.server,
         }
     }
 }
@@ -3119,6 +3125,8 @@ struct Worked {
     repolore: RepoloreUse,
     /// The ids of the task's devices `spec` names; `None` in a chat.
     devices: Option<DeviceIds>,
+    /// What `spec` gives it Swarmed's own tool server as.
+    server: ServerName,
 }
 
 /// The sessions whose agent is running, and the channel their events are published on.
@@ -3996,6 +4004,9 @@ struct Shared {
     repolore: RepoloreUse,
     /// The ids of the task's devices `spec` names; `None` in a chat.
     devices: Option<DeviceIds>,
+    /// What `spec` gives the agent Swarmed's own tool server as, which its calls of Swarmed's tools
+    /// are known by.
+    server: ServerName,
     /// What has the models of the session's account read again when its agent reports a new
     /// Claude Code: only for a session on Claude Code on a subscription sign-in
     /// (`claude_models.rs`).
@@ -4085,6 +4096,7 @@ fn launch(mut shared: Shared, id: i64, how: Launch) -> Result<Launched> {
     // A new process has heard nothing yet and has nothing turned on.
     lock(&live.sent).remove(&id);
     live.remote_ends(id);
+    live.own_calls.started(id, shared.server.as_str());
     // Nor does it answer a tool call an app asked of a run this takes the place of, whose end
     // forgets nobody while this one runs: who waits hears now, not when the wait is over.
     live.apps.end(id);
@@ -4152,6 +4164,7 @@ fn relaunch(shared: &Shared, id: i64, why: Restart) -> Result<Launched> {
         next.spec.mcp_servers = renewed.mcp_servers;
         next.spec.append_system_prompt = renewed.guidance;
         next.devices = renewed.devices;
+        next.server = renewed.server;
     }
     next.spec.model = session.model;
     next.spec.supervision = session.supervision;
@@ -4414,7 +4427,8 @@ fn allow_unasked(shared: &Shared, id: i64, event: &AgentEvent) -> bool {
         return false;
     };
     let role = session.role.as_deref().and_then(roles::find);
-    if !roles::uses_unasked(role, session.supervision, mcp_call.as_ref()) {
+    let given = shared.server.as_str();
+    if !roles::uses_unasked(role, session.supervision, given, mcp_call.as_ref()) {
         return false;
     }
     let request_id = request_id.clone();
@@ -4668,6 +4682,7 @@ mod tests {
             mcp_servers: vec![],
             guidance: Some("# The task's devices".into()),
             devices: Some(DeviceIds::default()),
+            server: ServerName::Plain,
         })
     }
 
@@ -4873,6 +4888,7 @@ mod tests {
             mcp_servers: vec![],
             guidance: None,
             devices: Some(ids("new")),
+            server: ServerName::Plain,
         };
         lock(&live.restarts).insert(7, Restart::Renewed(anew));
         assert_eq!(live.devices_known(7), Some(ids("new")));
