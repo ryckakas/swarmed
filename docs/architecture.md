@@ -3,7 +3,8 @@
 [← Back to README](../README.md)
 
 How Swarmed is built. The rules a change keeps to are beside this page, one for each area, in
-[`docs/development`](development).
+[`docs/development`](development). Why it is built so, and what was rejected, is in
+[Decisions](decisions/README.md).
 
 ```text
 crates/

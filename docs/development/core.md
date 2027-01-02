@@ -8,6 +8,14 @@ How it is built is in [Architecture](../architecture.md). These are the rules a 
 
 - **Core first.** Everything lands in `swarmed-core`, as typed operations that know nothing of
   their front ends, and is driven from the CLI before any UI touches it.
+- **What differs by kind goes behind a strategy**
+  ([why](../decisions/0007-strategies-for-what-differs.md)). An agent, an issue tracker, a device
+  platform and a cloud provider are kinds. Shared code asks what one can do or how it does it, never
+  which one it is, and one place for each set turns the stored name into its strategy. For agents,
+  [Speaking to agents](agents-and-sessions.md#speaking-to-agents) says where each thing goes. Devices
+  (`devices.rs`), trackers (`issues.rs`, `trackers.rs`) and cloud providers (`cloud.rs`) still have a
+  `match` on their enum wherever they differ. Add no arm and no comparison to those: put the part
+  that needs it behind a strategy first.
 - **The app crate holds no logic.** A command in `crates/app/src/commands.rs` calls one core
   function; anything new is added to the core and tested there first. A command that reads much
   or waits runs off the main thread (`#[tauri::command(async)]`); one whose order matters stays

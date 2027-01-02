@@ -122,6 +122,7 @@ written from the files below, which can also be read here:
   Swarmed gives them
 - [The `swarmed` command](docs/command.md)
 - [Architecture](docs/architecture.md): how it is built
+- [Decisions](docs/decisions/README.md): why it is built so, and what was rejected
 - [Development](docs/development/commands.md): building, running and checking it, and beside that
   page the rules for each area of the code
 - [Security](SECURITY.md): what Swarmed keeps, what it hands on, and reporting a vulnerability

@@ -11,6 +11,11 @@ The front end is React and TypeScript, in `ui/`. These are the rules a change to
   both together.
 - **UI logic lives in pure, tested functions** (`tree.ts`, `transcript.ts`); components and the
   store stay thin.
+- **Ask what an agent, a tracker or a platform can do, never which one it is**
+  ([why](../decisions/0007-strategies-for-what-differs.md)). What it can do comes from the core, as
+  `AgentInfo.capabilities` does; its name and its icon are in one table for each set, as agents' are
+  in `providerIcons.ts`. The comparisons that are still there go with
+  [#1020](https://github.com/ryckakas/swarmed/issues/1020) and after it: add none.
 - **One place each:** a shortcut in the `ui/src/hotkeys.ts` table, never a key handler of its
   own; every dialog is `Dialog` (`Dialog.tsx`, the one `<dialog>`, as `dialogs.test.ts` checks),
   never a frame or class of its own.

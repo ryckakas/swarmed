@@ -11,8 +11,8 @@ to agents, sessions, roles or Swarmed's own tools keeps to.
   assume for ACP agents what only Claude Code has (allow rules, appended instructions, its
   config). `agent/claude.rs` alone knows Claude Code's JSON shapes, and tolerates unknown
   messages.
-- **Ask what an agent can do or how it does it, never which agent it is.** What is specific to
-  one goes:
+- **Ask what an agent can do or how it does it, never which agent it is**
+  ([why](../decisions/0007-strategies-for-what-differs.md)). What is specific to one goes:
   - what it can do, as a yes, a no or a value: a field of `Capabilities` (`agents.rs`), set in its
     entry in `agent_setup.rs`. An agent the user set up by hand has the default, none of it;
   - how a session on it runs, and what it is asked or sent there: a method of `AgentBackend`

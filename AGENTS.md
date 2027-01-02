@@ -15,6 +15,7 @@ alone does not tell you.
 | --- | --- |
 | build, run or test anything, and before every push | [Building, running and checking](docs/development/commands.md) |
 | need to know how the parts fit together | [Architecture](docs/architecture.md) |
+| want to build something in another way than it is, or choose what is costly to reverse | [Decisions](docs/decisions/README.md) |
 | add or move logic, an app command or a crate's code; store or configure anything; touch what several running Swarmeds share | [The core, its front ends and what is stored](docs/development/core.md) |
 | touch agents, sessions, sub-agents, roles, or the tools and guidance agents get | [Agents, their sessions and their tools](docs/development/agents-and-sessions.md) |
 | handle a secret, a file path, a terminal, usage figures, or anything an agent, a web page, a branch or GitHub wrote | [Secrets, what is the user's alone, and untrusted content](docs/development/secrets-and-untrusted-content.md) |
@@ -28,8 +29,9 @@ A feature's mechanics, and the reasons behind them, are in its module's doc comm
 the top of a Rust file, the comment above a UI function or component): read it before changing the
 feature.
 
-The plan and its decision log are in `.plans/rust-agent-orchestrator/plan.md`, in the main checkout
-only: it is not committed.
+The first plan is in `.plans/rust-agent-orchestrator/plan.md`, in the main checkout only: it is not
+committed, and is history. What was decided and still holds is in
+[Decisions](docs/decisions/README.md).
 
 ## Rules for every change
 
@@ -38,6 +40,9 @@ only: it is not committed.
   by hand goes to an agent, or to the editor they already use.
 - **Core first.** Logic goes into the core, tested there. The app, the command and the UI stay thin
   over it.
+- **Ask what it can do, never which one it is.** What differs between agents, issue trackers, device
+  platforms or cloud providers goes behind a strategy of each. Shared code names none of them
+  ([why](docs/decisions/0007-strategies-for-what-differs.md)).
 - **The user's repository is the user's.** Swarmed, the app, writes nothing of its own into it, and
   commits, pushes or publishes nothing from it unless the user asked for it. What agents may do in
   this repository is under [Commits and pull requests](#commits-and-pull-requests).
@@ -57,6 +62,9 @@ Each fact has one place, and changes there in the same change as the code:
 
 - **How a feature works and why:** its module's doc comment.
 - **A rule that holds across an area:** that area's doc in `docs/development`.
+- **A decision that is costly to reverse or holds across several areas,** where there was a real
+  alternative: a record in [`docs/decisions`](docs/decisions/README.md), never rewritten once
+  accepted.
 - **A command:** `docs/development/commands.md`.
 - **What users read:** `README.md`, `SECURITY.md` and `docs/`. A change that makes a claim there
   untrue updates it.
