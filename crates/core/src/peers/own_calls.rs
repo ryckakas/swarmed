@@ -132,9 +132,14 @@ enum Claim {
 
 impl OwnCalls {
     /// Notes that session `id`'s agent was started with Swarmed's tool server as `given`, which
-    /// its calls are known by from now on.
+    /// its calls are known by from now on. Nothing of a run that it takes the place of is under
+    /// way any more: how that one's calls end is never followed.
     pub(crate) fn started(&self, id: i64, given: &str) {
-        lock(&self.sessions).entry(id).or_default().given = given.to_string();
+        let anew = UnderWay {
+            given: given.to_string(),
+            ..UnderWay::default()
+        };
+        lock(&self.sessions).insert(id, anew);
     }
 
     /// Follows an event of session `id`'s agent, or of a sub-agent of its. Of an agent that was
@@ -312,8 +317,13 @@ fn arguments<'a>((server, tool): (&str, &str), name: &str, input: &'a Value) -> 
 /// Whether a tool's name is that of `server` and `tool`, with something such as `__` or `.`
 /// between them and perhaps `mcp` before: `mcp__swarmed__read_session`,
 /// `mcp.swarmed.read_session`, `swarmed_read_session`. Anything else before them is another
-/// server's name, one that only ends as this one does.
+/// server's name, one that only ends as this one does. A name that begins with `mcp__` is always
+/// joined by `__`, so whatever else is in it is a part of the server's name or the tool's.
 fn names((server, tool): (&str, &str), name: &str) -> bool {
+    if let Some(named) = name.strip_prefix("mcp__") {
+        let called = named.strip_prefix(server);
+        return called.and_then(|rest| rest.strip_prefix("__")) == Some(tool);
+    }
     let Some(before) = name.strip_suffix(tool) else {
         return false;
     };
@@ -475,6 +485,41 @@ mod tests {
         calls.started(1, "swarmed_2345abcd");
         calls.follow(1, &reads("e", "swarmed_k7m2qd9x"));
         assert_eq!(claimed(), Claim::Unseen, "an earlier name");
+    }
+
+    #[test]
+    fn a_start_begins_with_nothing_under_way() {
+        let calls = of_plain_names();
+        let input = json!({ "session_id": 7 });
+        let reads = call("a", "mcp__swarmed__read_session", input);
+        let claimed = || calls.claim(1, &Called::Read(7), false);
+        let after_a_start = [reads.clone(), of_sub(reads.clone())].map(|under_way| {
+            calls.follow(1, &under_way);
+            calls.started(1, SERVER_NAME);
+            claimed()
+        });
+        assert_eq!(after_a_start, [Claim::Unseen; 2]);
+        calls.follow(1, &reads);
+        assert_eq!(claimed(), Claim::Own, "the new agent's");
+    }
+
+    #[test]
+    fn a_name_that_begins_with_mcp_and_two_underscores_is_read_exactly() {
+        let given = [SERVER_NAME, "swarmed_k7m2qd9x"];
+        let read = json!({ "session_id": 7 });
+        let others = given.map(|given| {
+            let names = [
+                format!("mcp__{given}___read_session"),
+                format!("mcp__-{given}__read_session"),
+                format!("mcp___{given}__read_session"),
+                format!("mcp__{given}_read_session"),
+            ];
+            names.map(|name| read_by(&name, &read, given))
+        });
+        assert_eq!(others, [[None; 4]; 2]);
+        // No other form is held to one way of joining them.
+        let titles = given.map(|given| read_by(&format!("{given}: read_session"), &read, given));
+        assert_eq!(titles, [Some(7); 2]);
     }
 
     #[test]
