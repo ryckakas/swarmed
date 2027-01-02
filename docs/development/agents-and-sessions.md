@@ -45,7 +45,9 @@ to agents, sessions, roles or Swarmed's own tools keeps to.
   and the front ends act on two names (`ACTED_ON` in `agent/mod.rs`). The ACP backend gives one only
   to what it makes into one itself (`on_plan`); of the title, the name and the kind that an agent
   sends, it takes the first that is not on the list (`tool_name`). A new name that is acted on goes
-  on the list, which the tests go through.
+  on the list, which the tests go through. A plan that is asked about has a row in the conversation
+  with its whole text, above the request: the window's prompt does not print it, and the command
+  line prints it with its question.
 - **Guidance has one way in** (`Core::guidance`, `SessionSpec::append_system_prompt`): Claude
   Code takes it as its system prompt, an ACP agent with its first message after each start.
 - **A short text outside every session is asked for through `Core::asks` alone** (`asking.rs`): a

@@ -24,6 +24,11 @@
 - "make a plan": presents a plan as Cursor does, by `cursor/create_plan`, and waits. Approved,
   it ends its turn, as Cursor does, or with FAKE_ACP_PLAN_BUILDS=1 sets to work on it at once;
   sent back, it says why; cancelled, it says so and waits for the turn to be cancelled;
+- "make a plan <how>": the same, changed by the words in <how>: with "unnamed" no call makes the
+  plan and its request names none, with "shown" the call it names was shown before, as any other
+  is, with "ended" that one has ended too, with "empty" the plan has no text, and with "twice" a
+  second request under the same call, for LATER_PLAN, comes while the first waits: it goes on once
+  both are answered, by the later answer;
 - "plan after": ends its turn, then presents a plan as "make a plan" does, outside any turn;
 - "task": starts a sub-agent as Cursor does, which reads a file and hands back what it found;
 - "wake": ends its turn, then carries on by itself, as an agent whose timer went off does;
@@ -135,7 +140,7 @@ EFFORT = [{"id": "reasoning_effort", "currentValue": "medium",
           ] if os.environ.get("FAKE_ACP_EFFORT") == "1" else []
 state = {"pending_prompt": None, "tool": None, "permission_id": None, "requests": 100,
          "subagents": False, "child_updates": False, "child": None, "picker": False, "set": [],
-         "chosen": {}, "cursor_subagents": False, "plan_id": None, "grok": None, "opened": None}
+         "chosen": {}, "cursor_subagents": False, "plan_ids": [], "grok": None, "opened": None}
 
 
 def levels(*names):
@@ -200,24 +205,48 @@ def set_option(request_id, params):
 
 PLAN_CALL = "call-plan"
 PLAN = "# Add a README\n\n1. Write README.md.\n"
+LATER_PLAN = PLAN + "2. Link to it.\n"
 
 
-def make_plan(session):
-    """A plan as Cursor presents one: its call, the plan as a list, then the request it waits on."""
-    update(session, {"sessionUpdate": "tool_call", "toolCallId": PLAN_CALL, "title": "Create Plan",
-                     "kind": "other", "status": "pending", "rawInput": {"_toolName": "createPlan"}})
-    update(session, {"sessionUpdate": "tool_call_update", "toolCallId": PLAN_CALL,
-                     "title": "Create Plan: Add a README",
-                     "rawInput": {"_toolName": "createPlan", "name": "Add a README", "plan": PLAN}})
+def make_plan(session, how=()):
+    """A plan as Cursor presents one: its call, the plan as a list, then the request it waits on.
+    The words in `how` change that, as said at the top."""
+    plan = "" if "empty" in how else PLAN
+    state["session"] = session
+    state["plan_call"] = None if "unnamed" in how else PLAN_CALL
+    if "shown" in how or "ended" in how:
+        update(session, {"sessionUpdate": "tool_call", "toolCallId": PLAN_CALL, "title": "Think it over",
+                         "kind": "other", "status": "pending", "rawInput": {"about": "README.md"}})
+        if "ended" in how:
+            plan_call_update({"status": "completed"})
+    elif "unnamed" not in how:
+        update(session, {"sessionUpdate": "tool_call", "toolCallId": PLAN_CALL, "title": "Create Plan",
+                         "kind": "other", "status": "pending", "rawInput": {"_toolName": "createPlan"}})
+        update(session, {"sessionUpdate": "tool_call_update", "toolCallId": PLAN_CALL,
+                         "title": "Create Plan: Add a README",
+                         "rawInput": {"_toolName": "createPlan", "name": "Add a README", "plan": plan}})
     update(session, {"sessionUpdate": "plan", "entries": [
         {"content": "Write README.md", "priority": "medium", "status": "pending"}]})
+    ask_about_plan(plan)
+    if "twice" in how:
+        ask_about_plan(LATER_PLAN)
+
+
+def ask_about_plan(plan):
     state["requests"] += 1
-    state["plan_id"] = state["requests"]
-    state["session"] = session
+    state["plan_ids"].append(state["requests"])
+    named = {"toolCallId": state["plan_call"]} if state["plan_call"] else {}
     send({"id": state["requests"], "method": "cursor/create_plan", "params": {
-        "toolCallId": PLAN_CALL, "name": "Add a README", "overview": "Give the repository a README.",
-        "plan": PLAN, "todos": [{"id": "write", "content": "Write README.md", "status": "pending"}],
+        **named, "name": "Add a README", "overview": "Give the repository a README.",
+        "plan": plan, "todos": [{"id": "write", "content": "Write README.md", "status": "pending"}],
         "isProject": False, "phases": []}})
+
+
+def plan_call_update(more):
+    """An update of the call that made the plan, if one did."""
+    if state["plan_call"]:
+        update(state["session"], {"sessionUpdate": "tool_call_update", "toolCallId": state["plan_call"],
+                                  **more})
 
 
 def plan_answered(result):
@@ -227,14 +256,16 @@ def plan_answered(result):
         # The turn's own cancellation follows, which ends it.
         chunk(session, "plan: cancelled")
         return
+    if state["plan_ids"]:
+        # The later request still waits, and its answer is the one that counts.
+        return
     if outcome["outcome"] == "rejected":
-        update(session, {"sessionUpdate": "tool_call_update", "toolCallId": PLAN_CALL, "status": "failed"})
+        plan_call_update({"status": "failed"})
         chunk(session, "plan rejected: " + outcome.get("reason", "(no reason)"))
         return finish()
-    update(session, {"sessionUpdate": "tool_call_update", "toolCallId": PLAN_CALL, "status": "in_progress",
-                     "content": [{"type": "content", "content": {"type": "text",
-                                  "text": "Plan saved to file:///plans/readme.plan.md"}}]})
-    update(session, {"sessionUpdate": "tool_call_update", "toolCallId": PLAN_CALL, "status": "completed"})
+    plan_call_update({"status": "in_progress", "content": [{"type": "content", "content": {
+        "type": "text", "text": "Plan saved to file:///plans/readme.plan.md"}}]})
+    plan_call_update({"status": "completed"})
     if os.environ.get("FAKE_ACP_PLAN_BUILDS") == "1":
         update(session, {"sessionUpdate": "tool_call", "toolCallId": "call-write", "title": "Edit README.md",
                          "kind": "edit", "status": "completed", "rawInput": {"path": "README.md"}})
@@ -884,8 +915,8 @@ def on_prompt(request_id, params):
     elif text == "model":
         chunk(session, "model: " + state.get("model", "fake/default"))
         finish()
-    elif text == "make a plan":
-        make_plan(session)
+    elif text.startswith("make a plan"):
+        make_plan(session, text.split()[3:])
     elif text == "plan after":
         chunk(session, "Done for now.")
         finish()
@@ -1112,8 +1143,8 @@ for line in sys.stdin:
     elif method == "session/cancel":
         usage = WARM_USAGE if state.pop("usage_on_cancel", False) else None
         finish("cancelled", usage=usage)
-    elif method is None and request_id == state["plan_id"]:
-        state["plan_id"] = None
+    elif method is None and request_id in state["plan_ids"]:
+        state["plan_ids"].remove(request_id)
         plan_answered(message["result"])
     elif method is None and request_id == state["permission_id"] and state["grok"] == "spawn":
         grok_spawn_answered(message["result"])

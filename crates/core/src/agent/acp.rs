@@ -21,9 +21,11 @@
 //!
 //! Cursor presents the plan it makes in its plan mode by a request of its own,
 //! `cursor/create_plan`, which is shown and asked about as Claude Code's plan is, so that the
-//! core and front ends treat it alike (`on_plan`). Once approved, Cursor ends its turn without
-//! carrying the plan out, which its own app starts a turn for: here it is told to, in the same
-//! turn (`carry_out_plan`).
+//! core and front ends treat it alike (`on_plan`). Each such request has a row with its whole plan
+//! above it: that of the call it names, or one of Swarmed's own where it names none, or one that
+//! has a row already (`present_plan`). Once approved, Cursor ends its turn without carrying the
+//! plan out, which its own app starts a turn for: here it is told to, in the same turn
+//! (`carry_out_plan`).
 //!
 //! That plan is the only call named here by a name the core and front ends act on ([`ACTED_ON`]).
 //! Any other, but one that starts a sub-agent, goes by the agent's own words for it, its title,
@@ -41,7 +43,7 @@
 //! conversations it keeps of some folders (`listed.rs`), and an earlier conversation can be
 //! opened only to record what the agent replays of it as it loads it (`replay.rs`).
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
@@ -261,7 +263,7 @@ enum Approval {
     /// None was approved, or the agent is at work on it.
     #[default]
     None,
-    /// Approved in the turn under way: the call that presented it.
+    /// Approved in the turn under way: the call that presented it, empty if the agent named none.
     InTurn(String),
     /// Approved, and the turn ended while the session still planned: carried out once it no
     /// longer does (`plan_after_turn`).
@@ -383,8 +385,9 @@ fn option_values(opened: &Value, id: &str) -> Vec<String> {
     values.map_or_else(Vec::new, |values| values.iter().filter_map(value).collect())
 }
 
-/// What the ids of a conversation's permission requests start with: this process and the time,
-/// so that no two starts of an agent, by this Swarmed or another, give the same id.
+/// What the ids Swarmed gives in a conversation, to permission requests and to the rows of plans,
+/// are made with: this process and the time, so that no two starts of an agent, by this Swarmed or
+/// another, give the same id.
 ///
 /// The agent's own ids would not do: they may count from the same number again each time it
 /// starts. An answer to a request of an earlier start, such as from a phone that was away,
@@ -402,9 +405,19 @@ struct PendingPermission {
     id: Value,
     allow: Option<String>,
     reject: Option<String>,
-    /// For Cursor presenting a plan (`on_plan`), the call that made it. Such a request is
-    /// answered with a word on the plan rather than one of the options a permission offers.
-    plan: Option<String>,
+    /// For Cursor presenting a plan (`on_plan`), that plan. Such a request is answered with a
+    /// word on the plan rather than one of the options a permission offers.
+    plan: Option<Presented>,
+}
+
+/// A plan the agent presented and waits to have approved.
+#[derive(Debug)]
+struct Presented {
+    /// The call that made it, by the agent's own id; empty if the agent named none.
+    call: String,
+    /// The plan's own row, if it is not that call's. The answer to the plan ends it, since no
+    /// update of the agent's does.
+    row: Option<String>,
 }
 
 /// What one speaker in a conversation has said and done and not yet passed on: the agent
@@ -422,9 +435,19 @@ struct Voice {
     unannounced: HashMap<String, Value>,
     /// The latest details of the calls shown and not yet ended, by id.
     open: HashMap<String, Value>,
+    /// The ids of the calls shown that have ended, since a plan's request can still name one
+    /// (`present_plan`).
+    ended: HashSet<String>,
 }
 
 impl Voice {
+    /// The latest details of the call `id`, which ends now, if it was shown.
+    fn end(&mut self, id: &str) -> Option<Value> {
+        let (id, tool) = self.open.remove_entry(id)?;
+        self.ended.insert(id);
+        Some(tool)
+    }
+
     fn tool_mut(&mut self, id: &str) -> Option<&mut Value> {
         self.unannounced
             .get_mut(id)
@@ -477,8 +500,8 @@ struct Conversation {
     permissions: HashMap<String, PendingPermission>,
     /// See [`asking_stem`].
     asking_stem: String,
-    /// How many requests have been given an id.
-    asked: u64,
+    /// How many ids Swarmed has given in this conversation (`new_id`).
+    given: u64,
     /// The MCP servers given to the agent, by name, in ACP's shape.
     passed: Vec<(String, Value)>,
     /// While an old conversation is loaded the agent replays it; Swarmed has it stored already,
@@ -549,7 +572,7 @@ impl Conversation {
             context: None,
             permissions: HashMap::new(),
             asking_stem: asking_stem(),
-            asked: 0,
+            given: 0,
             passed: Vec::new(),
             replaying: false,
             recording: None,
@@ -1193,8 +1216,7 @@ impl Conversation {
         input: Value,
         description: Option<String>,
     ) {
-        self.asked += 1;
-        let request_id = format!("{}{}", self.asking_stem, self.asked);
+        let request_id = self.new_id();
         self.emit(AgentEvent::PermissionRequest {
             request_id: request_id.clone(),
             tool_name,
@@ -1205,6 +1227,12 @@ impl Conversation {
             mcp_call: None,
         });
         self.permissions.insert(request_id, pending);
+    }
+
+    /// An id of Swarmed's own, which it gives once in this conversation. See [`asking_stem`].
+    fn new_id(&mut self) -> String {
+        self.given += 1;
+        format!("{}{}", self.asking_stem, self.given)
     }
 
     /// A permission request is a partial update to the same tool call, including calls
@@ -1230,16 +1258,17 @@ impl Conversation {
     /// that name, which the core and front ends act on: approving it ends plan mode.
     async fn on_plan(&mut self, id: &Value, params: &Value) {
         let call = str_of(params, "toolCallId").unwrap_or_default();
+        let input = json!({ "plan": str_of(params, "plan").unwrap_or_default() });
+        let row = self.present_plan(call, &input);
         let pending = PendingPermission {
             id: id.clone(),
             allow: None,
             reject: None,
-            plan: Some(call.to_string()),
+            plan: Some(Presented {
+                call: call.to_string(),
+                row,
+            }),
         };
-        let input = json!({ "plan": str_of(params, "plan").unwrap_or_default() });
-        if !call.is_empty() {
-            self.present_plan(call, &input);
-        }
         if self.allows_unasked() {
             return self.answer(&pending, true, None).await;
         }
@@ -1249,28 +1278,34 @@ impl Conversation {
         self.ask(pending, PLAN_TOOL.to_string(), input, description);
     }
 
-    /// Shows Cursor's call `call` that made the plan `input` holds as the call front ends know
-    /// a plan by. It was held back until now (`on_tool`), so that the plan is shown once.
-    fn present_plan(&mut self, call: &str, input: &Value) {
-        if self.own.open.contains_key(call) {
-            return;
+    /// Shows the plan `input` holds as the call front ends know a plan by: Cursor's call `call`
+    /// that made it, which was held back until now (`on_tool`), so that the plan is shown once.
+    /// Where `call` is empty, or has a row already, the plan gets one of its own, whose id this
+    /// returns.
+    fn present_plan(&mut self, call: &str, input: &Value) -> Option<String> {
+        let shown = self.own.open.contains_key(call) || self.own.ended.contains(call);
+        let apart = call.is_empty() || shown;
+        let row = apart.then(|| format!("plan-{}", self.new_id()));
+        if !call.is_empty() {
+            // Once it is in `open`, what the agent still says of it makes no second row.
+            let held = self.own.unannounced.remove(call);
+            let known = || held.unwrap_or_else(|| json!({ "toolCallId": call }));
+            self.own.open.entry(call.to_string()).or_insert_with(known);
         }
-        let held = self.own.unannounced.remove(call);
-        let known = held.unwrap_or_else(|| json!({ "toolCallId": call }));
-        self.own.open.insert(call.to_string(), known);
         self.flush_text(None);
         self.emit(AgentEvent::ToolUse {
-            id: call.to_string(),
+            id: row.as_deref().unwrap_or(call).to_string(),
             name: PLAN_TOOL.to_string(),
             input: input.clone(),
         });
+        row
     }
 
     /// Answers a request the agent waits on: allowed or not, and for a plan, why not, which
     /// the agent is shown.
     async fn answer(&mut self, pending: &PendingPermission, allow: bool, reason: Option<&str>) {
         let outcome = match &pending.plan {
-            Some(call) => self.plan_answered(call, allow, reason),
+            Some(plan) => self.plan_answered(plan, allow, reason),
             None => option_outcome(pending, allow),
         };
         let response =
@@ -1278,12 +1313,22 @@ impl Conversation {
         self.write(&response).await;
     }
 
-    /// The answer to the plan the agent presented by `call`. One approved in a turn is carried
-    /// out by the end of that turn, if the agent has not set to work on it by then.
-    fn plan_answered(&mut self, call: &str, allow: bool, reason: Option<&str>) -> Value {
+    /// The answer to the plan the agent presented as `plan`, which ends a row of the plan's own.
+    /// One approved in a turn is carried out by the end of that turn, if the agent has not set to
+    /// work on it by then.
+    fn plan_answered(&mut self, plan: &Presented, allow: bool, reason: Option<&str>) -> Value {
+        if let Some(row) = &plan.row {
+            self.emit(AgentEvent::ToolResult {
+                tool_use_id: row.clone(),
+                content: reason.unwrap_or_default().to_string(),
+                is_error: !allow,
+                images: Vec::new(),
+                returned: Vec::new(),
+            });
+        }
         self.plan = Approval::None;
         if allow && self.in_turn() {
-            self.plan = Approval::InTurn(call.to_string());
+            self.plan = Approval::InTurn(plan.call.clone());
         }
         plan_outcome(allow, reason)
     }
@@ -1561,6 +1606,7 @@ impl Conversation {
         };
         if new {
             voice.open.remove(id);
+            voice.ended.remove(id);
             voice.unannounced.insert(id.to_string(), update.clone());
         } else if let Some(known) = voice.tool_mut(id) {
             merge_tool(known, update);
@@ -1583,7 +1629,7 @@ impl Conversation {
     /// a shell it put in the background.
     fn end_tool(&mut self, id: &str, update: &Value, child: Option<&str>) {
         let printed = self.printed.take(id);
-        let tool = self.voice(child).and_then(|voice| voice.open.remove(id));
+        let tool = self.voice(child).and_then(|voice| voice.end(id));
         let mut taking = Taking::default();
         let handed_back = child
             .is_none()
@@ -3023,6 +3069,111 @@ mod tests {
             .tasks
             .iter()
             .for_each(tokio::task::AbortHandle::abort);
+    }
+
+    /// The row of the scripted agent's plan, by the call that made it, and how it ends.
+    fn plan_call(ends: Option<(&str, bool)>) -> AgentEvent {
+        let id = "call-plan".to_string();
+        ends.map_or_else(
+            || AgentEvent::ToolUse {
+                id: id.clone(),
+                name: PLAN_TOOL.into(),
+                input: json!({ "plan": "# Add a README\n\n1. Write README.md.\n" }),
+            },
+            |(content, is_error)| AgentEvent::ToolResult {
+                tool_use_id: id.clone(),
+                content: content.into(),
+                is_error,
+                images: vec![],
+                returned: vec![],
+            },
+        )
+    }
+
+    /// Every event of a turn in which the scripted agent makes a plan as Cursor does and is told
+    /// `answer` about it, but for the first two, which say what it runs on and could run on.
+    async fn whole_turn(answer: impl Fn(String) -> AgentCommand) -> Vec<AgentEvent> {
+        let mut handle = talking(&[CURSOR], Supervision::Ask, None, HOLD_LIMIT);
+        tell(&handle, AgentCommand::UserMessage("make a plan".into()));
+        let request = |event: &AgentEvent| matches!(event, AgentEvent::PermissionRequest { .. });
+        let mut events = heard_until(&mut handle, request).await;
+        let Some(AgentEvent::PermissionRequest { request_id, .. }) = events.last_mut() else {
+            panic!("not asked");
+        };
+        // The id of a request differs from start to start.
+        let request_id = std::mem::replace(request_id, "a request".into());
+        tell(&handle, answer(request_id));
+        events.extend(heard_until(&mut handle, turn_done).await);
+        handle
+            .tasks
+            .iter()
+            .for_each(tokio::task::AbortHandle::abort);
+        let opened: Vec<AgentEvent> = events.drain(..2).collect();
+        assert!(
+            matches!(
+                opened[..],
+                [AgentEvent::Init { .. }, AgentEvent::ModelsListed { .. }]
+            ),
+            "{opened:?}"
+        );
+        events
+    }
+
+    #[tokio::test]
+    async fn a_plan_that_its_call_makes_is_that_call_from_its_row_to_its_end() {
+        let asked = AgentEvent::PermissionRequest {
+            request_id: "a request".into(),
+            tool_name: PLAN_TOOL.into(),
+            input: json!({ "plan": "# Add a README\n\n1. Write README.md.\n" }),
+            description: Some("Give the repository a README.".into()),
+            mcp_call: None,
+        };
+        let piece = |text: &str| AgentEvent::TextDelta { text: text.into() };
+        let approved = whole_turn(|request_id| AgentCommand::Allow { request_id }).await;
+        assert_eq!(
+            approved,
+            [
+                plan_call(None),
+                asked.clone(),
+                plan_call(Some(("", false))),
+                piece("The plan is saved."),
+                said("The plan is saved."),
+                piece("echo: "),
+                piece("The plan is approved. Carry it out now."),
+                piece(" (mode: agent)"),
+                said("echo: The plan is approved. Carry it out now. (mode: agent)"),
+                AgentEvent::ContextUsage {
+                    used: 1,
+                    max: 2,
+                    categories: vec![],
+                    compact_at: None,
+                    auto_compact: None,
+                },
+                AgentEvent::TurnDone {
+                    is_error: false,
+                    result: None,
+                    cost_usd: Some(0.5),
+                    duration_ms: None,
+                    tokens: None,
+                },
+            ]
+        );
+        let reason = "Write it in Rust.".to_string();
+        let sent_back = whole_turn(|request_id| AgentCommand::Deny {
+            request_id,
+            reason: reason.clone(),
+        });
+        assert_eq!(
+            sent_back.await,
+            [
+                plan_call(None),
+                asked,
+                plan_call(Some(("", true))),
+                piece("plan rejected: Write it in Rust."),
+                said("plan rejected: Write it in Rust."),
+                UNPRICED,
+            ]
+        );
     }
 
     #[tokio::test]

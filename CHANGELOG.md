@@ -34,6 +34,7 @@ notice adds its line under Unreleased.
   `swarmed mcp` show `${NAME}` as it is written there, as for the other agents. Sessions are given
   each server with its variables filled in, as before. The list reads no repository's `.mcp.json`:
   the servers in it belong to the sessions that work there.
+- **A plan that Cursor presents without any text says so,** in `swarmed session run` too.
 
 ### Fixed
 
